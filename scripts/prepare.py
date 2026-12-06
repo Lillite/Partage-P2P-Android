@@ -1,4 +1,5 @@
 """Assemble the pinned upstream Android sources and the Partage P2P integration."""
+import argparse
 import hashlib
 import os
 import shutil
@@ -58,6 +59,9 @@ def copytree(src, dest):
     shutil.copytree(src, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns('.prepared'))
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ui-tests", action="store_true", help="Préparer les classes et ressources Android pour Robolectric, sans les moteurs exécutables")
+    args = parser.parse_args()
     torrent, mule = map(upstream, SOURCES)
     if PROJECT.exists():
         # This directory is exclusively generated. Download caches live next to it.
@@ -91,8 +95,9 @@ def main():
     copytree(ROOT/'tests/android',test_dir)
     gradle=PROJECT/'app/build.gradle'
     gradle.write_text(gradle.read_text()+"\ndependencies { testImplementation 'org.robolectric:robolectric:4.15.1' }\n")
-    from mobile import prepare_mobile
-    prepare_mobile(target)
+    if not args.ui_tests:
+        from mobile import prepare_mobile
+        prepare_mobile(target)
     print('Projet Android prêt dans', PROJECT)
 if __name__=='__main__':
     main()
