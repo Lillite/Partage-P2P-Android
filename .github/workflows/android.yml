@@ -25,7 +25,9 @@ jobs:
       - name: Recherche, transfert et navigation ADC/NMDC
         run: |
           python3 native/build.py "$RUNNER_TEMP/worker" --host
-          go install github.com/direct-connect/go-dcpp/cmd/go-hub@v0.26.0
+          hub_src=$(go mod download -json github.com/direct-connect/go-dcpp@v0.26.0 | jq -er .Dir)
+          (cd "$hub_src" && go build -mod=readonly -o "$RUNNER_TEMP/go-hub" ./cmd/go-hub)
+          export PATH="$RUNNER_TEMP:$PATH"
           WORKER="$RUNNER_TEMP/worker" python3 tests/hub_room.py
       - uses: gradle/actions/setup-gradle@v4
       - name: Préparer Android
