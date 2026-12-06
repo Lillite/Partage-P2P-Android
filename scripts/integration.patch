@@ -1,0 +1,336 @@
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -6,9 +6,6 @@
+     }
+ }
+ 
+-plugins {
+-    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+-}
+ 
+ dependencyResolutionManagement {
+     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,7 +1,8 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+ distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.1-bin.zip
+-networkTimeout=10000
++distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
++networkTimeout=90000
+ retries=0
+ retryBackOffMs=500
+ validateDistributionUrl=true
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -15,20 +15,20 @@
+ android {
+     namespace = 'org.proninyaroslav.libretorrent'
+     defaultConfig {
+-        applicationId 'org.proninyaroslav.libretorrent'
+-        minSdkVersion 24
++        applicationId 'fr.lillite.partage'
++        minSdkVersion 33
+         targetSdkVersion 35
+         compileSdkVersion 36
+         // Version code format: 0000xx0
+         // xx - version code
+         // trailing zero - auto increment for split ABI
+-        versionCode 9000350
++        versionCode 1
+         // Version format: major.minor.[revision][-some_info]
+-        versionName '4.1.1'
++        versionName '0.1.0'
+         vectorDrawables.useSupportLibrary = true
+ 
+         ndk {
+-            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
++            abiFilters 'arm64-v8a'
+         }
+ 
+         javaCompileOptions {
+@@ -62,6 +62,8 @@
+         }
+     }
+ 
++    packaging { jniLibs { useLegacyPackaging = true } }
++
+     buildTypes {
+         /* Enable or disable logging in build types */
+         def SESSION_LOGGING = 'SESSION_LOGGING'
+@@ -93,7 +95,7 @@
+     def isBuildingBundle = gradle.startParameter.taskNames.any { it.toLowerCase().contains("bundle") }
+     splits {
+         abi {
+-            enable = !isBuildingBundle
++            enable = false
+             reset()
+             include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+             universalApk = true
+@@ -195,15 +197,13 @@
+ 
+     /* libtorrent wrapper */
+     implementation libs.libtorrent4j
+-    implementation libs.libtorrent4j.android.arm
+     implementation libs.libtorrent4j.android.arm64
+-    implementation libs.libtorrent4j.android.x86
+-    implementation libs.libtorrent4j.android.x86.x4
+ 
+     /* Other */
+     implementation libs.expandablelayout
+     implementation libs.colorpickerview
+     implementation libs.jurl
++    implementation "org.jsoup:jsoup:1.21.2"
+     implementation libs.commons.io
+     implementation libs.commons.text
+     implementation libs.gson
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -37,35 +37,52 @@
+         android:name="android.hardware.wifi"
+         android:required="false" />
+ 
++    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+     <application
+         android:name="MainApplication"
+-        android:allowBackup="true"
++        android:allowBackup="false"
+         android:banner="@drawable/ic_banner"
+         android:enableOnBackInvokedCallback="true"
+-        android:fullBackupContent="true"
+-        android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:fullBackupContent="false"
++        android:icon="@drawable/ic_partage"
++        android:label="Partage P2P"
+         android:requestLegacyExternalStorage="true"
+         android:supportsRtl="true"
+         android:theme="@style/AppTheme"
+-        android:usesCleartextTraffic="true">
++        android:networkSecurityConfig="@xml/partage_network">
+ 
++        <activity android:name="fr.lillite.partage.HomeActivity" android:exported="true" android:theme="@style/AppTheme">
++            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN"/>
++                <category android:name="android.intent.category.LAUNCHER"/>
++            </intent-filter>
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW"/>
++                <category android:name="android.intent.category.DEFAULT"/>
++                <category android:name="android.intent.category.BROWSABLE"/>
++                <data android:scheme="ed2k"/>
++            </intent-filter>
++        </activity>
++        <activity android:name="fr.lillite.partage.SearchActivity" android:exported="false"/>
++        <activity android:name="fr.lillite.partage.ServersActivity" android:exported="false"/>
++        <activity android:name="fr.lillite.partage.NodesActivity" android:exported="false"/>
++        <activity android:name="uk.xgdl.amuleprobe.MainActivity" android:exported="false"
++            android:configChanges="orientation|screenSize" android:theme="@style/PreviewTheme"/>
++        <service android:name="uk.xgdl.amuleprobe.AmuleService" android:exported="false"
++            android:foregroundServiceType="specialUse" android:stopWithTask="false">
++            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
++                android:value="User-initiated eD2k and Kad peer-to-peer file transfers"/>
++        </service>
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+             android:launchMode="singleTop"
+             android:theme="@style/AppTheme">
+ 
+-            <meta-data
+-                android:name="android.app.shortcuts"
+-                android:resource="@xml/shortcuts" />
+ 
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+ 
+-                <category android:name="android.intent.category.LAUNCHER" />
+-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+-            </intent-filter>
++
+             <intent-filter>
+                 <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                 <category android:name="android.intent.category.DEFAULT" />
+--- a/app/src/debug/res/xml/shortcuts.xml
++++ b/app/src/debug/res/xml/shortcuts.xml
+@@ -9,7 +9,7 @@
+         <intent
+             android:action="org.proninyaroslav.libretorrent.ADD_TORRENT_SHORTCUT"
+             android:targetClass="org.proninyaroslav.libretorrent.MainActivity"
+-            android:targetPackage="org.proninyaroslav.libretorrent.debug" />
++            android:targetPackage="fr.lillite.partage.debug" />
+     </shortcut>
+ 
+     <shortcut
+@@ -18,6 +18,6 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="org.proninyaroslav.libretorrent.ui.addfeed.AddFeedActivity"
+-            android:targetPackage="org.proninyaroslav.libretorrent.debug" />
++            android:targetPackage="fr.lillite.partage.debug" />
+     </shortcut>
+ </shortcuts>
+--- a/app/src/release/res/xml/shortcuts.xml
++++ b/app/src/release/res/xml/shortcuts.xml
+@@ -9,7 +9,7 @@
+         <intent
+             android:action="org.proninyaroslav.libretorrent.ADD_TORRENT_SHORTCUT"
+             android:targetClass="org.proninyaroslav.libretorrent.MainActivity"
+-            android:targetPackage="org.proninyaroslav.libretorrent" />
++            android:targetPackage="fr.lillite.partage" />
+     </shortcut>
+ 
+     <shortcut
+@@ -18,6 +18,6 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="org.proninyaroslav.libretorrent.ui.addfeed.AddFeedActivity"
+-            android:targetPackage="org.proninyaroslav.libretorrent" />
++            android:targetPackage="fr.lillite.partage" />
+     </shortcut>
+ </shortcuts>
+--- a/app/src/main/res/xml/provider_paths.xml
++++ b/app/src/main/res/xml/provider_paths.xml
+@@ -1,4 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <paths>
+-    <root-path name="root" path="." />
++    <external-files-path name="downloads" path="." />
++    <external-path name="user_downloads" path="Download/" />
++    <cache-path name="partage_imports" path="imports/" />
++    <files-path name="mule_completed" path="amule/Incoming/" />
+ </paths>
+\ No newline at end of file
+--- a/app/src/main/java/org/proninyaroslav/libretorrent/MainApplication.java
++++ b/app/src/main/java/org/proninyaroslav/libretorrent/MainApplication.java
+@@ -53,25 +53,6 @@
+     public void onCreate() {
+         super.onCreate();
+ 
+-        CoreConfigurationBuilder builder = new CoreConfigurationBuilder();
+-        builder
+-                .withBuildConfigClass(BuildConfig.class)
+-                .withReportFormat(StringFormat.JSON);
+-        builder.withPluginConfigurations(new MailSenderConfigurationBuilder()
+-                .withMailTo("proninyaroslav@mail.ru")
+-                .build());
+-        builder.withPluginConfigurations(new DialogConfigurationBuilder()
+-                .withEnabled(true)
+-                .withReportDialogClass(ErrorReportActivity.class)
+-                .build());
+-        // Set stub handler
+-        if (Thread.getDefaultUncaughtExceptionHandler() == null) {
+-            Thread.setDefaultUncaughtExceptionHandler((t, e) ->
+-                    Log.e(TAG, "Uncaught exception in " + t + ": " + Log.getStackTraceString(e))
+-            );
+-        }
+-        ACRA.init(this, builder);
+-
+         increaseCursorWindowSize();
+ 
+         TorrentNotifier.getInstance(this).makeNotifyChans();
+--- a/app/src/main/java/uk/xgdl/amuleprobe/MainActivity.java
++++ b/app/src/main/java/uk/xgdl/amuleprobe/MainActivity.java
+@@ -1,4 +1,6 @@
+ package uk.xgdl.amuleprobe;
++
++import org.proninyaroslav.libretorrent.R;
+ 
+ import android.app.Activity;
+ import android.app.AlertDialog;
+@@ -277,7 +279,7 @@
+     @Override
+     protected void onCreate(Bundle state) {
+         nativeTheme = getSharedPreferences("native_ui", MODE_PRIVATE).getString("theme", "system");
+-        nativeLanguage = getSharedPreferences("native_ui", MODE_PRIVATE).getString("language", "English");
++        nativeLanguage = getSharedPreferences("native_ui", MODE_PRIVATE).getString("language", "Français");
+         selectedPage = getSharedPreferences("native_ui", MODE_PRIVATE)
+                 .getString("last_page", selectedPage);
+         boolean systemDark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+@@ -838,6 +840,26 @@
+                 else if (!selectedPage.equals("Downloads")) refreshSectionData();
+                 handler.postDelayed(poll, 5000);
+                 startNativeEventStream(client);
++                Intent request = getIntent();
++                if (request.hasExtra("partage.query")) {
++                    String query = request.getStringExtra("partage.query");
++                    String type = request.getStringExtra("partage.type");
++                    request.removeExtra("partage.query");
++                    searchQuery = query;
++                    searchTypeChoice = "kad".equals(type) ? "Kad" : "Global";
++                    selectPage("Search");
++                    waitForPartageSearch(query, type, 45);
++                } else if (request.hasExtra("partage.link")) {
++                    String link = request.getStringExtra("partage.link");
++                    request.removeExtra("partage.link");
++                    showAddLinkDialog(link);
++                } else if (request.hasExtra("partage.server")) {
++                    String address = request.getStringExtra("partage.server");
++                    String name = request.getStringExtra("partage.name");
++                    request.removeExtra("partage.server");
++                    selectPage("Networks");
++                    addPartageServer(address, name, 12);
++                }
+             });
+         } catch (Exception error) {
+             runOnUiThread(() -> {
+@@ -1364,7 +1386,34 @@
+         updateFooter(lastApiError);
+     }
+ 
++    private void addPartageServer(String address, String name, int attempts) {
++        if (isFinishing() || isDestroyed()) return;
++        if (!status.optBoolean("ec_connected")) {
++            if (attempts > 0) handler.postDelayed(() -> addPartageServer(address, name, attempts - 1), 1000);
++            else Toast.makeText(this, "Le moteur local ne répond pas encore.", Toast.LENGTH_LONG).show();
++            return;
++        }
++        JSONObject server = json("address", address);
++        try { server.put("name", name); } catch (JSONException ignored) { }
++        mutate("POST", "servers", server, "Server added");
++    }
++    private boolean partageSearchPending = true;
++
++    private void waitForPartageSearch(String query, String type, int remaining) {
++        if (isFinishing() || isDestroyed() || !partageSearchPending || !selectedPage.equals("Search") || !query.equals(searchQuery)) return;
++        JSONObject network = status.optJSONObject("kad".equals(type) ? "kad" : "ed2k");
++        if (network != null && "connected".equals(network.optString("state"))) {
++            startSearch(query, type);
++        } else if (remaining > 0) {
++            if (remaining == 45) Toast.makeText(this, "Recherche en attente de la connexion au réseau.", Toast.LENGTH_SHORT).show();
++            handler.postDelayed(() -> waitForPartageSearch(query, type, remaining - 1), 2000);
++        } else {
++            Toast.makeText(this, "Réseau encore déconnecté. La recherche est prête à être relancée.", Toast.LENGTH_LONG).show();
++        }
++    }
++
+     private void startSearch(String query, String type) {
++        partageSearchPending = false;
+         String clean = query.trim();
+         if (clean.isEmpty()) {
+             nativeToast( "Enter search terms first", Toast.LENGTH_SHORT).show();
+@@ -3964,8 +4013,11 @@
+                 }).show();
+     }
+ 
+-    private void showAddLinkDialog() {
++    private void showAddLinkDialog() { showAddLinkDialog(""); }
++
++    private void showAddLinkDialog(String initialLink) {
+         EditText input = new EditText(this);
++        input.setText(initialLink);
+         input.setHint(tr("ed2k://… or magnet:?…"));
+         input.setMinLines(2);
+         input.setGravity(Gravity.TOP | Gravity.START);
+--- a/app/src/main/java/uk/xgdl/amuleprobe/AmuleService.java
++++ b/app/src/main/java/uk/xgdl/amuleprobe/AmuleService.java
+@@ -171,6 +171,7 @@
+             File downloads = new File(config, "Incoming");
+             File temp = new File(config, "Temp");
+             if (!config.mkdirs() && !config.isDirectory()) throw new IOException("Cannot create aMule data folder");
++            fr.lillite.partage.FirstRun.prepare(this, config);
+             downloads.mkdirs();
+             temp.mkdirs();
+             // Wi-Fi filters multicast packets unless the app holds this lock;
