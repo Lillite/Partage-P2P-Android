@@ -87,6 +87,10 @@ def main():
     rows=json.loads((target/'assets/serveurs.json').read_text())['serveurs']
     (target/'assets/amorce.met').write_bytes(encode_met([r for r in rows if r['etat']=='Réponse UDP eD2k' and 'eMule-Security' in r['annuaires']]))
     subprocess.run(['git', 'apply', '--no-index', str(ROOT/'scripts/integration.patch')],cwd=PROJECT,check=True)
+    test_dir=PROJECT/'app/src/test/java/fr/lillite/partage'
+    copytree(ROOT/'tests/android',test_dir)
+    gradle=PROJECT/'app/build.gradle'
+    gradle.write_text(gradle.read_text()+"\ndependencies { testImplementation 'org.robolectric:robolectric:4.15.1' }\n")
     from mobile import prepare_mobile
     prepare_mobile(target)
     print('Projet Android prêt dans', PROJECT)

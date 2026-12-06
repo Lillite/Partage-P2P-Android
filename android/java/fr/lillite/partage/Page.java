@@ -30,14 +30,17 @@ abstract class Page extends AppCompatActivity {
         scroll.setBackgroundColor(color(com.google.android.material.R.attr.colorSurface));
         body = column();
         body.setPadding(dp(20),dp(12),dp(20),dp(28));
-        scroll.addView(body);
-        ViewCompat.setOnApplyWindowInsetsListener(scroll, (v, i) -> {
+        View root;
+        if(useFixedPane()){root=body;root.setBackgroundColor(color(com.google.android.material.R.attr.colorSurface));}else{scroll.addView(body);root=scroll;}
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, i) -> {
             Insets b = i.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-            v.setPadding(b.left,b.top,b.right,b.bottom);
+            if(useFixedPane())v.setPadding(b.left+dp(12),b.top+dp(6),b.right+dp(12),b.bottom+dp(6));
+            else v.setPadding(b.left,b.top,b.right,b.bottom);
             return i;
         });
-        setContentView(scroll);
+        setContentView(root);
     }
+    boolean useFixedPane(){return false;}
     LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);

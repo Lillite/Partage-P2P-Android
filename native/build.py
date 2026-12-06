@@ -29,6 +29,11 @@ def build(dest, android=True):
         }
 """)
     name.chmod(0o644);name.write_text(text)
+    download=local/'download.go'
+    data=(Path(dep['Dir'])/'download.go').read_text()
+    data=data.replace('if d.length == 0 {','if d.conf.isFilelist && d.length > 16<<20 { return fmt.Errorf("compressed file list exceeds 16 MiB") }; if d.length == 0 {')
+    data=data.replace('_, err = io.Copy(destf, bzip2.NewReader(srcf))','var written int64; written, err = io.Copy(destf, io.LimitReader(bzip2.NewReader(srcf), (32<<20)+1)); if written > 32<<20 { err = fmt.Errorf("expanded file list exceeds 32 MiB") }')
+    download.chmod(0o644);download.write_text(data)
     go('mod','edit','-replace','github.com/aler9/dctk=./dctk')
     sys.path.insert(0,str(ROOT/'scripts'))
     from mobile import artifact, LOCK

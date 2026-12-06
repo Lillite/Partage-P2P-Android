@@ -1,0 +1,38 @@
+name: Salon Direct Connect sur Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hub-room-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: native/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Recherche, transfert et navigation ADC/NMDC
+        run: |
+          python3 native/build.py "$RUNNER_TEMP/worker" --host
+          go install github.com/direct-connect/go-dcpp/cmd/go-hub@v0.26.0
+          WORKER="$RUNNER_TEMP/worker" python3 tests/hub_room.py
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Préparer Android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          python3 scripts/prepare.py
+      - name: Interface du salon sur Android simulé
+        run: |
+          cd .work/android
+          bash gradlew --max-workers=2 :app:testPlayDebugUnitTest --tests fr.lillite.partage.HubRoomTest

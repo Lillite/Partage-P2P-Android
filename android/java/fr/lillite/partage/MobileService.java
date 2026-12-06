@@ -23,6 +23,7 @@ import org.proninyaroslav.libretorrent.core.RepositoryHelper;
 public final class MobileService extends Service {
     static final class Session {
         final String key,kind,address;
+        final HubState hub=new HubState();
         final Map<String,JSONObject> hits=new LinkedHashMap<>();
         final Set<Process> children=ConcurrentHashMap.newKeySet();
         final AtomicLong rev=new AtomicLong();
@@ -110,13 +111,14 @@ public final class MobileService extends Service {
             new Handler(Looper.getMainLooper()).post(()->{if(sessions.values().stream().allMatch(v->v.stopped.get()))stopForeground(STOP_FOREGROUND_REMOVE);});}}
     }
     private void event(Session s,JSONObject e){
+        if(s.kind.equals("dc") && s.hub.accept(e))return;
         switch(e.optString("type")){
             case "connected" -> {s.connected=true;s.state("Connecté · "+e.optString("detail"));}
             case "hit" -> s.put(e);
-            case "queued" -> s.state("En file · "+e.optString("name"));
-            case "file" -> work.execute(()->{try{publish(s,new File(e.getString("path")),e.getString("name"),e.getLong("size"));}catch(Exception ex){s.state(explain(ex));}});
+            case "queued" -> {s.hub.transfer(e.optString("id"),"En file · "+e.optString("name"));s.state("En file · "+e.optString("name"));}
+            case "file" -> work.execute(()->{try{publish(s,new File(e.getString("path")),e.getString("name"),e.getLong("size"));s.hub.transfer(e.optString("id"),"Enregistré · "+e.optString("name"));}catch(Exception ex){s.state(explain(ex));}});
             case "disconnected" -> {s.connected=false;s.state(e.optString("detail"));}
-            case "error" -> s.state(e.optString("detail"));
+            case "error" -> {if(e.has("id"))s.hub.transfer(e.optString("id"),"Échec · "+e.optString("name"));s.state(e.optString("detail"));}
         }
     }
     private void publish(Session s,File f,String label,long length)throws Exception{

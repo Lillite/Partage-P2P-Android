@@ -84,22 +84,29 @@ public final class PeerActivity extends Page {
             query=field(f,kind.equals("ipfs")?"CID ou CID/chemin":"Clé CHK, SSK, USK ou KSK");filename=field(f,"Nom du fichier à enregistrer, facultatif");
             button(f,"Télécharger le fichier",()->issue("get","id",query.getText().toString().trim()));
             if(kind.equals("hyphanet"))button(f,"Ouvrir les index locaux dans FProxy",()->web(android.net.Uri.parse("http://127.0.0.1:8888/")));
+        }else if(kind.equals("dc")){
+            button(c,"Ouvrir le salon du hub",()->{var s=MobileService.sessions.get(key);if(s==null){connect();}else room(s.address);});
         }else if(!kind.equals("i2p")){
             var f=card("Recherche sur le réseau","Sélectionne un résultat pour l’enregistrer dans Téléchargements/Partage P2P.");
             query=field(f,"Nom du fichier");button(f,"Rechercher",()->{
                 String term=query.getText().toString().trim();if(term.length()<2||term.length()>180){query.setError("De 2 à 180 caractères");return;}issue("search","query",term);});
         }else {index=new I2pIndex(this);button(c,"Ouvrir mes torrents",()->torrent(null));}
         list=column();add(body,list,8);
+        if(kind.equals("dc") && b==null){var s=MobileService.sessions.get(key);if(s!=null && s.connected)room(s.address);}
     }
     private static String base32(byte[] bytes){
         String alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";StringBuilder out=new StringBuilder();int value=0,bits=0;
         for(byte b:bytes){value=(value<<8)|(b&255);bits+=8;while(bits>=5){bits-=5;out.append(alphabet.charAt((value>>bits)&31));}}
         if(bits>0)out.append(alphabet.charAt((value<<(5-bits))&31));return out.toString();
     }
+    private void room(String address){
+        startActivity(new Intent(this,HubRoomActivity.class).putExtra("address",address));
+    }
     private void connect(){
         try{
             String a=address==null?"":address.getText().toString().trim();
             if(address!=null && (a.isEmpty()||a.length()>1024)){address.setError("Adresse requise");return;}
+            if(kind.equals("dc") && !a.contains("://")){a="dchub://"+a;address.setText(a);}
             if(kind.equals("dc")&&!a.matches("(?i)(adc|adcs|dchub|nmdc|nmdcs)://[^/?#@\\s]+/?")){address.setError("Utilise adc://, adcs://, dchub://, nmdc:// ou nmdcs://");return;}
             var cmd=new JSONObject().put("op","open").put("network",kind).put("address",a);
             if(nick!=null){String n=nick.getText().toString().trim();if(!n.matches("[^\\s|$<>]{1,60}")){nick.setError("Pseudonyme invalide");return;}String pw=password.getText().toString();
@@ -109,7 +116,7 @@ public final class PeerActivity extends Page {
                 cmd.put("pid",pid);if(publicIP.getVisibility()==0){String ip=publicIP.getText().toString().trim();int p=Integer.parseInt(port.getText().toString());if(!android.util.Patterns.IP_ADDRESS.matcher(ip).matches()||p<1024||p>65534)throw new IllegalArgumentException();cmd.put("publicIP",ip).put("port",p);}
                 Set<String> hubs=new HashSet<>(prefs.getStringSet("dc.bookmarks",Set.of()));if(hubs.size()<100)hubs.add(a);prefs.edit().putStringSet("dc.bookmarks",hubs).apply();
             }
-            if(address!=null)prefs.edit().putString(kind+".address",a).apply();key=MobileService.key(kind,a);lastView="";MobileService.send(this,cmd);
+            if(address!=null)prefs.edit().putString(kind+".address",a).apply();key=MobileService.key(kind,a);lastView="";MobileService.send(this,cmd);if(kind.equals("dc"))room(a);
         }catch(Exception e){message("Paramètres de connexion invalides · "+MobileService.explain(e));}
     }
     private void issue(String op,String field,String value){
@@ -122,7 +129,7 @@ public final class PeerActivity extends Page {
     private void render(){
         var s=MobileService.sessions.get(key);String drawn=s==null?key+"-":key+" "+System.identityHashCode(s)+" "+s.rev.get();
         if(drawn.equals(lastView))return;lastView=drawn;list.removeAllViews();status.setText(s==null?"Déconnecté":s.status);
-        if(s==null)return;if(!s.lastFile.isEmpty())button(list,"Ouvrir le dernier fichier enregistré",()->{try{startActivity(new Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(s.lastFile)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(ActivityNotFoundException e){message("Le fichier est dans Téléchargements/Partage P2P.");}});
+        if(s==null || kind.equals("dc"))return;if(!s.lastFile.isEmpty())button(list,"Ouvrir le dernier fichier enregistré",()->{try{startActivity(new Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(s.lastFile)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(ActivityNotFoundException e){message("Le fichier est dans Téléchargements/Partage P2P.");}});
         var hits=s.results();if(!hits.isEmpty())label(list,hits.size()+" résultat(s)",18,true);
         for(JSONObject hit:hits){String name=hit.optString("name");button(list,name+" · "+android.text.format.Formatter.formatShortFileSize(this,hit.optLong("size"))+" · "+hit.optString("peer"),()->new MaterialAlertDialogBuilder(this).setTitle(name).setMessage("Enregistrer ce fichier dans Téléchargements/Partage P2P ?").setNegativeButton("Annuler",null).setPositiveButton("Télécharger",(d,w)->issue("get","id",hit.optString("id"))).show());}
     }

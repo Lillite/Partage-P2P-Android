@@ -18,16 +18,22 @@ import (
 
 type command struct {
 	Op, Network, Address, Nick, Password, Query, ID, PID, PublicIP, Share string
-	Port                                                                  int
+	Port, Offset                                                          int
+	Peer, Folder, Name, Message                                           string
+	Refresh                                                               bool
 }
 type event struct {
-	Type   string `json:"type"`
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Detail string `json:"detail,omitempty"`
-	Peer   string `json:"peer,omitempty"`
-	Size   uint64 `json:"size,omitempty"`
-	Path   string `json:"path,omitempty"`
+	Rows   []roomEntry `json:"rows,omitempty"`
+	Offset int         `json:"offset,omitempty"`
+	Total  int         `json:"total,omitempty"`
+	Role   string      `json:"role,omitempty"`
+	Type   string      `json:"type"`
+	ID     string      `json:"id,omitempty"`
+	Name   string      `json:"name,omitempty"`
+	Detail string      `json:"detail,omitempty"`
+	Peer   string      `json:"peer,omitempty"`
+	Size   uint64      `json:"size,omitempty"`
+	Path   string      `json:"path,omitempty"`
 }
 
 var output sync.Mutex

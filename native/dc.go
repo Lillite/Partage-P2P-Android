@@ -20,6 +20,7 @@ type dcFile struct {
 	size           uint64
 }
 type dcNetwork struct {
+	room   room
 	client *dctk.Client
 	hits   map[string]dcHit
 	files  map[*dctk.Download]dcFile
@@ -34,7 +35,7 @@ func openDC(cfg command) (network, error) {
 		return nil, fmt.Errorf("Adresse de hub invalide")
 	}
 	conf := dctk.ClientConf{HubURL: u.String(), Nick: cfg.Nick, Password: cfg.Password, IsPassive: cfg.PublicIP == "", IP: cfg.PublicIP,
-		ClientString: "PartageP2P", ClientVersion: "0.2.0", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
+		ClientString: "PartageP2P", ClientVersion: "0.3.0", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
 	if !conf.IsPassive {
 		if cfg.Port < 1024 || cfg.Port > 65534 {
 			return nil, fmt.Errorf("Port actif invalide")
@@ -52,6 +53,7 @@ func openDC(cfg command) (network, error) {
 		return nil, e
 	}
 	d := &dcNetwork{client: cl, share: cfg.Share, hits: make(map[string]dcHit), files: make(map[*dctk.Download]dcFile)}
+	d.setupRoom()
 	if cfg.Share != "" {
 		cl.OnInitialized = func() { cl.ShareAdd("Partage", cfg.Share) }
 		first := true
@@ -63,7 +65,7 @@ func openDC(cfg command) (network, error) {
 		}
 	}
 	cl.OnHubConnected = func() { d.ready = true; send(event{Type: "connected", Detail: u.Host}) }
-	cl.OnHubError = func(err error) { d.ready = false; report(err) }
+	cl.OnHubError = func(err error) { d.ready = false; send(event{Type: "disconnected", Detail: err.Error()}) }
 	cl.OnSearchResult = func(r *dctk.SearchResult) {
 		if r == nil || r.IsDir || r.Peer == nil || r.TTH == nil || d.query == "" || len(d.hits) >= 500 {
 			return
@@ -84,6 +86,9 @@ func openDC(cfg command) (network, error) {
 		send(event{Type: "hit", ID: id, Name: name, Size: r.Size, Peer: r.Peer.Nick})
 	}
 	cl.OnDownloadSuccessful = func(v *dctk.Download) {
+		if d.finishList(v, true) {
+			return
+		}
 		f, ok := d.files[v]
 		delete(d.files, v)
 		if !ok {
@@ -98,10 +103,13 @@ func openDC(cfg command) (network, error) {
 		send(event{Type: "file", ID: f.id, Name: f.name, Path: f.path, Size: f.size})
 	}
 	cl.OnDownloadError = func(v *dctk.Download) {
+		if d.finishList(v, false) {
+			return
+		}
 		f := d.files[v]
 		delete(d.files, v)
 		os.Remove(f.path)
-		report(fmt.Errorf("Le transfert DC a échoué pour %s", f.name))
+		send(event{Type:"error",ID:f.id,Name:f.name,Detail:"Échec du transfert de "+f.name})
 	}
 	go cl.Run()
 	return d, nil
@@ -114,6 +122,27 @@ func (d *dcNetwork) command(c command) error {
 			return
 		}
 		switch c.Op {
+		case "browse":
+			err = d.browse(c)
+		case "getlisted":
+			err = d.fileFromList(c)
+		case "say", "pm":
+			msg := strings.TrimSpace(c.Message)
+			if msg == "" || len(msg) > 4000 || strings.ContainsAny(msg, "\r\n\x00") {
+				err = fmt.Errorf("Message vide, trop long ou multiligne")
+				return
+			}
+			if c.Op == "say" {
+				d.client.MessagePublic(msg)
+			} else {
+				p := d.client.Peers()[c.Peer]
+				if p == nil {
+					err = fmt.Errorf("Utilisateur hors ligne")
+					return
+				}
+				d.client.MessagePrivate(p, msg)
+				send(event{Type: "sentpm", Peer: c.Peer, Detail: msg})
+			}
 		case "refresh":
 			if d.share != "" {
 				d.client.ShareAdd("Partage", d.share)
@@ -128,20 +157,7 @@ func (d *dcNetwork) command(c command) error {
 				err = fmt.Errorf("Résultat expiré")
 				return
 			}
-			for _, f := range d.files {
-				if f.id == c.ID {
-					err = fmt.Errorf("Déjà en file")
-					return
-				}
-			}
-			dst := stage()
-			v, e := d.client.DownloadFile(dctk.DownloadConf{Peer: h.result.Peer, TTH: *h.result.TTH, SavePath: dst})
-			if e != nil {
-				err = e
-				return
-			}
-			d.files[v] = dcFile{c.ID, h.name, dst, h.result.Size}
-			send(event{Type: "queued", ID: c.ID, Name: h.name})
+			err = d.receive(h.result.Peer, *h.result.TTH, h.name, h.result.Size)
 		}
 	})
 	return err
