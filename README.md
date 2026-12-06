@@ -1,8 +1,8 @@
 # Partage P2P pour Android
 
-Application française de recherche et de transfert de fichiers pour Android 13 ou ultérieur, ARM64. La version 0.3.2 installe sur le téléphone les moteurs BitTorrent, eD2k/Kad, Direct Connect, Gnutella, Gnutella2, Soulseek, IPFS et le routeur I2P. Hyphanet utilise un nœud Android compagnon. Les écrans suivent le thème clair ou sombre du système, le réglage de taille de texte et utilisent des boutons libellés.
+Application française de recherche et de transfert de fichiers pour Android 13 ou ultérieur, ARM64. La version 0.3.3 installe sur le téléphone les moteurs BitTorrent, eD2k/Kad, Direct Connect, Gnutella, Gnutella2, Soulseek, IPFS et le routeur I2P. Hyphanet utilise un nœud Android compagnon. Les écrans suivent le thème clair ou sombre du système, le réglage de taille de texte et utilisent des boutons libellés.
 
-[Télécharger l’APK signé](https://github.com/Lillite/Partage-P2P-Android/releases/download/v0.3.2/Partage-P2P-0.3.2-arm64.apk) · [Inventaire et limites par réseau](docs/reseaux.md) · [Relevé des serveurs eMule](docs/serveurs-emule.md)
+[Télécharger l’APK signé](https://github.com/Lillite/Partage-P2P-Android/releases/download/v0.3.3/Partage-P2P-0.3.3-arm64.apk) · [Inventaire et limites par réseau](docs/reseaux.md) · [Relevé des serveurs eMule](docs/serveurs-emule.md)
 
 ## Salon Direct Connect
 
@@ -10,13 +10,13 @@ Ouvrir **Hubs Direct Connect · salons et fichiers**, saisir une adresse et choi
 
 La résolution de l’adresse utilise le DNS du réseau Android actif. Le salon indique la phase de connexion et permet de l’annuler. Une négociation TCP établie qui reste silencieuse expire après 15 secondes. Après une erreur, **Réessayer la connexion** reprend les paramètres de la session.
 
-Dans **Membres**, toucher un pseudo pour consulter ses dossiers ou lui écrire. Dans **Fichiers**, ouvrir un dossier puis toucher un fichier pour le télécharger dans **Téléchargements/Partage P2P**. Le bouton Retour remonte d’un dossier. **Discussion** reçoit les messages publics et **Recherche** interroge le hub. Sur un hub ADC, la mention **Actif** indique que le membre annonce un port entrant. En mode passif sur le téléphone, privilégier un membre actif qui annonce un volume partagé. Si le transfert échoue, l’onglet Fichiers indique la cause disponible et permet de choisir un autre membre. Les messages et la liste des membres sont conservés en mémoire pendant la session.
+Dans **Membres**, toucher un pseudo pour consulter ses dossiers ou lui écrire. Dans **Fichiers**, ouvrir un dossier puis toucher un fichier pour le télécharger dans **Téléchargements/Partage P2P**. Le bouton Retour remonte d’un dossier. **Discussion** reçoit les messages publics et **Recherche** interroge le hub. Sur un hub ADC, la mention **Actif** indique que le membre annonce un port entrant. En mode passif sur le téléphone, privilégier un membre actif qui annonce un volume partagé. Dans **Fichiers → Trouver un partage accessible**, le téléphone essaie au plus quatre membres à la suite et ouvre la première liste non vide reçue. On peut arrêter la recherche. Les échanges ADC prennent en charge les invitations directes et celles renvoyées en écho par le hub. Les messages et la liste des membres sont conservés en mémoire pendant la session.
 
 Le workflow [Salon Direct Connect sur Android](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/android.yml) exerce deux clients sur un véritable serveur de test ADC/NMDC et les vues Android avec Robolectric. Les tests de salon n’envoient aucun message aux hubs publics.
 
 ## Installer et retrouver les commandes
 
-Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.2 met à jour les versions 0.1.0, 0.2.0, 0.3.0 et 0.3.1 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
+Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.3 met à jour les versions 0.1.0, 0.2.0, 0.3.0, 0.3.1 et 0.3.2 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
 
 | Depuis l’accueil | Ce que fait le téléphone |
 |---|---|

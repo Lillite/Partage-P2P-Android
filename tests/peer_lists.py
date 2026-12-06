@@ -39,16 +39,26 @@ def scenario(base):
                 mobile.wait('connected');mobile.wait('member',peer='Archive',mode='Actif')
                 mobile.send('browse',peer='Archive',folder='/')
                 assert stream.readline().startswith(b'DRCM AAAA BBBB ADCS/0.10 ')
-                conn.sendall(b'DSTA BBBB AAAA 153 Slots\\sfull\n')
+                conn.sendall(b'ISTA 140 Hub\\swarning\n')
+                mobile.wait('hubinfo',name='warning')
+                conn.sendall(b'ESTA BBBB AAAA 153 Slots\\sfull\n')
                 refused=mobile.wait('listfail',peer='Archive')
                 assert '53' in refused['detail'] and 'Slots' in refused['detail'],refused
                 with subprocess.Popen([os.environ['TLS_FIXTURE'],cert,key,share,fields['KP'],fields['ID'],cid],stdout=subprocess.PIPE,text=True) as peer:
                     try:
                         port=int(peer.stdout.readline())
-                        mobile.send('browse',peer='Archive',folder='/',refresh=True)
+                        other=b32(bytes(range(1,25)))
+                        conn.sendall(f'BINF CCCC ID{other} NIBusy I4127.0.0.1 SUTCP4 SS10\n'.encode())
+                        mobile.wait('member',peer='Busy')
+                        mobile.send('findlist')
+                        assert stream.readline().startswith(b'DRCM AAAA CCCC ')
+                        conn.sendall(b'DSTA CCCC AAAA 153 Busy\n')
+                        mobile.wait('listfail',peer='Busy')
+                        mobile.wait('finding',peer='Archive')
                         rcm=stream.readline().decode().split()
                         assert rcm[:4]==['DRCM','AAAA','BBBB','ADCS/0.10'],rcm
-                        conn.sendall(f'DCTM BBBB AAAA ADCS/0.10 {port} {rcm[4]}\n'.encode())
+                        conn.sendall(f'ECTM AAAA BBBB ADCS/0.10 {port} ignored\n'.encode())
+                        conn.sendall(f'ECTM BBBB AAAA ADCS/0.10 {port} {rcm[4]}\n'.encode())
                         folder=mobile.wait('folder',peer='Archive')
                         assert folder['rows'][0]['name']=='Archives',folder
                         assert peer.wait(timeout=8)==0
@@ -56,7 +66,7 @@ def scenario(base):
                         if peer.poll() is None:peer.kill()
                 conn.sendall(b'BMSG BBBB Toujours\\sen\\sligne\n')
                 mobile.wait('chat',peer='Archive',detail='Toujours en ligne')
-                print('ADC : refus isolé, nouvelle demande sur le même hub, liste IPv6 avec certificat client validé.')
+                print('ADC OK : refus en écho, repli vers une autre source, invitation ECTM et réception de liste en IPv6 avec certificat client validé.')
         finally:mobile.close()
 
 

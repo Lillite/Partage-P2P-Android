@@ -117,6 +117,9 @@ public final class HubRoomActivity extends Page {
             if(section!=2)tab(2);else render(true);
         }catch(Exception e){message(MobileService.explain(e));}
     }
+    private void findAction(String exclude){
+        row("Trouver un partage accessible","Essayer jusqu’à quatre membres de ce hub et ouvrir la première liste contenant des fichiers ou dossiers.",()->issue("findlist","peer",exclude));
+    }
     private void discussion(String peer){if(!peer.equals(privatePeer))privateDraft="";privatePeer=peer;if(section!=3)tab(3);else{controls();render(true);}}
     private void row(String title,String detail,Runnable action){rows.add(new Row(title,detail,action));}
     private void member(String peer){
@@ -182,8 +185,11 @@ public final class HubRoomActivity extends Page {
                     fallback=filter.isEmpty()?"Le hub n’a encore annoncé aucun membre.":"Aucun pseudonyme ne correspond.";
                 }
                 case 2 -> {
-                    if(browsed.isEmpty())browsed=h.owner;
-                    if(browsed.isEmpty()){row("Choisir un membre","Ouvrir sa liste de fichiers",()->tab(1));break;}
+                    browsed=h.owner;
+                    if(h.info.containsKey("warning"))row("Dernier avertissement du hub",h.info.get("warning"),null);
+                    if(!h.findStatus.isEmpty())row(h.findStatus,"",null);
+                    if(h.finding){row("Arrêter la recherche","",()->issue("stopfind"));break;}
+                    if(browsed.isEmpty()){findAction("");row("Choisir un membre","Ouvrir sa liste de fichiers",()->tab(1));break;}
                     boolean current=browsed.equals(h.owner);
                     row(browsed,current?h.folder:"Réception de la liste…",null);
                     if(current && !h.folder.equals("/"))row("Dossier parent",parent(h.folder),()->browse(browsed,parent(h.folder),0,false));
@@ -197,7 +203,7 @@ public final class HubRoomActivity extends Page {
                             else row(n,size(e.optLong("size"))+" · Télécharger",()->download(n,()->issue("getlisted","peer",nick,"folder",folder,"name",n,"id",e.optString("hash"))));}
                         if(offset+h.rows.length()<h.total)row("Page suivante",(offset+h.rows.length())+" sur "+h.total,()->browse(nick,folder,offset+80,false));
                     }
-                    if(current && !h.fileStatus.isEmpty())row("Choisir un autre membre","Consulter les modes de connexion et les volumes partagés",()->tab(1));
+                    if(current && !h.fileStatus.isEmpty() && !h.fileStatus.startsWith("Réception"))findAction(browsed);
                     row("Actualiser la liste",browsed,()->browse(browsed,"/",0,true));
                 }
                 case 3 -> {

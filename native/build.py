@@ -57,6 +57,7 @@ def build(dest, android=True):
         shutil.copyfile(Path(dep['Dir'])/rel,module_file)
     shutil.copyfile(ROOT/'native/patches/peercert.go',local/'peercert.go')
     subprocess.run(['patch','--batch','--no-backup-if-mismatch','-p1','-i',str(ROOT/'native/patches/peer-session.patch')],cwd=local,check=True)
+    subprocess.run(['patch','--batch','--no-backup-if-mismatch','-p1','-i',str(ROOT/'native/patches/adc-routing.patch')],cwd=local,check=True)
     go('mod','edit','-replace','github.com/aler9/dctk=./dctk')
     sys.path.insert(0,str(ROOT/'scripts'))
     from mobile import artifact, LOCK

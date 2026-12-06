@@ -26,14 +26,21 @@ type listRequest struct {
 	serial uint64
 }
 type room struct {
-	lists  map[*dctk.Download]listRequest
-	serial uint64
-	owner  *dctk.Peer
-	index  directoryIndex
+	lists      map[*dctk.Download]listRequest
+	serial     uint64
+	owner      *dctk.Peer
+	index      directoryIndex
+	candidates []string
+	finding    bool
+	attempts   int
+	verified   map[*dctk.Peer]bool
+	tried      map[*dctk.Peer]uint64
 }
 
 func (d *dcNetwork) setupRoom() {
 	cl := d.client
+	d.room.tried = make(map[*dctk.Peer]uint64)
+	d.room.verified = make(map[*dctk.Peer]bool)
 	d.room.lists = map[*dctk.Download]listRequest{}
 	cl.OnHubInfo = func(field dctk.HubField, value string) {
 		send(event{Type: "hubinfo", Name: string(field), Detail: value})
@@ -52,6 +59,8 @@ func (d *dcNetwork) setupRoom() {
 	cl.OnPeerUpdated = member
 	cl.OnPeerDisconnected = func(p *dctk.Peer) {
 		if p != nil {
+			delete(d.room.tried, p)
+			delete(d.room.verified, p)
 			send(event{Type: "left", Peer: p.Nick})
 		}
 	}
@@ -80,6 +89,87 @@ func (d *dcNetwork) peerMode(p *dctk.Peer) string {
 	}
 	return "Aucun port entrant annoncé"
 }
+
+// Discovery is explicit, sequential and bounded. Manual browsing always selects the requested peer.
+func (d *dcNetwork) findList(exclude string) {
+	if d.room.finding {
+		return
+	}
+	candidates := make([]*dctk.Peer, 0)
+	for _, p := range d.client.Peers() {
+		if p.Nick == d.nickname || p.Nick == exclude || p.IsBot || p.ShareSize == 0 {
+			continue
+		}
+		passive := p.IsPassive
+		if d.adc {
+			passive = !p.TCP4 && !p.TCP6
+		}
+		if d.passive && passive {
+			continue
+		}
+		candidates = append(candidates, p)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if d.room.verified[a] != d.room.verified[b] {
+			return d.room.verified[a]
+		}
+		if d.room.tried[a] != d.room.tried[b] {
+			return d.room.tried[a] < d.room.tried[b]
+		}
+		if a.ShareSize != b.ShareSize {
+			return a.ShareSize < b.ShareSize
+		}
+		return a.Nick < b.Nick
+	})
+	d.room.candidates = nil
+	for _, p := range candidates {
+		if len(d.room.candidates) == 4 {
+			break
+		}
+		d.room.candidates = append(d.room.candidates, p.Nick)
+	}
+	d.room.attempts = 0
+	d.room.finding = true
+	d.nextList()
+}
+
+func (d *dcNetwork) stopFind() {
+	if !d.room.finding {
+		return
+	}
+	d.room.finding = false
+	d.room.candidates = nil
+	for dl, req := range d.room.lists {
+		if req.serial == d.room.serial {
+			dl.Close()
+		}
+	}
+	d.room.serial++
+	send(event{Type: "findend", Detail: "Recherche de partage arrêtée."})
+}
+
+func (d *dcNetwork) nextList() {
+	for len(d.room.candidates) > 0 {
+		peer := d.room.candidates[0]
+		d.room.candidates = d.room.candidates[1:]
+		if d.client.Peers()[peer] == nil {
+			continue
+		}
+		d.room.attempts++
+		send(event{Type: "finding", Peer: peer, Detail: fmt.Sprintf("Essai %d sur %d · %s", d.room.attempts, d.room.attempts+len(d.room.candidates), peer)})
+		if err := d.browse(command{Peer: peer, Folder: "/", Refresh: true}); err == nil {
+			return
+		}
+	}
+	d.room.finding = false
+	detail := "Aucun autre membre compatible avec ton mode de connexion n’annonce de fichiers."
+	if d.room.attempts > 0 {
+		detail = fmt.Sprintf("Aucune liste accessible après %d tentative(s) sur ce hub.", d.room.attempts)
+	}
+	send(event{Type: "findend", Detail: detail})
+}
+
 func role(p *dctk.Peer) string {
 	if p.IsOperator {
 		return "Opérateur"
@@ -225,6 +315,7 @@ func (d *dcNetwork) browse(c command) error {
 	}
 	d.room.serial++
 	d.room.index = nil
+	d.room.tried[p] = d.room.serial
 	d.room.owner = p
 	d.room.lists[v] = listRequest{p, file, d.room.serial}
 	send(event{Type: "listwait", Peer: c.Peer})
@@ -248,6 +339,9 @@ func (d *dcNetwork) finishList(v *dctk.Download, success bool) bool {
 				detail += " Le téléphone est en mode passif et le membre n’annonce aucun port entrant."
 			}
 			send(event{Type: "listfail", Peer: req.peer.Nick, Detail: detail})
+			if d.room.finding {
+				d.nextList()
+			}
 		}
 		return true
 	}
@@ -265,7 +359,22 @@ func (d *dcNetwork) finishList(v *dctk.Download, success bool) bool {
 			}
 			if err != nil {
 				send(event{Type: "listfail", Peer: req.peer.Nick, Detail: err.Error()})
+				if d.room.finding {
+					d.nextList()
+				}
 				return
+			}
+			if d.room.finding && len(index["/"]) == 0 {
+				d.nextList()
+				return
+			}
+			if d.room.finding {
+				d.room.finding = false
+				d.room.candidates = nil
+				send(event{Type: "findend"})
+			}
+			if d.client.Peers()[req.peer.Nick] == req.peer {
+				d.room.verified[req.peer] = true
 			}
 			d.room.index = index
 			_ = d.page(req.peer.Nick, "/", 0)

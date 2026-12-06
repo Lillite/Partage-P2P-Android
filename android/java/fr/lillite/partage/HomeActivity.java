@@ -34,7 +34,7 @@ public final class HomeActivity extends Page {
         var networks = card("Réseaux et serveurs","");
         button(networks,"Annuaire des serveurs eMule",() -> startActivity(new Intent(this,ServersActivity.class)));
         button(networks,"I2P, IPFS, Hyphanet et autres réseaux",() -> startActivity(new Intent(this,NodesActivity.class)));
-        button(networks,"Version et logiciels intégrés",()->message("Partage P2P 0.3.2 · ARM64\n\nBitTorrent utilise LibreTorrent et libtorrent4j. eD2k et Kad utilisent aMule. Le téléphone embarque aussi Python, i2pd, Kubo et les clients DC, Gnutella, Gnutella2 et Soulseek. Le code de cette distribution est disponible sous GPL v3 ou ultérieure. Les textes de licence des moteurs se trouvent dans assets/licences.\n\nCode source et notices : Lillite/Partage-P2P-Android sur GitHub."));
+        button(networks,"Version et logiciels intégrés",()->message("Partage P2P 0.3.3 · ARM64\n\nBitTorrent utilise LibreTorrent et libtorrent4j. eD2k et Kad utilisent aMule. Le téléphone embarque aussi Python, i2pd, Kubo et les clients DC, Gnutella, Gnutella2 et Soulseek. Le code de cette distribution est disponible sous GPL v3 ou ultérieure. Les textes de licence des moteurs se trouvent dans assets/licences.\n\nCode source et notices : Lillite/Partage-P2P-Android sur GitHub."));
         if (state==null && Intent.ACTION_VIEW.equals(getIntent().getAction()) && getIntent().getData()!=null) {
             String fromLink = getIntent().getData().toString();
             new MaterialAlertDialogBuilder(this).setTitle("Ouvrir ce lien eMule ?")

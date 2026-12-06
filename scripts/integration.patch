@@ -38,10 +38,10 @@
          // xx - version code
          // trailing zero - auto increment for split ABI
 -        versionCode 9000350
-+        versionCode 5
++        versionCode 6
          // Version format: major.minor.[revision][-some_info]
 -        versionName '4.1.1'
-+        versionName '0.3.2'
++        versionName '0.3.3'
          vectorDrawables.useSupportLibrary = true
  
          ndk {

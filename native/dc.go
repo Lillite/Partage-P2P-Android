@@ -38,7 +38,7 @@ func openDC(cfg command) (network, error) {
 		return nil, fmt.Errorf("Adresse de hub invalide")
 	}
 	conf := dctk.ClientConf{HubURL: u.String(), HubAddresses: cfg.HubIPs, Nick: cfg.Nick, Password: cfg.Password, IsPassive: cfg.PublicIP == "", IP: cfg.PublicIP,
-		ClientString: "PartageP2P", ClientVersion: "0.3.2", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
+		ClientString: "PartageP2P", ClientVersion: "0.3.3", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
 	if !conf.IsPassive {
 		if cfg.Port < 1024 || cfg.Port > 65534 {
 			return nil, fmt.Errorf("Port actif invalide")
@@ -136,7 +136,12 @@ func (d *dcNetwork) command(c command) error {
 			return
 		}
 		switch c.Op {
+		case "findlist":
+			d.findList(c.Peer)
+		case "stopfind":
+			d.stopFind()
 		case "browse":
+			d.stopFind()
 			if cause := d.browse(c); cause != nil {
 				send(event{Type: "listfail", Peer: c.Peer, Detail: cause.Error()})
 			}
