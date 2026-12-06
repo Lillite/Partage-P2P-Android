@@ -44,6 +44,7 @@ def probe(root):
     cmd=dict(op='open',network='dc',address='adc://uhub.mimic.cz:1515',
              nick='Partage'+uuid4().hex[:6],hubIPs=ips)
     proc=subprocess.Popen([os.environ['WORKER'],str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    started=time.monotonic()
     limit=threading.Timer(135,proc.terminate)
     limit.start()
     try:
@@ -65,7 +66,7 @@ def probe(root):
             if event['type']=='folder':print('Liste reçue ; entrées à la racine :',event.get('total',0),flush=True)
             if event['type']=='listfail':print('Échec de la liste :',event.get('detail',''),flush=True)
             if event['type'] in ('disconnected','error'):break
-        print('Membre observé :',seen,'; fin du contrôle public.',flush=True)
+        print('Membre observé :',seen,'; durée de la session :',round(time.monotonic()-started),'s ; code processus :',proc.poll(),flush=True)
 
     finally:
         limit.cancel();proc.terminate();proc.wait(timeout=5)

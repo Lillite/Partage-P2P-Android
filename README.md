@@ -1,8 +1,8 @@
 # Partage P2P pour Android
 
-Application française de recherche et de transfert de fichiers pour Android 13 ou ultérieur, ARM64. La version 0.3.1 installe sur le téléphone les moteurs BitTorrent, eD2k/Kad, Direct Connect, Gnutella, Gnutella2, Soulseek, IPFS et le routeur I2P. Hyphanet utilise un nœud Android compagnon. Les écrans suivent le thème clair ou sombre du système, le réglage de taille de texte et utilisent des boutons libellés.
+Application française de recherche et de transfert de fichiers pour Android 13 ou ultérieur, ARM64. La version 0.3.2 installe sur le téléphone les moteurs BitTorrent, eD2k/Kad, Direct Connect, Gnutella, Gnutella2, Soulseek, IPFS et le routeur I2P. Hyphanet utilise un nœud Android compagnon. Les écrans suivent le thème clair ou sombre du système, le réglage de taille de texte et utilisent des boutons libellés.
 
-[Télécharger l’APK signé](https://github.com/Lillite/Partage-P2P-Android/releases/download/v0.3.1/Partage-P2P-0.3.1-arm64.apk) · [Inventaire et limites par réseau](docs/reseaux.md) · [Relevé des serveurs eMule](docs/serveurs-emule.md)
+[Télécharger l’APK signé](https://github.com/Lillite/Partage-P2P-Android/releases/download/v0.3.2/Partage-P2P-0.3.2-arm64.apk) · [Inventaire et limites par réseau](docs/reseaux.md) · [Relevé des serveurs eMule](docs/serveurs-emule.md)
 
 ## Salon Direct Connect
 
@@ -16,7 +16,7 @@ Le workflow [Salon Direct Connect sur Android](https://github.com/Lillite/Partag
 
 ## Installer et retrouver les commandes
 
-Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.1 met à jour les versions 0.1.0, 0.2.0 et 0.3.0 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
+Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.2 met à jour les versions 0.1.0, 0.2.0 et 0.3.0 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
 
 | Depuis l’accueil | Ce que fait le téléphone |
 |---|---|

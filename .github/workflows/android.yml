@@ -30,6 +30,10 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           WORKER="$RUNNER_TEMP/worker" python3 tests/hub_room.py
           WORKER="$RUNNER_TEMP/worker" python3 tests/hub_connect.py
+          go build -o "$RUNNER_TEMP/peer-tls" tests/peer_tls_fixture.go
+          WORKER="$RUNNER_TEMP/worker" TLS_FIXTURE="$RUNNER_TEMP/peer-tls" python3 tests/peer_lists.py
+          cp tests/keepalive_test.go .work/go-worker/dctk/pkg/protoadc/mobile_keepalive_test.go
+          (cd .work/go-worker && go test github.com/aler9/dctk/pkg/protoadc -run TestHubKeepAliveWire)
       - name: Diagnostic MiMicMod sur demande
         if: contains(github.event.head_commit.message, '[MiMicMod]')
         env:

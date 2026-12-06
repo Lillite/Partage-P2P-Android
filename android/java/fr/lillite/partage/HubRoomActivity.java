@@ -178,7 +178,7 @@ public final class HubRoomActivity extends Page {
                 case 1 -> {
                     String needle=filter.toLowerCase(Locale.ROOT);
                     for(var item:h.members.entrySet()){String nick=item.getKey();if(!nick.toLowerCase(Locale.ROOT).contains(needle))continue;
-                        var m=item.getValue();row(nick,(m.optString("role")+"  "+size(m.optLong("size"))+" partagés").trim(),()->member(nick));}
+                        var m=item.getValue();row(nick,(m.optString("role")+"  "+m.optString("mode")+"  "+size(m.optLong("size"))+" partagés").trim(),()->member(nick));}
                     fallback=filter.isEmpty()?"Le hub n’a encore annoncé aucun membre.":"Aucun pseudonyme ne correspond.";
                 }
                 case 2 -> {
@@ -197,6 +197,7 @@ public final class HubRoomActivity extends Page {
                             else row(n,size(e.optLong("size"))+" · Télécharger",()->download(n,()->issue("getlisted","peer",nick,"folder",folder,"name",n,"id",e.optString("hash"))));}
                         if(offset+h.rows.length()<h.total)row("Page suivante",(offset+h.rows.length())+" sur "+h.total,()->browse(nick,folder,offset+80,false));
                     }
+                    if(current && !h.fileStatus.isEmpty())row("Choisir un autre membre","Consulter les modes de connexion et les volumes partagés",()->tab(1));
                     row("Actualiser la liste",browsed,()->browse(browsed,"/",0,true));
                 }
                 case 3 -> {

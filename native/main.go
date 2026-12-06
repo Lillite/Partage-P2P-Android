@@ -27,6 +27,7 @@ type event struct {
 	Rows   []roomEntry `json:"rows,omitempty"`
 	Offset int         `json:"offset,omitempty"`
 	Total  int         `json:"total,omitempty"`
+	Mode   string      `json:"mode,omitempty"`
 	Role   string      `json:"role,omitempty"`
 	Type   string      `json:"type"`
 	ID     string      `json:"id,omitempty"`

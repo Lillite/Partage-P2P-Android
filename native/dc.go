@@ -20,13 +20,16 @@ type dcFile struct {
 	size           uint64
 }
 type dcNetwork struct {
-	room   room
-	client *dctk.Client
-	hits   map[string]dcHit
-	files  map[*dctk.Download]dcFile
-	ready  bool
-	query  string
-	share  string
+	room     room
+	client   *dctk.Client
+	hits     map[string]dcHit
+	files    map[*dctk.Download]dcFile
+	ready    bool
+	query    string
+	share    string
+	nickname string
+	passive  bool
+	adc      bool
 }
 
 func openDC(cfg command) (network, error) {
@@ -35,7 +38,7 @@ func openDC(cfg command) (network, error) {
 		return nil, fmt.Errorf("Adresse de hub invalide")
 	}
 	conf := dctk.ClientConf{HubURL: u.String(), HubAddresses: cfg.HubIPs, Nick: cfg.Nick, Password: cfg.Password, IsPassive: cfg.PublicIP == "", IP: cfg.PublicIP,
-		ClientString: "PartageP2P", ClientVersion: "0.3.1", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
+		ClientString: "PartageP2P", ClientVersion: "0.3.2", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
 	if !conf.IsPassive {
 		if cfg.Port < 1024 || cfg.Port > 65534 {
 			return nil, fmt.Errorf("Port actif invalide")
@@ -52,7 +55,7 @@ func openDC(cfg command) (network, error) {
 	if e != nil {
 		return nil, e
 	}
-	d := &dcNetwork{client: cl, share: cfg.Share, hits: make(map[string]dcHit), files: make(map[*dctk.Download]dcFile)}
+	d := &dcNetwork{client: cl, share: cfg.Share, nickname: cfg.Nick, passive: conf.IsPassive, hits: make(map[string]dcHit), files: make(map[*dctk.Download]dcFile)}
 	d.setupRoom()
 	if cfg.Share != "" {
 		cl.OnInitialized = func() {
@@ -134,7 +137,9 @@ func (d *dcNetwork) command(c command) error {
 		}
 		switch c.Op {
 		case "browse":
-			err = d.browse(c)
+			if cause := d.browse(c); cause != nil {
+				send(event{Type: "listfail", Peer: c.Peer, Detail: cause.Error()})
+			}
 		case "getlisted":
 			err = d.fileFromList(c)
 		case "say", "pm":

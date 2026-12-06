@@ -39,12 +39,13 @@ func (d *dcNetwork) setupRoom() {
 		send(event{Type: "hubinfo", Name: string(field), Detail: value})
 	}
 	cl.OnHubProto = func(protocol string) {
+		d.adc = protocol == "adc"
 		send(event{Type: "phase", Detail: "Connexion établie · attente de l’admission " + strings.ToUpper(protocol) + "…"})
 		send(event{Type: "hubinfo", Name: "protocol", Detail: protocol})
 	}
 	member := func(p *dctk.Peer) {
 		if p != nil {
-			send(event{Type: "member", Peer: p.Nick, Detail: p.Description, Size: p.ShareSize, Role: role(p)})
+			send(event{Type: "member", Peer: p.Nick, Detail: p.Description, Size: p.ShareSize, Role: role(p), Mode: d.peerMode(p)})
 		}
 	}
 	cl.OnPeerConnected = member
@@ -66,6 +67,18 @@ func (d *dcNetwork) setupRoom() {
 			send(event{Type: "private", Peer: p.Nick, Detail: msg})
 		}
 	}
+}
+func (d *dcNetwork) peerMode(p *dctk.Peer) string {
+	if p.Nick == d.nickname {
+		return "Moi"
+	}
+	if !d.adc {
+		return ""
+	}
+	if p.TCP4 || p.TCP6 {
+		return "Actif"
+	}
+	return "Aucun port entrant annoncé"
 }
 func role(p *dctk.Peer) string {
 	if p.IsOperator {
@@ -181,6 +194,9 @@ func (d *dcNetwork) page(peer, folder string, offset int) error {
 }
 func (d *dcNetwork) browse(c command) error {
 	p := d.client.Peers()[c.Peer]
+	if c.Peer == d.nickname {
+		return fmt.Errorf("C’est ton propre partage. Tu peux le consulter dans Gérer les copies partagées.")
+	}
 	if p == nil {
 		return fmt.Errorf("Cet utilisateur a quitté le hub")
 	}
@@ -224,7 +240,14 @@ func (d *dcNetwork) finishList(v *dctk.Download, success bool) bool {
 		os.Remove(req.file)
 		os.Remove(req.file + ".tmp")
 		if req.serial == d.room.serial {
-			send(event{Type: "listfail", Peer: req.peer.Nick, Detail: "Ce membre n’a pas transmis sa liste. Il peut être hors ligne ou derrière un NAT."})
+			detail := "Le transfert de liste a été interrompu."
+			if cause := v.Failure(); cause != nil {
+				detail = cause.Error()
+			}
+			if d.passive && d.adc && !req.peer.TCP4 && !req.peer.TCP6 {
+				detail += " Le téléphone est en mode passif et le membre n’annonce aucun port entrant."
+			}
+			send(event{Type: "listfail", Peer: req.peer.Nick, Detail: detail})
 		}
 		return true
 	}

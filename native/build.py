@@ -49,6 +49,14 @@ def build(dest, android=True):
     data=data.replace('if d.length == 0 {','if d.conf.isFilelist && d.length > 16<<20 { return fmt.Errorf("compressed file list exceeds 16 MiB") }; if d.length == 0 {')
     data=data.replace('_, err = io.Copy(destf, bzip2.NewReader(srcf))','var written int64; written, err = io.Copy(destf, io.LimitReader(bzip2.NewReader(srcf), (32<<20)+1)); if written > 32<<20 { err = fmt.Errorf("expanded file list exceeds 32 MiB") }')
     download.chmod(0o644);download.write_text(data)
+    # Rebuild the patched module from pinned sources on every invocation.
+    for rel in ('listenertcp.go','peer.go','utils.go','peerconn.go','pkg/protoadc/conn.go'):
+        module_file=local/rel
+        module_file.parent.chmod(0o755)
+        module_file.chmod(0o644)
+        shutil.copyfile(Path(dep['Dir'])/rel,module_file)
+    shutil.copyfile(ROOT/'native/patches/peercert.go',local/'peercert.go')
+    subprocess.run(['patch','--batch','--no-backup-if-mismatch','-p1','-i',str(ROOT/'native/patches/peer-session.patch')],cwd=local,check=True)
     go('mod','edit','-replace','github.com/aler9/dctk=./dctk')
     sys.path.insert(0,str(ROOT/'scripts'))
     from mobile import artifact, LOCK
