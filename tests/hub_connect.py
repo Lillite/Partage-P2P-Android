@@ -44,17 +44,29 @@ def probe(root):
     cmd=dict(op='open',network='dc',address='adc://uhub.mimic.cz:1515',
              nick='Partage'+uuid4().hex[:6],hubIPs=ips)
     proc=subprocess.Popen([os.environ['WORKER'],str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-    limit=threading.Timer(40,proc.terminate)
+    limit=threading.Timer(135,proc.terminate)
     limit.start()
     try:
         proc.stdin.write(json.dumps(cmd)+'\n');proc.stdin.flush()
+        joined=False; seen=False; requested=False
+        target=os.environ.get('DC_LIST_PEER','')
         for line in proc.stdout:
             if not line.startswith('{'):continue
             event=json.loads(line)
             if event['type'] in ('phase','connected','disconnected','error'):
                 print(event['type'],event.get('detail',''),flush=True)
-            if event['type'] in ('connected','disconnected','error'):return
-        print('Le moteur a terminé avant le résultat de la connexion.',flush=True)
+            if event['type']=='connected':joined=True
+            if target and event['type']=='member' and event.get('peer')==target:
+                if not seen:print('Membre trouvé ; mode annoncé :', event.get('mode','inconnu'), 'octets partagés :',event.get('size',0),flush=True)
+                seen=True
+            if target and seen and joined and not requested:
+                requested=True
+                proc.stdin.write(json.dumps(dict(op='browse',peer=target,folder='/'))+'\n');proc.stdin.flush()
+            if event['type']=='folder':print('Liste reçue ; entrées à la racine :',event.get('total',0),flush=True)
+            if event['type']=='listfail':print('Échec de la liste :',event.get('detail',''),flush=True)
+            if event['type'] in ('disconnected','error'):break
+        print('Membre observé :',seen,'; fin du contrôle public.',flush=True)
+
     finally:
         limit.cancel();proc.terminate();proc.wait(timeout=5)
 
