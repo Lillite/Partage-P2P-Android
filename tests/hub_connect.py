@@ -45,11 +45,14 @@ def probe(root):
              nick='Partage'+uuid4().hex[:6],hubIPs=ips)
     proc=subprocess.Popen([os.environ['WORKER'],str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     started=time.monotonic()
-    limit=threading.Timer(135,proc.terminate)
+    compare=os.environ.get('DC_COMPARE_ACTIVE')=='1'
+    limit=threading.Timer(80 if compare else 135,proc.terminate)
     limit.start()
     try:
         proc.stdin.write(json.dumps(cmd)+'\n');proc.stdin.flush()
         joined=False; seen=False; requested=False
+        active={}
+        fallback=None
         target=os.environ.get('DC_LIST_PEER','')
         for line in proc.stdout:
             if not line.startswith('{'):continue
@@ -57,14 +60,28 @@ def probe(root):
             if event['type'] in ('phase','connected','disconnected','error'):
                 print(event['type'],event.get('detail',''),flush=True)
             if event['type']=='connected':joined=True
-            if target and event['type']=='member' and event.get('peer')==target:
+            peer=event.get('peer','')
+            if event['type']=='member' and event.get('mode')=='Actif' and event.get('size',0)>0 and event.get('role')!='Bot':
+                active[peer]=event['size']
+            if event['type']=='left':active.pop(peer,None)
+            if target and event['type']=='member' and peer==target:
                 if not seen:print('Membre trouvé ; mode annoncé :', event.get('mode','inconnu'), 'octets partagés :',event.get('size',0),flush=True)
                 seen=True
             if target and seen and joined and not requested:
                 requested=True
                 proc.stdin.write(json.dumps(dict(op='browse',peer=target,folder='/'))+'\n');proc.stdin.flush()
-            if event['type']=='folder':print('Liste reçue ; entrées à la racine :',event.get('total',0),flush=True)
-            if event['type']=='listfail':print('Échec de la liste :',event.get('detail',''),flush=True)
+            if event['type']=='folder':
+                print('Liste reçue de',peer,'; entrées à la racine :',event.get('total',0),flush=True)
+                if compare:break
+            if event['type']=='listfail':
+                print('Échec de la liste :',event.get('detail',''),flush=True)
+                if compare and not fallback:
+                    choices=sorted((n for n in active if n!=target),key=active.get)
+                    print('Autres membres actifs avec partage annoncé :',len(choices),flush=True)
+                    if not choices:break
+                    fallback=choices[0]
+                    proc.stdin.write(json.dumps(dict(op='browse',peer=fallback,folder='/'))+'\n');proc.stdin.flush()
+                elif compare:break
             if event['type'] in ('disconnected','error'):break
         print('Membre observé :',seen,'; durée de la session :',round(time.monotonic()-started),'s ; code processus :',proc.poll(),flush=True)
 

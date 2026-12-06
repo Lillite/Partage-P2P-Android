@@ -10,13 +10,13 @@ Ouvrir **Hubs Direct Connect · salons et fichiers**, saisir une adresse et choi
 
 La résolution de l’adresse utilise le DNS du réseau Android actif. Le salon indique la phase de connexion et permet de l’annuler. Une négociation TCP établie qui reste silencieuse expire après 15 secondes. Après une erreur, **Réessayer la connexion** reprend les paramètres de la session.
 
-Dans **Membres**, toucher un pseudo pour consulter ses dossiers ou lui écrire. Dans **Fichiers**, ouvrir un dossier puis toucher un fichier pour le télécharger dans **Téléchargements/Partage P2P**. Le bouton Retour remonte d’un dossier. **Discussion** reçoit les messages publics et **Recherche** interroge le hub. Un pair passif derrière un NAT peut nécessiter un interlocuteur actif pour transmettre sa liste. Les messages et la liste des membres sont conservés en mémoire pendant la session.
+Dans **Membres**, toucher un pseudo pour consulter ses dossiers ou lui écrire. Dans **Fichiers**, ouvrir un dossier puis toucher un fichier pour le télécharger dans **Téléchargements/Partage P2P**. Le bouton Retour remonte d’un dossier. **Discussion** reçoit les messages publics et **Recherche** interroge le hub. Sur un hub ADC, la mention **Actif** indique que le membre annonce un port entrant. En mode passif sur le téléphone, privilégier un membre actif qui annonce un volume partagé. Si le transfert échoue, l’onglet Fichiers indique la cause disponible et permet de choisir un autre membre. Les messages et la liste des membres sont conservés en mémoire pendant la session.
 
 Le workflow [Salon Direct Connect sur Android](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/android.yml) exerce deux clients sur un véritable serveur de test ADC/NMDC et les vues Android avec Robolectric. Les tests de salon n’envoient aucun message aux hubs publics.
 
 ## Installer et retrouver les commandes
 
-Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.2 met à jour les versions 0.1.0, 0.2.0 et 0.3.0 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
+Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.3.2 met à jour les versions 0.1.0, 0.2.0, 0.3.0 et 0.3.1 avec le même paquet et le même certificat. L’empreinte de l’APK figure dans les ressources de la version GitHub.
 
 | Depuis l’accueil | Ce que fait le téléphone |
 |---|---|

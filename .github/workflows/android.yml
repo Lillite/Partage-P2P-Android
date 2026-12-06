@@ -38,6 +38,7 @@ jobs:
         if: contains(github.event.head_commit.message, '[MiMicMod]')
         env:
           DC_LIST_PEER: briskvole2409
+          DC_COMPARE_ACTIVE: ${{ contains(github.event.head_commit.message, '[Comparaison]') && '1' || '0' }}
         run: WORKER="$RUNNER_TEMP/worker" python3 tests/hub_connect.py --mimic
       - uses: gradle/actions/setup-gradle@v4
       - name: Préparer Android
