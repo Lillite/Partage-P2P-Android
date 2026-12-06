@@ -1,0 +1,65 @@
+--- a/pkg/protonmdc/conn.go
++++ b/pkg/protonmdc/conn.go
+@@ -6,6 +6,8 @@
+ 	"fmt"
+ 	"net"
+ 	"regexp"
++	"strings"
++	"unicode/utf8"
+ 
+ 	"github.com/aler9/go-dc/nmdc"
+ 
+@@ -120,11 +122,31 @@
+ 					return nil
+ 				}()
+ 				if cmd == nil {
++					if p.RemoteLabel() == "h" {
++						return &NmdcKeepAlive{}, nil
++					}
+ 					return nil, fmt.Errorf("unrecognized command")
+ 				}
+ 
++				// Legacy hubs may mix different encodings in roster descriptions.
++				// Keep nicknames, flags and wire commands byte-exact.
++				if key == "MyINFO" && p.RemoteLabel() == "h" && strings.HasPrefix(args, "$ALL ") {
++					nick, tail, found := strings.Cut(args[5:], " ")
++					if found {
++						if !utf8.ValidString(nick) {
++							return &NmdcKeepAlive{}, nil
++						}
++						desc, fields, delimited := strings.Cut(tail, "$")
++						if delimited && !utf8.ValidString(desc) {
++							args = "$ALL " + nick + " " + strings.ToValidUTF8(desc, "�") + "$" + fields
++						}
++					}
++				}
+ 				err := cmd.UnmarshalNMDC(nil, []byte(args))
+ 				if err != nil {
++					if key == "MyINFO" && p.RemoteLabel() == "h" {
++						return &NmdcKeepAlive{}, nil
++					}
+ 					return nil, fmt.Errorf("unable to decode arguments: %s", err)
+ 				}
+ 				return cmd, nil
+--- a/hubconn.go
++++ b/hubconn.go
+@@ -725,6 +725,9 @@
+ 		}
+ 
+ 		for _, name := range msg.Names {
++			if h.client.peers[name] == nil {
++				continue
++			}
+ 			h.client.peers[name].IsOperator = true
+ 			if _, ok := updatedPeers[name]; ok {
+ 				delete(updatedPeers, name)
+@@ -757,6 +760,9 @@
+ 		}
+ 
+ 		for _, name := range msg.Names {
++			if h.client.peers[name] == nil {
++				continue
++			}
+ 			h.client.peers[name].IsBot = true
+ 			if _, ok := updatedPeers[name]; ok {
+ 				delete(updatedPeers, name)

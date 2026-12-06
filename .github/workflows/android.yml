@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: hub-room-${{ github.ref }}
+  group: hub-room-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[catalogues NMDC]') && 'interop-nmdc' || 'integration' }}
   cancel-in-progress: true
 jobs:
   integration:
@@ -33,7 +33,8 @@ jobs:
           go build -o "$RUNNER_TEMP/peer-tls" tests/peer_tls_fixture.go
           WORKER="$RUNNER_TEMP/worker" TLS_FIXTURE="$RUNNER_TEMP/peer-tls" python3 tests/peer_lists.py
           cp tests/keepalive_test.go .work/go-worker/dctk/pkg/protoadc/mobile_keepalive_test.go
-          (cd .work/go-worker && go test github.com/aler9/dctk/pkg/protoadc -run TestHubKeepAliveWire)
+          cp tests/nmdc_roster_test.go .work/go-worker/dctk/pkg/protonmdc/mobile_roster_test.go
+          (cd .work/go-worker && go test github.com/aler9/dctk/pkg/protoadc github.com/aler9/dctk/pkg/protonmdc -run 'TestHubKeepAliveWire|TestLegacyRoster')
       - name: Diagnostic MiMicMod sur demande
         if: contains(github.event.head_commit.message, '[MiMicMod]')
         env:
@@ -50,7 +51,9 @@ jobs:
         if: contains(github.event.head_commit.message, '[catalogues publics]')
         run: DC_OTHER_LISTS=1 WORKER="$RUNNER_TEMP/worker" python3 tests/public_lists.py
       - name: Essai de la recherche de partages en conditions publiques
-        if: contains(github.event.head_commit.message, '[recherche publique]')
+        if: contains(github.event.head_commit.message, '[recherche publique]') || contains(github.event.head_commit.message, '[catalogues NMDC]')
+        env:
+          DC_NMDC_ONLY: ${{ contains(github.event.head_commit.message, '[catalogues NMDC]') && '1' || '0' }}
         run: DC_FIND_LISTS=1 WORKER="$RUNNER_TEMP/worker" python3 tests/public_lists.py
       - uses: gradle/actions/setup-gradle@v4
       - name: Préparer Android

@@ -94,8 +94,10 @@ if __name__=='__main__':
         # Sequential logins allow the hub to enforce its connection policy.
         if os.environ.get('DC_FIND_LISTS'):
             hubs=[addr,'adc://lanparty.cc:1511','dchub://metalfans.klfree.net:411']
+            if os.environ.get('DC_NMDC_ONLY')=='1':
+                hubs=['dchub://houbalesni.mujsrv.cz:4111','dchub://international.dchub.net:411']
             with ThreadPoolExecutor(max_workers=3) as pool:
-                jobs=[pool.submit(mobile,root/str(i),hub,'FLus239' if i==0 else None,auto=True) for i,hub in enumerate(hubs)]
+                jobs=[pool.submit(mobile,root/str(i),hub,'FLus239' if hub==addr else None,auto=True) for i,hub in enumerate(hubs)]
                 for job in jobs:job.result()
             raise SystemExit(0)
         if os.environ.get('DC_OTHER_LISTS'):
