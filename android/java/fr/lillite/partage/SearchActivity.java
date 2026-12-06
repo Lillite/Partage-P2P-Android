@@ -30,6 +30,25 @@ public final class SearchActivity extends Page {
     private String previous="";
     private final androidx.activity.result.ActivityResultLauncher<String[]> importer=registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),u->{if(u!=null)importProfile(u);});
+    private final androidx.activity.result.ActivityResultLauncher<String[]> pythonImporter=registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),u->{if(u!=null)installPython(u);});
+    private PeerSearch peerSearch;
+    private void installPython(Uri u){
+        try{
+            var script=LocalPython.read(this,u);var form=column();form.setPadding(dp(20),0,dp(20),0);
+            label(form,"Ce script s’exécute sur ton téléphone. Seuls les domaines HTTPS que tu autorises ci-dessous peuvent recevoir ses requêtes.",16,false);
+            var domains=field(form,"Domaines autorisés, par exemple site.fr, *.site.fr");domains.setText(script.sites());
+            new MaterialAlertDialogBuilder(this).setTitle("Installer "+script.module()+".py").setView(form).setNegativeButton("Annuler",null)
+                .setPositiveButton("Installer sur ce téléphone",(d,w)->{try{
+                    var profile=LocalPython.install(this,script,domains.getText().toString());JSONArray copy=new JSONArray(profiles.toString());
+                    for(int i=copy.length()-1;i>=0;i--)if(profile.getString("name").equals(copy.getJSONObject(i).optString("name")))copy.remove(i);
+                    if(copy.length()>=24)throw new IOException("Maximum 24 sources");copy.put(profile);Profiles.save(this,copy);profiles=copy;invalidateSearch();sources();
+                }catch(Exception e){message("Installation impossible · "+e.getMessage());}}).show();
+        }catch(Exception e){message("Script illisible · "+e.getMessage());}
+    }
+    private JSONObject pythonProfile(String name){
+        for(int i=0;i<profiles.length();i++){var p=profiles.optJSONObject(i);if("python".equals(p.optString("type"))&&name.equals(p.optString("name")))return p;}return null;
+    }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);title("Recherche");
         try{profiles=Profiles.load(this);}catch(Exception e){message("Les sources chiffrées du téléphone sont illisibles.");return;}
@@ -38,9 +57,11 @@ public final class SearchActivity extends Page {
         var mule=card("Recherche eMule","Les résultats s’ouvrent dans le moteur eMule du téléphone.");
         button(mule,"Interroger Kad",()->muleSearch("kad"));
         button(mule,"Interroger les serveurs eD2k",()->muleSearch("global"));
+        peerSearch=new PeerSearch(this,query);
         var indexes=card("Recherche BitTorrent","Chaque source cochée reçoit la requête.");
         choices=column();add(indexes,choices,4);sources();
         button(indexes,"Rechercher sur les sources cochées",()->search(false));
+        button(indexes,"Importer un script Python (.py) sur ce téléphone",()->pythonImporter.launch(new String[]{"*/*"}));
         button(indexes,"Ajouter une source",this::configure);
         query.setOnEditorActionListener((v,id,e)->{if(id!=EditorInfo.IME_ACTION_SEARCH)return false;search(false);return true;});
         status=label(body,"",16,false);status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -73,8 +94,10 @@ public final class SearchActivity extends Page {
         invalidateSearch();sources();
     }
     private void configure(){
-        String[] items={"Torznab · Jackett ou Prowlarr","Scripts Python de mon qBittorrent","Importer une extension JSON","Retirer une source"};
+        String[] items={"Torznab · Jackett ou Prowlarr","Scripts Python de mon qBittorrent","Importer une extension JSON","Retirer une source","Essayer le script local Internet Archive","Importer un script Python (.py) sur ce téléphone"};
         new MaterialAlertDialogBuilder(this).setTitle("Sources de recherche").setItems(items,(d,i)->{
+            if(i==4){installPython(null);return;}
+            if(i==5){pythonImporter.launch(new String[]{"*/*"});return;}
             if(i==2){importer.launch(new String[]{"application/json","text/plain","*/*"});return;}
             if(i==3){
                 String[] names=new String[profiles.length()];for(int j=0;j<names.length;j++)names[j]=profiles.optJSONObject(j).optString("name");
@@ -139,9 +162,9 @@ public final class SearchActivity extends Page {
             String name=p.optString("name");progress.put(name,"en cours");
             searches.add(workers.submit(()->{
                 List<SearchEngine.Result> found=List.of();String detail;
-                try{found=SearchEngine.search(p,q,requestedPage);detail=found.size()+" résultat(s)";}
+                try{found="python".equals(p.optString("type"))?LocalPython.search(this,p,q,requestedPage):SearchEngine.search(p,q,requestedPage);detail=found.size()+" résultat(s)";}
                 catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-                catch(Exception e){String m=e.getMessage();detail=(m!=null && (m.startsWith("HTTP ")||m.startsWith("Délai dépassé"))) ? m : "source indisponible ou réponse illisible";}
+                catch(Exception e){String m=e.getMessage();detail=(m!=null && (m.startsWith("HTTP ")||m.startsWith("Délai dépassé")||m.startsWith("Python ·"))) ? m : "source indisponible ou réponse illisible";}
                 final var items=found;final var note=detail;
                 runOnUiThread(()->{if(isDestroyed()||generation!=token)return;
                     for(var item:items){
@@ -174,17 +197,34 @@ public final class SearchActivity extends Page {
         String[] names=links.stream().map(r->r.provider()+" · "+(SearchEngine.torrentMagnet(r.url())?"magnet":Uri.parse(r.url()).getHost())).toArray(String[]::new);
         new MaterialAlertDialogBuilder(this).setTitle(links.get(0).name()).setItems(names,(d,i)->open(links.get(i))).setNegativeButton("Annuler",null).show();
     }
+    private final okhttp3.OkHttpClient metadataHttp=PythonJob.publicClient();
     private void open(SearchEngine.Result row){
         if(SearchEngine.torrentMagnet(row.url())){torrent(Uri.parse(row.url()));return;}
         status.setText("Lecture des métadonnées du torrent…");
         workers.submit(()->{
             try{
-                URI u=SearchEngine.endpoint(row.url());byte[] bytes=null;
-                for(int i=0;i<5;i++){
-                    var r=SearchEngine.request(u,null,null,12*1024*1024,true);
+                String address=row.url();byte[] bytes=null;JSONObject plugin=pythonProfile(row.provider());
+                if(plugin!=null){JSONObject reply=LocalPython.resolve(this,plugin,address);
+                    if(reply.has("torrent"))bytes=android.util.Base64.decode(reply.getString("torrent"),android.util.Base64.DEFAULT);
+                    else{address=reply.getString("url");if(SearchEngine.torrentMagnet(address)){Uri m=Uri.parse(address);runOnUiThread(()->{if(!isDestroyed())torrent(m);});return;}
+                    }
+                }
+                URI u=bytes==null?SearchEngine.endpoint(address):null;
+                for(int i=0;bytes==null && i<5;i++){
+                    SearchEngine.Response r;
+                    if(plugin!=null){
+                        if(!"https".equals(u.getScheme())||!LocalPython.permitted(LocalPython.hosts(plugin),u.getHost()))
+                            throw new IOException("Domaine du téléchargement non autorisé");
+                        try(var response=metadataHttp.newCall(new okhttp3.Request.Builder().url(u.toString()).build()).execute()){
+                            if(response.isRedirect())r=new SearchEngine.Response(new byte[0],null,response.header("Location"),response.code());
+                            else if(response.isSuccessful() && response.body()!=null)r=new SearchEngine.Response(SearchEngine.read(response.body().byteStream(),12*1024*1024),null,null,response.code());
+                            else throw new IOException("Téléchargement HTTP "+response.code());
+                        }
+                    }else r=SearchEngine.request(u,null,null,12*1024*1024,true);
                     if(r.location()==null){bytes=r.body();break;}
                     if(SearchEngine.torrentMagnet(r.location())){Uri m=Uri.parse(r.location());runOnUiThread(()->{if(!isDestroyed())torrent(m);});return;}
                     URI target=SearchEngine.endpoint(u.resolve(r.location()).toString());
+
                     if(!SearchEngine.sameOrigin(u,target) && (!"https".equals(target.getScheme()) || target.getHost().equals("localhost") || target.getHost().equals("127.0.0.1")))
                         throw new IOException("Redirection refusée");
                     u=target;
@@ -199,5 +239,7 @@ public final class SearchActivity extends Page {
             }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())message("Ce résultat ne fournit pas de métadonnées BitTorrent accessibles. Tu peux essayer une autre source du résultat.");});}
         });
     }
+    @Override protected void onResume(){super.onResume();if(peerSearch!=null)peerSearch.resume();}
+    @Override protected void onPause(){if(peerSearch!=null)peerSearch.pause();super.onPause();}
     @Override protected void onDestroy(){generation++;workers.shutdownNow();super.onDestroy();}
 }

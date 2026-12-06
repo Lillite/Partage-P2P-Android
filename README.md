@@ -1,69 +1,69 @@
 # Partage P2P pour Android
 
-Client Android en français qui réunit BitTorrent, eDonkey2000 et Kad. Version 0.1.0 pour Android 13 ou ultérieur, architecture ARM64. Les transferts de ces trois réseaux tournent sur le téléphone. Les écrans d’accueil et de recherche utilisent Material, le thème clair ou sombre du système et des libellés textuels.
+Application française de recherche et de transfert de fichiers pour Android 13 ou ultérieur, ARM64. La version 0.2.0 installe sur le téléphone les moteurs BitTorrent, eD2k/Kad, Direct Connect, Gnutella, Gnutella2, Soulseek, IPFS et le routeur I2P. Hyphanet utilise un nœud Android compagnon. Les écrans suivent le thème clair ou sombre du système, le réglage de taille de texte et utilisent des boutons libellés.
 
-[Télécharger la version Android](https://github.com/Lillite/Partage-P2P-Android/releases/tag/v0.1.0) · [Inventaire des réseaux et faisabilité](docs/reseaux.md) · [Serveurs eMule, adresses et ports](docs/serveurs-emule.md) · [CSV horodaté](docs/serveurs-emule.csv) · [Liste server.met](docs/serveurs-udp.met)
+[Télécharger l’APK signé](https://github.com/Lillite/Partage-P2P-Android/releases/download/v0.2.0/Partage-P2P-0.2.0-arm64.apk) · [Inventaire et limites par réseau](docs/reseaux.md) · [Relevé des serveurs eMule](docs/serveurs-emule.md)
 
-## Installer et commencer
+## Installer et retrouver les commandes
 
-1. Depuis le téléphone connecté au compte GitHub autorisé, ouvrir la version ci-dessus, télécharger le fichier APK et lancer l’installation. Le nom du paquet est `fr.lillite.partage`.
-2. Pour un torrent connu, coller un magnet ou sélectionner un fichier `.torrent`. Les priorités de fichiers, les débits, les trackers et les pairs se consultent dans le moteur BitTorrent.
-3. Pour un fichier eMule, coller son lien `ed2k://` ou ouvrir **Rechercher un fichier**, puis **Interroger Kad** ou **Interroger les serveurs eD2k**. Le moteur aMule gère les connexions et sa propre file de transferts. Au premier démarrage, il dispose de 19 adresses de serveurs recoupées et d’un fichier d’amorçage de 200 contacts Kad. Leur disponibilité varie.
-4. Pour les fichiers rares, maintenir le partage et laisser les pièces déjà reçues sur le téléphone. Le profil **Connexion instable** concentre les transferts BitTorrent automatiques sur un téléchargement et plafonne les connexions à 64 au total et 32 par torrent. Il préserve les plafonds inférieurs déjà configurés et restaure les réglages à la désactivation.
+Télécharger l’APK depuis un compte autorisé à lire le dépôt privé puis l’ouvrir sur le téléphone. La 0.2.0 peut être installée par-dessus la 0.1.0. Les deux portent le nom de paquet `fr.lillite.partage` et le même certificat de signature. L’APK pèse 64 189 964 octets (61,22 Mio). Son SHA-256 est `13ef2e73b18e70304ac4aba07ea632cad684812e9c4416d014c52dd8228803a7`. Le certificat de signature a pour empreinte SHA-256 `ee0079248bd58271873a195daaec62640635d5747e7d160839246a65377f96e5`. La signature v3 et l’alignement des six binaires natifs sur 16 Kio ont été vérifiés.
 
-L’APK signé pèse 25 212 290 octets (24,04 Mio). Son empreinte SHA-256 est `92391c22f1f19bd20b08ca9e8b187950cf7693cf3652ab9058c9f1549733f388`. La signature Android v3 a été vérifiée. L’empreinte SHA-256 du certificat est `ee0079248bd58271873a195daaec62640635d5747e7d160839246a65377f96e5`. La signature et les segments natifs des trois moteurs ont été vérifiés, y compris leur alignement sur 16 Kio.
-
-## Connexions disponibles
-
-| Réseau | Où se font la connexion et le transfert |
+| Depuis l’accueil | Ce que fait le téléphone |
 |---|---|
-| BitTorrent public et privé | Moteur LibreTorrent et libtorrent4j embarqués. Métadonnées v1, v2 et hybrides, trackers, reprise, choix des fichiers, DHT, PEX et découverte locale selon le type de torrent et les préférences. Les restrictions des torrents privés restent applicables. |
-| eDonkey2000 et Kad | Moteur aMule ARM64 et interface de contrôle locale. Recherche eD2k globale ou Kad, liens, files, partages, suivi des sources et serveur choisi. Kad utilise ses propres contacts. |
-| BitTorrent sur I2P | Le moteur embarqué dialogue en SAM avec un routeur I2P démarré séparément. Renseigner le routeur dans les préférences I2P et utiliser un torrent correctement identifié I2P. Le mélange de pairs publics et I2P est désactivé par défaut. |
-| IPFS et Hyphanet (Freenet classique) | Le téléphone ouvre le CID ou la clé sur la passerelle IPFS ou le FProxy de l’utilisateur. C’est ce nœud qui échange les blocs. |
-| Gnutella et Gnutella2, Direct Connect et Soulseek | Raccourcis vers les interfaces Web de Shareaza Remote, AirDC++ Web ou slskd. Il faut disposer du client correspondant. La recherche et les transferts s’exécutent sur cette machine. |
+| **Réseau BitTorrent · DHT, PEX, LSD et ports** | Démarre le moteur et affiche le nombre de nœuds DHT que celui-ci connaît. Les huit réglages portent sur la DHT, la découverte locale LSD, µTP, UPnP, NAT-PMP, les erreurs NAT, les connexions sortantes pendant le partage et la validation des certificats HTTPS. Le moteur gère PEX sur les torrents publics compatibles. |
+| **BitTorrent · transferts et réglages** | Ajout par magnet ou métadonnées v1, v2 ou hybrides, création de torrents, partage, priorités et sélection de fichiers, pairs, trackers, web seeds déclarés, reprise et limites de débit. Les restrictions des torrents privés sont conservées. |
+| **Ouvrir la recherche → Rechercher sur mes réseaux connectés** | Le titre est transmis à toutes les sessions DC, G1, G2 et Soulseek déjà ouvertes. Chaque résultat indique le réseau et le pair. Le téléchargement part depuis cette liste. |
+| **Ouvrir la recherche → Ajouter une source** | Internet Archive, extensions Python Nova importées depuis un fichier `.py`, sources Torznab et extensions HTML déclaratives. Les profils Python tournent localement. Un profil de commande d’un qBittorrent existant reste facultatif. |
+| **eMule · eD2k et Kad** | Daemon aMule local, recherches serveur ou Kad, files, sources, partages, statistiques, liens eD2k, gestion des serveurs. La première installation dispose de 19 serveurs recoupés et d’un fichier d’amorçage de 200 contacts Kad. |
+| **Rejoindre un hub Direct Connect** | Saisir une adresse ADC, ADCS, NMDC, NMDCS ou `dchub://`. Connexion depuis Android, hubs mémorisés, plusieurs sessions, recherche de fichiers et réception vérifiée par arbre Tiger (TTH). Mode passif par défaut. Le mode actif requiert des ports joignables. Les fichiers explicitement choisis sont copiés dans un dossier de partage DC et indexés avant l’annonce au hub. |
+| **I2P, IPFS, Hyphanet et autres réseaux → Gnutella / Gnutella2** | Connexion à un ultrapeer G1 ou à un hub G2, cache d’amorçage HTTPS modifiable, recherche par titre et téléchargement direct. Le client teste les adresses du cache puis les candidats d’amorçage publics mémorisés pour le cache par défaut. Le retour par connexion inversée (push) et la recherche G2 itérative multi-hubs restent à implémenter. |
+| **Soulseek** | Connexion au serveur et recherche sous le compte saisi sur le téléphone, mise en file et téléchargement depuis le pair. Le mot de passe de cette session reste en mémoire. Le transfert s’appuie sur la taille annoncée par le pair. Le client intégré ne publie pas de dossier Soulseek. |
+| **IPFS** | Le nœud Kubo local cherche les fournisseurs et récupère les blocs par CID ou CID/chemin. Aucun compte de passerelle n’est nécessaire. Un titre seul ne fournit pas un CID. |
+| **Routeur I2P** | i2pd démarre localement. Le client BitTorrent reçoit son adresse SAM et désactive le mélange avec les pairs Internet publics pour les torrents I2P. Une recherche peut viser le catalogue Postman ou un autre modèle d’URL `.i2p`. La navigation textuelle et le chargement des métadonnées utilisent le proxy local. Il faut des tunnels établis et un catalogue joignable. |
+| **Hyphanet** | Démarrer Freenet Mobile sur le même Android. L’application reconnaît FProxy sur `127.0.0.1:8888`, ouvre ses index et récupère les clés CHK, SSK, USK et KSK. Le nœud compagnon s’installe séparément. |
 
-L’[inventaire](docs/reseaux.md) examine aussi GNUnet FS, RetroShare, les réseaux japonais, les systèmes historiques, Usenet, XDCC, les réseaux radio et d’autres familles de partage. L’annuaire eMule inclut 41 adresses publiques à différents niveaux de vérification le 6 décembre 2026. L’écran des serveurs peut actualiser la liste depuis la source de mesures et permet l’ajout individuel.
+Les fichiers reçus par DC, G1, G2, Soulseek, IPFS et Hyphanet apparaissent dans **Téléchargements/Partage P2P**. BitTorrent et aMule disposent de leurs propres dossiers et de leur file de transferts. Les réseaux publics ordinaires exposent l’adresse de connexion aux participants. Le routage I2P s’applique aux opérations I2P.
 
-## Ajouter des sources de recherche
+## Fichiers rares et recherche
 
-Dans **Recherche → Ajouter une source**, choisir un des formats suivants. Chaque source cochée reçoit le texte saisi au lancement de la recherche. Internet Archive est préconfiguré. Un résultat de catalogue peut renvoyer à des métadonnées ou à un essaim devenus indisponibles.
+La DHT et les trackers recherchent des pairs à partir d’une empreinte de torrent. PEX complète la liste pendant les échanges et LSD découvre les pairs du même réseau local. La recherche d’un titre doit être envoyée aux catalogues ou aux réseaux qui indexent des noms. Le programme conserve les sources de chaque résultat et regroupe les magnets quand il en connaît l’empreinte.
 
-- **Torznab**. Copier l’URL Torznab complète, terminée par le point d’accès API, depuis Jackett ou Prowlarr et saisir sa clé. Chaque indexeur requiert ses propres droits d’accès.
-- **Scripts qBittorrent**. Activer les extensions de recherche sur son propre qBittorrent, puis enregistrer l’URL de son interface Web et ses identifiants dans l’application. Le serveur exécute ses scripts Python activés. Le téléphone récupère les résultats et peut ouvrir les magnets ou métadonnées accessibles. Les modules qui exigent un traitement supplémentaire du lien par le script distant peuvent nécessiter l’interface de qBittorrent.
-- **Extension HTML**. Adapter le [modèle JSON](docs/source-html.exemple.json) aux sélecteurs du site voulu et l’importer. `{q}` contient la requête encodée et `{page}` le numéro de page. Le sélecteur du lien doit renvoyer un magnet ou un fichier torrent accessible. Ce format lit le HTML renvoyé par le serveur. Le JavaScript des pages ne s’exécute pas.
+Le profil **Connexion instable** réserve la file automatique à un téléchargement et plafonne les connexions à 64 au total et 32 par torrent. Un plafond inférieur déjà configuré est respecté. La désactivation restaure les réglages précédents. Un autre profil peut être préférable sur une liaison rapide. Le débit réel dépend des pièces disponibles, des limites d’upload, du NAT et de la liaison radio.
 
-Les résultats BitTorrent sont regroupés par empreinte lorsqu’elle est disponible. L’écran affiche les sources interrogées, leurs erreurs et les compteurs annoncés. Les réponses eD2k et Kad s’ouvrent dans l’interface aMule. La DHT BitTorrent recherche les pairs d’un torrent identifié par son empreinte. Elle ne fournit aucun index mondial de titres.
+1. Pour installer une extension, ouvrir **Recherche → Ajouter une source → Importer un script Python (.py) sur ce téléphone** et sélectionner le fichier. Conserver le nom d’origine du fichier Nova et de sa classe. Vérifier les domaines proposés. Un domaine exact et un motif tel que `*.archive.org` peuvent être autorisés séparément.
+2. Pour un premier essai, le bouton d’exemple installe le [plugin Internet Archive](docs/exemples/archive_locale.py). Cocher la source dans l’écran de recherche. Le téléphone charge Python, exécute `search`, affiche les résultats puis appelle `download_torrent` si l’extension le définit.
+3. Les bibliothèques Python livrées incluent `urllib`, `requests` et Beautiful Soup. Les extensions nécessitant un module natif non fourni, un navigateur interactif, une session d’un navigateur externe ou un programme système peuvent échouer. Un profil Torznab accepte une URL d’API et une clé. Les sources HTML utilisent un [modèle à sélecteurs](docs/source-html.exemple.json).
 
-## Confidentialité et limites de cette version
+## Vérifications et portée
 
-Les pairs BitTorrent publics et eD2k voient normalement l’adresse IP de connexion. Les réglages du routeur I2P portent sur les torrents I2P. Les recherches envoyées aux indexeurs ordinaires suivent leur propre connexion. Les accès distants et les indexeurs utilisent HTTPS, avec une exception HTTP pour la boucle locale. Les identifiants des sources sont chiffrés avec AES-GCM et une clé de l’Android Keystore. Les interfaces de contrôle aMule écoutent sur la boucle locale. La sauvegarde automatique Android de l’application est désactivée.
+- **BitTorrent**. Avec la même révision de libtorrent4j sous Linux, une recherche BEP 5 a obtenu un endpoint auprès de nœuds DHT de test sans tracker. Un autre test a interrompu un torrent à source unique et comparé les 4 194 304 octets après reprise.
+- **Direct Connect**. Sous émulation ARM64 avec Bionic, connexion, recherche et réception de 1 376 256 octets identiques sur uHub en ADC et sur GoHub en NMDC, avec une source distincte.
+- **G1 et G2**. Le binaire Android a interrogé deux pairs de test implémentant les formats respectifs, téléchargé et vérifié la même charge de 1 376 256 octets pour chaque protocole.
+- **Soulseek**. Le client Android a trouvé le fichier chez un client Python indépendant (aioslsk) et téléchargé les 1 376 256 octets via leurs protocoles de recherche et de transfert. Le serveur de rendez-vous était un serveur de test.
+- **IPFS**. Deux dépôts et deux nœuds Kubo distincts. Le récepteur Android a obtenu par Bitswap un fichier de 640 001 octets identiques. Une requête RPC locale sans autorisation a été refusée.
+- **Python**. Le moteur livré a été exécuté dans Chromium. Un plugin a interrogé une source de test avec `requests`, analysé le HTML avec Beautiful Soup et fourni le fichier torrent, vérifié octet par octet. Le test vérifie aussi l’origine HTTP attendue par le courtier de l’application.
+- **I2P**. Le binaire ARM64 a accepté le dialogue SAM 3.3 après amorçage avec un fichier de reseed signé. La recherche sur le site Postman et le transfert public par tunnel restent à valider sur un appareil connecté.
+- **eMule**. Le daemon et l’API Android ont été démarrés sous ARM64, leur connexion locale authentifiée, les serveurs d’amorçage lus et un fichier témoin ajouté à la file. Deux clients aMule de test ont aussi haché et demandé un fichier. L’environnement ne fournit que la boucle locale et aMule a écarté le serveur de test à cette adresse. Le transfert complet eD2k et la découverte de sources Kad restent à confirmer en réseau.
+- **Appareil**. Les essais ci-dessus portent sur les moteurs et leurs interfaces. Les parcours visuels et les transferts prolongés écran éteint sur OxygenOS, la disponibilité des réseaux publics et le débit maximal sur mobile restent à qualifier. Aucun audit de sécurité indépendant n’a été réalisé.
 
-La disponibilité d’un fichier dépend de l’ensemble des pièces détenues par des sources joignables. Un smartphone derrière le NAT d’un opérateur peut recevoir moins de connexions entrantes. La parité avec toutes les fonctions des clients PC, les performances sur réseau mobile réel, l’autonomie et le fonctionnement prolongé écran éteint sur OnePlus restent à qualifier. Cette version n’a pas fait l’objet d’un audit de sécurité indépendant.
+L’[annuaire eMule](docs/serveurs-emule.md) présente 41 adresses publiques avec le type de réponse et l’heure du relevé. On peut consulter le [CSV](docs/serveurs-emule.csv) ou importer les [36 serveurs ayant fourni une réponse de statut UDP](docs/serveurs-udp.met). La liste des serveurs n’énumère pas les nœuds Kad.
 
-## Compiler depuis le dépôt
+## Compilation et essais
 
-Prérequis de compilation : Python 3.9 ou ultérieur, Git, JDK 21, Gradle 9.6.1, Android SDK Platform 36 et Build Tools 36.0.0. Définir `ANDROID_HOME` et placer Gradle et le JDK dans le PATH. Un `llvm-strip` compatible AArch64 permet de réduire la taille des deux exécutables aMule.
+Prérequis de la distribution ARM64 sur Linux : JDK 21, Gradle 9.6.1, Android SDK Platform 36 et Build Tools 36.0.0, Go 1.24 ou ultérieur, Python 3.12, Git et dpkg-deb. Un strip AArch64 permet de réduire la taille des binaires aMule. Définir `ANDROID_HOME` et placer les outils dans le PATH.
 
 ```sh
 python3 scripts/prepare.py
 gradle -p .work/android :app:assemblePlayRelease
+python3 tests/check.py
 ```
 
-L’APK non signé se trouve dans `.work/android/app/build/outputs/apk/play/release/`. La préparation contrôle le SHA-256 des deux archives amont, fusionne les composants et applique l’intégration suivie dans ce dépôt. Les bibliothèques aMule ARM64 proviennent des binaires de la révision Android épinglée. Les instructions de recompilation des composants natifs sont également dans ce projet amont. Le certificat public de la distribution est disponible [au format PEM](docs/certificat-public.pem).
+Le projet préparé et les binaires non signés se trouvent sous `.work/`. Les archives et les roues Python sont épinglées par SHA-256. Les versions des modules Go sont consignées dans `native/go.mod` et `native/go.sum`. Les adaptateurs spécifiques à Android se trouvent dans `native/build.py` et `scripts/integration.patch`. Utiliser un certificat de signature personnel pour une compilation distincte. Le [certificat public de la distribution](docs/certificat-public.pem) peut être utilisé pour comparer les empreintes.
 
-## Vérifications effectuées
+`tests/python_plugin.py /chemin/vers/chromium` vérifie les extensions dans le moteur préparé. `WORKER=/chemin/vers/le-client python3 tests/protocol_download.py g1 g2` utilise deux pairs locaux. `WORKER_PREFIX` accepte une liste JSON d’arguments d’émulation pour le binaire Android. Le scénario `dc` accepte `UHUB` et `DC_TEST_SOURCE` (source de référence fournie dans `tests/dc_source.go`).
 
-- Recherche testée sur des réponses déterministes Torznab, HTML et qBittorrent, avec pagination, authentification, cookies, dédoublonnage par empreinte et refus de schémas non prévus.
-- Transfert BitTorrent local entre deux sessions de la même révision libtorrent4j que l’APK, sur Linux x86-64. Sur deux essais, le récepteur a été interrompu à 114 688 puis à 163 840 octets vérifiés. Après chaque redémarrage, les 4 194 304 octets obtenus étaient identiques au fichier témoin. Le seul pair était connu à l’avance.
-- Exécution des binaires Android ARM64 d’aMule sous émulation avec les bibliothèques système Android. Authentification sur l’API locale, lecture des 19 serveurs de démarrage et ajout d’un fichier témoin eD2k à la file. Un transfert public eD2k de bout en bout, une session I2P réelle et les parcours d’interface sur téléphone physique restent à tester.
+## Logiciels intégrés
 
-Les deux scénarios Java se relancent avec `python3 tests/check.py` sous Linux x86-64 avec un JDK 21. Le premier lancement télécharge depuis Maven Central les quatre dépendances à empreintes vérifiées. Les fichiers de test utilisent la boucle locale.
+Les ajouts de Partage P2P sont distribués sous [GPL v3 ou ultérieure](LICENSE). Les composants conservent leurs licences. Le paquet inclut les notices dans `assets/licences` et celles des modules Python dans `modules.zip`.
 
-## Sources et licences
-
-- [LibreTorrent, révision intégrée](https://github.com/proninyaroslav/libretorrent/tree/0dffe565ba94fff38e0eea4a326d01d38678d8fd), version 4.1.1, et [libtorrent4j](https://github.com/aldenml/libtorrent4j), version 2.1.0-38.
-- [Portage Android d’aMule, révision intégrée](https://github.com/XG-DL/amule-android/tree/f93fd072f8f555d7a7bfde7f1150257b9d38dc72), version 0.1.10. [Projet aMule](https://github.com/amule-project/amule).
-- [Contacts Kad de démarrage](https://upd.emule-security.org/nodes.dat), SHA-256 `3fe00acbebf517e1e9fa920724e3c4699a59fb75827b711b2945d1681b24d6e2`. Les sources et dates des annuaires figurent dans le relevé des serveurs.
-
-Les ajouts de cette distribution sont sous [GPL v3 ou ultérieure](LICENSE). Chaque composant amont conserve sa licence et ses attributions, également incluses dans les ressources de l’APK.
+[LibreTorrent 4.1.1](https://github.com/proninyaroslav/libretorrent/tree/0dffe565ba94fff38e0eea4a326d01d38678d8fd) · [libtorrent4j](https://github.com/aldenml/libtorrent4j) · [Portage Android d’aMule](https://github.com/XG-DL/amule-android/tree/f93fd072f8f555d7a7bfde7f1150257b9d38dc72) · [Kubo](https://github.com/ipfs/kubo) · [i2pd](https://github.com/PurpleI2P/i2pd) · [dctk](https://github.com/aler9/dctk) · [soul](https://github.com/bh90210/soul) · [Pyodide](https://github.com/pyodide/pyodide) · [Extensions Nova](https://github.com/qbittorrent/search-plugins)

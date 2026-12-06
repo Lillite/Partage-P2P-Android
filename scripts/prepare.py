@@ -87,6 +87,8 @@ def main():
     rows=json.loads((target/'assets/serveurs.json').read_text())['serveurs']
     (target/'assets/amorce.met').write_bytes(encode_met([r for r in rows if r['etat']=='Réponse UDP eD2k' and 'eMule-Security' in r['annuaires']]))
     subprocess.run(['git', 'apply', '--no-index', str(ROOT/'scripts/integration.patch')],cwd=PROJECT,check=True)
+    from mobile import prepare_mobile
+    prepare_mobile(target)
     print('Projet Android prêt dans', PROJECT)
 if __name__=='__main__':
     main()

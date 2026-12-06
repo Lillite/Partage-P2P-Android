@@ -15,7 +15,9 @@ public final class HomeActivity extends Page {
         title("Partage P2P");
         var search = card("Rechercher un fichier","Choisis les réseaux auxquels envoyer les mots de ta recherche.");
         button(search,"Ouvrir la recherche",() -> startActivity(new Intent(this,SearchActivity.class)));
-        var transfers = card("Transferts","Les deux moteurs fonctionnent sur ce téléphone.");
+        var transfers = card("Transferts","");
+        button(transfers,"Réseau BitTorrent · DHT, PEX, LSD et ports",()->startActivity(new Intent(this,NetworkActivity.class)));
+        button(transfers,"Rejoindre un hub Direct Connect",()->startActivity(new Intent(this,PeerActivity.class).putExtra("network","dc")));
         button(transfers,"BitTorrent · transferts et réglages",() -> torrent(null));
         button(transfers,"eMule · eD2k et Kad",() -> startActivity(mule()));
         android.widget.CheckBox weak = new android.widget.CheckBox(this);
@@ -32,7 +34,7 @@ public final class HomeActivity extends Page {
         var networks = card("Réseaux et serveurs","");
         button(networks,"Annuaire des serveurs eMule",() -> startActivity(new Intent(this,ServersActivity.class)));
         button(networks,"I2P, IPFS, Hyphanet et autres réseaux",() -> startActivity(new Intent(this,NodesActivity.class)));
-        button(networks,"Version et logiciels intégrés",()->message("Partage P2P 0.1.0 · ARM64\n\nMoteur BitTorrent : LibreTorrent 4.1.1 et libtorrent4j 2.1.0-38. Moteur eMule : portage Android XG-DL 0.1.10 et aMule. Le code de cette distribution est disponible sous GPL v3 ou ultérieure. Les textes de licence des moteurs se trouvent dans assets/licences.\n\nCode source et notices : Lillite/Partage-P2P-Android sur GitHub."));
+        button(networks,"Version et logiciels intégrés",()->message("Partage P2P 0.2.0 · ARM64\n\nBitTorrent utilise LibreTorrent et libtorrent4j. eD2k et Kad utilisent aMule. Le téléphone embarque aussi Python, i2pd, Kubo et les clients DC, Gnutella, Gnutella2 et Soulseek. Le code de cette distribution est disponible sous GPL v3 ou ultérieure. Les textes de licence des moteurs se trouvent dans assets/licences.\n\nCode source et notices : Lillite/Partage-P2P-Android sur GitHub."));
         if (state==null && Intent.ACTION_VIEW.equals(getIntent().getAction()) && getIntent().getData()!=null) {
             String fromLink = getIntent().getData().toString();
             new MaterialAlertDialogBuilder(this).setTitle("Ouvrir ce lien eMule ?")

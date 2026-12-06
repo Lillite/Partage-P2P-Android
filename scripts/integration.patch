@@ -38,10 +38,10 @@
          // xx - version code
          // trailing zero - auto increment for split ABI
 -        versionCode 9000350
-+        versionCode 1
++        versionCode 2
          // Version format: major.minor.[revision][-some_info]
 -        versionName '4.1.1'
-+        versionName '0.1.0'
++        versionName '0.2.0'
          vectorDrawables.useSupportLibrary = true
  
          ndk {
@@ -68,7 +68,7 @@
              reset()
              include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
              universalApk = true
-@@ -195,15 +197,13 @@
+@@ -195,15 +197,14 @@
  
      /* libtorrent wrapper */
      implementation libs.libtorrent4j
@@ -82,15 +82,17 @@
      implementation libs.colorpickerview
      implementation libs.jurl
 +    implementation "org.jsoup:jsoup:1.21.2"
++    implementation "com.squareup.okhttp3:okhttp:4.12.0"
      implementation libs.commons.io
      implementation libs.commons.text
      implementation libs.gson
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -37,35 +37,52 @@
+@@ -37,35 +37,58 @@
          android:name="android.hardware.wifi"
          android:required="false" />
  
++    <queries><package android:name="org.freenetproject.mobile"/></queries>
 +    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
      <application
          android:name="MainApplication"
@@ -126,6 +128,11 @@
 +        <activity android:name="fr.lillite.partage.SearchActivity" android:exported="false"/>
 +        <activity android:name="fr.lillite.partage.ServersActivity" android:exported="false"/>
 +        <activity android:name="fr.lillite.partage.NodesActivity" android:exported="false"/>
++        <activity android:name="fr.lillite.partage.NetworkActivity" android:exported="false"/>
++        <activity android:name="fr.lillite.partage.PeerActivity" android:exported="false"/>
++        <service android:name="fr.lillite.partage.MobileService" android:exported="false" android:foregroundServiceType="specialUse">
++            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated local peer-to-peer clients and file transfers"/>
++        </service>
 +        <activity android:name="uk.xgdl.amuleprobe.MainActivity" android:exported="false"
 +            android:configChanges="orientation|screenSize" android:theme="@style/PreviewTheme"/>
 +        <service android:name="uk.xgdl.amuleprobe.AmuleService" android:exported="false"
@@ -334,3 +341,52 @@
              downloads.mkdirs();
              temp.mkdirs();
              // Wi-Fi filters multicast packets unless the app holds this lock;
+--- a/app/src/main/java/org/proninyaroslav/libretorrent/service/TorrentService.java
++++ b/app/src/main/java/org/proninyaroslav/libretorrent/service/TorrentService.java
+@@ -87,6 +87,21 @@
+     private TorrentInfoProvider stateProvider;
+     private TorrentEngine engine;
+     private SettingsRepository pref;
++    private android.net.wifi.WifiManager.MulticastLock lsdMulticast;
++
++    private synchronized void updateLsdMulticast(boolean enabled) {
++        if (!enabled) {
++            if (lsdMulticast != null && lsdMulticast.isHeld()) lsdMulticast.release();
++            return;
++        }
++        var wifi = getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
++        if (wifi == null) return;
++        if (lsdMulticast == null) {
++            lsdMulticast = wifi.createMulticastLock("PartageP2P:LocalPeerDiscovery");
++            lsdMulticast.setReferenceCounted(false);
++        }
++        if (!lsdMulticast.isHeld()) lsdMulticast.acquire();
++    }
+     private PowerManager.WakeLock wakeLock;
+     private final CompositeDisposable disposables = new CompositeDisposable();
+     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
+@@ -132,6 +147,7 @@
+         Utils.enableBootReceiverIfNeeded(getApplicationContext());
+         setKeepCpuAwake(pref.cpuDoNotSleep());
+ 
++        updateLsdMulticast(pref.enableLsd());
+         engine.doStart();
+         engine.addListener(engineListener);
+ 
+@@ -145,6 +161,7 @@
+ 
+     @Override
+     public void onDestroy() {
++        updateLsdMulticast(false);
+         super.onDestroy();
+ 
+         Log.i(TAG, "Stop " + TAG);
+@@ -276,6 +293,8 @@
+     private void handleSettingsChanged(String key) {
+         if (key.equals(getString(R.string.pref_key_cpu_do_not_sleep))) {
+             setKeepCpuAwake(pref.cpuDoNotSleep());
++        } else if (key.equals(getString(R.string.pref_key_enable_lsd))) {
++            updateLsdMulticast(pref.enableLsd());
+         } else if (key.equals(getString(R.string.pref_key_foreground_notify_status_filter)) ||
+                 key.equals(getString(R.string.pref_key_foreground_notify_sorting))) {
+             setFilterAndSorting();

@@ -3,6 +3,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -38,11 +39,12 @@ def main():
             shutil.copyfileobj(src, dst)
     classpath = os.pathsep.join(str(p) for p in [CACHE, *jars[:-1]])
     sources = [ROOT / "android/java/fr/lillite/partage/SearchEngine.java",
-               ROOT / "tests/SearchCases.java", ROOT / "tests/OnePeer.java"]
+               ROOT / "tests/SearchCases.java", ROOT / "tests/OnePeer.java", ROOT / "tests/DhtLookup.java"]
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", classpath, "-d", str(CACHE), *sources], check=True)
     for test in ("fr.lillite.partage.SearchCases", "OnePeer"):
         subprocess.run(["java", f"-Djava.library.path={CACHE}", "-cp", classpath, test], check=True)
 
+    subprocess.run([sys.executable, str(ROOT / "tests/dht_fixture.py"), "java", f"-Djava.library.path={CACHE}", "-cp", classpath, "DhtLookup"], check=True)
 
 if __name__ == "__main__":
     main()
