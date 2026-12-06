@@ -18,6 +18,7 @@ import (
 
 type command struct {
 	Op, Network, Address, Nick, Password, Query, ID, PID, PublicIP, Share string
+	HubIPs                                                                []string
 	Port, Offset                                                          int
 	Peer, Folder, Name, Message                                           string
 	Refresh                                                               bool

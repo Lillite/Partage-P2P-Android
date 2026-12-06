@@ -21,6 +21,19 @@ public class HubRoomTest {
         return null;
     }
     @After public void closeSessions(){MobileService.sessions.clear();}
+    @Test public void failedHubShowsReasonAndRetryWithoutOpeningSettings()throws Exception{
+        String a="adc://test.invalid:1515",key=MobileService.key("dc",a);
+        var s=new MobileService.Session(key,"dc",a);
+        s.openRequest=new JSONObject().put("op","open").put("network","dc").put("address",a).toString();
+        s.stop();s.state("Connexion interrompue · délai dépassé");
+        MobileService.sessions.put(key,s);
+        var context=RuntimeEnvironment.getApplication();
+        var ctl=Robolectric.buildActivity(HubRoomActivity.class,new Intent(context,HubRoomActivity.class).putExtra("address",a)).setup();
+        try{
+            var act=ctl.get();assertTrue(((TextView)act.body.getChildAt(1)).getText().toString().contains("délai dépassé"));
+            assertTrue(find(act.body,ListView.class).getAdapter().getItem(0).toString().contains("Réessayer"));
+        }finally{ctl.pause().stop().destroy();}
+    }
     @Test public void showsRoomWithoutSearchAndSwitchesToMembersAndFiles()throws Exception{
         String a="adc://exemple.invalid:1511",key=MobileService.key("dc",a);
         var s=new MobileService.Session(key,"dc",a);s.connected=true;s.state("Connecté · test");

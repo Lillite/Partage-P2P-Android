@@ -57,7 +57,7 @@ def scenario(base,scheme,port):
     try:
         source.send('open',network='dc',address=address,nick='Archiviste',publicIP='127.0.0.1',port=43550,share=str(library))
         source.wait('connected')
-        phone.send('open',network='dc',address=address,nick='Telephone')
+        phone.send('open',network='dc',address=f'{scheme}://test.invalid:{port}',nick='Telephone',hubIPs=['::1','127.0.0.1'])
         phone.wait('connected')
         phone.wait('hubinfo',name='name')
         phone.wait('member',peer='Archiviste')

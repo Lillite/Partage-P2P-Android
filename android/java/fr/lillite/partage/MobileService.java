@@ -32,6 +32,7 @@ public final class MobileService extends Service {
         volatile String status="Connexion en cours…",lastFile="",lastQuery="";
         volatile boolean connected=false;
         volatile Process main;
+        volatile String openRequest;
         volatile String rpcSecret;volatile int rpcPort,proxyPort;
         volatile BufferedWriter pipe;
         Session(String k,String n,String a){key=k;kind=n;address=a;}
@@ -68,7 +69,7 @@ public final class MobileService extends Service {
             if(op.equals("open")){
                 if(s!=null && !s.stopped.get())return START_NOT_STICKY;
                 if(s!=null){sessions.remove(key,s);s.stop();}
-                s=new Session(key,k,a);sessions.put(key,s);Session active=s;work.execute(()->launch(active,cmd));
+                s=new Session(key,k,a);if(k.equals("dc"))s.openRequest=cmd.toString();sessions.put(key,s);Session active=s;work.execute(()->launch(active,cmd));
             }else if(s!=null&&!s.stopped.get()){
                 Session active=s;active.commands.execute(()->{try{
                     if(active.kind.equals("ipfs")||active.kind.equals("hyphanet")){if(op.equals("get"))content(active,cmd.getString("id"),cmd.optString("name"));return;}
@@ -97,14 +98,19 @@ public final class MobileService extends Service {
                 case "i2p" -> i2p(s);
                 case "hyphanet" -> {hyphanet(s);return;}
                 default -> {
-                    if(s.kind.equals("dc"))cmd.put("share",DcShares.folder(this).toString());
+                    if(s.kind.equals("dc")){
+                        s.state("Résolution du nom du hub par Android…");
+                        cmd.put("hubIPs",HubDns.resolve(getSystemService(ConnectivityManager.class),s.address));
+                        cmd.put("share",DcShares.folder(this).toString());
+                        s.state("Démarrage du client Direct Connect…");
+                    }
                     s.main=start(s,"libpartage_reseaux.so",List.of(staging().toString()),null);
                     s.pipe=new BufferedWriter(new OutputStreamWriter(s.main.getOutputStream(),StandardCharsets.UTF_8));s.write(cmd);
                     try(var reader=new BufferedReader(new InputStreamReader(s.main.getInputStream(),StandardCharsets.UTF_8))){
                         for(String line;(line=reader.readLine())!=null;)if(line.startsWith("{"))event(s,new JSONObject(line));}
                 }
             }
-            if(s.main!=null){int exit=s.main.waitFor();if(!s.stopped.get() && (s.connected || s.status.startsWith("Connexion")))s.state("Moteur arrêté ("+exit+")");}
+            if(s.main!=null){int exit=s.main.waitFor();if(!s.stopped.get() && (s.kind.equals("dc") || s.connected || s.status.startsWith("Connexion")))s.state("Moteur arrêté ("+exit+")");}
         }catch(Exception e){if(!s.stopped.get())s.state(explain(e));}
         finally{if(!s.kind.equals("hyphanet") || !s.connected){s.connected=false;s.stopped.set(true);s.rev.incrementAndGet();
             for(Process child:s.children)child.destroy();s.children.clear();s.commands.shutdown();
@@ -117,8 +123,12 @@ public final class MobileService extends Service {
             case "hit" -> s.put(e);
             case "queued" -> {s.hub.transfer(e.optString("id"),"En file · "+e.optString("name"));s.state("En file · "+e.optString("name"));}
             case "file" -> work.execute(()->{try{publish(s,new File(e.getString("path")),e.getString("name"),e.getLong("size"));s.hub.transfer(e.optString("id"),"Enregistré · "+e.optString("name"));}catch(Exception ex){s.state(explain(ex));}});
-            case "disconnected" -> {s.connected=false;s.state(e.optString("detail"));}
-            case "error" -> {if(e.has("id"))s.hub.transfer(e.optString("id"),"Échec · "+e.optString("name"));s.state(e.optString("detail"));}
+            case "phase" -> {if(!s.stopped.get() && !s.connected)s.state(e.optString("detail"));}
+            case "disconnected" -> {
+                if(s.kind.equals("dc")){synchronized(s){if(!s.stopped.get()){s.stop();s.state("Connexion interrompue · "+e.optString("detail"));}}}
+                else{s.connected=false;s.state(e.optString("detail"));}
+            }
+            case "error" -> {if(s.kind.equals("dc") && !s.connected && !s.stopped.get()){s.stop();}if(e.has("id"))s.hub.transfer(e.optString("id"),"Échec · "+e.optString("name"));s.state(e.optString("detail"));}
         }
     }
     private void publish(Session s,File f,String label,long length)throws Exception{

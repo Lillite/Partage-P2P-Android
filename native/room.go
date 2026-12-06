@@ -38,7 +38,10 @@ func (d *dcNetwork) setupRoom() {
 	cl.OnHubInfo = func(field dctk.HubField, value string) {
 		send(event{Type: "hubinfo", Name: string(field), Detail: value})
 	}
-	cl.OnHubProto = func(protocol string) { send(event{Type: "hubinfo", Name: "protocol", Detail: protocol}) }
+	cl.OnHubProto = func(protocol string) {
+		send(event{Type: "phase", Detail: "Connexion établie · attente de l’admission " + strings.ToUpper(protocol) + "…"})
+		send(event{Type: "hubinfo", Name: "protocol", Detail: protocol})
+	}
 	member := func(p *dctk.Peer) {
 		if p != nil {
 			send(event{Type: "member", Peer: p.Nick, Detail: p.Description, Size: p.ShareSize, Role: role(p)})

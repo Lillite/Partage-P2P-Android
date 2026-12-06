@@ -148,7 +148,15 @@ public final class HubRoomActivity extends Page {
             if(!state.getText().toString().equals(line))state.setText(line);
             rows.clear();String fallback="";
             if(!s.connected){
-                fallback=s.stopped.get()?"Connexion fermée. "+s.status:"Connexion en cours · "+address;
+                boolean ended=s.stopped.get();
+                fallback=address;
+                if(ended && s.openRequest!=null)row("Réessayer la connexion","Reprendre avec les mêmes paramètres",()->{
+                    try{MobileService.send(this,new JSONObject(s.openRequest));}catch(Exception e){message(MobileService.explain(e));}
+                });
+                if(!ended)row("Annuler la connexion","Arrêter cette tentative",()->{
+                    try{MobileService.send(this,new JSONObject().put("network","dc").put("address",address).put("op","stop"));finish();}
+                    catch(Exception e){message(MobileService.explain(e));}
+                });
                 row("Paramètres de connexion",address,this::finish);
             }else switch(section){
                 case 0 -> {

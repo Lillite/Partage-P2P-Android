@@ -16,11 +16,26 @@ def build(dest, android=True):
     dep=json.loads(go('mod','download','-json','github.com/aler9/dctk',capture=True))
     local=OUT/'dctk'
     if not local.exists():shutil.copytree(dep['Dir'],local)
+    local.chmod(0o755)
     name=local/'hubconn.go'
     text=(Path(dep['Dir'])/'hubconn.go').read_text()
     text=text.replace('InsecureSkipVerify: true,','ServerName: h.client.hubHostname,\n                MinVersion: tls.VersionTLS12,')
     text=text.replace('fmt.Sprintf("%s:%d", h.client.hubSolvedIP, h.client.hubPort)', 'net.JoinHostPort(h.client.hubSolvedIP, fmt.Sprint(h.client.hubPort))')
-    before='case *protoadc.AdcBInfos:'
+    client=local/'client.go'
+    data=(Path(dep['Dir'])/'client.go').read_text()
+    client.chmod(0o644);client.write_text(data.replace('HubURL string','HubURL string\n    HubAddresses []string',1))
+    shutil.copyfile(ROOT/'native/patches/hubdial.go',local/'hubdial.go')
+    begin=text.index('// resolve hub ip')
+    end=text.index('if h.client.hubIsEncrypted',begin)
+    text=text[:begin]+"""rawconn, err := h.dialHub()
+        if err != nil { return err }
+        defer rawconn.Close()
+        h.transport = rawconn
+        if err = rawconn.SetDeadline(time.Now().Add(15*time.Second)); err != nil { return err }
+        """+text[end:]
+    text=text.replace('type hubConn struct {','type hubConn struct {\n    transport net.Conn')
+    text=text.replace('func (h *hubConn) handleHubInitialized() {','func (h *hubConn) handleHubInitialized() {\n    _ = h.transport.SetDeadline(time.Time{})')
+    before='case *protoadc.AdcBInfos:' 
     if before not in text: raise RuntimeError("Révision de dctk incompatible")
     text=text.replace(before,before+"""
         if msg.Pkt.ID == h.client.adcSessionID && h.state != hubInitialized {

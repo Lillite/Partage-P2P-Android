@@ -29,6 +29,10 @@ jobs:
           (cd "$hub_src" && go build -mod=readonly -o "$RUNNER_TEMP/go-hub" ./cmd/go-hub)
           export PATH="$RUNNER_TEMP:$PATH"
           WORKER="$RUNNER_TEMP/worker" python3 tests/hub_room.py
+          WORKER="$RUNNER_TEMP/worker" python3 tests/hub_connect.py
+      - name: Diagnostic MiMicMod sur demande
+        if: contains(github.event.head_commit.message, '[MiMicMod]')
+        run: WORKER="$RUNNER_TEMP/worker" python3 tests/hub_connect.py --mimic
       - uses: gradle/actions/setup-gradle@v4
       - name: Préparer Android
         run: |

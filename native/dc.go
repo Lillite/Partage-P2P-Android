@@ -34,8 +34,8 @@ func openDC(cfg command) (network, error) {
 	if e != nil || u.Hostname() == "" || u.User != nil {
 		return nil, fmt.Errorf("Adresse de hub invalide")
 	}
-	conf := dctk.ClientConf{HubURL: u.String(), Nick: cfg.Nick, Password: cfg.Password, IsPassive: cfg.PublicIP == "", IP: cfg.PublicIP,
-		ClientString: "PartageP2P", ClientVersion: "0.3.0", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
+	conf := dctk.ClientConf{HubURL: u.String(), HubAddresses: cfg.HubIPs, Nick: cfg.Nick, Password: cfg.Password, IsPassive: cfg.PublicIP == "", IP: cfg.PublicIP,
+		ClientString: "PartageP2P", ClientVersion: "0.3.1", DownloadMaxParallel: 3, HubConnTries: 2, LogLevel: log.LevelError}
 	if !conf.IsPassive {
 		if cfg.Port < 1024 || cfg.Port > 65534 {
 			return nil, fmt.Errorf("Port actif invalide")
@@ -55,17 +55,28 @@ func openDC(cfg command) (network, error) {
 	d := &dcNetwork{client: cl, share: cfg.Share, hits: make(map[string]dcHit), files: make(map[*dctk.Download]dcFile)}
 	d.setupRoom()
 	if cfg.Share != "" {
-		cl.OnInitialized = func() { cl.ShareAdd("Partage", cfg.Share) }
+		cl.OnInitialized = func() {
+			send(event{Type: "phase", Detail: "Indexation du dossier partagé…"})
+			cl.ShareAdd("Partage", cfg.Share)
+		}
 		first := true
 		cl.OnShareIndexed = func() {
 			if first {
 				first = false
+				send(event{Type: "phase", Detail: "Ouverture de la connexion TCP ou TLS…"})
 				cl.HubConnect()
 			}
 		}
 	}
 	cl.OnHubConnected = func() { d.ready = true; send(event{Type: "connected", Detail: u.Host}) }
-	cl.OnHubError = func(err error) { d.ready = false; send(event{Type: "disconnected", Detail: err.Error()}) }
+	cl.OnHubError = func(err error) {
+		d.ready = false
+		detail := err.Error()
+		if e, ok := err.(interface{ Timeout() bool }); ok && e.Timeout() {
+			detail = "Le hub n’a pas terminé la négociation dans les 15 secondes."
+		}
+		send(event{Type: "disconnected", Detail: detail})
+	}
 	cl.OnSearchResult = func(r *dctk.SearchResult) {
 		if r == nil || r.IsDir || r.Peer == nil || r.TTH == nil || d.query == "" || len(d.hits) >= 500 {
 			return
@@ -109,7 +120,7 @@ func openDC(cfg command) (network, error) {
 		f := d.files[v]
 		delete(d.files, v)
 		os.Remove(f.path)
-		send(event{Type:"error",ID:f.id,Name:f.name,Detail:"Échec du transfert de "+f.name})
+		send(event{Type: "error", ID: f.id, Name: f.name, Detail: "Échec du transfert de " + f.name})
 	}
 	go cl.Run()
 	return d, nil
