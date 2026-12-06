@@ -1,4 +1,5 @@
 """Opt-in public diagnostics. Request directory metadata only. Never log file names."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -38,7 +39,7 @@ def desktop(root, address, nick):
 def mobile(root,address,target=None,limit=2):
     root.mkdir()
     proc=subprocess.Popen([os.environ['WORKER'],str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-    timer=threading.Timer(105,proc.terminate);timer.start()
+    timer=threading.Timer(155,proc.terminate);timer.start()
     active={}; attempted=[];current=None;joined=False
     def send(**v):
         proc.stdin.write(json.dumps(v)+'\n');proc.stdin.flush()
@@ -49,7 +50,7 @@ def mobile(root,address,target=None,limit=2):
             ev=json.loads(line);kind=ev['type'];peer=ev.get('peer','')
             if kind=='member':
                 if peer==target:print('MOBILE target',peer,ev.get('mode'),ev.get('size'),flush=True)
-                if ev.get('mode')=='Actif' and ev.get('size',0)>0 and ev.get('role')!='Bot':active[peer]=ev['size']
+                if ev.get('mode') in ('Actif','') and ev.get('size',0)>0 and ev.get('role')!='Bot':active[peer]=ev['size']
             if kind=='left':active.pop(peer,None)
             if kind in ('hubinfo','connected','disconnected','error','listfail','hubstatus'):
                 print('MOBILE',address,kind,ev.get('detail','')[:360],flush=True)
@@ -62,7 +63,7 @@ def mobile(root,address,target=None,limit=2):
                 break
             if kind=='listfail':current=None
             if joined and current is None:
-                if target and not attempted:current=target
+                if target and not attempted and target in active:current=target
                 elif len(attempted)<limit:
                     current=next((x for x in sorted(active,key=active.get) if x not in attempted),None)
                 else:break
@@ -78,6 +79,11 @@ if __name__=='__main__':
         root=Path(w)
         addr='adc://uhub.mimic.cz:1515'
         # Sequential logins allow the hub to enforce its connection policy.
+        if os.environ.get('DC_OTHER_LISTS'):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs=[pool.submit(mobile,root/'mimic',addr,None,4),pool.submit(mobile,root/'other','dchub://houbalesni.mujsrv.cz:4111',None,4)]
+                for job in jobs:job.result()
+            raise SystemExit(0)
         mobile(root/'mimic',addr,'FLus239',1)
         desktop(root/'ncdc',addr,'FLus239')
         mobile(root/'reference','adc://dc.blicky.net:2780',limit=2)

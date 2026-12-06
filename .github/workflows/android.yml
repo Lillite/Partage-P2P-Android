@@ -46,6 +46,9 @@ jobs:
           sudo apt-get -qq update
           sudo apt-get -qq install -y ncdc tmux
           WORKER="$RUNNER_TEMP/worker" python3 tests/public_lists.py
+      - name: Vérifier les catalogues publics sur demande
+        if: contains(github.event.head_commit.message, '[catalogues publics]')
+        run: DC_OTHER_LISTS=1 WORKER="$RUNNER_TEMP/worker" python3 tests/public_lists.py
       - uses: gradle/actions/setup-gradle@v4
       - name: Préparer Android
         run: |
