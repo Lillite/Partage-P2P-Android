@@ -1,0 +1,150 @@
+package fr.lillite.partage.core
+
+import java.net.URLDecoder
+
+/** A link the user pasted or a search result carries, parsed and validated. */
+sealed interface ParsedLink {
+    data class Magnet(
+        val infoHash: ContentId.BtInfoHash?,
+        val v2Hash: String?,
+        val name: String?,
+        val size: Long?,
+        val trackers: List<String>,
+        val webSeeds: List<String>,
+        val raw: String,
+    ) : ParsedLink
+
+    data class Ed2kFile(
+        val hash: ContentId.Ed2kHash,
+        val name: String,
+        val size: Long,
+        val sources: List<Pair<String, Int>>,
+        val aichRoot: String?,
+    ) : ParsedLink
+
+    data class Ed2kServer(val host: String, val port: Int) : ParsedLink
+    data class Ed2kServerList(val url: String) : ParsedLink
+    data class TorrentUrl(val url: String) : ParsedLink
+}
+
+object Links {
+    private val base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+    fun parse(input: String): ParsedLink? {
+        val s = input.trim()
+        return when {
+            s.startsWith("magnet:?", ignoreCase = true) -> parseMagnet(s)
+            s.startsWith("ed2k://", ignoreCase = true) -> parseEd2k(s)
+            (s.startsWith("https://", true) || s.startsWith("http://", true)) -> ParsedLink.TorrentUrl(s)
+            else -> null
+        }
+    }
+
+    fun parseMagnet(s: String): ParsedLink.Magnet? {
+        val params = s.substringAfter('?').split('&').mapNotNull {
+            val k = it.substringBefore('=', "")
+            if (k.isEmpty()) null else k.lowercase() to decode(it.substringAfter('='))
+        }
+        var v1: ContentId.BtInfoHash? = null
+        var v2: String? = null
+        for ((k, v) in params) {
+            if (!k.startsWith("xt")) continue
+            when {
+                v.startsWith("urn:btih:", true) -> v1 = btih(v.substring(9)) ?: return null
+                v.startsWith("urn:btmh:1220", true) -> {
+                    val h = v.substring(13).lowercase()
+                    if (Regex("[0-9a-f]{64}").matches(h)) v2 = h else return null
+                }
+            }
+        }
+        if (v1 == null && v2 == null) return null
+        return ParsedLink.Magnet(
+            infoHash = v1,
+            v2Hash = v2,
+            name = params.firstOrNull { it.first == "dn" }?.second,
+            size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.takeIf { it >= 0 },
+            trackers = params.filter { it.first.startsWith("tr") }.map { it.second }.filter(::isTrackerUrl).distinct(),
+            webSeeds = params.filter { it.first == "ws" }.map { it.second }.filter { it.startsWith("http") }.distinct(),
+            raw = s,
+        )
+    }
+
+    /** Accepts 40 hex or 32 base32 characters; returns the canonical hex form. */
+    fun btih(value: String): ContentId.BtInfoHash? {
+        val v = value.trim()
+        if (v.length == 40 && v.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return ContentId.BtInfoHash(v.lowercase())
+        if (v.length == 32) {
+            val up = v.uppercase()
+            if (!up.all { it in base32 }) return null
+            var buffer = 0L
+            var bits = 0
+            val out = StringBuilder()
+            for (c in up) {
+                buffer = (buffer shl 5) or base32.indexOf(c).toLong()
+                bits += 5
+                while (bits >= 8) {
+                    bits -= 8
+                    out.append("%02x".format(((buffer shr bits) and 0xff).toInt()))
+                }
+            }
+            return ContentId.BtInfoHash(out.toString())
+        }
+        return null
+    }
+
+    fun parseEd2k(s: String): ParsedLink? {
+        val parts = s.removePrefix("ed2k://").removePrefix("ED2K://").trim('/').split('|').let {
+            if (it.firstOrNull() == "") it.drop(1) else it
+        }
+        return when (parts.firstOrNull()?.lowercase()) {
+            "file" -> {
+                if (parts.size < 4) return null
+                val name = decode(parts[1]).takeIf { it.isNotBlank() } ?: return null
+                val size = parts[2].toLongOrNull()?.takeIf { it > 0 } ?: return null
+                val hex = parts[3].lowercase()
+                if (!ContentId.HEX32.matches(hex)) return null
+                val rest = parts.drop(4)
+                val sources = rest.filter { it.startsWith("sources,", true) }
+                    .flatMap { it.substringAfter(',').split(',') }
+                    .mapNotNull { hostPort(it) }
+                val aich = rest.firstOrNull { it.startsWith("h=", true) }?.substring(2)
+                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich)
+            }
+            "server" -> {
+                if (parts.size < 3) return null
+                val port = parts[2].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                ParsedLink.Ed2kServer(parts[1], port)
+            }
+            "serverlist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?.let { ParsedLink.Ed2kServerList(it) }
+            else -> null
+        }
+    }
+
+    fun ed2kLink(name: String, size: Long, hash: String): String =
+        "ed2k://|file|${name.replace("|", "_")}|$size|${hash.lowercase()}|/"
+
+    /** A file name that cannot escape its download folder. */
+    fun safeName(name: String): String {
+        val base = name.replace('\\', '/').substringAfterLast('/').replace(Regex("[\\u0000-\\u001f]"), "")
+        return when (base) {
+            "", ".", ".." -> "fichier"
+            else -> base.take(240)
+        }
+    }
+
+    private fun isTrackerUrl(u: String) =
+        u.startsWith("udp://") || u.startsWith("http://") || u.startsWith("https://") || u.startsWith("wss://")
+
+    private fun hostPort(s: String): Pair<String, Int>? {
+        val host = s.substringBeforeLast(':', "")
+        val port = s.substringAfterLast(':').toIntOrNull() ?: return null
+        return if (host.isNotEmpty() && port in 1..65535) host to port else null
+    }
+
+    private fun decode(s: String): String = try {
+        URLDecoder.decode(s.replace("+", "%2B"), Charsets.UTF_8)
+    } catch (_: IllegalArgumentException) {
+        s
+    }
+}

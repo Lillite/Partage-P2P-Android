@@ -1,0 +1,132 @@
+package fr.lillite.partage
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import fr.lillite.partage.ui.NetworksScreen
+import fr.lillite.partage.ui.SearchScreen
+import fr.lillite.partage.ui.TransfersScreen
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        handle(intent)
+        setContent { Theme { Root(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    /** magnet:, ed2k: links and .torrent files opened from other apps. */
+    private fun handle(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        // Never start a transfer on another app's behalf: always ask first.
+        when (uri.scheme) {
+            "magnet", "ed2k" -> {
+                val label = fr.lillite.partage.core.Links.parse(uri.toString()).let {
+                    when (it) {
+                        is fr.lillite.partage.core.ParsedLink.Magnet -> it.name ?: "Lien magnet"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kFile -> it.name
+                        else -> null
+                    }
+                } ?: return
+                vm.propose(MainViewModel.Pending.Link(uri.toString(), label))
+            }
+            "content" -> runCatching {
+                contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) }
+            }.getOrNull()?.let { vm.propose(MainViewModel.Pending.Torrent(it, uri.lastPathSegment ?: "Fichier .torrent")) }
+        }
+    }
+}
+
+@Composable
+private fun Theme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val ctx = LocalContext.current
+    val scheme = when {
+        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+@Composable
+private fun Root(vm: MainViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+    val message by vm.message.collectAsState()
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); vm.messageShown() }
+    }
+    val pending by vm.pending.collectAsState()
+    pending?.let { p ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.confirmPending(false) },
+            title = { Text("Ajouter ce téléchargement ?") },
+            text = { Text(p.label) },
+            confirmButton = { androidx.compose.material3.TextButton({ vm.confirmPending(true) }) { Text("Télécharger") } },
+            dismissButton = { androidx.compose.material3.TextButton({ vm.confirmPending(false) }) { Text("Annuler") } },
+        )
+    }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Transferts") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("Réseaux") })
+            }
+        },
+    ) { padding ->
+        val m = Modifier.padding(padding)
+        when (tab) {
+            0 -> SearchScreen(vm, m)
+            1 -> TransfersScreen(vm, m)
+            else -> NetworksScreen(vm, m)
+        }
+    }
+}

@@ -1,8 +1,0 @@
-{
-  "type": "html",
-  "name": "Mon catalogue",
-  "url": "https://example.org/recherche?q={q}&page={page}",
-  "rows": "div.resultat",
-  "title": "h2",
-  "link": "a.torrent"
-}
