@@ -1,0 +1,485 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.EngineStatus
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.SearchSource
+import fr.lillite.partage.core.TransferEngine
+import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.core.TransferState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.dkf.jed2k.AddTransferParams
+import org.dkf.jed2k.DhtInitialData
+import org.dkf.jed2k.Session
+import org.dkf.jed2k.Settings
+import org.dkf.jed2k.TransferHandle
+import org.dkf.jed2k.alert.Alert
+import org.dkf.jed2k.disk.DesktopFileHandler
+import org.dkf.jed2k.alert.SearchResultAlert
+import org.dkf.jed2k.alert.ServerConectionClosed
+import org.dkf.jed2k.alert.ServerConnectionAlert
+import org.dkf.jed2k.alert.ServerIdAlert
+import org.dkf.jed2k.alert.ServerStatusAlert
+import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
+import org.dkf.jed2k.alert.TransferResumeDataAlert
+import org.dkf.jed2k.kad.DhtTracker
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.SearchEntry
+import org.dkf.jed2k.protocol.kad.KadId
+import org.dkf.jed2k.protocol.kad.KadNodesDat
+import org.dkf.jed2k.protocol.server.search.SearchRequest
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+
+data class Ed2kOptions(
+    val tcpPort: Int = 4662,
+    val kadPort: Int = 4672,
+    val connections: Int = 120,
+    val connectionsPerSecond: Int = 15,
+    val kad: Boolean = true,
+    val portMapping: Boolean = true,
+)
+
+/**
+ * eD2k + Kad engine. Connects to the most reliable server first and moves to
+ * the next one on failure; Kad runs alongside so sources keep coming even
+ * without a server.
+ */
+class Ed2kEngine(
+    private val dataDir: File,
+    private val downloadDir: File,
+    private val servers: () -> List<Ed2kServer>,
+    /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
+    private val bundledNodes: () -> ByteArray?,
+    private val options: Ed2kOptions = Ed2kOptions(),
+) : TransferEngine {
+    override val network = NetworkId.ED2K
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var session: Session? = null
+    private var kad: DhtTracker? = null
+    private var kadId: KadId? = null
+    private var pump: Job? = null
+    private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
+    private val kadFile = File(dataDir, "kad.state")
+    private val hashFile = File(dataDir, "userhash")
+    private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
+    private val serverSearchLock = Mutex()
+    private val kadSearchLock = Mutex()
+    private val errors = ConcurrentHashMap<String, String>()
+
+    private var serverIndex = 0
+    @Volatile private var connected: Ed2kServer? = null
+    @Volatile private var connecting: Ed2kServer? = null
+    @Volatile private var connectStarted = 0L
+    @Volatile private var clientId = 0
+    @Volatile private var serverUsers = 0
+    @Volatile private var serverFiles = 0
+    @Volatile private var lastNodesFetch = 0L
+
+    private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
+    override val status: StateFlow<EngineStatus> = _status.asStateFlow()
+    private val _transfers = MutableStateFlow<List<TransferInfo>>(emptyList())
+    override val transfers: StateFlow<List<TransferInfo>> = _transfers.asStateFlow()
+
+    /** Search on the connected server (eMule's "Serveur" search). */
+    val serverSearch: SearchSource = object : SearchSource {
+        override val name = "Serveur eD2k"
+        override val network = NetworkId.ED2K
+        override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            val s = session ?: error("eMule n'est pas démarré")
+            if (connected == null) error("Aucun serveur eD2k connecté")
+            serverSearchLock.withLock {
+                val request = SearchRequest.makeRequest(
+                    query.minSize ?: 0, query.maxSize ?: 0, 0, 0,
+                    ed2kType(query.category), query.extension ?: "", "", 0, 0, query.text,
+                )
+                var pages = 0
+                while (pages < 5) {
+                    // Subscribe before sending, so a fast answer cannot be missed.
+                    val alert = withTimeoutOrNull(25_000) {
+                        results.onSubscription { if (pages == 0) s.search(request) else s.searchMore() }
+                            .first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER } }
+                    } ?: break
+                    alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.forEach { emit(hit(it, NetworkId.ED2K, name)) }
+                    pages++
+                    if (!alert.isHasMoreResults) break
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    /** Serverless keyword search on Kad. */
+    val kadSearch: SearchSource = object : SearchSource {
+        override val name = "Kad"
+        override val network = NetworkId.KAD
+        override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            val s = session ?: error("eMule n'est pas démarré")
+            if (kad == null) error("Kad est désactivé")
+            // Kad indexes single keywords: ask for the most selective one, filter on the rest.
+            val keyword = query.terms.filter { it.length >= 3 }.maxByOrNull { it.length } ?: error("Mot-clé trop court pour Kad")
+            kadSearchLock.withLock {
+                val alert = withTimeoutOrNull(40_000) {
+                    results.onSubscription { s.searchDhtKeyword(keyword, query.minSize ?: 0, query.maxSize ?: 0, 0, 0) }.first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_KAD } }
+                } ?: return@withLock
+                alert.results.filter { it.source == SearchEntry.SOURCE_KAD }
+                    .filter { e -> query.terms.all { e.fileName.lowercase().contains(it) } }
+                    .forEach { emit(hit(it, NetworkId.KAD, name)) }
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    override fun start() {
+        if (session != null) return
+        dataDir.mkdirs(); downloadDir.mkdirs()
+        val st = Settings().apply {
+            userAgent = userHash()
+            clientName = "PartageP2P"
+            modName = "PartageP2P"
+            listenPort = options.tcpPort
+            udpPort = options.tcpPort + 4
+            sessionConnectionsLimit = options.connections
+            maxConnectionsPerSecond = options.connectionsPerSecond
+            maxPeerListSize = 300
+            peerConnectionTimeout = 10
+            reconnectoToServer = false // we pick the next server ourselves
+            serverPingTimeout = 60
+            serverSearchTimeout = 25
+            compressionVersion = 1
+        }
+        val s = Session(st)
+        session = s
+        s.start()
+        if (options.portMapping) runCatching { s.startUPnP() }
+        if (options.kad) startKad(s)
+        restoreTransfers(s)
+        pump = scope.launch { loop(s) }
+        connectNext()
+    }
+
+    override fun stop() {
+        val s = session ?: return
+        pump?.cancel()
+        s.saveResumeData()
+        // Let the session thread emit the resume alerts before shutting down.
+        Thread.sleep(500)
+        drain(s)
+        kad?.let { t -> runCatching { saveKad(t) }; t.abort() }
+        kad = null
+        runCatching { s.stopUPnP() }
+        s.abort()
+        runCatching { s.join(5_000) }
+        session = null
+        connected = null
+        _status.value = EngineStatus(false, "eMule arrêté")
+    }
+
+    fun close() { stop(); scope.cancel() }
+
+    /** Connects to a specific server, e.g. one picked by the user. */
+    fun connect(server: Ed2kServer) {
+        val s = session ?: return
+        connecting = server
+        connectStarted = System.currentTimeMillis()
+        s.connectoTo(server.id, server.host, server.port)
+    }
+
+    override fun accepts(link: ParsedLink) = link is ParsedLink.Ed2kFile
+
+    override suspend fun add(link: ParsedLink): String = withContext(Dispatchers.IO) {
+        val s = session ?: error("eMule n'est pas démarré")
+        val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
+        val hash = Hash.fromString(f.hash.hex.uppercase())
+        s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
+        val file = uniqueFile(f.name)
+        s.addTransfer(hash, f.size, file)
+        // Record it now: jed2k only emits resume data once bytes have arrived,
+        // and a queued download must survive a restart too.
+        writeParams(f.hash.hex, AddTransferParams(hash, System.currentTimeMillis(), f.size, file, false))
+        f.hash.hex
+    }
+
+    override fun pause(id: String) { handle(id)?.pause(); session?.saveResumeData() }
+    override fun resume(id: String) { handle(id)?.resume() }
+
+    override fun remove(id: String, deleteFiles: Boolean) {
+        val s = session ?: return
+        s.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
+        File(resumeDir, "$id.atp").delete()
+        errors.remove(id)
+    }
+
+    private fun handle(id: String): TransferHandle? =
+        session?.findTransfer(Hash.fromString(id.uppercase()))?.takeIf { it.isValid }
+
+    private suspend fun loop(s: Session) {
+        var tick = 0
+        while (scope.isActive) {
+            drain(s)
+            if (tick % 5 == 0) refresh(s)
+            if (tick % 50 == 0) checkServer()
+            if (tick % 300 == 0) kad?.let { maintainKad(it) }
+            if (tick % 1500 == 1499) s.saveResumeData()
+            tick++
+            delay(200)
+        }
+    }
+
+    private fun drain(s: Session) {
+        var a: Alert? = s.popAlert()
+        while (a != null) {
+            handleAlert(a)
+            a = s.popAlert()
+        }
+    }
+
+    private fun handleAlert(a: Alert) {
+        when (a) {
+            is SearchResultAlert -> results.tryEmit(a)
+            is ServerConnectionAlert -> Unit
+            is ServerIdAlert -> {
+                clientId = a.userId
+                connected = connecting
+                connecting = null
+            }
+            is ServerStatusAlert -> { serverUsers = a.usersCount; serverFiles = a.filesCount }
+            is ServerConectionClosed -> {
+                if (connected != null || connecting != null) {
+                    connected = null
+                    connecting = null
+                    connectNext()
+                }
+            }
+            is TransferResumeDataAlert -> writeResume(a)
+            is TransferDiskIOErrorAlert -> errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
+            else -> Unit
+        }
+    }
+
+    /** Moves to the next server when the current attempt hangs. */
+    private fun checkServer() {
+        if (connected == null && connecting != null && System.currentTimeMillis() - connectStarted > 20_000) {
+            session?.disconnectFrom()
+            connecting = null
+            connectNext()
+        } else if (connected == null && connecting == null) {
+            connectNext()
+        }
+    }
+
+    private fun connectNext() {
+        val list = servers()
+        if (list.isEmpty()) return
+        val server = list[serverIndex % list.size]
+        serverIndex++
+        connect(server)
+    }
+
+    private fun refresh(s: Session) {
+        _transfers.value = s.transfers.filter { it.isValid }.map { h ->
+            val st = h.status
+            val id = h.hash.toString().lowercase()
+            val state = when {
+                errors.containsKey(id) -> TransferState.ERROR
+                h.isFinished -> TransferState.FINISHED
+                h.isPaused -> TransferState.PAUSED
+                st.downloadPayloadRate == 0 && st.numPeers == 0 -> TransferState.STALLED
+                else -> TransferState.DOWNLOADING
+            }
+            TransferInfo(
+                id = id,
+                network = NetworkId.ED2K,
+                name = h.file?.name ?: id,
+                state = state,
+                totalBytes = h.size,
+                doneBytes = st.totalDone,
+                downRate = st.downloadPayloadRate.toLong(),
+                upRate = st.uploadRate.toLong(),
+                peers = st.numPeers,
+                seeds = st.numPeers,
+                etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
+                error = errors[id],
+            )
+        }
+        val rates = s.downloadUploadRate
+        val server = connected?.let { srv ->
+            val low = clientId in 1 until 16_777_216
+            "${srv.name} · ${if (low) "ID basse" else "ID haute"} · $serverUsers utilisateurs"
+        } ?: connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur"
+        val kadLine = kad?.let { t ->
+            val size = runCatching { t.routingTableSize }.getOrNull()
+            val n = size?.let { it.left + it.right } ?: 0
+            "Kad : $n contacts" + if (runCatching { t.isFirewalled }.getOrDefault(true)) " · pare-feu" else " · ouvert"
+        } ?: "Kad désactivé"
+        _status.value = EngineStatus(
+            running = true,
+            headline = "eMule actif · $server",
+            details = listOf(kadLine, "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
+        )
+    }
+
+    // ---- Kad ----
+
+    private fun startKad(s: Session) {
+        val saved = runCatching {
+            if (!kadFile.isFile) null else DhtInitialData().apply { get(ByteBuffer.wrap(kadFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN)) }
+        }.getOrNull()
+        val id = saved?.target?.takeIf { !it.isAllZeros } ?: KadId(Hash.random(false))
+        kadId = id
+        val t = DhtTracker(options.kadPort, id, null)
+        t.start()
+        s.dhtTracker = t
+        kad = t
+        saved?.entries?.list?.let { if (it.isNotEmpty()) t.addEntries(it) }
+        if (saved?.entries?.list.isNullOrEmpty()) bundledNodes()?.let { addNodesDat(t, it) }
+    }
+
+    private fun maintainKad(t: DhtTracker) {
+        if (!runCatching { t.needBootstrap() }.getOrDefault(false)) return
+        runCatching { t.bootstrap(emptyList()) }
+        bundledNodes()?.let { addNodesDat(t, it) }
+        val now = System.currentTimeMillis()
+        if (now - lastNodesFetch > 3600_000) {
+            lastNodesFetch = now
+            scope.launch(Dispatchers.IO) { fetchNodes()?.let { addNodesDat(t, it) } }
+        }
+    }
+
+    private fun addNodesDat(t: DhtTracker, bytes: ByteArray) {
+        runCatching {
+            val nodes = KadNodesDat()
+            nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+            t.addKadEntries(nodes.contacts)
+            nodes.bootstrapEntries?.list?.let { t.addKadEntries(it) }
+        }
+    }
+
+    /** nodes.dat over HTTPS only, capped at 1 MiB. */
+    private fun fetchNodes(): ByteArray? = runCatching {
+        val c = URI(NODES_URL).toURL().openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 15_000
+        c.readTimeout = 20_000
+        try {
+            if (c.responseCode != 200) null else c.inputStream.use { it.readNBytes(1 shl 20) }
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+
+    private fun saveKad(t: DhtTracker) {
+        val data = DhtInitialData()
+        data.target = kadId ?: return
+        data.entries = t.trackerState
+        val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
+        data.put(buf)
+        kadFile.writeBytes(buf.array())
+    }
+
+    // ---- persistence ----
+
+    private fun userHash(): Hash {
+        runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()) }
+        val h = Hash.random(true)
+        hashFile.writeText(h.toString())
+        return h
+    }
+
+    private fun writeResume(a: TransferResumeDataAlert) = writeParams(a.hash.toString().lowercase(), a.trd)
+
+    private fun writeParams(id: String, atp: AddTransferParams) {
+        runCatching {
+            val buf = ByteBuffer.allocate(atp.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
+            atp.put(buf)
+            val tmp = File(resumeDir, "$id.tmp")
+            tmp.writeBytes(buf.array())
+            tmp.renameTo(File(resumeDir, "$id.atp"))
+        }
+    }
+
+    private fun restoreTransfers(s: Session) {
+        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.forEach { f ->
+            runCatching {
+                val atp = AddTransferParams()
+                atp.get(ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN))
+                // The serialized form keeps the path only; reattach the file handler.
+                val target = File(atp.filepath.asString())
+                require(target.canonicalPath.startsWith(downloadDir.canonicalPath + File.separator)) { "Chemin hors du dossier" }
+                atp.setExternalFileHandler(DesktopFileHandler(target))
+                s.addTransfer(atp)
+            }.onFailure { f.renameTo(File(f.path + ".bad")) }
+        }
+    }
+
+    private fun uniqueFile(name: String): File {
+        val safe = Links.safeName(name)
+        var f = File(downloadDir, safe)
+        var i = 1
+        while (f.exists()) {
+            val base = safe.substringBeforeLast('.', safe)
+            val ext = safe.substringAfterLast('.', "").let { if (it.isEmpty() || it == safe) "" else ".$it" }
+            f = File(downloadDir, "$base ($i)$ext")
+            i++
+        }
+        return f
+    }
+
+    companion object {
+        const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
+
+        fun ed2kType(c: Category) = when (c) {
+            Category.ALL -> ""
+            Category.VIDEO -> "Video"
+            Category.AUDIO -> "Audio"
+            Category.DOCUMENT -> "Doc"
+            Category.ARCHIVE -> "Arc"
+            Category.PROGRAM -> "Pro"
+            Category.IMAGE -> "Image"
+        }
+
+        fun hit(e: SearchEntry, network: NetworkId, origin: String): SearchHit {
+            val hex = e.hash.toString().lowercase()
+            val name = Links.safeName(e.fileName ?: "fichier")
+            return SearchHit(
+                title = name,
+                size = e.fileSize,
+                link = Links.ed2kLink(name, e.fileSize, hex),
+                network = network,
+                origin = origin,
+                id = ContentId.Ed2kHash(hex),
+                sources = e.sources,
+                completeSources = e.completeSources,
+            )
+        }
+    }
+}

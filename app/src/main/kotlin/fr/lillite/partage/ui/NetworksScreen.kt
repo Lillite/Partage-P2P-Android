@@ -1,0 +1,153 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.Indexer
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.bittorrent.Encryption
+import fr.lillite.partage.core.EngineStatus
+
+@Composable
+fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
+    val settings by vm.settings.collectAsState()
+    val bt by vm.torrentStatus.collectAsState()
+    val ed2k by vm.ed2kStatus.collectAsState()
+    val link by vm.link.collectAsState()
+    var addIndexer by remember { mutableStateOf(false) }
+    var servers by remember { mutableStateOf(false) }
+
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Text("Connexion actuelle : " + when (link) {
+            fr.lillite.partage.Link.WIFI -> "Wi-Fi ou réseau illimité"
+            fr.lillite.partage.Link.MOBILE -> "données mobiles"
+            fr.lillite.partage.Link.NONE -> "aucune"
+        }, style = MaterialTheme.typography.bodyMedium)
+
+        StatusCard("BitTorrent", bt)
+        StatusCard("eMule (eD2k + Kad)", ed2k)
+        OutlinedButton({ servers = true }, Modifier.padding(vertical = 4.dp)) { Text("Choisir un serveur eD2k") }
+
+        Section("Réseaux")
+        Toggle("BitTorrent", settings.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
+        Toggle("eMule : serveurs eD2k", settings.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
+        Toggle("eMule : Kad (sans serveur)", settings.kad) { v -> vm.update { it.copy(kad = v) } }
+        Text("Les changements de réseaux s'appliquent au prochain démarrage du service.", style = MaterialTheme.typography.bodySmall)
+
+        Section("Connexion")
+        Toggle("Wi-Fi uniquement (met en pause sur données mobiles)", settings.wifiOnly) { v -> vm.update { it.copy(wifiOnly = v) } }
+        Toggle("Connexion instable : un téléchargement à la fois, moins de connexions", settings.poorLink) { v -> vm.update { it.copy(poorLink = v) } }
+
+        Section("Sécurité")
+        Toggle("Chiffrement BitTorrent obligatoire (moins de pairs)", settings.encryption == Encryption.REQUIRED) { v ->
+            vm.update { it.copy(encryption = if (v) Encryption.REQUIRED else Encryption.PREFERRED) }
+        }
+        Toggle("Mode anonyme BitTorrent (masque le client et la version)", settings.anonymousMode) { v -> vm.update { it.copy(anonymousMode = v) } }
+        Text(
+            "Sur BitTorrent et eD2k, votre adresse IP est visible des pairs. Utilisez un VPN si vous voulez la masquer.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        Section("Sources de recherche")
+        Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
+        settings.indexers.forEachIndexed { i, idx ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(idx.name, Modifier.weight(1f))
+                Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
+                IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
+            }
+        }
+        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…)") }
+    }
+
+    if (addIndexer) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        var key by remember { mutableStateOf("") }
+        val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1"))
+        AlertDialog(
+            onDismissRequest = { addIndexer = false },
+            title = { Text("Indexeur Torznab") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                    OutlinedTextField(url, { url = it.trim() }, label = { Text("Adresse de l'API Torznab (https://…)") }, singleLine = true)
+                    OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = {
+                TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key)) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
+            },
+            dismissButton = { TextButton({ addIndexer = false }) { Text("Annuler") } },
+        )
+    }
+
+    if (servers) {
+        AlertDialog(
+            onDismissRequest = { servers = false },
+            title = { Text("Serveurs eD2k") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    vm.engines.ed2kServers.forEach { s ->
+                        TextButton({ vm.engines.ed2k.connect(s); servers = false }, Modifier.fillMaxWidth()) {
+                            Text("${s.name} · ${s.host}:${s.port}" + if (s.checked) "" else " (non vérifié)")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ servers = false }) { Text("Fermer") } },
+        )
+    }
+}
+
+@Composable
+private fun StatusCard(title: String, status: EngineStatus) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(status.headline)
+            status.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    HorizontalDivider(Modifier.padding(top = 12.dp))
+    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
+}
+
+@Composable
+private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, onChange)
+    }
+}

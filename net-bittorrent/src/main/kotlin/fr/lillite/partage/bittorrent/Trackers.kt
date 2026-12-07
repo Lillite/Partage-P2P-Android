@@ -1,0 +1,68 @@
+package fr.lillite.partage.bittorrent
+
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+
+/**
+ * Public trackers added to public torrents that find too few peers.
+ * Never added to private torrents: their tracker must stay the only one.
+ */
+object Trackers {
+    val builtIn = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "https://tracker.opentrackr.org:443/announce",
+    )
+
+    /** Community-maintained list of trackers that currently answer. */
+    const val LIST_URL = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt"
+
+    fun sanitize(lines: Sequence<String>): List<String> = lines
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .filter { valid(it) }
+        .distinct()
+        .take(60)
+        .toList()
+
+    fun valid(url: String): Boolean = try {
+        val u = URI(url)
+        (u.scheme == "udp" || u.scheme == "https" || u.scheme == "http") &&
+            !u.host.isNullOrBlank() && u.port in 1..65535 && url.length < 300
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Refreshes [cache] at most once a day; returns the best list available. */
+    fun load(cache: File): List<String> {
+        val fresh = cache.isFile && System.currentTimeMillis() - cache.lastModified() < 24 * 3600_000L
+        if (!fresh) runCatching {
+            val c = URI(LIST_URL).toURL().openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000
+            c.readTimeout = 10_000
+            c.instanceFollowRedirects = false
+            try {
+                if (c.responseCode == 200) {
+                    val text = c.inputStream.use { it.readNBytes(64 * 1024) }.toString(Charsets.UTF_8)
+                    val list = sanitize(text.lineSequence())
+                    if (list.size >= 5) {
+                        val tmp = File(cache.path + ".tmp")
+                        tmp.writeText(list.joinToString("\n"))
+                        tmp.renameTo(cache)
+                    }
+                }
+            } finally {
+                c.disconnect()
+            }
+        }
+        val cached = if (cache.isFile) sanitize(cache.readLines().asSequence()) else emptyList()
+        return (cached + builtIn).distinct()
+    }
+}
