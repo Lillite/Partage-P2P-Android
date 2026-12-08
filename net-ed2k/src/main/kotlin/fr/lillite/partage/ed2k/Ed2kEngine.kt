@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.EngineStatus
@@ -112,6 +113,8 @@ class Ed2kEngine(
     private val uploadConfig: () -> UploadConfig = { UploadConfig() },
     /** Most files offered to each server (servers refuse long lists). */
     private val maxOffered: () -> Int = { 2_000 },
+    /** IP filter and bans settings; read every few seconds. */
+    private val security: () -> SecurityConfig = { SecurityConfig() },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -133,6 +136,18 @@ class Ed2kEngine(
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
     private val uploads = Ed2kUploads(shared, credits)
+    /** ipfilter.dat, loaded at start, updated from the configured address. */
+    val ipFilter = IpFilter(dataDir)
+    /** Banned clients (by user hash and address). */
+    val bans = Bans(dataDir)
+    @Volatile private var filterServers = true
+    private val peerFilter = object : org.dkf.jed2k.PeerFilter {
+        override fun blocked(address: java.net.InetAddress): Boolean =
+            ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null
+
+        override fun bannedUser(userHash: org.dkf.jed2k.protocol.Hash, address: java.net.InetAddress?): Boolean =
+            bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.hostAddress) != null
+    }
     /** Uploads and the waiting queue, for the Envois screen. */
     val uploadState: StateFlow<UploadState> get() = uploads.state
     @Volatile private var offerWanted = true
@@ -256,6 +271,11 @@ class Ed2kEngine(
         restoreTransfers(s)
         serverList.ensureLoaded()
         credits.load()
+        applySecurity()
+        if (ipFilter.size == 0) ipFilter.load()
+        bans.load()
+        serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
+        s.peerFilter = peerFilter
         uploads.sessionRef = s
         uploads.config = uploadConfig()
         s.uploadHandler = uploads
@@ -294,6 +314,8 @@ class Ed2kEngine(
         unmapPorts()
         srv.stop()
         s.uploadHandler = null
+        s.peerFilter = null
+        bans.save()
         uploads.sessionRef = null
         shared.stop()
         credits.save()
@@ -357,7 +379,7 @@ class Ed2kEngine(
                 drain(s)
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
-                if (tick % 25 == 3) { uploads.config = uploadConfig(); offerIfDue(s) }
+                if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); offerIfDue(s) }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
@@ -508,6 +530,20 @@ class Ed2kEngine(
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)
 
+    /** Settings → filter; a level change re-reads the saved list. */
+    private fun applySecurity() {
+        val c = security()
+        ipFilter.enabled = c.ipFilter
+        filterServers = c.filterServers
+        if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
+    }
+
+    /** Downloads the IP filter from [url]; returns the number of ranges. */
+    suspend fun updateIpFilter(url: String): Int = kotlinx.coroutines.withContext(Dispatchers.IO) { ipFilter.update(url) }
+
+    /** Installs an ipfilter.dat / P2P list picked by the user. */
+    suspend fun importIpFilter(bytes: ByteArray): Int = kotlinx.coroutines.withContext(Dispatchers.IO) { ipFilter.replace(bytes, null) }
+
     fun rescanShared() { scope.launch(Dispatchers.IO) { shared.rescan() } }
 
     /** Credits of every known client (Clients screen, step 8). */
@@ -634,7 +670,7 @@ class Ed2kEngine(
         c.connectTimeout = 15_000
         c.readTimeout = 20_000
         try {
-            if (c.responseCode != 200) null else c.inputStream.use { it.readNBytes(1 shl 20) }
+            if (c.responseCode != 200) null else c.inputStream.use { it.readUpTo(1 shl 20) }
         } finally {
             c.disconnect()
         }

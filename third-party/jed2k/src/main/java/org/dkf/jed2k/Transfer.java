@@ -247,6 +247,7 @@ public class Transfer {
     }
 
     final void addPeer(Endpoint endpoint, int sourceFlag) throws JED2KException {
+        if (session.blocked(endpoint)) return;
         policy.addPeer(new Peer(endpoint, true, sourceFlag));
     }
 

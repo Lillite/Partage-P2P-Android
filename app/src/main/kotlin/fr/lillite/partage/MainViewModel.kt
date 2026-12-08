@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.readUpTo
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -194,7 +195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openAddUri(uri: android.net.Uri) {
         viewModelScope.launch {
             val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) } }
+                runCatching { app.contentResolver.openInputStream(uri)?.use { it.readUpTo(10 * 1024 * 1024 + 1) } }
                     .onFailure { fr.lillite.partage.core.Journal.w("Ajout", "Fichier illisible : ${it.message}") }.getOrNull()
             }
             if (bytes != null) openAddFile(bytes) else _message.value = "Impossible de lire ce fichier"

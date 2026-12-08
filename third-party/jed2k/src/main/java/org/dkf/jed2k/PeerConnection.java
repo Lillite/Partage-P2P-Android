@@ -538,6 +538,7 @@ public class PeerConnection extends Connection {
             log.debug("extracted transfer {}", t!=null?t.toString():"null");
         }
 
+        if (banned()) return;
         write(prepareHello(new HelloAnswer()));
         handshakeDone();
 
@@ -553,10 +554,23 @@ public class PeerConnection extends Connection {
     public void onClientHelloAnswer(HelloAnswer value)
             throws JED2KException {
         assignRemotePeerInformation(value);
+        if (banned()) return;
         handshakeDone();
         if (transfer != null) {
             write(new FileRequest(transfer.getHash()));
         }
+    }
+
+    /** True (and the connection closed) when the client is banned or its address filtered. */
+    private boolean banned() {
+        PeerFilter f = session.peerFilter;
+        if (f == null) return false;
+        java.net.InetSocketAddress a = socketAddress();
+        java.net.InetAddress ip = a != null ? a.getAddress() : null;
+        boolean no = (ip != null && f.blocked(ip))
+                || (remotePeerInfo.userHash != null && f.bannedUser(remotePeerInfo.userHash, ip));
+        if (no) close(ErrorCode.NO_ERROR);
+        return no;
     }
 
     private void handshakeDone() {

@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.readUpTo
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -51,7 +52,7 @@ object Trackers {
             c.instanceFollowRedirects = false
             try {
                 if (c.responseCode == 200) {
-                    val text = c.inputStream.use { it.readNBytes(64 * 1024) }.toString(Charsets.UTF_8)
+                    val text = c.inputStream.use { it.readUpTo(64 * 1024) }.toString(Charsets.UTF_8)
                     val list = sanitize(text.lineSequence())
                     if (list.size >= 5) {
                         val tmp = File(cache.path + ".tmp")

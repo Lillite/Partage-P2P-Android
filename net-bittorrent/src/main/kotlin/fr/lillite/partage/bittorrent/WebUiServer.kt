@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -70,7 +71,7 @@ class WebUiServer(
         val method = parts[0]
         val path = parts[1].substringBefore('?')
         val len = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 64 * 1024) ?: 0
-        val body = if (len > 0) String(input.readNBytes(len), Charsets.UTF_8) else ""
+        val body = if (len > 0) String(input.readUpTo(len), Charsets.UTF_8) else ""
         val form = parseForm(body)
         val ip = socket.inetAddress.hostAddress
         val token = headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("sid=") }?.substringAfter("sid=")

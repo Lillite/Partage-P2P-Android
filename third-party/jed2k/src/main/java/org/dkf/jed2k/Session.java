@@ -491,10 +491,33 @@ public class Session extends Thread {
     /**
      * create new peer connection for incoming connection
      */
+    /** IP filter and bans; null lets everyone through. */
+    public volatile PeerFilter peerFilter = null;
+
+    /** True when the filter refuses this endpoint (an invalid address is not blocked here). */
+    boolean blocked(Endpoint point) {
+        PeerFilter f = peerFilter;
+        if (f == null || point == null) return false;
+        try {
+            return f.blocked(Utils.int2Address(point.getIP()));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     void incomingConnection() {
         try {
             SocketChannel sc = ssc.accept();
             if (sc == null) return;
+            PeerFilter f = peerFilter;
+            if (f != null) {
+                java.net.SocketAddress ra = null;
+                try { ra = sc.getRemoteAddress(); } catch (IOException ignored) { }
+                if (ra instanceof java.net.InetSocketAddress && f.blocked(((java.net.InetSocketAddress) ra).getAddress())) {
+                    try { sc.close(); } catch (IOException ignored) { }
+                    return;
+                }
+            }
             if (connections.size() >= settings.sessionConnectionsLimit) {
                 // limite atteinte : refuser la connexion entrante
                 log.debug("incoming connection rejected, limit {} reached", settings.sessionConnectionsLimit);
@@ -585,6 +608,7 @@ public class Session extends Thread {
     }
 
     void openConnection(Endpoint point) throws JED2KException {
+        if (blocked(point)) return;
         if (findPeerConnection(point) == null) {
             PeerConnection p = PeerConnection.make(Session.this, point, null, null);
             if (p != null) {

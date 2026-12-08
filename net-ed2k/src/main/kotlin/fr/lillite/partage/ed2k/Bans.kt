@@ -1,0 +1,100 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/** A banned client: by user hash, by address, or both. [until] 0 = for good. */
+data class Ban(
+    val userHash: String?,
+    val address: String?,
+    val name: String,
+    val reason: String,
+    val since: Long,
+    val until: Long,
+) {
+    val key: String get() = userHash ?: ("ip:" + address.orEmpty())
+    fun active(now: Long) = until == 0L || now < until
+}
+
+/**
+ * Banned clients (Clients › Bannis, and bans from the upload/download code), saved in
+ * bans.tsv. eMule bans by user hash; we add the address so a client that changes its
+ * hash on the same address stays out for the ban's duration.
+ */
+class Bans(private val dir: File, private val now: () -> Long = System::currentTimeMillis) {
+    private val byKey = ConcurrentHashMap<String, Ban>()
+    private val byAddress = ConcurrentHashMap<String, Ban>()
+    private val file get() = File(dir, "bans.tsv")
+
+    fun load() {
+        runCatching {
+            if (!file.isFile) return
+            file.readLines().forEach { l ->
+                val p = l.split('\t')
+                if (p.size < 6) return@forEach
+                val b = Ban(p[0].ifEmpty { null }, p[1].ifEmpty { null }, unesc(p[2]), unesc(p[3]), p[4].toLongOrNull() ?: 0, p[5].toLongOrNull() ?: 0)
+                if (b.active(now())) put(b)
+            }
+        }.onFailure { Journal.w(TAG, "Liste des bannis illisible", it) }
+    }
+
+    fun save() {
+        runCatching {
+            dir.mkdirs()
+            val t = now()
+            val text = byKey.values.filter { it.active(t) }.joinToString("") {
+                listOf(it.userHash.orEmpty(), it.address.orEmpty(), esc(it.name), esc(it.reason), it.since.toString(), it.until.toString()).joinToString("\t") + "\n"
+            }
+            val tmp = File(dir, "bans.tsv.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }.onFailure { Journal.w(TAG, "Enregistrement des bannis impossible", it) }
+    }
+
+    private fun put(b: Ban) {
+        byKey[b.key] = b
+        b.address?.let { byAddress[it] = b }
+    }
+
+    /** Bans for [durationMs] (0 = for good). */
+    fun ban(userHash: String?, address: String?, name: String, reason: String, durationMs: Long) {
+        require(userHash != null || address != null)
+        val t = now()
+        put(Ban(userHash?.lowercase(), address, name, reason, t, if (durationMs <= 0) 0 else t + durationMs))
+        Journal.i(TAG, "Client banni : $name ($reason)")
+        save()
+    }
+
+    fun unban(key: String) {
+        byKey.remove(key)?.let { b -> b.address?.let { a -> byAddress.remove(a, b) } }
+        save()
+    }
+
+    fun clear() { byKey.clear(); byAddress.clear(); save() }
+
+    /** The active ban for this client, if any (expired ones are dropped on the way). */
+    fun find(userHash: String?, address: String?): Ban? {
+        val t = now()
+        val b = userHash?.let { byKey[it.lowercase()] } ?: address?.let { byAddress[it] } ?: return null
+        if (b.active(t)) return b
+        unban(b.key)
+        return null
+    }
+
+    fun list(): List<Ban> { val t = now(); return byKey.values.filter { it.active(t) }.sortedByDescending { it.since } }
+
+    private companion object {
+        const val TAG = "eMule"
+        fun esc(s: String) = s.replace('\t', ' ').replace('\n', ' ')
+        fun unesc(s: String) = s
+    }
+}
+
+/** Réglages › eMule › Sécurité, as the engine needs them. */
+data class SecurityConfig(
+    val ipFilter: Boolean = true,
+    /** eMule's filter level: ranges whose level is below it are blocked. */
+    val ipFilterLevel: Int = IpFilter.DEFAULT_LEVEL,
+    val filterServers: Boolean = true,
+)

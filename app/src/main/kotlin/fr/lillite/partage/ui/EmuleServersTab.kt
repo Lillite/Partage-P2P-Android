@@ -1,5 +1,6 @@
 package fr.lillite.partage.ui
 
+import fr.lillite.partage.core.readUpTo
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,7 +67,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     val ctx = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(1 shl 20) } }.getOrNull()
+        val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readUpTo(1 shl 20) } }.getOrNull()
         if (bytes != null) vm.importServerMet(bytes) else vm.copyMessage("Fichier illisible")
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->

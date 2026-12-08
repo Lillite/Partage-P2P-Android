@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +42,11 @@ class ServerList(
             val gone = _servers.value.filter { !it.static && value(it) }
             if (gone.isNotEmpty()) removeAll(gone.map { it.id }.toSet())
         }
+    /** The IP filter, for servers given by address (eMule's "filter servers too"). */
+    @Volatile var ipBlocked: (InetAddress) -> Boolean = { false }
+
+    private fun ipFiltered(e: ServerEntry): Boolean =
+        e.host.all { it.isDigit() || it == '.' } && runCatching { ipBlocked(InetAddress.getByName(e.host)) }.getOrDefault(false)
     @Volatile private var dirty = false
 
     @Volatile private var loaded = false
@@ -169,7 +175,7 @@ class ServerList(
      * Order in which servers are tried: priority, then those that answered, fewest
      * failures, then the busiest (more sources), then the closest.
      */
-    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.sortedWith(
+    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.filterNot { ipFiltered(it) }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }
             .thenBy { if (it.static) 0 else 1 }
             .thenBy { it.fails }
@@ -236,7 +242,10 @@ class ServerList(
 
         fun prioRank(p: ServerPriority) = when (p) { ServerPriority.HIGH -> 0; ServerPriority.NORMAL -> 1; ServerPriority.LOW -> 2 }
 
-        fun download(url: String): ByteArray {
+        fun download(url: String): ByteArray = download(url, MAX_MET)
+
+        /** HTTP(S) GET with redirects (http and https only), at most [max] bytes. */
+        fun download(url: String, max: Int): ByteArray {
             val uri = URI(url)
             require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
             var target = uri.toURL()
@@ -249,8 +258,8 @@ class ServerList(
                 try {
                     when (c.responseCode) {
                         200 -> return c.inputStream.use { s ->
-                            val b = s.readNBytes(MAX_MET + 1)
-                            if (b.size > MAX_MET) error("Fichier trop gros")
+                            val b = s.readUpTo(max + 1)
+                            if (b.size > max) error("Fichier trop gros")
                             b
                         }
                         301, 302, 303, 307, 308 -> {

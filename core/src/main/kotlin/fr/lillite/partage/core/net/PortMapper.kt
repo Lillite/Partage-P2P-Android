@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.readUpTo
 import java.io.ByteArrayInputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -277,7 +278,7 @@ class PortMapper(
             }
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
-            val bytes = stream?.use { it.readNBytes(256 * 1024) } ?: ByteArray(0)
+            val bytes = stream?.use { it.readUpTo(256 * 1024) } ?: ByteArray(0)
             if (code !in 200..299) {
                 val err = runCatching { secureXml(bytes).getElementsByTagName("errorCode").item(0)?.textContent?.trim()?.toInt() }.getOrNull()
                 throw MappingException(UPNP_ERRORS[err] ?: "réponse HTTP $code" + (err?.let { " (erreur UPnP $it)" } ?: ""), err)
