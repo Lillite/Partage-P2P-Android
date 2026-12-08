@@ -194,6 +194,9 @@ class Ed2kEngine(
     }
     /** Uploads and the waiting queue, for the Envois screen. */
     val uploadState: StateFlow<UploadState> get() = uploads.state
+
+    /** Times each 180 KiB block of a shared file was sent in full this session (spread bar). */
+    fun spreadOf(md4Hex: String): IntArray? = uploads.spreadOf(md4Hex)
     @Volatile private var offerWanted = true
     @Volatile private var lastOffer = 0L
     /** Paths of downloads in progress: never shared as if complete. */

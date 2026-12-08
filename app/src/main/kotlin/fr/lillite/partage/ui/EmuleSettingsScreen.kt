@@ -117,6 +117,22 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
+        Heading("Envoi : fonctions des mods")
+        Count(
+            "Slots PowerShare",
+            "${e.powerShare.size} fichier(s) en PowerShare (à choisir dans Partagés). " +
+                if (e.powerShareSlots == 0) "Aucune limite : la file ne bouge plus tant qu'ils sont demandés" else "Ils passent devant la file, sur ${e.powerShareSlots} slot(s) au plus",
+            e.powerShareSlots, max = 10,
+        ) { v -> vm.updateEmule { it.copy(powerShareSlots = v) } }
+        Switch2("Share Only The Need (SOTN)", "Montre à chacun seulement les parties que les autres téléchargeurs ont le moins : le fichier se diffuse plus vite (dès 3 demandeurs)", e.sotn) { v -> vm.updateEmule { it.copy(sotn = v) } }
+        Count(
+            "Cacher les parties trop envoyées",
+            if (e.hideOvershares == 0) "Désactivé (Hide Overshares)" else "Une partie déjà envoyée ${e.hideOvershares} fois en entier n'est plus proposée",
+            e.hideOvershares, max = 20,
+        ) { v -> vm.updateEmule { it.copy(hideOvershares = v) } }
+        Switch2("Pousser les petits fichiers", "Les clients qui veulent un fichier de moins de 9,28 Mo passent devant (×2)", e.pushSmallFiles) { v -> vm.updateEmule { it.copy(pushSmallFiles = v) } }
+        Switch2("Pousser les fichiers rares", "Les clients d'un fichier que peu d'autres attendent passent devant (×1,5 à ×3)", e.pushRareFiles) { v -> vm.updateEmule { it.copy(pushRareFiles = v) } }
+
         Heading("Téléchargements")
         Count("Téléchargements simultanés", if (e.maxActiveDownloads == 0) "Tous en même temps (eMule)" else "Les autres attendent leur tour dans la file", e.maxActiveDownloads, max = 20) { v -> vm.updateEmule { it.copy(maxActiveDownloads = v) } }
         Switch2("Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances", e.addPaused) { v -> vm.updateEmule { it.copy(addPaused = v) } }

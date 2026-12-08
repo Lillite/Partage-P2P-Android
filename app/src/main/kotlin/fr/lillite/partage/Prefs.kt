@@ -66,6 +66,15 @@ data class EmuleSettings(
     val uploadCompression: Boolean = true,
     /** eMule credits (clients.met): who sent us data moves up our queue. */
     val credits: Boolean = true,
+    // ---- Mods (step 8) ----
+    /** PowerShare: files (MD4) served before the queue, and how many slots they may take. */
+    val powerShare: Set<String> = emptySet(),
+    val powerShareSlots: Int = 1,
+    val sotn: Boolean = false,
+    /** Hide parts already sent this many times (0 = off). */
+    val hideOvershares: Int = 0,
+    val pushSmallFiles: Boolean = false,
+    val pushRareFiles: Boolean = false,
     /** Most files offered to each server (big lists get refused). */
     val maxOffered: Int = 2_000,
     // ---- Identity and security (step 4) ----

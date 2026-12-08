@@ -1,11 +1,29 @@
 package org.dkf.jed2k.protocol.client;
 
+import org.dkf.jed2k.exception.ErrorCode;
 import org.dkf.jed2k.exception.JED2KException;
 import org.dkf.jed2k.protocol.Dispatchable;
 import org.dkf.jed2k.protocol.Dispatcher;
 import org.dkf.jed2k.protocol.Hash;
 
+import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
+
+/**
+ * OP_REQUESTFILENAME. With eMule's extended requests (version 1 and 2, when both sides
+ * announce them), the requester adds the parts it has and, from version 2, how many
+ * complete sources it knows: what Share Only The Need and Push Rare Files are built on.
+ */
 public class FileRequest extends Hash implements Dispatchable {
+    /** Parts the requester has; null when the request carries none (old client, or it has the whole file). */
+    public boolean[] parts;
+    /** True when the request said "part count 0": the requester has nothing yet. */
+    public boolean hasNothing;
+    /** Complete sources the requester knows (version 2), -1 when not given. */
+    public int completeSources = -1;
+    /** Outgoing: extended version to write (0 = plain request). */
+    private int writeVersion;
+
     /** For PacketCombiner, which builds incoming packets by reflection. */
     public FileRequest() {
         super();
@@ -13,6 +31,65 @@ public class FileRequest extends Hash implements Dispatchable {
 
     public FileRequest(Hash h) {
         super(h);
+    }
+
+    /** An extended request: [have] is our part status (null = the whole file), [complete] our complete-source count. */
+    public FileRequest(Hash h, int version, boolean[] have, int complete) {
+        super(h);
+        this.writeVersion = Math.min(version, 2);
+        this.parts = have;
+        this.completeSources = complete;
+    }
+
+    @Override
+    public ByteBuffer get(ByteBuffer src) throws JED2KException {
+        super.get(src);
+        try {
+            if (src.remaining() >= 2) {
+                int n = src.getShort() & 0xFFFF;
+                if (n == 0) {
+                    hasNothing = true;
+                } else if (src.remaining() >= (n + 7) / 8) {
+                    boolean[] p = new boolean[n];
+                    for (int i = 0; i < (n + 7) / 8; i++) {
+                        int b = src.get() & 0xFF;
+                        for (int j = 0; j < 8 && i * 8 + j < n; j++) p[i * 8 + j] = (b & (1 << j)) != 0;
+                    }
+                    parts = p;
+                }
+                if (src.remaining() >= 2) completeSources = src.getShort() & 0xFFFF;
+            }
+        } catch (BufferUnderflowException e) {
+            throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
+        }
+        // whatever else a newer client adds is not ours to read
+        src.position(src.limit());
+        return src;
+    }
+
+    @Override
+    public ByteBuffer put(ByteBuffer dst) throws JED2KException {
+        super.put(dst);
+        if (writeVersion <= 0) return dst;
+        if (parts == null) {
+            dst.putShort((short) 0);
+        } else {
+            dst.putShort((short) parts.length);
+            for (int i = 0; i < (parts.length + 7) / 8; i++) {
+                int b = 0;
+                for (int j = 0; j < 8 && i * 8 + j < parts.length; j++) if (parts[i * 8 + j]) b |= 1 << j;
+                dst.put((byte) b);
+            }
+        }
+        if (writeVersion >= 2) dst.putShort((short) Math.max(0, Math.min(completeSources, 0xFFFF)));
+        return dst;
+    }
+
+    @Override
+    public int bytesCount() {
+        if (writeVersion <= 0) return super.bytesCount();
+        int n = super.bytesCount() + 2 + (parts == null ? 0 : (parts.length + 7) / 8);
+        return writeVersion >= 2 ? n + 2 : n;
     }
 
     @Override

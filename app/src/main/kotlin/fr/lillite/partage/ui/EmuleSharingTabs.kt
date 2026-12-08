@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -191,6 +192,19 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                val settings by vm.settings.collectAsState()
+                val power = k.md4Hex.lowercase() in settings.emule.powerShare
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("PowerShare", fontWeight = FontWeight.SemiBold)
+                        Text("Servi avant la file d'attente, pour diffuser un fichier rare", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(power, { vm.setPowerShare(k.md4Hex, it) })
+                }
+                val spread = remember(k.md4Hex) { vm.spreadOf(k.md4Hex) }
+                Text("Diffusion (cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                if (spread == null) Text("Rien envoyé depuis le démarrage.", style = MaterialTheme.typography.bodySmall)
+                else SpreadBar(spread)
                 Text("Priorité d'envoi", Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
                 listOf(SharePriority.AUTO, SharePriority.VERY_LOW, SharePriority.LOW, SharePriority.NORMAL, SharePriority.HIGH, SharePriority.RELEASE).forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
@@ -246,6 +260,29 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
             }) { Text("OK") }
         },
         dismissButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+/**
+ * Spread bar (ED-49): each 180 KiB block of the file, darker the more often it went out in full.
+ * Holes show what nobody got from us yet.
+ */
+@Composable
+private fun SpreadBar(counts: IntArray) {
+    val empty = MaterialTheme.colorScheme.surfaceVariant
+    val full = MaterialTheme.colorScheme.primary
+    val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(14.dp)) {
+        val w = size.width / counts.size
+        drawRect(empty)
+        counts.forEachIndexed { i, c ->
+            if (c > 0) drawRect(full.copy(alpha = 0.25f + 0.75f * c / max), topLeft = androidx.compose.ui.geometry.Offset(i * w, 0f), size = androidx.compose.ui.geometry.Size(maxOf(w, 1f), size.height))
+        }
+    }
+    val sent = counts.count { it > 0 }
+    Text(
+        "$sent bloc(s) sur ${counts.size} envoyés au moins une fois · copie complète ${counts.minOrNull() ?: 0} fois · bloc le plus envoyé $max fois",
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 

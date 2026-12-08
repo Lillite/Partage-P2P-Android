@@ -732,6 +732,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- Upload mods (eMule step 8) ----
+
+    fun setPowerShare(md4Hex: String, on: Boolean) = updateEmule {
+        it.copy(powerShare = if (on) it.powerShare + md4Hex.lowercase() else it.powerShare - md4Hex.lowercase())
+    }
+
+    fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()
+
     private companion object {
         const val MAX_SEARCH_TABS = 8
     }

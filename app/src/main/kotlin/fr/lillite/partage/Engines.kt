@@ -543,6 +543,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             compression = e.uploadCompression,
             credits = e.credits,
             shareIncomplete = e.shareIncomplete,
+            powerShare = e.powerShare,
+            powerShareSlots = e.powerShareSlots.coerceAtLeast(0),
+            sotn = e.sotn,
+            hideOvershares = e.hideOvershares.coerceAtLeast(0),
+            pushSmallFiles = e.pushSmallFiles,
+            pushRareFiles = e.pushRareFiles,
         )
     }
 

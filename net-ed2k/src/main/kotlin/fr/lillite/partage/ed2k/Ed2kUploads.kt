@@ -32,6 +32,19 @@ data class UploadConfig(
     val credits: Boolean = true,
     /** Share the verified parts of files still downloading. */
     val shareIncomplete: Boolean = true,
+    // ---- mods (ED-48 to ED-51) ----
+    /** PowerShare: these files (MD4 hex) are served before the queue. */
+    val powerShare: Set<String> = emptySet(),
+    /** Slots PowerShare may take at once (0 = no limit), so the queue still moves. */
+    val powerShareSlots: Int = 1,
+    /** Share Only The Need: show each client only the parts the fewest other downloaders have. */
+    val sotn: Boolean = false,
+    /** Hide Overshares: hide parts already sent this many times in full (0 = off). */
+    val hideOvershares: Int = 0,
+    /** Clients asking for files smaller than one part go up the queue. */
+    val pushSmallFiles: Boolean = false,
+    /** Clients asking for files few others want go up the queue. */
+    val pushRareFiles: Boolean = false,
 )
 
 /** One upload in progress, for the Envois screen. */
@@ -144,6 +157,17 @@ class Ed2kUploads(
 
     private fun done(slot: Slot) {
         val r = slot.ranges.removeFirst()
+        val f = slot.file
+        if (r[1] > r[0]) {
+            val sp = spread.getOrPut(f.hex) { IntArray(((f.size + Ed2kHasher.EMBLOCK_SIZE - 1) / Ed2kHasher.EMBLOCK_SIZE).toInt().coerceAtLeast(1)) }
+            // a block counts once its last byte went out
+            val from = ((r[0] + Ed2kHasher.EMBLOCK_SIZE - 1) / Ed2kHasher.EMBLOCK_SIZE).toInt()
+            val lastBlock = ((r[1] - 1) / Ed2kHasher.EMBLOCK_SIZE).toInt()
+            for (b in from..minOf(lastBlock, sp.size - 1)) {
+                val blockEnd = minOf(f.size, (b + 1L) * Ed2kHasher.EMBLOCK_SIZE)
+                if (r[1] >= blockEnd) sp[b]++
+            }
+        }
         slot.sentRanges.addLast(longArrayOf(r[0], r[1]))
         while (slot.sentRanges.size > DONE_MEMORY) slot.sentRanges.removeFirst()
     }
@@ -161,6 +185,11 @@ class Ed2kUploads(
     private var rateWindowBytes = 0L
     private var rateWindowStart = 0L
     private val deflater = Deflater(6)
+
+    /** Times each 180 KiB block of a file was sent in full (spread bars, ED-49); per MD4 hex. */
+    private val spread = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
+    /** Parts the recent downloaders of a file have (extended requests), for SOTN; per MD4 hex, then user. */
+    private val needs = HashMap<String, LinkedHashMap<String, BooleanArray>>()
 
     private val _state = MutableStateFlow(UploadState())
     val state: StateFlow<UploadState> = _state.asStateFlow()
@@ -205,6 +234,14 @@ class Ed2kUploads(
         val f = served(s, hash) ?: return false
         tag(c).lastFile = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
+        (hash as? org.dkf.jed2k.protocol.client.FileRequest)?.let { r ->
+            val parts = r.parts ?: if (r.hasNothing) BooleanArray(partCount(f.size)) else null
+            if (parts != null) {
+                val m = needs.getOrPut(f.hex) { LinkedHashMap() }
+                m.remove(user(c)); m[user(c)] = parts
+                while (m.size > MAX_NEEDS) m.remove(m.keys.first())
+            }
+        }
         val name = f.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
         c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, buf(16 + 2 + name.size) { put(hashBytes(f)).putShort(name.size.toShort()).put(name) }))
         return true
@@ -214,7 +251,7 @@ class Ed2kUploads(
         val s = sessionOf(c) ?: return false
         val f = served(s, hash) ?: return false
         tag(c).lastFile = f.hex
-        val have = f.have
+        val have = visibleParts(f, user(c))
         val body = if (have == null || have.all { it }) {
             buf(18) { put(hashBytes(f)).putShort(0) }
         } else {
@@ -225,6 +262,48 @@ class Ed2kUploads(
         c.send(packet(EDONKEY, OP_FILESTATUS, body))
         return true
     }
+
+    /**
+     * The parts we show [user] (null = the whole file): what we have, minus with Hide Overshares
+     * the parts already sent often enough, and with SOTN the parts other downloaders already have
+     * the most. Never hides everything the client still needs: then it would just leave.
+     */
+    private fun visibleParts(f: Served, user: String): BooleanArray? {
+        val c = config
+        if (!c.sotn && c.hideOvershares <= 0) return f.have
+        val n = f.have?.size ?: partCount(f.size)
+        if (n <= 1) return f.have
+        val base = f.have ?: BooleanArray(n) { true }
+        val show = base.copyOf()
+        if (c.hideOvershares > 0) {
+            val sp = spread[f.hex]
+            if (sp != null) for (i in 0 until n) if (show[i] && partSent(sp, i, f.size) >= c.hideOvershares) show[i] = false
+        }
+        if (c.sotn) {
+            val others = needs[f.hex]?.filterKeys { it != user }?.values?.filter { it.size == n }.orEmpty()
+            if (others.size >= SOTN_MIN_CLIENTS) {
+                val avail = IntArray(n) { i -> others.count { it[i] } }
+                val shown = (0 until n).filter { show[it] }
+                val min = shown.minOfOrNull { avail[it] } ?: 0
+                val tolerance = maxOf(1, others.size / 10)
+                for (i in shown) if (avail[i] > min + tolerance) show[i] = false
+            }
+        }
+        val theirs = needs[f.hex]?.get(user)?.takeIf { it.size == n }
+        val useful = (0 until n).any { show[it] && (theirs == null || !theirs[it]) }
+        return if (useful) show else f.have
+    }
+
+    /** Full sends of part [i]: the least-sent of its blocks. */
+    private fun partSent(sp: IntArray, i: Int, size: Long): Int {
+        val first = (i.toLong() * Ed2kHasher.PART_SIZE / Ed2kHasher.EMBLOCK_SIZE).toInt()
+        val last = (minOf(size, (i + 1L) * Ed2kHasher.PART_SIZE) - 1).coerceAtLeast(0) / Ed2kHasher.EMBLOCK_SIZE
+        if (first >= sp.size || i.toLong() * Ed2kHasher.PART_SIZE >= size) return 0 // eMule's empty last part
+        return (first..minOf(last.toInt(), sp.size - 1)).minOf { sp[it] }
+    }
+
+    /** Spread bar of a file: times each 180 KiB block was sent in full (ED-49). */
+    fun spreadOf(md4Hex: String): IntArray? = spread[md4Hex.lowercase()]?.clone()
 
     override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
@@ -450,10 +529,25 @@ class Ed2kUploads(
             SharePriority.AUTO -> when { (e?.queued ?: 0) > 20 -> SharePriority.LOW; (e?.queued ?: 0) > 1 -> SharePriority.NORMAL; else -> SharePriority.HIGH }
             else -> p
         }
-        return (waited * credit * prio.factor / 10.0).toLong()
+        val size = e?.known?.size ?: Long.MAX_VALUE
+        val small = if (config.pushSmallFiles && size < Ed2kHasher.PART_SIZE) 2.0 else 1.0
+        val rare = if (config.pushRareFiles) when (e?.queued ?: 0) { in 0..1 -> 3.0; in 2..5 -> 1.5; else -> 1.0 } else 1.0
+        return (waited * credit * prio.factor * small * rare / 10.0).toLong()
     }
 
-    private fun best(now: Long): Waiting? = queue.values.filter { it.retryAt <= now }.maxByOrNull { score(it, now) }
+    private fun powerShared(hex: String) = hex in config.powerShare
+
+    private fun best(now: Long): Waiting? {
+        val ready = queue.values.filter { it.retryAt <= now }
+        // PowerShare first, within its slot limit (ED-48)
+        if (config.powerShare.isNotEmpty()) {
+            val used = slots.values.count { powerShared(it.file.hex) }
+            if (config.powerShareSlots <= 0 || used < config.powerShareSlots) {
+                ready.filter { powerShared(it.file) }.maxByOrNull { score(it, now) }?.let { return it }
+            }
+        }
+        return ready.maxByOrNull { score(it, now) }
+    }
 
     private fun rank(u: String, now: Long): Int {
         val mine = queue[u]?.let { score(it, now) } ?: return 0
@@ -674,6 +768,12 @@ class Ed2kUploads(
         const val MAX_PENDING = 256 * 1024
         const val DONE_MEMORY = 32
         const val MAX_SHOWN = 500
+        /** Downloaders remembered per file for SOTN, and how many it needs before hiding anything. */
+        const val MAX_NEEDS = 200
+        const val SOTN_MIN_CLIENTS = 3
+
+        /** eMule's part count in a status: size / part + 1 (an empty last part when it divides). */
+        fun partCount(size: Long): Int = (size / Ed2kHasher.PART_SIZE + 1).toInt()
         private val INCOMPRESSIBLE = setOf(
             "zip", "rar", "7z", "gz", "bz2", "xz", "zst", "cab", "jar", "apk",
             "mp3", "ogg", "opus", "flac", "aac", "m4a", "wma",

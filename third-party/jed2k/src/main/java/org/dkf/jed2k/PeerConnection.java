@@ -440,6 +440,8 @@ public class PeerConnection extends Connection {
         mo.udpVer = session.kadPort != 0 ? 4 : 0;
         ClientExtension ext = session.clientExtension;
         mo.supportSecIdent = ext != null ? ext.secureIdentLevel() & 0x07 : 0;
+        // extended requests v1: requests carry the requester's parts (both ways)
+        mo.extendedRequestsVer = 1;
         mo.aichVersion = ext != null ? ext.aichVersion() & 0x07 : 0;
 
         MiscOptions2 mo2 = new MiscOptions2();
@@ -599,7 +601,7 @@ public class PeerConnection extends Connection {
         // will throw exception and close socket if transfer not in appropriate state
         if (t != null) {
             t.attachPeer(this);
-            write(new FileRequest(t.getHash()));
+            write(fileRequest(t));
         }
     }
 
@@ -610,8 +612,20 @@ public class PeerConnection extends Connection {
         if (banned()) return;
         handshakeDone();
         if (transfer != null) {
-            write(new FileRequest(transfer.getHash()));
+            write(fileRequest(transfer));
         }
+    }
+
+    /** Our file request; with our parts when the other client reads extended requests. */
+    private FileRequest fileRequest(Transfer t) {
+        int v = remotePeerInfo.misc1.extendedRequestsVer;
+        if (v <= 0 || !t.hasPicker()) return new FileRequest(t.getHash());
+        int n = t.getPicker().getPieceCount();
+        boolean[] have = new boolean[n];
+        boolean any = false;
+        for (int i = 0; i < n; i++) { have[i] = t.getPicker().havePiece(i); any |= have[i]; }
+        // "0 parts" means "I have nothing yet" for eMule
+        return new FileRequest(t.getHash(), 1, any ? have : null, -1);
     }
 
     /** True (and the connection closed) when the client is banned or its address filtered. */
