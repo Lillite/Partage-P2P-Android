@@ -57,6 +57,21 @@ class UnifiedSearchTest {
         assertEquals(1, last.hits.size)
     }
 
+    /** Thousands of hits arriving at once: few snapshots, all merged, quickly, and capped. */
+    @Test fun floodIsThrottledAndCapped() = kotlinx.coroutines.runBlocking {
+        fun many(origin: String, from: Int) = (from until from + 1500).map { i ->
+            SearchHit("debian $i", 1000, "magnet:?xt=urn:btih:" + "%040x".format(i), NetworkId.BITTORRENT, origin, ContentId.BtInfoHash("%040x".format(i)), i % 50)
+        }
+        val start = System.currentTimeMillis()
+        val snaps = UnifiedSearch(listOf(source("A") { many("A", 0) }, source("B") { many("B", 500) }, source("C") { many("C", 1000) }), maxHits = 1800)
+            .run(SearchQuery("debian")).toList()
+        val last = snaps.last()
+        assertTrue(last.finished)
+        assertEquals(1800, last.hits.size)
+        assertTrue("trop d'instantanés : ${snaps.size}", snaps.size < 30)
+        assertTrue("trop lent", System.currentTimeMillis() - start < 10_000)
+    }
+
     @Test fun filtersBySizeAndCategory() {
         val q = SearchQuery("x", category = Category.AUDIO, minSize = 10)
         assertTrue(UnifiedSearch.matchesFilters(hit("A", "song.flac", 1), q))

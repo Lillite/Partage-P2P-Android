@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +34,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +50,8 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SourceState
+
+private const val PAGE = 20
 
 private val categories = listOf(
     Category.ALL to "Tout", Category.VIDEO to "Vidéo", Category.AUDIO to "Audio",
@@ -86,10 +91,28 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         if (s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             SourcesLine(s.sources)
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(s.hits, key = { it.key }) { hit ->
+            // Pages of 20: the list stays light even with thousands of results.
+            var page by rememberSaveable(s.query.text, s.query.category) { mutableIntStateOf(0) }
+            val pages = maxOf(1, (s.hits.size + PAGE - 1) / PAGE)
+            if (page >= pages) page = pages - 1
+            val shown = s.hits.subList(page * PAGE, minOf(s.hits.size, (page + 1) * PAGE))
+            val listState = rememberLazyListState()
+            LaunchedEffect(page) { listState.scrollToItem(0) }
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                item(key = "entete") {
+                    Text("${s.hits.size} résultats" + if (pages > 1) " · page ${page + 1} sur $pages" else "",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+                }
+                items(shown, key = { it.key }) { hit ->
                     HitRow(hit) { chosen = hit.key }
                     HorizontalDivider()
+                }
+                if (pages > 1) item(key = "pages") {
+                    Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ page-- }, enabled = page > 0) { Text("‹ Page précédente") }
+                        Text("${page + 1} / $pages")
+                        TextButton({ page++ }, enabled = page < pages - 1) { Text("Page suivante ›") }
+                    }
                 }
             }
             s.hits.firstOrNull { it.key == chosen }?.let { hit ->
@@ -109,7 +132,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             }
         } else {
             Text(
-                "Une recherche interroge en même temps le serveur eD2k, Kad, Internet Archive et vos indexeurs Torznab. " +
+                "Une recherche interroge en même temps les moteurs BitTorrent publics, l'index DHT local, eD2k, Kad, Internet Archive et vos indexeurs. " +
                     "Les résultats identiques sont regroupés et classés par pertinence puis par nombre de sources.",
                 Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium,

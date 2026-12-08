@@ -212,7 +212,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                         )
                     }
                 }
-                items(shown, key = { it.id }) { t ->
+                items(shown.distinctBy { it.id }, key = { it.id }) { t ->
                     val isSel = t.id in ids
                     Box(
                         Modifier.fillMaxWidth()

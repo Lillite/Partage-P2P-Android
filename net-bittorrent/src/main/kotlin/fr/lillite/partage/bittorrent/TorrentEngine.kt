@@ -55,7 +55,10 @@ class TorrentEngine(
     override val network = NetworkId.BITTORRENT
 
     private val session = SessionManager(false)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** A failure in background work is logged, never allowed to take the whole app down. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        System.err.println("TorrentEngine: " + e.stackTraceToString())
+    })
     private var ticker: Job? = null
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     /** Original .torrent files, kept as they came for export. */
@@ -142,7 +145,7 @@ class TorrentEngine(
         }
     }
 
-    override fun start() {
+    override fun start() = synchronized(sessionLock) {
         if (session.isRunning) return
         dataDir.mkdirs(); downloadDir.mkdirs()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
@@ -461,18 +464,61 @@ class TorrentEngine(
      * Gets a magnet's metadata from peers (DHT, trackers, x.pe) so the add screen can
      * show its files. Returns null when no peer answered within [timeoutSeconds].
      */
+    /**
+     * Asks peers for the file list of a magnet without downloading anything. Cancellable:
+     * cancelling the coroutine removes the temporary torrent at once, so the same magnet
+     * can be added for real right after (the add screen does exactly that).
+     */
     suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60): TorrentPreview? = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        val ec = error_code()
+        val atp = libtorrent.parse_magnet_uri(magnet, ec)
+        require(ec.value() == 0) { "Lien magnet invalide" }
+        // Already in the list for real: show what it has, add nothing.
+        val existing = handle(atp.info_hashes.get_best().to_hex())
+        if (existing != null && idOf(existing) !in fetching) return@withContext existing.torrentFile()?.let { preview(torrentBytesOf(it)) }
+
         val tmp = File(dataDir, "metadata").apply { mkdirs() }
-        // The temporary torrent must not show in the list nor be saved for the next start.
-        val hash = (fr.lillite.partage.core.Links.parseMagnet(magnet)?.infoHash)?.hex
-        val already = hash != null && handle(hash) != null
-        if (hash != null && !already) fetching += hash
+        atp.save_path = tmp.absolutePath
+        atp.flags = atp.flags.and_(TorrentFlags.AUTO_MANAGED.inv()).and_(TorrentFlags.PAUSED.inv()).or_(TorrentFlags.UPLOAD_MODE)
+        val keys = mutableSetOf(atp.info_hashes.get_best().to_hex())
+        fetching += keys
+        var h: TorrentHandle? = null
         try {
-            session.fetchMagnet(magnet, timeoutSeconds, tmp)?.let { preview(it) }
+            h = synchronized(sessionLock) {
+                check(session.isRunning) { "BitTorrent n'est pas démarré" }
+                TorrentHandle(session.swig().add_torrent(atp, ec))
+            }
+            require(ec.value() == 0 && h.isValid) { ec.message() }
+            val deadline = System.currentTimeMillis() + timeoutSeconds * 1000L
+            while (System.currentTimeMillis() < deadline) {
+                val ti = h.torrentFile()
+                if (ti != null) {
+                    idOf(h).let { keys += it; fetching += it }
+                    return@withContext preview(torrentBytesOf(ti))
+                }
+                kotlinx.coroutines.delay(250)
+            }
+            null
         } finally {
-            if (hash != null && !already) fetching -= hash
+            h?.let { handle ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().remove_torrent(handle.swig()) } }
+                    // Wait until it is really gone, so that adding the same torrent next is not taken for a duplicate.
+                    val until = System.currentTimeMillis() + 5_000
+                    while (System.currentTimeMillis() < until && runCatching { handle.isValid }.getOrDefault(false)) kotlinx.coroutines.delay(50)
+                }
+            }
+            fetching -= keys
         }
+    }
+
+    /** A minimal .torrent around the info dictionary received from peers. */
+    private fun torrentBytesOf(ti: TorrentInfo): ByteArray {
+        val span = ti.swig().get_info_section()
+        val n = span.size().toInt()
+        val info = ByteArray(n) { span.at(it.toLong()) }
+        return "d4:info".toByteArray() + info + "e".toByteArray()
     }
 
     /** Info-hashes being fetched for their metadata only. */
@@ -512,11 +558,12 @@ class TorrentEngine(
 
     private fun startCrawler() {
         scope.launch(Dispatchers.IO) {
+            delay(60_000) // let the user's own torrents get going first
             while (isActive) {
                 val on = settings.dhtIndexer && settings.dht && session.isRunning
                 if (on) {
                     if (synchronized(crawlNodes) { crawlNodes.isEmpty() }) bootstrapCrawl()
-                    repeat(8) {
+                    repeat(4) {
                         val n = synchronized(crawlNodes) { crawlNodes.pollFirst() } ?: return@repeat
                         crawlAsked += "${n.first}:${n.second}"
                         val target = Sha1Hash.fromBytes(ByteArray(20).also { kotlin.random.Random.nextBytes(it) })
@@ -529,7 +576,7 @@ class TorrentEngine(
                 delay(1000)
             }
         }
-        repeat(4) {
+        repeat(2) {
             scope.launch(Dispatchers.IO) {
                 for (h in metaQueue) {
                     queuedHashes -= h

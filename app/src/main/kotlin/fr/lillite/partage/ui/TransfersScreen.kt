@@ -45,7 +45,7 @@ fun TransfersScreen(vm: MainViewModel, modifier: Modifier) {
         return
     }
     LazyColumn(modifier.fillMaxSize()) {
-        items(list, key = { it.network.name + it.id }) { t ->
+        items(list.distinctBy { it.network.name + it.id }, key = { it.network.name + it.id }) { t ->
             TransferRow(t, vm) { deleting = t }
             HorizontalDivider()
         }

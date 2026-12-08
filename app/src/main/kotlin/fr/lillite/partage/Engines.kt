@@ -69,7 +69,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var started = false
         private set
 
-    fun start() {
+    /** Starts the networks; heavy (native session, resume data), so never call it on the main thread. */
+    @Synchronized fun start() {
         if (started) return
         started = true
         val s = prefs.settings.value
@@ -78,7 +79,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyWebUi()
     }
 
-    fun stop() {
+    private suspend fun ensureStarted() { if (!started) kotlinx.coroutines.withContext(Dispatchers.IO) { start() } }
+
+    @Synchronized fun stop() {
         if (!started) return
         started = false
         runCatching { webUi?.close() }; webUi = null
@@ -162,7 +165,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 startPaused = m.rule.startPaused, tags = setOf("rss"),
             )
             runCatching {
-                if (!started) start()
+                ensureStarted()
                 if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
                 else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
                 added += m.item.title
@@ -180,14 +183,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     suspend fun download(raw: String): String {
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         val engine = engines.firstOrNull { it.accepts(link) } ?: error("Aucun réseau actif pour ce lien")
-        if (!started) start()
+        ensureStarted()
         return engine.add(link)
     }
 
     fun engineFor(info: TransferInfo): TransferEngine = engines.first { it.network == info.network }
 
     suspend fun addTorrentFile(bytes: ByteArray): String {
-        if (!started) start()
+        ensureStarted()
         return torrent.addTorrentBytes(bytes)
     }
 

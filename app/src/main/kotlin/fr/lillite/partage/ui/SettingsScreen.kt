@@ -80,6 +80,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
+            "crashes" -> CrashScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
@@ -97,6 +98,7 @@ private fun pageTitle(p: String) = when (p) {
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
     "rss" -> "Flux RSS et téléchargement automatique"
+    "crashes" -> "Rapports de plantage"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
@@ -138,6 +140,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
+            Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
         }
@@ -432,4 +435,41 @@ private fun <T> Choose(title: String, options: List<Pair<T, String>>, current: T
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
     )
+}
+
+@Composable
+private fun CrashScreen(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    var files by remember { mutableStateOf(vm.crashes.list()) }
+    var open by remember { mutableStateOf<java.io.File?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.crashes.markSeen() }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                if (files.isEmpty()) "Aucun plantage enregistré." else "Touchez un rapport pour le lire, puis « Partager » pour me l'envoyer.",
+                Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
+            )
+            if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp)) {
+                TextButton({ share(ctx, files.joinToString("\n\n==========\n\n") { it.readText() }) }) { Text("Tout partager") }
+                TextButton({ vm.crashes.clear(); files = vm.crashes.list() }) { Text("Effacer") }
+            }
+        }
+        items(files, key = { it.name }) { f ->
+            Entry(f.name.removeSuffix(".txt"), f.readLines().drop(1).firstOrNull().orEmpty()) { open = f }
+        }
+    }
+    open?.let { f ->
+        AlertDialog(
+            onDismissRequest = { open = null },
+            title = { Text(f.name) },
+            text = { Text(f.readText().take(20_000), Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) },
+            confirmButton = { TextButton({ share(ctx, f.readText()) }) { Text("Partager") } },
+            dismissButton = { TextButton({ open = null }) { Text("Fermer") } },
+        )
+    }
+}
+
+private fun share(ctx: android.content.Context, text: String) {
+    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Rapport de plantage Partage P2P").putExtra(Intent.EXTRA_TEXT, text.take(500_000))
+    runCatching { ctx.startActivity(Intent.createChooser(i, "Envoyer le rapport")) }
 }
