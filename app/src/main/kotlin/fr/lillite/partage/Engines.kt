@@ -40,9 +40,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val ed2kServers: List<Ed2kServer> by lazy { loadServers() }
 
+    val btDownloadDir = File(downloadRoot, "BitTorrent")
+
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
-        downloadDir = File(downloadRoot, "BitTorrent"),
+        downloadDir = btDownloadDir,
         settings = torrentSettings(Link.WIFI),
     )
 

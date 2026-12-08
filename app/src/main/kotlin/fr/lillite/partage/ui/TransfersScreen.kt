@@ -72,7 +72,7 @@ fun TransfersScreen(vm: MainViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun TransferRow(t: TransferInfo, vm: MainViewModel, onDelete: () -> Unit) {
+internal fun TransferRow(t: TransferInfo, vm: MainViewModel, onDelete: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

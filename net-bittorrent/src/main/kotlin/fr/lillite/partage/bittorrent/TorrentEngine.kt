@@ -551,7 +551,7 @@ class TorrentEngine(
     }
 
     /** Fetches a .torrent over HTTP(S) with strict limits: no redirects to other schemes, 10 MiB max. */
-    private fun fetchTorrent(url: String): ByteArray {
+    fun fetchTorrent(url: String): ByteArray {
         var target = URI(url)
         repeat(5) {
             require(target.scheme == "https" || target.scheme == "http") { "Adresse non prise en charge" }

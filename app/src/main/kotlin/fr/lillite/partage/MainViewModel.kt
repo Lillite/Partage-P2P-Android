@@ -49,6 +49,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- BitTorrent add screen ----
+
+    /** State of the add screen: what is being added, its files once known, and the user's choices. */
+    data class AddRequest(
+        val magnet: String?,
+        val label: String,
+        val preview: fr.lillite.partage.bittorrent.TorrentPreview? = null,
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _addRequest = MutableStateFlow<AddRequest?>(null)
+    val addRequest: StateFlow<AddRequest?> = _addRequest.asStateFlow()
+    private var metadataJob: Job? = null
+
+    /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
+    fun openAddLink(link: String, label: String? = null) {
+        val parsed = fr.lillite.partage.core.Links.parse(link.trim())
+        if (parsed !is fr.lillite.partage.core.ParsedLink.Magnet && parsed !is fr.lillite.partage.core.ParsedLink.TorrentUrl) {
+            download(link, label)
+            return
+        }
+        ensureRunning()
+        val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
+        val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
+        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true)
+        metadataJob?.cancel()
+        metadataJob = viewModelScope.launch {
+            val result = runCatching {
+                if (!engines.started) engines.start()
+                if (magnet != null) engines.torrent.fetchMetadata(magnet, timeoutSeconds = 90)
+                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    engines.torrent.preview(engines.torrent.fetchTorrent((parsed as fr.lillite.partage.core.ParsedLink.TorrentUrl).url))
+                }
+            }
+            _addRequest.value = _addRequest.value?.copy(
+                preview = result.getOrNull(),
+                loading = false,
+                error = result.exceptionOrNull()?.message
+                    ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
+            )
+        }
+    }
+
+    fun openAddFile(bytes: ByteArray) {
+        ensureRunning()
+        _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
+            { AddRequest(magnet = null, label = it.name, preview = it) },
+            { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
+        )
+    }
+
+    fun cancelAdd() {
+        metadataJob?.cancel()
+        _addRequest.value = null
+    }
+
+    fun confirmAdd(opts: fr.lillite.partage.bittorrent.AddOptions) {
+        val r = _addRequest.value ?: return
+        metadataJob?.cancel()
+        _addRequest.value = null
+        viewModelScope.launch {
+            _message.value = runCatching {
+                if (!engines.started) engines.start()
+                when {
+                    r.magnet != null -> engines.torrent.addMagnet(r.magnet, opts)
+                    r.preview != null -> engines.torrent.addTorrentBytesEx(r.preview.torrentBytes, opts)
+                    else -> error("Rien à ajouter")
+                }
+            }.fold(
+                { if (it.duplicate) "Déjà présent : trackers fusionnés" else "Ajouté : " + r.label },
+                { "Échec : " + (it.message ?: "erreur") },
+            )
+        }
+    }
+
+    val torrents get() = engines.torrent.torrents
+    val bt get() = engines.torrent
+    fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
+    fun copyMessage(text: String) { _message.value = text }
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -67,7 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelSearch() { searchJob?.cancel() }
 
-    fun download(hit: MergedHit) = download(hit.best.link, hit.title)
+    fun download(hit: MergedHit) = openAddLink(hit.best.link, hit.title)
 
     fun download(link: String, label: String? = null) {
         ensureRunning()

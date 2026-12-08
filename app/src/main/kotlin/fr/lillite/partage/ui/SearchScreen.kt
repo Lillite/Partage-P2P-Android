@@ -123,7 +123,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             onDismissRequest = { addLink = false },
             title = { Text("Ajouter un lien") },
             text = { OutlinedTextField(link, { link = it }, label = { Text("magnet:, ed2k:// ou adresse d'un .torrent") }) },
-            confirmButton = { TextButton({ vm.download(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text("Télécharger") } },
+            confirmButton = { TextButton({ vm.openAddLink(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text("Télécharger") } },
             dismissButton = { TextButton({ addLink = false }) { Text("Annuler") } },
         )
     }
