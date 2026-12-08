@@ -119,6 +119,11 @@ data class BtSettings(
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,
     val rateLimitIpOverhead: Boolean = false,
+    /** Alternative limits ("turtle"), on by hand or on a timetable. Bytes per second, 0 = unlimited. */
+    val altSpeed: Boolean = false,
+    val altDownloadLimit: Int = 1024 * 1024,
+    val altUploadLimit: Int = 256 * 1024,
+    val schedule: RateSchedule = RateSchedule(),
     val choker: Choker = Choker.RATE_BASED,
     val seedChoker: SeedChoker = SeedChoker.FASTEST_UPLOAD,
 
@@ -166,6 +171,9 @@ data class BtSettings(
     val proxyTrackers: Boolean = true,
     val proxyHostnames: Boolean = true,
     val applyIpFilterToTrackers: Boolean = true,
+    /** Block list loaded from a file or URL (eMule .dat, PeerGuardian .p2p, CIDR). */
+    val ipFilterEnabled: Boolean = false,
+    val ipFilterUrl: String = "",
 
     // Expert
     val alertQueueSize: Int = 5000,

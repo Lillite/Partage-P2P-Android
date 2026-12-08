@@ -114,6 +114,10 @@ object BtSettingsCatalog {
         // Rates
         num("downloadLimit", S.RATES, "Réception max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.downloadLimit }, { b, v -> b.copy(downloadLimit = v) }, scale = 1024)
         num("uploadLimit", S.RATES, "Envoi max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.uploadLimit }, { b, v -> b.copy(uploadLimit = v) }, scale = 1024)
+        bool("altSpeed", S.RATES, "Vitesse réduite (tortue)", "Applique les limites réduites ci-dessous tout de suite.", { it.altSpeed }, { b, v -> b.copy(altSpeed = v) })
+        num("altDownloadLimit", S.RATES, "Vitesse réduite : réception", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altDownloadLimit }, { b, v -> b.copy(altDownloadLimit = v) }, scale = 1024)
+        num("altUploadLimit", S.RATES, "Vitesse réduite : envoi", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altUploadLimit }, { b, v -> b.copy(altUploadLimit = v) }, scale = 1024)
+        bool("schedule", S.RATES, "Planificateur", "Active la vitesse réduite sur une plage horaire (écran Outils pour les jours et heures).", { it.schedule.enabled }, { b, v -> b.copy(schedule = b.schedule.copy(enabled = v)) })
         bool("rateLimitIpOverhead", S.RATES, "Compter le surcoût du protocole", "Les limites incluent les en-têtes TCP/IP.", { it.rateLimitIpOverhead }, { b, v -> b.copy(rateLimitIpOverhead = v) })
         choice("choker", S.RATES, "Algorithme d'envoi (téléchargement)", "Par débit : récompense les pairs qui nous envoient vite.", Choker.entries.toTypedArray(), listOf("Nombre fixe d'envois", "Par débit"), { it.choker }, { b, v -> b.copy(choker = v) })
         choice("seedChoker", S.RATES, "Algorithme d'envoi (partage)", "", SeedChoker.entries.toTypedArray(), listOf("Tourniquet", "Envoi le plus rapide", "Anti-sangsue"), { it.seedChoker }, { b, v -> b.copy(seedChoker = v) })
@@ -159,6 +163,8 @@ object BtSettingsCatalog {
         bool("proxyPeers", S.SECURITY, "Proxy pour les pairs", "", { it.proxyPeers }, { b, v -> b.copy(proxyPeers = v) })
         bool("proxyTrackers", S.SECURITY, "Proxy pour les trackers", "", { it.proxyTrackers }, { b, v -> b.copy(proxyTrackers = v) })
         bool("proxyHostnames", S.SECURITY, "Résoudre les noms via le proxy", "Évite les fuites DNS.", { it.proxyHostnames }, { b, v -> b.copy(proxyHostnames = v) })
+        bool("ipFilterEnabled", S.SECURITY, "Filtre IP", "Bloque les adresses de la liste chargée (écran Outils).", { it.ipFilterEnabled }, { b, v -> b.copy(ipFilterEnabled = v) })
+        text("ipFilterUrl", S.SECURITY, "Filtre IP : adresse de la liste", "HTTPS. Formats eMule .dat, PeerGuardian .p2p ou CIDR, éventuellement compressés en gzip.", { it.ipFilterUrl }, { b, v -> b.copy(ipFilterUrl = v.trim()) })
         bool("applyIpFilterToTrackers", S.SECURITY, "Filtre IP aussi pour les trackers", "", { it.applyIpFilterToTrackers }, { b, v -> b.copy(applyIpFilterToTrackers = v) })
 
         // Advanced

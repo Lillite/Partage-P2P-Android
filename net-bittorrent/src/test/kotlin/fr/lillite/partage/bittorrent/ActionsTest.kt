@@ -15,6 +15,8 @@ import kotlin.random.Random
 
 /** Add screen choices and the actions on one torrent, against real libtorrent sessions. */
 class ActionsTest {
+    private val seedPort = TestPorts.free()
+    private val leechPort = TestPorts.free()
     private fun settings(port: Int) = BtSettings(listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false)
 
     @Test fun previewSkippedFileQueueDuplicateAndExport() = runBlocking {
@@ -25,9 +27,9 @@ class ActionsTest {
         Random(2).nextBytes(700_000).also { File(folder, "b.bin").writeBytes(it) }
         val torrent = TorrentBuilder().path(folder).addTracker("udp://tracker.example.org:1337/announce").generate().entry().bencode()
 
-        val seeder = TorrentEngine(File(root, "seed/data"), seedRoot, settings(47121))
+        val seeder = TorrentEngine(File(root, "seed/data"), seedRoot, settings(seedPort))
         val leechDl = File(root, "leech/dl")
-        val leecher = TorrentEngine(File(root, "leech/data"), leechDl, settings(47122))
+        val leecher = TorrentEngine(File(root, "leech/data"), leechDl, settings(leechPort))
         try {
             seeder.start(); leecher.start()
             val preview = leecher.preview(torrent)
@@ -46,7 +48,7 @@ class ActionsTest {
             assertEquals(FilePriority.SKIP, leecher.filePriorities(id)[prios.indexOf(FilePriority.SKIP)])
 
             leecher.forceStart(id)
-            leecher.connectPeer(id, "127.0.0.1", 47121)
+            leecher.connectPeer(id, "127.0.0.1", seedPort)
             waitFor(120) { File(leechDl, "album/a.bin").let { it.isFile && it.length() == a.size.toLong() && it.readBytes().contentEquals(a) } }
             waitFor(60) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertFalse("b.bin must not be downloaded", File(leechDl, "album/b.bin").let { it.isFile && it.length() == 700_000L && it.readBytes().any { b -> b != 0.toByte() } })

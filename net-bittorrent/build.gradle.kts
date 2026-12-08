@@ -31,6 +31,9 @@ val extractDesktopNative = tasks.register<Sync>("extractDesktopNative") {
 android.testOptions.unitTests.all {
     it.dependsOn(extractDesktopNative)
     it.systemProperty("libtorrent4j.jni.path", layout.buildDirectory.file("desktop-native/lib/x86_64/libtorrent4j.so").get().asFile.absolutePath)
+    // If the native library crashes, say which test was running and keep the JVM crash report.
+    it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
+    it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 dependencies {
