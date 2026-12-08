@@ -24,6 +24,8 @@ sealed interface ParsedLink {
 
     data class Ed2kServer(val host: String, val port: Int) : ParsedLink
     data class Ed2kServerList(val url: String) : ParsedLink
+    /** ed2k://|nodeslist|URL|/ : a Kad nodes.dat to join Kad with. */
+    data class Ed2kNodesList(val url: String) : ParsedLink
     data class TorrentUrl(val url: String) : ParsedLink
 }
 
@@ -117,6 +119,8 @@ object Links {
             }
             "serverlist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?.let { ParsedLink.Ed2kServerList(it) }
+            "nodeslist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?.let { ParsedLink.Ed2kNodesList(it) }
             else -> null
         }
     }

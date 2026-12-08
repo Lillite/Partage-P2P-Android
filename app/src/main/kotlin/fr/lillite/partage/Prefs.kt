@@ -91,6 +91,16 @@ data class EmuleSettings(
     val vpnOnly: Boolean = false,
     /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */
     val vpnInterface: String = "",
+    // ---- Kad (step 5) ----
+    /** Publish our files in Kad: keywords, sources, notes. */
+    val kadPublish: Boolean = true,
+    /** Be the buddy of a firewalled client when we are open. */
+    val kadServeBuddy: Boolean = true,
+    val kadMaxResults: Int = 300,
+    val kadParallel: Int = 5,
+    /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
+    val kadPerSubnet: Int = 2,
+    val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
 )
 
 @Serializable

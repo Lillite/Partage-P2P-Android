@@ -51,4 +51,10 @@ public class Publish extends Direct {
         super.done();
         if (done != null) done.published(target, stored, asked);
     }
+
+    /** Keyword, source and notes stores of one file share a target: the request kind tells them apart. */
+    @Override
+    public String getName() {
+        return "[publish " + request.getClass().getSimpleName() + "]";
+    }
 }

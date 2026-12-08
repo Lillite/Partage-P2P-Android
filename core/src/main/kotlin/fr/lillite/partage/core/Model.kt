@@ -88,7 +88,7 @@ data class EngineStatus(
     val details: List<String> = emptyList(),
 )
 
-internal fun normalize(s: String): String =
+fun normalize(s: String): String =
     java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")

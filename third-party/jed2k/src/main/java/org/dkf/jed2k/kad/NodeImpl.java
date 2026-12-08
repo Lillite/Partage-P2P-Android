@@ -42,6 +42,7 @@ public class NodeImpl implements ReqDispatcher {
     /** Our eD2k TCP port (Kad advertises it in hellos and firewall checks); the Kad UDP port until set. */
     private volatile int tcpPort;
     private IndexedImpl index = new IndexedImpl();
+    private final KadGuard guard = new KadGuard();
     private int localAddress = 0;
     private boolean firewalled = true;
     private long lastFirewalledCheck = 0;
@@ -63,6 +64,7 @@ public class NodeImpl implements ReqDispatcher {
         this.rpc = new RpcManager();
         this.self = id;
         this.table = new RoutingTable(id, BUCKET_SIZE);
+        this.table.setGuard(guard);
         this.port = port;
         this.tcpPort = port;
         this.storagePoint = storagePoint;
@@ -109,6 +111,19 @@ public class NodeImpl implements ReqDispatcher {
     public void removeTraversalAlgorithm(final Traversal ta) {
         assert runningRequests.contains(ta);
         runningRequests.remove(ta);
+    }
+
+    /** Running searches: class name, target, nodes known, start time (Kad screen). */
+    public List<Object[]> runningSearches() {
+        List<Object[]> out = new ArrayList<>();
+        for (Traversal ta : runningRequests) {
+            out.add(new Object[]{ta.getClass().getSimpleName(), ta.getTarget().toString(), ta.getResultsCount(), ta.getStartTime()});
+        }
+        return out;
+    }
+
+    public KadGuard getGuard() {
+        return guard;
     }
 
     public RoutingTable getTable() {
@@ -165,8 +180,12 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     public void searchKeywords(final KadId id, final Listener l) throws JED2KException {
+        searchKeywords(id, null, l);
+    }
+
+    public void searchKeywords(final KadId id, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) throws JED2KException {
         log.debug("[node] search keywords {}", id);
-        Traversal ta = new FindKeywords(this, id, l);
+        Traversal ta = new FindKeywords(this, id, expression, l);
         ta.start();
     }
 
@@ -486,7 +505,9 @@ public class NodeImpl implements ReqDispatcher {
     @Override
     public void process(Kad2SearchNotesReq p, InetSocketAddress address) {
         assert tracker != null;
-        log.debug("[node] temporary ignore kad search notes request");
+        if (index != null) {
+            sendSearchResult(address, p.getKid(), index.getNotesByHash(p.getKid()));
+        }
     }
 
     @Override
@@ -623,6 +644,17 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     @Override
+    public void process(Kad2PublishNotesReq p, InetSocketAddress address) {
+        assert tracker != null;
+        if (storagePoint != null) tracker.write(p, storagePoint);
+        if (index == null || address == null) return;
+        // the note's source IP, as eMule adds it (TAG_SOURCEIP), lets the index limit notes per IP
+        addSourceIp(p.getNote(), Endpoint.fromInet(address));
+        int load = index.addNote(p.getFileId(), p.getNote(), Time.currentTime());
+        if (load < 100) tracker.write(new Kad2PublishRes(p.getFileId(), Math.max(1, load)), address);
+    }
+
+    @Override
     public void process(Kad2FirewalledReq p, InetSocketAddress address) {
         assert tracker != null;
         final Endpoint ep = Endpoint.fromInet(address);
@@ -639,7 +671,20 @@ public class NodeImpl implements ReqDispatcher {
     public void process(Kad2SearchKeysReq p, InetSocketAddress address) {
         assert tracker != null;
         if (index != null) {
-            sendSearchResult(address, (p).getTarget(), index.getFileByHash(p.getTarget()));
+            Collection<IndexedImpl.Published> found = index.getFileByHash(p.getTarget());
+            KadSearchExpr expr = KadSearchExpr.parse(p.getRawExpression());
+            int skip = p.getStartPos().intValue() & 0x7FFF;
+            if (found != null && (expr != null || skip > 0)) {
+                List<IndexedImpl.Published> kept = new java.util.ArrayList<>();
+                for (IndexedImpl.Published f : found) {
+                    if (expr != null && !expr.matches(f.getEntry())) continue;
+                    if (skip > 0) { skip--; continue; }
+                    kept.add(f);
+                    if (kept.size() >= 300) break; // eMule's answer limit for a keyword
+                }
+                found = kept;
+            }
+            sendSearchResult(address, p.getTarget(), found);
         } else {
             log.debug("[node] index is not created, unable to answer for search keywords {}", p.getTarget());
         }

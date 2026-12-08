@@ -104,6 +104,24 @@ public class RoutingTable {
     @SerializedName("Buckets")
     private ArrayList<RoutingTableBucket> buckets = new ArrayList<>();
 
+    /** Contact checks (IP filter, bans, LAN, subnet limits); not saved. */
+    private transient KadGuard guard = null;
+
+    public void setGuard(final KadGuard guard) { this.guard = guard; }
+
+    /** eMule's subnet limits: 10 per /24 in the table, 2 per /24 in a bucket (LAN addresses exempt). */
+    private boolean subnetAllowed(final RoutingTableBucket bucket, int ip) {
+        if (KadGuard.isLan(ip)) return true;
+        int net = KadGuard.subnet(ip);
+        int inBucket = 0;
+        for (NodeEntry n : bucket.getLiveNodes()) if (KadGuard.subnet(n.getEndpoint().getIP()) == net) inBucket++;
+        for (NodeEntry n : bucket.getReplacements()) if (KadGuard.subnet(n.getEndpoint().getIP()) == net) inBucket++;
+        if (inBucket >= (guard != null ? guard.getMaxPerSubnetBucket() : KadGuard.MAX_PER_SUBNET_BUCKET)) return false;
+        int total = 0;
+        for (Integer other : ips) if (KadGuard.subnet(other) == net && ++total >= KadGuard.MAX_PER_SUBNET) return false;
+        return true;
+    }
+
     @SerializedName("SelfKadId")
     private KadId self;
 
@@ -278,6 +296,8 @@ public class RoutingTable {
         // don't add ourself
         if (e.getId().equals(self)) return ret;
 
+        if (guard != null && !guard.acceptContact(e.getEndpoint())) return ret;
+
         // do we already have this IP in the table?
         if (ips.contains(e.getEndpoint().getIP())) {
             // this exact IP already exists in the table. It might be the case
@@ -369,6 +389,11 @@ public class RoutingTable {
                 return ret;
             }
         }*/
+
+        if (guard != null && !subnetAllowed(bucket, e.getEndpoint().getIP())) {
+            log.debug("[table] ignoring node (too many in its /24): {}", e);
+            return ret;
+        }
 
         // if the node was not present in our list
         // we will only insert it if there is room

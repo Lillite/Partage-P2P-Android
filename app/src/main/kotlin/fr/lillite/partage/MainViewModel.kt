@@ -355,6 +355,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resume(t: TransferInfo) { background { engines.engineFor(t).resume(t.id) } }
     fun remove(t: TransferInfo, deleteFiles: Boolean) { background { engines.engineFor(t).remove(t.id, deleteFiles) } }
 
+    // ---- Kad (eMule step 5) ----
+
+    private val _kad = MutableStateFlow<fr.lillite.partage.ed2k.KadDetails?>(null)
+    /** Kad screen data; refreshed by [refreshKad] while the screen is shown. */
+    val kadDetails: StateFlow<fr.lillite.partage.ed2k.KadDetails?> = _kad.asStateFlow()
+
+    fun refreshKad() {
+        app.io.launch { _kad.value = runCatching { engines.ed2k.kadDetails() }.getOrNull() }
+    }
+
+    /**
+     * Manual bootstrap: "IP:port" of a Kad contact, an ed2k://|nodeslist|…|/ link, or the
+     * address of a nodes.dat.
+     */
+    fun kadBootstrap(text: String) {
+        val t = text.trim()
+        app.io.launch {
+            _message.value = runCatching {
+                when {
+                    t.startsWith("ed2k://", true) -> engines.download(t).let { "Ajouté : $it" }
+                    t.startsWith("http://", true) || t.startsWith("https://", true) ->
+                        "nodes.dat importé : ${engines.ed2k.kadImportNodesFrom(t)} contacts"
+                    else -> {
+                        val host = t.substringBeforeLast(':', "").trim('[', ']')
+                        val port = t.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..65535 }
+                        require(host.isNotBlank() && port != null) { "Écris IP:port, un lien nodeslist ou l'adresse d'un nodes.dat" }
+                        check(engines.ed2k.state.value.kad != null) { "Kad n'est pas démarré" }
+                        check(engines.ed2k.kadBootstrap(host, port)) { "contact injoignable" }
+                        "Kad : contact $host:$port interrogé"
+                    }
+                }
+            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
+        }
+    }
+
+    fun importNodes(uri: android.net.Uri) {
+        app.io.launch {
+            _message.value = runCatching {
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 20) }
+                "nodes.dat importé : ${engines.ed2k.kadImportNodes(bytes)} contacts"
+            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+        }
+    }
+
+    fun recheckKadFirewall() {
+        background { if (!engines.ed2k.kadRecheckFirewall()) error("Kad n'est pas démarré") }
+        _message.value = "Test de pare-feu Kad lancé"
+    }
+
+    /** Our rating (0 to 5) and comment of a shared file, published on Kad. */
+    fun setNote(md4Hex: String, rating: Int, comment: String) {
+        background { engines.ed2k.setNote(md4Hex, rating, comment) }
+    }
+
+    /** Notes other users published on Kad for a file (waits up to 40 s). */
+    suspend fun kadNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> =
+        engines.ed2k.kadNotes(md4Hex, size)
+
     /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
     fun background(action: () -> Unit) {
         app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }

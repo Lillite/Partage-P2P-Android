@@ -116,6 +116,18 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
+        Heading("Kad")
+        Switch2("Publier mes fichiers dans Kad", "Mots-clés, sources, notes et commentaires, republiés comme eMule (24 h, 5 h, 24 h)", e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
+        Switch2("Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé", e.kadServeBuddy) { v -> vm.updateEmule { it.copy(kadServeBuddy = v) } }
+        Clickable("Réponses max. par recherche Kad", "${e.kadMaxResults} (eMule : 300)") { editing = "kadResults" }
+        Count("Recherches Kad simultanées", "Pris en compte au prochain démarrage d'eMule", e.kadParallel, max = 10) { v -> vm.updateEmule { it.copy(kadParallel = v.coerceAtLeast(1)) } }
+        Count(
+            "Contacts max. par sous-réseau /24",
+            "Par tranche de la table de routage (eMule : 2) ; au plus 10 dans toute la table. Protège contre l'empoisonnement",
+            e.kadPerSubnet, max = 10,
+        ) { v -> vm.updateEmule { it.copy(kadPerSubnet = v.coerceAtLeast(1)) } }
+        Clickable("Amorçage : nodes.dat", e.kadNodesUrls.joinToString("\n").ifEmpty { "Aucune adresse" }) { editing = "kadNodes" }
+
         Heading("Sécurité")
         Switch2("Filtre IP", "Bloque les adresses des listes anti-espions (eMule Security) : clients et sources", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
         val info = remember(e.ipFilter, e.ipFilterLastUpdate, editing) { vm.ipFilterInfo() }
@@ -223,6 +235,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { l -> vm.updateEmule { it.copy(shareExclude = l) }; vm.rescanShared() }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
+        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300)", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
+        "kadNodes" -> ListEditor(
+            "Adresses de nodes.dat",
+            "Une par ligne, essayées dans l'ordre quand Kad n'a plus de contact (http ou https)",
+            e.kadNodesUrls, fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
+            close = { editing = null },
+        ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
         "offered" -> NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
         "ipUrl" -> TextEditor("Adresse de la liste", "Fichier ipfilter.dat, liste P2P, ou les mêmes en .zip / .gz", e.ipFilterUrl, { editing = null }) { v ->

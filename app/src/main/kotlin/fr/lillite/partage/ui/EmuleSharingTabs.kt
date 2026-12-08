@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.SharePriority
+import kotlinx.coroutines.launch
 import fr.lillite.partage.ed2k.SharedEntry
 import kotlinx.coroutines.delay
 
@@ -171,6 +172,11 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
     val ctx = LocalContext.current
     val k = f.known
     var priority by remember { mutableStateOf(k.priority) }
+    var rating by remember { mutableStateOf(k.rating) }
+    var comment by remember { mutableStateOf(k.comment) }
+    var others by remember { mutableStateOf<List<fr.lillite.partage.ed2k.KadNote>?>(null) }
+    var loadingNotes by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = close,
         title = { Text(k.name, maxLines = 3, overflow = TextOverflow.Ellipsis) },
@@ -196,6 +202,32 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                         }
                     }
                 }
+                Text("Ma note et mon commentaire (publiés dans Kad)", Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
+                fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
+                    Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(rating == i, { rating = i })
+                        Text(label)
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    comment, { comment = it.take(fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT) },
+                    Modifier.fillMaxWidth(), label = { Text("Commentaire") }, singleLine = true,
+                    supportingText = { Text("${comment.length}/${fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT}") },
+                )
+                TextButton({
+                    loadingNotes = true
+                    scope.launch { others = runCatching { vm.kadNotes(k.md4Hex, k.size) }.getOrDefault(emptyList()); loadingNotes = false }
+                }, enabled = !loadingNotes) { Text(if (loadingNotes) "Recherche des notes dans Kad…" else "Voir les notes des autres (Kad)") }
+                others?.let { list ->
+                    if (list.isEmpty()) Text("Aucune note trouvée dans Kad.", style = MaterialTheme.typography.bodySmall)
+                    list.forEach { n ->
+                        Text(
+                            fr.lillite.partage.ed2k.KadNote.RATINGS[n.rating] + (if (n.comment.isNotBlank()) " : « ${n.comment} »" else "") +
+                                (if (n.fileName.isNotBlank() && n.fileName != k.name) "\n  (nommé ${n.fileName})" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 Row(Modifier.padding(top = 8.dp)) {
                     TextButton({
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", k.link()))
@@ -207,7 +239,11 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton({ if (priority != k.priority) vm.setSharePriority(k.md4Hex, priority); close() }) { Text("OK") }
+            TextButton({
+                if (priority != k.priority) vm.setSharePriority(k.md4Hex, priority)
+                if (rating != k.rating || comment.trim() != k.comment) vm.setNote(k.md4Hex, rating, comment.trim())
+                close()
+            }) { Text("OK") }
         },
         dismissButton = { TextButton(close) { Text("Fermer") } },
     )

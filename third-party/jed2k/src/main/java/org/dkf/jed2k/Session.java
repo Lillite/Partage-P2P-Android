@@ -851,6 +851,11 @@ public class Session extends Thread {
     }
 
     public void searchDhtKeyword(final String keyword, final long minSize, final long maxSize, final int sources, final int completeSources) {
+        searchDhtKeyword(keyword, null, minSize, maxSize, sources, completeSources);
+    }
+
+    /** Kad keyword search; [expression] is sent with it so the storing nodes filter their answers. */
+    public void searchDhtKeyword(final String keyword, final org.dkf.jed2k.protocol.Serializable expression, final long minSize, final long maxSize, final int sources, final int completeSources) {
         final Session s = this;
         commands.add(new Runnable() {
             @Override
@@ -858,7 +863,7 @@ public class Session extends Thread {
                 DhtTracker tracker = dhtTracker.get();
                 if (tracker != null && !tracker.isAborted()) {
                     try {
-                        tracker.searchKeywords(keyword, new DhtKeywordsCallback(s, minSize, maxSize, sources, completeSources));
+                        tracker.searchKeywords(keyword, expression, new DhtKeywordsCallback(s, minSize, maxSize, sources, completeSources));
                     } catch(JED2KException e) {
                         log.error("[session] unable to start search keyword {} in DHT {}", keyword, e);
                     }

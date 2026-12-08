@@ -17,8 +17,15 @@ import org.dkf.jed2k.protocol.tag.Tag;
  */
 public class SearchKeywords extends Direct {
 
+    private final org.dkf.jed2k.protocol.Serializable expression;
+
     public SearchKeywords(final NodeImpl ni, final KadId t, final Listener listener) {
+        this(ni, t, null, listener);
+    }
+
+    public SearchKeywords(final NodeImpl ni, final KadId t, final org.dkf.jed2k.protocol.Serializable expression, final Listener listener) {
         super(ni, t, listener);
+        this.expression = expression;
     }
 
     @Override
@@ -30,6 +37,7 @@ public class SearchKeywords extends Direct {
     public boolean invoke(Observer o) {
         Kad2SearchKeysReq ssk = new Kad2SearchKeysReq();
         ssk.setTarget(target);
+        ssk.setExpression(expression);
         return nodeImpl.invoke(ssk, o.getEndpoint(), o);
     }
 

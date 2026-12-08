@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.SearchQuery
@@ -141,7 +142,7 @@ class AmuleKadTest {
             downloadDir = File(dir, "recus").apply { mkdirs() },
             serverList = ServerList(File(dir, "data/server.met"), { emptyList() }),
             bundledNodes = { null },
-            options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = true, portMapping = false),
+            options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = true, portMapping = false, kadLan = true),
             bindAddress = { InetAddress.getByName(address) },
         )
         engines += e
@@ -195,6 +196,20 @@ class AmuleKadTest {
         // B searches with two words: Kad asks for one and filters on the other.
         val hits = b.kadSearch.search(SearchQuery("publication alpha")).toList()
         assertTrue("B trouve le fichier par Kad : $hits", hits.any { it.link.contains(known.md4Hex, ignoreCase = true) })
+
+        // The search expression and our own filter: a missing word or the wrong type finds nothing.
+        // aMule answers 3 keyword searches a minute per IP (PacketTracking.cpp): hence the pause.
+        assertTrue(b.kadSearch.search(SearchQuery("publication beta")).toList().isEmpty())
+        assertTrue(b.kadSearch.search(SearchQuery("publication", category = Category.VIDEO)).toList().isEmpty())
+        Thread.sleep(65_000)
+        assertTrue(b.kadSearch.search(SearchQuery("alpha", extension = "bin", minSize = 1_000_000)).toList().isNotEmpty())
+        assertTrue(b.kadSearch.search(SearchQuery("alpha NOT beta")).toList().isNotEmpty())
+
+        // Notes: A rates and comments its file, aMule stores the note, B reads it.
+        a.setNote(known.md4Hex, 4, "Très bonne copie")
+        waitFor("publication des notes", 60_000, { a.kadPublisher.stats().toString() }) { a.kadPublisher.stats().notesPublished == 1 }
+        val notes = b.kadNotes(known.md4Hex, known.size)
+        assertEquals("notes lues par B : $notes", listOf(4 to "Très bonne copie"), notes.map { it.rating to it.comment })
 
         // B downloads with Kad as the only source.
         b.add(Links.parse(known.link())!!)

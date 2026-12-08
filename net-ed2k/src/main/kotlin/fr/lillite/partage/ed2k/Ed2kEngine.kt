@@ -36,6 +36,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import fr.lillite.partage.core.net.MapProtocol
@@ -61,6 +62,7 @@ import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
 import org.dkf.jed2k.protocol.kad.KadId
 import org.dkf.jed2k.protocol.kad.KadNodesDat
+import org.dkf.jed2k.protocol.kad.KadSearchEntry
 import org.dkf.jed2k.protocol.server.search.SearchRequest
 import java.io.File
 import java.net.HttpURLConnection
@@ -79,6 +81,8 @@ data class Ed2kOptions(
     val kad: Boolean = true,
     /** Opens the ports on the home router (PCP, NAT-PMP, then UPnP). */
     val portMapping: Boolean = true,
+    /** Kad contacts with private (LAN) addresses: off on the Internet, as eMule's "filter LAN IPs". */
+    val kadLan: Boolean = false,
 ) {
     /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
     val udpPort: Int get() = tcpPort + 4
@@ -117,6 +121,8 @@ class Ed2kEngine(
     private val security: () -> SecurityConfig = { SecurityConfig() },
     /** Address every socket is bound to (the VPN's when eMule is tied to it), null for any. */
     private val bindAddress: () -> java.net.InetAddress? = { null },
+    /** Kad settings; read every few seconds. */
+    private val kadConfig: () -> KadConfig = { KadConfig() },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -127,10 +133,17 @@ class Ed2kEngine(
     private var pump: Job? = null
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     private val kadFile = File(dataDir, "kad.state")
+    /** Last nodes.dat the user imported (file or nodeslist link). */
+    private val userNodesFile = File(dataDir, "nodes.dat")
     private val hashFile = File(dataDir, "userhash")
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
-    private val kadSearchLock = Mutex()
+    /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
+    private val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    /** Our recent keyword and notes searches, for the Kad screen. */
+    private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
+    /** Contacts once a minute over 24 h. */
+    private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
     private val srv = Ed2kServers(serverList, serverPolicy)
@@ -246,24 +259,67 @@ class Ed2kEngine(
         }.flowOn(Dispatchers.IO)
     }
 
-    /** Serverless keyword search on Kad. */
+    /**
+     * Serverless keyword search on Kad. Kad indexes single words: we ask for the longest
+     * one (the most selective) and send the whole query as a search expression (the
+     * other words, type, extension, sizes), which the storing nodes apply, as eMule does.
+     * Answers are filtered again here, since old clients ignore the expression.
+     */
     val kadSearch: SearchSource = object : SearchSource {
         override val name = "Kad"
         override val network = NetworkId.KAD
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-            val s = session ?: error("eMule n'est pas démarré")
-            if (kad == null) error("Kad est désactivé")
-            // Kad indexes single keywords: ask for the most selective one, filter on the rest.
-            val keyword = query.terms.filter { it.length >= 3 }.maxByOrNull { it.length } ?: error("Mot-clé trop court pour Kad")
-            kadSearchLock.withLock {
-                val alert = withTimeoutOrNull(40_000) {
-                    results.onSubscription { s.searchDhtKeyword(keyword, query.minSize ?: 0, query.maxSize ?: 0, 0, 0) }.first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_KAD } }
-                } ?: return@withLock
-                alert.results.filter { it.source == SearchEntry.SOURCE_KAD }
-                    .filter { e -> query.terms.all { e.fileName.lowercase().contains(it) } }
-                    .forEach { emit(hit(it, NetworkId.KAD, name)) }
+            if (session == null) error("eMule n'est pas démarré")
+            val k = kad ?: error("Kad est désactivé")
+            val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
+            val max = kadConfig().maxResults.coerceIn(10, 5_000)
+            kadSearchSlots.withPermit {
+                val started = System.currentTimeMillis()
+                val entries = kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, l) }
+                val seen = HashSet<String>()
+                val hits = entries.asSequence()
+                    .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
+                    .filter { seen.add(it.hash.toString()) }
+                    .take(max)
+                    .map { hit(it, NetworkId.KAD, name) }
+                    .toList()
+                recordKadSearch(KadSearchInfo("Mots-clés", query.text, hits.size, started, false))
+                hits.forEach { emit(it) }
             }
         }.flowOn(Dispatchers.IO)
+    }
+
+    /** Runs one Kad search and waits for its answers (40 s at most). */
+    private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
+        val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
+        runCatching { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+            .onFailure { Journal.w(TAG, "Recherche Kad impossible : ${it.message}"); return emptyList() }
+        return withTimeoutOrNull(KAD_SEARCH_WAIT) { done.await() } ?: emptyList()
+    }
+
+    private fun recordKadSearch(i: KadSearchInfo) = synchronized(kadSearches) {
+        kadSearches.addFirst(i)
+        while (kadSearches.size > 20) kadSearches.removeLast()
+    }
+
+    /** Our rating (0 to 5) and comment of a shared file; published on Kad right away. */
+    fun setNote(md4Hex: String, rating: Int, comment: String) {
+        shared.setNote(md4Hex, rating, comment)
+        kadPublisher.touch(md4Hex)
+    }
+
+    /**
+     * Notes (rating 1 to 5 and comment) other users published on Kad for a file, as
+     * eMule's "Commentaires" window shows them. One per author; waits 40 s at most.
+     */
+    suspend fun kadNotes(md4Hex: String, size: Long): List<KadNote> = withContext(Dispatchers.IO) {
+        val k = kad ?: return@withContext emptyList()
+        val hash = runCatching { Hash.fromString(md4Hex) }.getOrNull() ?: return@withContext emptyList()
+        val started = System.currentTimeMillis()
+        val notes = kadAsk { l -> k.searchNotes(hash, size, l) }
+            .distinctBy { it.kid.toString() }.mapNotNull { e -> KadNote.of(e) }
+        recordKadSearch(KadSearchInfo("Notes", shared.files.value.firstOrNull { it.known.md4Hex == md4Hex }?.known?.name ?: md4Hex, notes.size, started, false))
+        notes
     }
 
     override fun start() {
@@ -423,6 +479,7 @@ class Ed2kEngine(
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % 1500 == 1499) s.saveResumeData()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -580,6 +637,10 @@ class Ed2kEngine(
         aich.corruptBanHours = c.corruptBanHours
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
         kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
+        val k = kadConfig()
+        kadPublisher.enabled = k.publish
+        buddy.serve = k.serveBuddy
+        kad?.guard?.maxPerSubnetBucket = k.perSubnet
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }
 
@@ -748,12 +809,17 @@ class Ed2kEngine(
         t.bindAddress = s.bindAddress
         t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         t.buddyListener = buddy
+        t.guard.isAllowLan = options.kadLan
+        t.guard.setBlocked { a -> peerFilter.blocked(a) }
         t.start()
         s.dhtTracker = t
         s.kadPort = options.kadPort
         kad = t
         saved?.entries?.list?.let { if (it.isNotEmpty()) t.addEntries(it) }
-        if (saved?.entries?.list.isNullOrEmpty()) bundledNodes()?.let { addNodesDat(t, it) }
+        if (saved?.entries?.list.isNullOrEmpty()) {
+            userNodes()?.let { addNodesDat(t, it) }
+            bundledNodes()?.let { addNodesDat(t, it) }
+        }
     }
 
     /**
@@ -768,21 +834,31 @@ class Ed2kEngine(
         }.onFailure { Journal.w(TAG, "Démarrage Kad par $host:$port impossible : ${it.message}") }.isSuccess
     }
 
-    /** Adds the contacts of an eMule nodes.dat (file picked by the user or downloaded from a nodeslist link). */
+    /**
+     * Adds the contacts of an eMule nodes.dat (file picked by the user or downloaded from a
+     * nodeslist link). The file is also kept: Kad starts from it when it has no table of its
+     * own (first start, or every saved contact gone). Throws when the file holds no contact.
+     */
     fun kadImportNodes(bytes: ByteArray): Int {
-        val t = kad ?: return 0
-        return runCatching {
-            val nodes = KadNodesDat()
-            nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
-            val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
-            t.addKadEntries(all)
-            all.size
-        }.getOrDefault(0)
+        val nodes = KadNodesDat()
+        runCatching { nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)) }
+            .onFailure { throw IllegalArgumentException("Ce fichier n'est pas un nodes.dat") }
+        val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+        require(all.isNotEmpty()) { "Aucun contact Kad dans ce fichier" }
+        runCatching { dataDir.mkdirs(); userNodesFile.writeBytes(bytes) }
+        kad?.let { t -> runCatching { t.addKadEntries(all) } }
+        Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
+        return all.size
     }
 
-    /** Our Kad state for tests and the Kad screen: TCP firewalled (null unknown), UDP open, address seen. */
+    /** ed2k://|nodeslist|URL|/ : downloads the nodes.dat (1 Mio at most) and imports it. */
+    fun kadImportNodesFrom(url: String): Int = kadImportNodes(ServerList.download(url, 1 shl 20))
+
     /** Our Kad UDP port (bootstrap address for other nodes). */
     val kadUdpPort: Int get() = options.kadPort
+
+    /** Runs the Kad firewall test now (Kad screen). */
+    fun kadRecheckFirewall(): Boolean = kad?.let { runCatching { it.checkFirewall() }.isSuccess } ?: false
 
     /** Tests: pretend Kad found our TCP port closed (or open); null for real checks. */
     internal fun kadForceFirewalled(firewalled: Boolean?) { kad?.forceFirewalled(firewalled) }
@@ -791,9 +867,50 @@ class Ed2kEngine(
     val kadUdpOpen: Boolean get() = kad?.let { runCatching { it.isUdpOpen }.getOrDefault(false) } ?: false
     val kadExternalAddress: String? get() = kad?.let { runCatching { it.externalAddress }.getOrNull() }
 
+    private fun sampleKad() {
+        val n = kad?.let { t -> runCatching { t.routingTableSize.let { it.left + it.right } }.getOrNull() } ?: return
+        synchronized(kadHistory) {
+            kadHistory.addLast(n)
+            while (kadHistory.size > 24 * 60) kadHistory.removeFirst()
+        }
+    }
+
+    /** Everything the Kad screen shows; null when Kad is off. Cheap enough to call every 2 s. */
+    fun kadDetails(): KadDetails? {
+        val t = kad ?: return null
+        return runCatching {
+            val buckets = t.buckets.map { KadBucket(it[0], it[1]) }
+            val running = t.runningSearches.map { r ->
+                KadSearchInfo(traversalKind(r[0] as String), shortKey(r[1] as String), r[2] as Int, r[3] as Long, true)
+            }
+            val idx = t.indexCounts
+            val g = t.guard
+            KadDetails(
+                kadId = (kadId ?: t.self).toString(),
+                udpPort = options.kadPort,
+                contacts = buckets.sumOf { it.live },
+                replacements = buckets.sumOf { it.replacements },
+                buckets = buckets,
+                tcpFirewalled = t.tcpFirewalled,
+                udpOpen = t.isUdpOpen,
+                firewallChecking = t.isFirewallCheckRunning,
+                externalAddress = t.externalAddress,
+                buddy = buddy.state(),
+                publish = kadPublisher.stats(),
+                searches = running + synchronized(kadSearches) { kadSearches.toList() },
+                stored = Triple(idx[0], idx[1], idx[2]),
+                droppedRequests = g.dropped,
+                bannedIps = g.banned,
+                refusedContacts = g.refusedContacts,
+                history = synchronized(kadHistory) { kadHistory.toList() },
+            )
+        }.onFailure { Journal.w(TAG, "État Kad illisible : ${it.message}") }.getOrNull()
+    }
+
     private fun maintainKad(t: DhtTracker) {
         if (!runCatching { t.needBootstrap() }.getOrDefault(false)) return
         runCatching { t.bootstrap(emptyList()) }
+        userNodes()?.let { addNodesDat(t, it) }
         bundledNodes()?.let { addNodesDat(t, it) }
         val now = System.currentTimeMillis()
         if (now - lastNodesFetch > 3600_000) {
@@ -801,6 +918,8 @@ class Ed2kEngine(
             scope.launch(Dispatchers.IO) { fetchNodes()?.let { addNodesDat(t, it) } }
         }
     }
+
+    private fun userNodes(): ByteArray? = runCatching { userNodesFile.takeIf { it.isFile }?.readBytes() }.getOrNull()
 
     private fun addNodesDat(t: DhtTracker, bytes: ByteArray) {
         runCatching {
@@ -811,18 +930,16 @@ class Ed2kEngine(
         }
     }
 
-    /** nodes.dat over HTTPS only, capped at 1 MiB. */
-    private fun fetchNodes(): ByteArray? = runCatching {
-        val c = URI(NODES_URL).toURL().openConnection() as HttpURLConnection
-        c.instanceFollowRedirects = false
-        c.connectTimeout = 15_000
-        c.readTimeout = 20_000
-        try {
-            if (c.responseCode != 200) null else c.inputStream.use { it.readUpTo(1 shl 20) }
-        } finally {
-            c.disconnect()
+    /** nodes.dat from the first address of the list that gives a valid one (1 Mio at most). */
+    private fun fetchNodes(): ByteArray? {
+        for (url in kadConfig().nodesUrls) {
+            val b = runCatching { ServerList.download(url, 1 shl 20) }.getOrNull() ?: continue
+            val ok = runCatching { KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }.contacts.isNotEmpty() }.getOrDefault(false)
+            if (ok) return b
+            Journal.w(TAG, "nodes.dat refusé (vide ou illisible) : $url")
         }
-    }.getOrNull()
+        return null
+    }
 
     private fun saveKad(t: DhtTracker) {
         val data = DhtInitialData()
@@ -889,8 +1006,15 @@ class Ed2kEngine(
 
     companion object {
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
+        /** Where Kad finds contacts when it has none: eMule Security first, then fallbacks. */
+        val DEFAULT_NODES_URLS = listOf(
+            NODES_URL,
+            "http://upd.emule-security.org/nodes.dat",
+            "http://www.nodes-dat.com/dl.php?load=nodes",
+        )
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
 
         /** eD2k file type from the extension, as eMule publishes it. */
@@ -905,6 +1029,68 @@ class Ed2kEngine(
             else -> ""
         }
 
+        /** What a Kad keyword search sends: one keyword and the full expression. */
+        class KadPlan(val keyword: String, val expression: SearchRequest?)
+
+        /** Words of the query outside boolean operators and excluded (NOT) terms. */
+        private fun positiveText(text: String): String {
+            val out = StringBuilder()
+            var skipNext = false
+            for (w in text.split(Regex("\\s+"))) {
+                when {
+                    w == "AND" || w == "OR" -> {}
+                    w == "NOT" -> skipNext = true
+                    skipNext -> skipNext = false
+                    else -> out.append(w.trim('"', '(', ')')).append(' ')
+                }
+            }
+            return out.toString()
+        }
+
+        fun kadQuery(q: SearchQuery): KadPlan? {
+            val keyword = KadPublisher.words(positiveText(q.text)).maxByOrNull { it.toByteArray(Charsets.UTF_8).size } ?: return null
+            val type = when (q.category) {
+                Category.ALL -> ""
+                // Kad publishes archives and disc images as "Pro" (eMule): filtered again on the extension here.
+                Category.ARCHIVE, Category.PROGRAM -> "Pro"
+                else -> ed2kType(q.category)
+            }
+            val expr = runCatching {
+                SearchRequest.makeRequest(q.minSize ?: 0, q.maxSize ?: 0, 0, 0, type, q.extension ?: "", "", 0, 0, q.text)
+            }.getOrNull()
+            return KadPlan(keyword, expr)
+        }
+
+        /** Our own check of a Kad answer: every word, the type, the extension and the sizes. */
+        fun kadMatches(q: SearchQuery, fileName: String, size: Long): Boolean {
+            val name = fr.lillite.partage.core.normalize(fileName)
+            if (!KadPublisher.words(positiveText(q.text)).all { name.contains(fr.lillite.partage.core.normalize(it)) }) return false
+            q.minSize?.let { if (size < it) return false }
+            q.maxSize?.let { if (it > 0 && size > it) return false }
+            q.extension?.takeIf { it.isNotBlank() }?.let { ext ->
+                if (!fileName.substringAfterLast('.', "").equals(ext.trimStart('.'), ignoreCase = true)) return false
+            }
+            val t = fileType(fileName)
+            return when (q.category) {
+                Category.ALL -> true
+                Category.ARCHIVE -> t == "Arc" || t == "Iso"
+                else -> t == ed2kType(q.category)
+            }
+        }
+
+        fun traversalKind(cls: String) = when (cls) {
+            "FindKeywords", "SearchKeywords" -> "Mots-clés"
+            "FindSources", "SearchSources" -> "Sources"
+            "FindNotes", "SearchNotes" -> "Notes"
+            "FindPublish", "Publish" -> "Publication"
+            "FindBuddy" -> "Buddy"
+            "Bootstrap" -> "Amorçage"
+            "Refresh" -> "Rafraîchissement"
+            else -> cls
+        }
+
+        private fun shortKey(hex: String) = if (hex.length > 12) hex.take(12) + "…" else hex
+
         fun ed2kType(c: Category) = when (c) {
             Category.ALL -> ""
             Category.VIDEO -> "Video"
@@ -917,7 +1103,8 @@ class Ed2kEngine(
 
         fun hit(e: SearchEntry, network: NetworkId, origin: String): SearchHit {
             val hex = e.hash.toString().lowercase()
-            val name = Links.safeName(e.fileName ?: "fichier")
+            val raw = e.fileName ?: "fichier"
+            val name = Links.safeName(if (network == NetworkId.KAD) KadNote.fixUtf8(raw) else raw)
             return SearchHit(
                 title = name,
                 size = e.fileSize,

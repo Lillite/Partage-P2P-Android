@@ -65,7 +65,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         maxOffered = { prefs.settings.value.emule.maxOffered },
         security = ::securityConfig,
         bindAddress = ::vpnAddress,
+        kadConfig = ::kadConfig,
     )
+
+    private fun kadConfig(): fr.lillite.partage.ed2k.KadConfig = prefs.settings.value.emule.let { e ->
+        fr.lillite.partage.ed2k.KadConfig(
+            publish = e.kadPublish, serveBuddy = e.kadServeBuddy, maxResults = e.kadMaxResults,
+            parallelSearches = e.kadParallel, perSubnet = e.kadPerSubnet, nodesUrls = e.kadNodesUrls,
+        )
+    }
 
     private fun securityConfig(): fr.lillite.partage.ed2k.SecurityConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.SecurityConfig(
@@ -405,6 +413,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 val n = ed2kServers.updateFrom(link.url)
                 ed2kServers.save()
                 "liste de serveurs ($n nouveau(x))"
+            }
+            is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> return kotlinx.coroutines.withContext(Dispatchers.IO) {
+                // Kept for the next start too, so it works while eMule is stopped.
+                val n = ed2k.kadImportNodesFrom(link.url)
+                "contacts Kad ($n)"
             }
             else -> Unit
         }

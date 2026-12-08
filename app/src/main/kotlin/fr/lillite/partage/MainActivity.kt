@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity() {
                     when (it) {
                         is fr.lillite.partage.core.ParsedLink.Magnet -> it.name ?: "Lien magnet"
                         is fr.lillite.partage.core.ParsedLink.Ed2kFile -> it.name
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${it.host}:${it.port}"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> "Liste de serveurs eD2k"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> "Contacts Kad (nodes.dat)"
                         else -> null
                     }
                 } ?: return

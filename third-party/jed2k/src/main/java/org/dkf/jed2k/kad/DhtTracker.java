@@ -181,8 +181,11 @@ public class DhtTracker extends Thread {
             InetSocketAddress address = (InetSocketAddress) channel.receive(incomingBuffer);
             log.debug("[tracker] receive {} bytes from {}", incomingBuffer.capacity() - incomingBuffer.remaining(), address);
             incomingBuffer.flip();
+            final KadGuard guard = node.getGuard();
+            if (!guard.acceptFrom(address)) return;
             incomingHeader.get(incomingBuffer);
             if (incomingHeader.key().protocol == (byte) 0xC5) {
+                if (!guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
                 // eMule client UDP (we announce the Kad port as our UDP port): not Kad
                 byte[] payload = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(payload);
@@ -198,6 +201,10 @@ public class DhtTracker extends Thread {
             log.debug("[tracker] packet {}: {}", s.bytesCount(), s);
 
             if (s instanceof KadDispatchable) {
+                if (!guard.allowRequest(address, KadGuard.kindOf(incomingHeader.key().packet))) {
+                    log.debug("[tracker] request over the limit from {}, dropped", address);
+                    return;
+                }
                 node.getFirewall().request(Endpoint.fromInet(address).getIP());
                 ((KadDispatchable)s).dispatch(node, address);
             } else {
@@ -370,8 +377,13 @@ public class DhtTracker extends Thread {
     }
 
     public synchronized void searchKeywords(final String key, final Listener l) throws JED2KException {
+        searchKeywords(key, null, l);
+    }
+
+    /** Keyword search; [expression] (an eD2k search tree) lets the storing nodes filter. */
+    public synchronized void searchKeywords(final String key, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) throws JED2KException {
         log.debug("[tracker] search keyword {}", key);
-        node.searchKeywords(keywordId(key), l);
+        node.searchKeywords(keywordId(key), expression, l);
     }
 
     public synchronized void searchNotes(final Hash hash, final long fileSize, final Listener l) throws JED2KException {
@@ -408,6 +420,35 @@ public class DhtTracker extends Thread {
 
     public KadId getSelf() {
         return node.getSelf();
+    }
+
+    /** Contacts per bucket of the routing table: {live, replacements}, closest bucket last. */
+    public synchronized int[][] getBuckets() {
+        RoutingTable t = node.getTable();
+        int n = t.getBucketsCount();
+        int[][] out = new int[n][2];
+        for (int i = 0; i < n; i++) {
+            RoutingTable.RoutingTableBucket b = t.getBucket(i);
+            out[i][0] = b.getLiveNodes().size();
+            out[i][1] = b.getReplacements().size();
+        }
+        return out;
+    }
+
+    /** Searches running now: class name, target, nodes known, start time. */
+    public synchronized List<Object[]> getRunningSearches() {
+        return node.runningSearches();
+    }
+
+    /** What our index stores for others: keyword files, sources, notes. */
+    public synchronized int[] getIndexCounts() {
+        IndexedImpl idx = node.getIndex();
+        return idx == null ? new int[3] : new int[]{idx.getTotalFiles(), idx.getTotalSources(), idx.getTotalNotes()};
+    }
+
+    /** Kad protections: IP filter, bans, LAN contacts, request limits. */
+    public KadGuard getGuard() {
+        return node.getGuard();
     }
 
     /**

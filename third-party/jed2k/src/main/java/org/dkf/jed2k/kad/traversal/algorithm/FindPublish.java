@@ -37,4 +37,10 @@ public class FindPublish extends FindData {
     protected Direct newTraversal() throws JED2KException {
         return new Publish(nodeImpl, target, request, done);
     }
+
+    /** Keyword, source and notes stores of one file share a target: the request kind tells them apart. */
+    @Override
+    public String getName() {
+        return "[find-publish " + request.getClass().getSimpleName() + "]";
+    }
 }

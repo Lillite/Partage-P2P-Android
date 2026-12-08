@@ -71,7 +71,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
                 1 -> EmuleSharedTab(vm)
                 2 -> EmuleUploadsTab(vm)
                 3 -> EmuleServersTab(vm, state)
-                4 -> KadTab(state)
+                4 -> EmuleKadTab(vm, state)
                 5 -> Upcoming(
                     "Clients",
                     "Amis et slot ami, messages avec filtre anti-spam, clients bannis, fichiers partagés d'un client, fiche complète de chaque client.",
@@ -137,7 +137,7 @@ private fun ConnectionDiagnostic(state: Ed2kState, onClose: () -> Unit) {
                     "• En Wi-Fi à la maison : laisser l'appli ouvrir les ports (UPnP, NAT-PMP ou PCP activé sur la box), ou rediriger à la main les ports ci-dessus vers ce téléphone.\n" +
                         "• En 4G/5G : les opérateurs partagent une même adresse entre des milliers de clients (CGNAT), aucun port ne peut s'ouvrir. " +
                         "Seul un VPN avec redirection de port (Proton VPN par NAT-PMP, AirVPN par port fixe) donne une ID haute.\n" +
-                        "• Kad reste utilisable avec une ID basse grâce à un « buddy » (étape 5).",
+                        "• Kad reste utilisable avec une ID basse grâce à un « buddy » (onglet Kad).",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -204,29 +204,6 @@ private fun Ed2kTransfers(vm: MainViewModel) {
             },
             confirmButton = { TextButton({ vm.remove(t, files); deleting = null }) { Text("Retirer") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Annuler") } },
-        )
-    }
-}
-
-@Composable
-private fun KadTab(state: Ed2kState) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        val k = state.kad
-        if (k == null) {
-            Text("Kad est désactivé ou pas encore démarré.")
-        } else {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(if (k.firewalled) "Kad derrière un pare-feu" else "Kad ouvert", fontWeight = FontWeight.SemiBold)
-                    Text("${k.contacts} contacts", style = MaterialTheme.typography.bodySmall)
-                    state.ports.kad?.let { Text("Port UDP Kad : $it", style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-        }
-        Text(
-            "À venir (étape 5) : publication de tes fichiers, buddy pour l'ID basse, test de pare-feu, recherches en cours, graphique des contacts, amorçage manuel.",
-            Modifier.padding(top = 12.dp),
-            style = MaterialTheme.typography.bodySmall,
         )
     }
 }

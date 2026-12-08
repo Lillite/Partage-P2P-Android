@@ -58,6 +58,8 @@ class Ed2kBuddy(
     @Volatile private var relayed = 0
     @Volatile private var received = 0
     @Volatile var enabled = true
+    /** Accept to be the buddy of a firewalled client (Réglages › eMule › Kad). */
+    @Volatile var serve = true
     /** Wait between buddy searches (eMule: 5 min); tests shorten it. */
     @Volatile var searchEvery = SEARCH_EVERY
 
@@ -112,7 +114,7 @@ class Ed2kBuddy(
     // ---- Kad side (Kad thread) ----
 
     override fun onFindBuddyRequest(req: Kad2FindBuddyReq, from: InetSocketAddress): Boolean {
-        if (!enabled || !open()) return false
+        if (!enabled || !serve || !open()) return false
         if (served?.isClosed == false) return false
         if ((expected?.until ?: 0) > now()) return false
         val ip = Endpoint.fromInet(from).ip

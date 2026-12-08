@@ -24,4 +24,11 @@ public interface Indexed {
      * @return true if source was indexed
      */
     int addSource(final KadId resourceId, final KadSearchEntry entry, long lastActivityTime);
+
+    /**
+     * @param resourceId file KAD id
+     * @param entry published note (publisher Kad ID and its tags)
+     * @return percent of taken place in storage, 100 when the note was refused
+     */
+    int addNote(final KadId resourceId, final KadSearchEntry entry, long lastActivityTime);
 }

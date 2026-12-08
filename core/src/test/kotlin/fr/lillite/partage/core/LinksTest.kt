@@ -44,6 +44,11 @@ class LinksTest {
         assertNull(Links.parse("ed2k://|server|1.2.3.4|99999|/"))
     }
 
+    @Test fun ed2kNodesList() {
+        assertEquals(ParsedLink.Ed2kNodesList("http://upd.emule-security.org/nodes.dat"), Links.parse("ed2k://|nodeslist|http://upd.emule-security.org/nodes.dat|/"))
+        assertEquals(null, Links.parse("ed2k://|nodeslist|file:///etc/passwd|/"))
+    }
+
     @Test fun ed2kLinkRoundTrip() {
         val link = Links.ed2kLink("a|b.txt", 5, "0123456789ABCDEF0123456789ABCDEF")
         assertTrue(Links.parse(link) is ParsedLink.Ed2kFile)
