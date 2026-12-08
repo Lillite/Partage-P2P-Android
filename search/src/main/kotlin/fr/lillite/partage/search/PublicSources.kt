@@ -1,0 +1,266 @@
+package fr.lillite.partage.search
+
+import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.SearchSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
+import java.net.URLEncoder
+
+/**
+ * Public torrent catalogues reached without an account. Each one has a JSON or RSS
+ * interface (no page scraping), and a configurable address so a mirror can replace it.
+ */
+object PublicSources {
+    /** Trackers added to magnets built from a bare info-hash, so peers are found without DHT too. */
+    val magnetTrackers = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://open.demonii.com:1337/announce",
+    )
+
+    fun magnet(hash: String, name: String): String =
+        "magnet:?xt=urn:btih:${hash.lowercase()}&dn=" + URLEncoder.encode(name, "UTF-8") +
+            magnetTrackers.joinToString("") { "&tr=" + URLEncoder.encode(it, "UTF-8") }
+
+    internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull
+    internal fun JsonObject.long(k: String): Long = str(k)?.toLongOrNull() ?: str(k)?.toDoubleOrNull()?.toLong() ?: 0
+    internal fun JsonObject.int(k: String): Int = long(k).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
+    internal fun hit(origin: String, title: String, hash: String?, size: Long, seeders: Int, leechers: Int, link: String? = null, page: String? = null): SearchHit? {
+        val id = hash?.let { Links.btih(it) }
+        val l = link?.takeIf { Links.parse(it) != null } ?: id?.let { magnet(it.hex, title) } ?: return null
+        return SearchHit(
+            title = title, size = size, link = l, network = NetworkId.BITTORRENT, origin = origin, id = id,
+            sources = seeders + leechers, completeSources = seeders, pageUrl = page,
+        )
+    }
+
+    /** Parses sizes such as "1.5 GB", "700 MiB", "12,3 Go". */
+    fun parseSize(s: String?): Long {
+        if (s.isNullOrBlank()) return 0
+        val m = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([KMGT]?)(i?)([BO])?", RegexOption.IGNORE_CASE).find(s.trim()) ?: return 0
+        val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return 0
+        val base = if (m.groupValues[3].isNotEmpty()) 1024.0 else 1000.0
+        val exp = when (m.groupValues[2].uppercase()) { "K" -> 1; "M" -> 2; "G" -> 3; "T" -> 4; else -> 0 }
+        // Torrent sites write "GB" for GiB almost everywhere.
+        val b = if (exp > 0) 1024.0 else base
+        return (n * Math.pow(b, exp.toDouble())).toLong()
+    }
+}
+
+/** The Pirate Bay through its JSON interface (apibay). */
+class ApiBaySource(
+    private val baseUrl: String = "https://apibay.org",
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val name = "The Pirate Bay"
+    override val network = NetworkId.BITTORRENT
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        val url = "$baseUrl/q.php".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.text)
+            .apply { cat(query.category)?.let { addQueryParameter("cat", it) } }
+            .build()
+        parse(Http.get(client, url.toString())).forEach { emit(it) }
+    }
+
+    fun parse(body: String): List<SearchHit> = with(PublicSources) {
+        json.parseToJsonElement(body).jsonArray.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            if (o.str("id") == "0") return@mapNotNull null // "No results returned"
+            val id = o.str("id")
+            hit(name, o.str("name") ?: return@mapNotNull null, o.str("info_hash"), o.long("size"), o.int("seeders"), o.int("leechers"),
+                page = id?.let { "https://thepiratebay.org/description.php?id=$it" })
+        }
+    }
+
+    private fun cat(c: Category) = when (c) {
+        Category.AUDIO -> "100"; Category.VIDEO -> "200"; Category.PROGRAM -> "300"
+        Category.DOCUMENT -> "601"; Category.IMAGE -> "603"; else -> null
+    }
+}
+
+/** Knaben: a cached index of many public trackers (1337x, TPB, Nyaa, RuTracker…) behind one JSON API. */
+class KnabenSource(
+    private val apiUrl: String = "https://api.knaben.org/v1",
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val name = "Knaben (multi-sites)"
+    override val network = NetworkId.BITTORRENT
+
+    fun requestBody(query: SearchQuery): String = buildJsonObject {
+        put("search_type", "100%")
+        put("search_field", "title")
+        put("query", query.text)
+        put("order_by", "seeders")
+        put("order_direction", "desc")
+        put("size", 150)
+        put("hide_unsafe", true)
+        put("hide_xxx", true)
+    }.toString()
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        parse(Http.postJson(client, apiUrl, requestBody(query))).forEach { emit(it) }
+    }
+
+    fun parse(body: String): List<SearchHit> = with(PublicSources) {
+        val hits = json.parseToJsonElement(body).jsonObject["hits"] as? JsonArray ?: return emptyList()
+        hits.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val title = o.str("title") ?: return@mapNotNull null
+            val tracker = o.str("tracker")
+            hit(if (tracker.isNullOrBlank()) name else "Knaben · $tracker", title, o.str("hash"), o.long("bytes"), o.int("seeders"), o.int("peers"),
+                link = o.str("magnetUrl") ?: o.str("link"), page = o.str("details"))
+        }
+    }
+}
+
+/** YTS: films in small, good-quality encodes, several qualities per film. */
+class YtsSource(
+    private val baseUrl: String = "https://yts.mx",
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val name = "YTS (films)"
+    override val network = NetworkId.BITTORRENT
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        if (query.category != Category.ALL && query.category != Category.VIDEO) return@flow
+        val url = "$baseUrl/api/v2/list_movies.json".toHttpUrl().newBuilder()
+            .addQueryParameter("query_term", query.text).addQueryParameter("limit", "50").build()
+        parse(Http.get(client, url.toString())).forEach { emit(it) }
+    }
+
+    fun parse(body: String): List<SearchHit> = with(PublicSources) {
+        val data = json.parseToJsonElement(body).jsonObject["data"] as? JsonObject ?: return emptyList()
+        val movies = data["movies"] as? JsonArray ?: return emptyList()
+        movies.flatMap { m ->
+            val mo = m as? JsonObject ?: return@flatMap emptyList()
+            val title = mo.str("title_long") ?: mo.str("title") ?: return@flatMap emptyList()
+            (mo["torrents"] as? JsonArray ?: JsonArray(emptyList())).mapNotNull { t ->
+                val to = t as? JsonObject ?: return@mapNotNull null
+                val label = listOfNotNull(title, to.str("quality"), to.str("type"), to.str("video_codec")).joinToString(" ")
+                val size = to.long("size_bytes").takeIf { it > 0 } ?: parseSize(to.str("size"))
+                hit(name, label, to.str("hash"), size, to.int("seeds"), to.int("peers"), page = mo.str("url"))
+            }
+        }
+    }
+}
+
+/** torrents-csv: an open index built by crawling the DHT, so it lists what nobody publishes on a site. */
+class TorrentsCsvSource(
+    private val baseUrl: String = "https://torrents-csv.com",
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val name = "Torrents-CSV (DHT)"
+    override val network = NetworkId.BITTORRENT
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        val url = "$baseUrl/service/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.text).addQueryParameter("size", "100").build()
+        parse(Http.get(client, url.toString())).forEach { emit(it) }
+    }
+
+    /** Accepts both the current `{"torrents":[…]}` shape and the older bare array. */
+    fun parse(body: String): List<SearchHit> = with(PublicSources) {
+        val root: JsonElement = json.parseToJsonElement(body)
+        val list = (root as? JsonArray) ?: ((root as? JsonObject)?.get("torrents") as? JsonArray) ?: return emptyList()
+        list.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            hit(name, o.str("name") ?: return@mapNotNull null, o.str("infohash"), o.long("size_bytes"), o.int("seeders"), o.int("leechers"))
+        }
+    }
+}
+
+/**
+ * Any RSS search feed with `{q}` in its address (Nyaa, LimeTorrents, a private tracker's
+ * search RSS…). Reads Nyaa's and Torrent RSS namespaces as well as plain enclosures.
+ */
+class RssSearchSource(
+    override val name: String,
+    private val urlTemplate: String,
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val network = NetworkId.BITTORRENT
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        val url = urlTemplate.replace("{q}", URLEncoder.encode(query.text, "UTF-8"))
+        parse(Http.get(client, url)).forEach { emit(it) }
+    }
+
+    fun parse(xml: String): List<SearchHit> = RssParser.parse(xml).mapNotNull { i ->
+        PublicSources.hit(name, i.title, i.infoHash, i.size, i.seeders, i.leechers, link = i.magnet ?: i.torrentUrl, page = i.page)
+    }
+
+    companion object {
+        fun nyaa() = RssSearchSource("Nyaa (anime)", "https://nyaa.si/?page=rss&q={q}&c=0_0&f=0")
+    }
+}
+
+/** One item of a torrent RSS feed. */
+data class RssItem(
+    val title: String,
+    val guid: String,
+    val magnet: String?,
+    val torrentUrl: String?,
+    val infoHash: String?,
+    val size: Long,
+    val seeders: Int,
+    val leechers: Int,
+    val page: String?,
+    val published: String?,
+)
+
+object RssParser {
+    fun parse(xml: String): List<RssItem> {
+        val doc = Jsoup.parse(xml, "", Parser.xmlParser())
+        val nodes = doc.select("item").ifEmpty { doc.select("entry") } // RSS 2.0 or Atom
+        return nodes.mapNotNull { item ->
+            fun tag(vararg names: String) = names.firstNotNullOfOrNull { n -> item.getElementsByTag(n).firstOrNull()?.text()?.takeIf { it.isNotBlank() } }
+            val title = tag("title") ?: return@mapNotNull null
+            val links = buildList {
+                item.getElementsByTag("enclosure").forEach { add(it.attr("url")) }
+                item.getElementsByTag("link").forEach { add(it.attr("href").ifBlank { it.text() }) }
+                tag("torrent:magnetURI", "magnetURI", "magnet")?.let { add(it) }
+            }.map { it.trim() }.filter { it.isNotEmpty() }
+            val magnet = links.firstOrNull { it.startsWith("magnet:") }
+            val torrent = links.firstOrNull { (it.startsWith("https://") || it.startsWith("http://")) && (it.endsWith(".torrent") || it.contains("/download")) }
+                ?: links.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }.takeIf { magnet == null && tag("nyaa:infoHash", "torrent:infoHash", "infoHash") == null }
+            val hash = tag("nyaa:infoHash", "torrent:infoHash", "infoHash")
+                ?: magnet?.let { (Links.parseMagnet(it)?.infoHash)?.hex }
+            RssItem(
+                title = title,
+                guid = tag("guid", "id") ?: magnet ?: torrent ?: title,
+                magnet = magnet,
+                torrentUrl = torrent,
+                infoHash = hash,
+                size = tag("nyaa:size", "torrent:contentLength", "contentLength", "size")?.let { s -> s.toLongOrNull() ?: PublicSources.parseSize(s) } ?: 0,
+                seeders = tag("nyaa:seeders", "torrent:seeds", "seeders", "seeds")?.toIntOrNull() ?: 0,
+                leechers = tag("nyaa:leechers", "torrent:peers", "leechers", "peers")?.toIntOrNull() ?: 0,
+                page = tag("comments") ?: links.firstOrNull { it.startsWith("http") && it != torrent },
+                published = tag("pubDate", "published", "updated"),
+            )
+        }
+    }
+}

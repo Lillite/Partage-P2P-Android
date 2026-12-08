@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import fr.lillite.partage.bittorrent.LinkProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +35,7 @@ class PartageApp : Application() {
                 val l = if (unmetered) Link.WIFI else Link.MOBILE
                 if (_link.value != l) {
                     _link.value = l
-                    engines.applyLink(if (l == Link.WIFI) LinkProfile.WIFI else LinkProfile.MOBILE)
+                    engines.applyLink(l)
                 }
             }
 

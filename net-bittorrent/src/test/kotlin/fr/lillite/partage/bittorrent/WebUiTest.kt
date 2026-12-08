@@ -1,0 +1,58 @@
+package fr.lillite.partage.bittorrent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+
+class WebUiTest {
+    private val port = TestPorts.free()
+
+    private fun req(base: String, path: String, method: String = "GET", body: String? = null, cookie: String? = null): HttpURLConnection {
+        val c = URI(base + path).toURL().openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.requestMethod = method
+        cookie?.let { c.setRequestProperty("Cookie", it) }
+        if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
+        return c
+    }
+
+    @Test fun loginListAddAndGuards() {
+        val root = Files.createTempDirectory("webui").toFile()
+        val engine = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false))
+        try {
+            engine.start()
+            WebUiServer(engine, 0, "motdepasse", bindAll = false).use { srv ->
+                val base = "http://127.0.0.1:${srv.port}"
+                assertEquals(401, req(base, "/api/torrents").responseCode)
+                assertTrue(req(base, "/").inputStream.readBytes().decodeToString().contains("Mot de passe"))
+                assertEquals("/?erreur", req(base, "/login", "POST", "password=faux").getHeaderField("Location"))
+                val ok = req(base, "/login", "POST", "password=motdepasse")
+                assertEquals(303, ok.responseCode)
+                val cookie = ok.getHeaderField("Set-Cookie").substringBefore(';')
+                assertTrue(cookie.startsWith("sid="))
+
+                val hash = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a"
+                val add = req(base, "/api/add", "POST", "link=" + java.net.URLEncoder.encode("magnet:?xt=urn:btih:$hash&dn=x", "UTF-8"), cookie)
+                assertEquals(200, add.responseCode)
+                Thread.sleep(2500)
+                val list = req(base, "/api/torrents", cookie = cookie).inputStream.readBytes().decodeToString()
+                assertTrue(list, list.contains(hash))
+                // HttpURLConnection will not send Origin: speak HTTP directly, as a browser on another site would.
+                val raw = java.net.Socket("127.0.0.1", srv.port).use { s ->
+                    val b = "id=$hash&do=pause"
+                    s.getOutputStream().write("POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: http://evil.example\r\nCookie: $cookie\r\nContent-Length: ${b.length}\r\n\r\n$b".toByteArray())
+                    s.getInputStream().readBytes().decodeToString()
+                }
+                assertTrue(raw, raw.startsWith("HTTP/1.1 403"))
+                assertEquals(200, req(base, "/api/action", "POST", "id=$hash&do=pause", cookie).responseCode)
+                assertEquals(404, req(base, "/api/action", "POST", "id=0000&do=pause", cookie).responseCode)
+                repeat(5) { req(base, "/login", "POST", "password=faux").responseCode }
+                assertEquals(429, req(base, "/login", "POST", "password=motdepasse").responseCode)
+            }
+        } finally { engine.close() }
+    }
+}

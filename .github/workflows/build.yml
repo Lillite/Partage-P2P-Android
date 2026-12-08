@@ -21,6 +21,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k hors ligne)
         run: ./gradlew test
+      - name: Diagnostic d'un plantage natif (hs_err)
+        if: failure()
+        run: |
+          for f in $(find . -name 'hs_err_pid*.log' -not -path './.gradle/*'); do echo "== $f"; head -120 "$f"; done
+          find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts | xargs -r grep -l '<failure' | xargs -r head -60
       - name: APK de débogage
         run: ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4

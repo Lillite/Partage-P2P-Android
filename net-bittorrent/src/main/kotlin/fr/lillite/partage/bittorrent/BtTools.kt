@@ -1,0 +1,211 @@
+package fr.lillite.partage.bittorrent
+
+import kotlinx.serialization.Serializable
+import org.libtorrent4j.TorrentBuilder
+import org.libtorrent4j.swig.create_flags_t
+import java.io.File
+import java.net.InetAddress
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+
+/**
+ * Alternative rate limits on a timetable, like the "turtle" mode of desktop clients.
+ * Minutes count from midnight; a window that ends before it starts runs overnight.
+ */
+@Serializable
+data class RateSchedule(
+    val enabled: Boolean = false,
+    val fromMinute: Int = 8 * 60,
+    val toMinute: Int = 20 * 60,
+    /** ISO days, 1 = Monday … 7 = Sunday. */
+    val days: Set<Int> = (1..7).toSet(),
+) {
+    fun isActive(now: LocalDateTime): Boolean {
+        if (!enabled || fromMinute == toMinute) return false
+        val m = now.hour * 60 + now.minute
+        return if (fromMinute < toMinute) {
+            now.dayOfWeek.value in days && m in fromMinute until toMinute
+        } else {
+            // Overnight: the evening part belongs to today, the morning part to the day before.
+            (m >= fromMinute && now.dayOfWeek.value in days) ||
+                (m < toMinute && now.dayOfWeek.minus(1).value in days)
+        }
+    }
+
+    companion object {
+        fun dayLabel(d: Int) = when (DayOfWeek.of(d)) {
+            DayOfWeek.MONDAY -> "lun."; DayOfWeek.TUESDAY -> "mar."; DayOfWeek.WEDNESDAY -> "mer."
+            DayOfWeek.THURSDAY -> "jeu."; DayOfWeek.FRIDAY -> "ven."; DayOfWeek.SATURDAY -> "sam."
+            DayOfWeek.SUNDAY -> "dim."
+        }
+    }
+}
+
+/** One blocked address range, inclusive. */
+data class IpRange(val first: InetAddress, val last: InetAddress)
+
+/**
+ * Reads block lists in the formats desktop clients accept: eMule `ipfilter.dat`
+ * (`a - b , level , label`, blocked when level < 128), PeerGuardian `.p2p` (`label:a-b`),
+ * CIDR (`10.0.0.0/8`, IPv4 and IPv6) and single addresses. Comments start with `#` or `//`.
+ */
+object IpFilterParser {
+    fun parse(text: String): List<IpRange> = text.lineSequence().mapNotNull { parseLine(it) }.toList()
+
+    fun parseLine(raw: String): IpRange? {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) return null
+        // eMule .dat
+        if (line.contains(',')) {
+            val parts = line.split(',').map { it.trim() }
+            val level = parts.getOrNull(1)?.toIntOrNull()
+            if (level != null && level >= 128) return null
+            return range(parts[0])
+        }
+        // PeerGuardian .p2p: the label may itself contain ':', the range follows the last one.
+        // IPv6 addresses contain ':' too, so try the whole line first.
+        range(line)?.let { return it }
+        val cut = line.lastIndexOf(':')
+        if (cut > 0) return range(line.substring(cut + 1))
+        return null
+    }
+
+    private fun range(s: String): IpRange? {
+        val t = s.trim()
+        if (t.contains('/')) return cidr(t)
+        val dash = t.indexOf('-')
+        if (dash > 0) {
+            val a = addr(t.substring(0, dash)) ?: return null
+            val b = addr(t.substring(dash + 1)) ?: return null
+            if (a.address.size != b.address.size) return null
+            return if (compare(a, b) <= 0) IpRange(a, b) else IpRange(b, a)
+        }
+        return addr(t)?.let { IpRange(it, it) }
+    }
+
+    private fun cidr(s: String): IpRange? {
+        val (ip, bitsText) = s.split('/', limit = 2).let { it[0] to it[1] }
+        val base = addr(ip) ?: return null
+        val bytes = base.address
+        val bits = bitsText.trim().toIntOrNull()?.takeIf { it in 0..bytes.size * 8 } ?: return null
+        val lo = bytes.copyOf(); val hi = bytes.copyOf()
+        for (i in bytes.indices) {
+            val keep = (bits - i * 8).coerceIn(0, 8)
+            val mask = (0xFF shl (8 - keep)) and 0xFF
+            lo[i] = (bytes[i].toInt() and mask).toByte()
+            hi[i] = (bytes[i].toInt() and mask or (mask.inv() and 0xFF)).toByte()
+        }
+        return IpRange(InetAddress.getByAddress(lo), InetAddress.getByAddress(hi))
+    }
+
+    /** Literal addresses only: never resolves a host name. Leading zeros (eMule style) are dropped. */
+    private fun addr(s: String): InetAddress? {
+        val t = s.trim()
+        if (t.isEmpty()) return null
+        return if (t.contains(':')) {
+            if (!t.all { it.isLetterOrDigit() || it == ':' || it == '.' }) null
+            else runCatching { InetAddress.getByName(t) }.getOrNull()
+        } else {
+            val parts = t.split('.')
+            if (parts.size != 4) return null
+            val b = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 } ?: return null }
+            InetAddress.getByAddress(ByteArray(4) { b[it].toByte() })
+        }
+    }
+
+    fun compare(a: InetAddress, b: InetAddress): Int {
+        val x = a.address; val y = b.address
+        if (x.size != y.size) return x.size - y.size
+        for (i in x.indices) {
+            val d = (x[i].toInt() and 0xFF) - (y[i].toInt() and 0xFF)
+            if (d != 0) return d
+        }
+        return 0
+    }
+}
+
+enum class TorrentVersion(val label: String) { HYBRID("Hybride v1 + v2"), V1("v1 (compatibilité maximale)"), V2("v2 seul") }
+
+/** What the user fills in on the "Create a torrent" screen. */
+data class CreateRequest(
+    val source: File,
+    val trackers: List<List<String>> = emptyList(),
+    val webSeeds: List<String> = emptyList(),
+    val comment: String = "",
+    val creator: String = "Partage P2P",
+    val isPrivate: Boolean = false,
+    val version: TorrentVersion = TorrentVersion.HYBRID,
+    /** Bytes; 0 picks a size suited to the content. */
+    val pieceSize: Int = 0,
+    val includeModificationTimes: Boolean = false,
+    val skipHidden: Boolean = true,
+)
+
+object TorrentCreator {
+    /** Piece sizes offered in the UI, 16 KiB to 64 MiB. */
+    val pieceSizes: List<Int> = (14..26).map { 1 shl it }
+
+    /**
+     * Builds the .torrent. [progress] gets (piece, total) while hashing. [cancelled] is checked
+     * while files are listed; hashing itself runs to the end (no exception may cross the native
+     * callback). Runs for a while on big folders: call it off the main thread.
+     */
+    fun create(req: CreateRequest, cancelled: () -> Boolean = { false }, progress: (Int, Int) -> Unit = { _, _ -> }): ByteArray {
+        require(req.source.exists()) { "Introuvable : ${req.source}" }
+        var flags = create_flags_t()
+        when (req.version) {
+            TorrentVersion.V1 -> flags = flags.or_(TorrentBuilder.V1_ONLY)
+            TorrentVersion.V2 -> flags = flags.or_(TorrentBuilder.V2_ONLY)
+            TorrentVersion.HYBRID -> {}
+        }
+        if (req.includeModificationTimes) flags = flags.or_(TorrentBuilder.MODIFICATION_TIME)
+        val b = TorrentBuilder()
+            .path(req.source)
+            .flags(flags)
+            .pieceSize(req.pieceSize)
+            .comment(req.comment)
+            .creator(req.creator)
+            .setPrivate(req.isPrivate)
+        req.trackers.forEachIndexed { tier, urls -> urls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addTracker(it, tier) } }
+        req.webSeeds.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.forEach { b.addUrlSeed(it) }
+        b.listener(object : TorrentBuilder.Listener {
+            override fun accept(filename: String): Boolean =
+                !cancelled() && !(req.skipHidden && File(filename).name.startsWith("."))
+            override fun progress(piece: Int, total: Int) { runCatching { progress(piece, total) } }
+        })
+        val out = b.generate().entry().bencode()
+        if (cancelled()) throw CancellationException()
+        return out
+    }
+
+    /** Parses "one tracker per line, blank line = new tier", the format of every desktop client. */
+    fun tiers(text: String): List<List<String>> {
+        val out = mutableListOf<MutableList<String>>(mutableListOf())
+        text.lines().map { it.trim() }.forEach { l ->
+            if (l.isEmpty()) { if (out.last().isNotEmpty()) out += mutableListOf<String>() } else out.last() += l
+        }
+        return out.filter { it.isNotEmpty() }
+    }
+
+    class CancellationException : RuntimeException("Création annulée")
+}
+
+/** Totals kept across restarts, for the statistics screen. */
+@Serializable
+data class BtStats(
+    val allTimeDownload: Long = 0,
+    val allTimeUpload: Long = 0,
+    val sessionDownload: Long = 0,
+    val sessionUpload: Long = 0,
+    val downloadRate: Long = 0,
+    val uploadRate: Long = 0,
+    val dhtNodes: Long = 0,
+    val peers: Int = 0,
+    val blockedPeers: Int = 0,
+    val wasted: Long = 0,
+    val diskReadQueue: Long = 0,
+    val diskWriteQueue: Long = 0,
+    val altSpeedActive: Boolean = false,
+) {
+    val allTimeRatio: Double get() = if (allTimeDownload == 0L) 0.0 else allTimeUpload.toDouble() / allTimeDownload
+}

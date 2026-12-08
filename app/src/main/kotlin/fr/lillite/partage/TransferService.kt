@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 class TransferService : LifecycleService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
-    /** Transfers paused by the "Wi-Fi only" rule, resumed when Wi-Fi comes back. */
+    /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
     private val autoPaused = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
     override fun onCreate() {
@@ -43,8 +44,12 @@ class TransferService : LifecycleService() {
             if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "partage:wifi")
         lifecycleScope.launch {
             app.engines.start()
+            var n = 0
             while (isActive) {
                 update(app)
+                if (n % 30 == 0) launch { runCatching { app.engines.checkRss() } } // every minute; each feed keeps its own interval
+                if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
+                n++
                 delay(2000)
             }
         }
@@ -69,7 +74,15 @@ class TransferService : LifecycleService() {
     private fun update(app: PartageApp) {
         val list = app.engines.transfers.value
         val active = list.filter { it.state in ACTIVE }
-        val wifiOnlyBlocked = app.prefs.settings.value.wifiOnly && app.link.value == Link.MOBILE
+        val prefs = app.prefs.settings.value
+        val battery = battery()
+        val blockedBy = when {
+            prefs.wifiOnly && app.link.value == Link.MOBILE -> "Wi-Fi uniquement"
+            prefs.chargingOnly && !battery.charging -> "en attente du chargeur"
+            prefs.lowBatteryPercent > 0 && !battery.charging && battery.percent in 0 until prefs.lowBatteryPercent -> "batterie sous ${prefs.lowBatteryPercent} %"
+            else -> null
+        }
+        val wifiOnlyBlocked = blockedBy != null
         if (wifiOnlyBlocked) active.forEach { app.engines.engineFor(it).pause(it.id); autoPaused += it.network to it.id }
         if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
             list.filter { (it.network to it.id) in autoPaused }.forEach { app.engines.engineFor(it).resume(it.id) }
@@ -84,11 +97,18 @@ class TransferService : LifecycleService() {
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }
         val text = when {
-            wifiOnlyBlocked -> "En pause : Wi-Fi uniquement"
+            wifiOnlyBlocked -> "En pause : $blockedBy"
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
         getSystemService(NotificationManager::class.java).notify(ID, build(text))
+    }
+
+    private class Battery(val percent: Int, val charging: Boolean)
+
+    private fun battery(): Battery {
+        val bm = getSystemService(BatteryManager::class.java)
+        return Battery(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), bm.isCharging)
     }
 
     private fun build(text: String): Notification {

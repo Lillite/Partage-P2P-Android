@@ -1,0 +1,357 @@
+package fr.lillite.partage.ui
+
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.bittorrent.BtTorrent
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.TransferState
+
+private enum class StateFilter(val label: String) {
+    ALL("Tous"), DOWNLOADING("En cours"), SEEDING("En partage"), DONE("Terminés"),
+    PAUSED("En pause"), ACTIVE("Actifs"), INACTIVE("Inactifs"), ERROR("Erreurs");
+
+    fun accepts(t: BtTorrent) = when (this) {
+        ALL -> true
+        DOWNLOADING -> t.state in setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.QUEUED, TransferState.CHECKING)
+        SEEDING -> t.state == TransferState.SEEDING
+        DONE -> t.progress >= 1f
+        PAUSED -> t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
+        ACTIVE -> t.isActive
+        INACTIVE -> !t.isActive
+        ERROR -> t.state == TransferState.ERROR
+    }
+}
+
+private enum class SortKey(val label: String) {
+    QUEUE("File d'attente"), NAME("Nom"), SIZE("Taille"), PROGRESS("Progression"), DOWN("Vitesse de réception"),
+    UP("Vitesse d'envoi"), RATIO("Ratio"), ADDED("Date d'ajout"), PEERS("Pairs"), ETA("Temps restant");
+
+    fun comparator(): Comparator<BtTorrent> = when (this) {
+        QUEUE -> compareBy { if (it.queuePosition < 0) Int.MAX_VALUE else it.queuePosition }
+        NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        SIZE -> compareByDescending { it.totalWanted }
+        PROGRESS -> compareByDescending { it.progress }
+        DOWN -> compareByDescending { it.downRate }
+        UP -> compareByDescending { it.upRate }
+        RATIO -> compareByDescending { it.ratio }
+        ADDED -> compareByDescending { it.addedAt }
+        PEERS -> compareByDescending { it.peers }
+        ETA -> compareBy { it.etaSeconds ?: Long.MAX_VALUE }
+    }
+}
+
+/** The torrent list: search, filters, sort, multiple selection, queue and the add button. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
+    val torrents by vm.torrents.collectAsState()
+    val others by vm.transfers.collectAsState()
+    val ed2k = others.filter { it.network != NetworkId.BITTORRENT }
+    val ctx = LocalContext.current
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var stateFilter by rememberSaveable { mutableStateOf(StateFilter.ALL) }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    var tracker by rememberSaveable { mutableStateOf<String?>(null) }
+    var sort by rememberSaveable { mutableStateOf(SortKey.QUEUE) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var actionsFor by remember { mutableStateOf<BtTorrent?>(null) }
+    var deleting by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var categoryFor by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var addMenu by remember { mutableStateOf(false) }
+    var pasteLink by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) } }.getOrNull()
+            ?.let { vm.openAddFile(it) }
+    }
+
+    val shown = torrents
+        .filter { stateFilter.accepts(it) }
+        .filter { category == null || it.category == category }
+        .filter { tag == null || tag in it.tags }
+        .filter { tracker == null || tracker in it.trackerHosts }
+        .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+        .sortedWith(sort.comparator())
+    val ids = selected.intersect(torrents.map { it.id }.toSet())
+    val selecting = ids.isNotEmpty()
+
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (selecting) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Annuler la sélection") }
+                    Text("${ids.size} sélectionné(s)", Modifier.weight(1f))
+                    IconButton({ ids.forEach { vm.bt.resume(it) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+                    IconButton({ ids.forEach { vm.bt.pause(it) } }) { Icon(Icons.Default.Pause, "Pause") }
+                    IconButton({ deleting = ids }) { Icon(Icons.Default.Delete, "Supprimer") }
+                    Box {
+                        IconButton({ moreMenu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+                        DropdownMenu(moreMenu, { moreMenu = false }) {
+                            DropdownMenuItem({ Text("Tout sélectionner") }, { selected = shown.map { it.id }.toSet(); moreMenu = false })
+                            DropdownMenuItem({ Text("Forcer le démarrage") }, { ids.forEach { vm.bt.forceStart(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Revérifier") }, { ids.forEach { vm.bt.recheck(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Réannoncer") }, { ids.forEach { vm.bt.reannounce(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Haut de la file") }, { ids.forEach { vm.bt.queueTop(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Bas de la file") }, { ids.forEach { vm.bt.queueBottom(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        query, { query = it }, Modifier.weight(1f), singleLine = true,
+                        placeholder = { Text("Rechercher dans les torrents") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Effacer") } },
+                    )
+                    Box {
+                        IconButton({ filterMenu = true }) { Icon(Icons.Default.FilterList, "Filtrer") }
+                        DropdownMenu(filterMenu, { filterMenu = false }) {
+                            DropdownMenuItem({ Text("Aucun filtre", fontWeight = FontWeight.SemiBold) }, { category = null; tag = null; tracker = null; filterMenu = false })
+                            vm.bt.meta.categories.forEach { c ->
+                                DropdownMenuItem({ Text("Catégorie : $c") }, { category = c; filterMenu = false })
+                            }
+                            vm.bt.meta.tags.forEach { t ->
+                                DropdownMenuItem({ Text("Étiquette : $t") }, { tag = t; filterMenu = false })
+                            }
+                            torrents.flatMap { it.trackerHosts }.distinct().sorted().forEach { h ->
+                                DropdownMenuItem({ Text("Tracker : $h") }, { tracker = h; filterMenu = false })
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Trier") }
+                        DropdownMenu(sortMenu, { sortMenu = false }) {
+                            SortKey.entries.forEach { k ->
+                                DropdownMenuItem({ Text(if (k == sort) "✓ ${k.label}" else k.label) }, { sort = k; sortMenu = false })
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StateFilter.entries.forEach { f ->
+                        val n = torrents.count { f.accepts(it) }
+                        FilterChip(stateFilter == f, { stateFilter = f }, label = { Text("${f.label} ($n)") })
+                    }
+                }
+                val extra = listOfNotNull(category?.let { "Catégorie : $it" }, tag?.let { "Étiquette : $it" }, tracker?.let { "Tracker : $it" })
+                if (extra.isNotEmpty()) {
+                    Text(extra.joinToString(" · ") + "  (touchez l'icône de filtre pour changer)", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (shown.isEmpty() && ed2k.isEmpty()) {
+                    item {
+                        Text(
+                            if (torrents.isEmpty()) "Aucun torrent. Touchez + pour ajouter un lien magnet ou un fichier .torrent, ou lancez une recherche."
+                            else "Aucun torrent ne correspond aux filtres.",
+                            Modifier.padding(16.dp),
+                        )
+                    }
+                }
+                items(shown, key = { it.id }) { t ->
+                    val isSel = t.id in ids
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                            .combinedClickable(
+                                onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsFor = t },
+                                onLongClick = { selected = selected + t.id },
+                            ),
+                    ) { TorrentRow(t, vm) }
+                    HorizontalDivider()
+                }
+                if (ed2k.isNotEmpty()) {
+                    item { Text("eMule", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
+                    items(ed2k, key = { it.network.name + it.id }) { t ->
+                        TransferRow(t, vm) { vm.remove(t, false) }
+                        HorizontalDivider()
+                    }
+                }
+            }
+            val down = torrents.sumOf { it.downRate }
+            val up = torrents.sumOf { it.upRate }
+            Text(
+                "↓ ${Format.rate(down)} · ↑ ${Format.rate(up)} · ${torrents.size} torrents",
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 44.dp)) {
+            FloatingActionButton({ addMenu = true }) { Icon(Icons.Default.Add, "Ajouter un torrent") }
+            DropdownMenu(addMenu, { addMenu = false }) {
+                DropdownMenuItem({ Text("Coller un lien magnet ou .torrent") }, { pasteLink = true; addMenu = false })
+                DropdownMenuItem({ Text("Ouvrir un fichier .torrent") }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
+            }
+        }
+    }
+
+    actionsFor?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+
+    if (pasteLink) {
+        val clip = remember { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+        var link by remember { mutableStateOf(if (clip.startsWith("magnet:") || clip.startsWith("http")) clip else "") }
+        AlertDialog(
+            onDismissRequest = { pasteLink = false },
+            title = { Text("Ajouter des liens") },
+            text = { OutlinedTextField(link, { link = it }, label = { Text("magnet:… ou adresse d'un .torrent (un par ligne)") }, minLines = 3) },
+            confirmButton = {
+                TextButton({
+                    val lines = link.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    if (lines.size == 1) vm.openAddLink(lines[0]) else lines.forEach { vm.download(it) }
+                    pasteLink = false
+                }, enabled = link.isNotBlank()) { Text("Continuer") }
+            },
+            dismissButton = { TextButton({ pasteLink = false }) { Text("Annuler") } },
+        )
+    }
+
+    if (deleting.isNotEmpty()) {
+        var files by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { deleting = emptySet() },
+            title = { Text(if (deleting.size == 1) "Supprimer ce torrent ?" else "Supprimer ${deleting.size} torrents ?") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(files, { files = it })
+                    Text("Supprimer aussi les fichiers téléchargés (définitif)")
+                }
+            },
+            confirmButton = {
+                TextButton({ deleting.forEach { vm.bt.remove(it, files) }; selected = selected - deleting; deleting = emptySet() }) { Text("Supprimer") }
+            },
+            dismissButton = { TextButton({ deleting = emptySet() }) { Text("Annuler") } },
+        )
+    }
+
+    if (categoryFor.isNotEmpty()) {
+        val first = torrents.firstOrNull { it.id in categoryFor }
+        var cat by remember { mutableStateOf(first?.category.orEmpty()) }
+        var tagText by remember { mutableStateOf(first?.tags?.joinToString(", ").orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { categoryFor = emptySet() },
+            title = { Text("Catégorie et étiquettes") },
+            text = {
+                Column {
+                    OutlinedTextField(cat, { cat = it }, label = { Text("Catégorie") }, singleLine = true)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        vm.bt.meta.categories.forEach { c -> TextButton({ cat = c }) { Text(c) } }
+                    }
+                    OutlinedTextField(tagText, { tagText = it }, label = { Text("Étiquettes (virgules)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val tags = tagText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    categoryFor.forEach { vm.bt.setCategory(it, cat); vm.bt.setTags(it, tags) }
+                    categoryFor = emptySet()
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = { TextButton({ categoryFor = emptySet() }) { Text("Annuler") } },
+        )
+    }
+}
+
+@Composable
+private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(t.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
+                IconButton({ vm.bt.resume(t.id) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+            } else {
+                IconButton({ vm.bt.pause(t.id) }) { Icon(Icons.Default.Pause, "Pause") }
+            }
+        }
+        Text(
+            "${torrentStateLabel(t.state)} · ${(t.progress * 100).toInt()} % · ${Format.size(t.wantedDone)} / ${Format.size(t.totalWanted)}" +
+                if (t.queuePosition >= 0 && t.progress < 1f) " · file n° ${t.queuePosition + 1}" else "",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        Text(
+            "↓ ${Format.rate(t.downRate)} · ↑ ${Format.rate(t.upRate)} · ${t.peers} pairs (${t.seeds} complets) · ratio ${"%.2f".format(t.ratio)}" +
+                if (t.progress < 1f) " · reste ${Format.eta(t.etaSeconds)}" else "",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val labels = listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(if (t.isPrivate) "privé" else null, if (t.sequential) "séquentiel" else null)
+        if (labels.isNotEmpty()) Text(labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+internal fun torrentStateLabel(s: TransferState) = when (s) {
+    TransferState.QUEUED -> "en file"
+    TransferState.METADATA -> "métadonnées"
+    TransferState.CHECKING -> "vérification"
+    TransferState.DOWNLOADING -> "téléchargement"
+    TransferState.STALLED -> "en attente de sources"
+    TransferState.SEEDING -> "partage"
+    TransferState.PAUSED -> "en pause"
+    TransferState.FINISHED -> "terminé"
+    TransferState.ERROR -> "erreur"
+}

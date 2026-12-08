@@ -1,0 +1,180 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.bittorrent.AddOptions
+import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.core.Format
+
+/** Full-screen add screen: torrent details, files to download, folder, category and options. */
+@Composable
+fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
+    val preview = req.preview
+    val files = preview?.files.orEmpty()
+    val priorities = remember(preview?.id) {
+        mutableStateListOf<FilePriority>().apply { addAll(files.map { if (it.padding) FilePriority.SKIP else FilePriority.NORMAL }) }
+    }
+    var savePath by remember { mutableStateOf(vm.defaultSavePath()) }
+    var category by remember { mutableStateOf("") }
+    var tags by remember { mutableStateOf("") }
+    var start by remember { mutableStateOf(true) }
+    var sequential by remember { mutableStateOf(false) }
+    var top by remember { mutableStateOf(false) }
+    var skipCheck by remember { mutableStateOf(false) }
+    var superSeed by remember { mutableStateOf(false) }
+    val categories = remember { vm.bt.meta.categories.toList() }
+
+    Dialog(onDismissRequest = { vm.cancelAdd() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ vm.cancelAdd() }) { Icon(Icons.Default.Close, "Annuler") }
+                    Text("Ajouter un torrent", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    val canAdd = req.magnet != null || preview != null
+                    Button(
+                        onClick = {
+                            vm.confirmAdd(
+                                AddOptions(
+                                    savePath = savePath.trim().ifEmpty { null },
+                                    filePriorities = if (preview != null) priorities.toList() else null,
+                                    startPaused = !start,
+                                    sequential = sequential,
+                                    skipHashCheck = skipCheck,
+                                    topOfQueue = top,
+                                    superSeeding = superSeed,
+                                    category = category.trim(),
+                                    tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                                ),
+                            )
+                        },
+                        enabled = canAdd,
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) { Text("Ajouter") }
+                }
+                if (req.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    item {
+                        Text(preview?.name ?: req.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (preview != null) {
+                            val wanted = files.indices.filter { priorities.getOrNull(it) != FilePriority.SKIP }.sumOf { files[it].size }
+                            Text(
+                                "${Format.size(wanted)} sélectionnés sur ${Format.size(preview.totalSize)} · ${files.count { !it.padding }} fichiers · " +
+                                    "torrent ${preview.version}" + if (preview.isPrivate) " · privé" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "${preview.pieces} pièces de ${Format.size(preview.pieceLength.toLong())} · empreinte ${preview.v1Hash ?: preview.v2Hash}",
+                                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        } else if (req.loading) {
+                            Text("Recherche de la liste des fichiers auprès des pairs…", style = MaterialTheme.typography.bodySmall)
+                        }
+                        req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+
+                        OutlinedTextField(savePath, { savePath = it }, label = { Text("Dossier de destination") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                        OutlinedTextField(category, { category = it }, label = { Text("Catégorie") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        if (categories.isNotEmpty()) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                categories.forEach { c -> AssistChip(onClick = { category = c }, label = { Text(c) }) }
+                            }
+                        }
+                        OutlinedTextField(tags, { tags = it }, label = { Text("Étiquettes (séparées par des virgules)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        Option("Démarrer tout de suite", start) { start = it }
+                        Option("Téléchargement séquentiel (lecture pendant le téléchargement)", sequential) { sequential = it }
+                        Option("Placer en haut de la file d'attente", top) { top = it }
+                        if (req.magnet == null) Option("Ne pas vérifier les fichiers déjà présents", skipCheck) { skipCheck = it }
+                        Option("Super-seeding (pour diffuser un fichier qu'on est seul à avoir)", superSeed) { superSeed = it }
+
+                        if (preview != null) {
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Fichiers", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                TextButton({ files.indices.forEach { if (!files[it].padding) priorities[it] = FilePriority.NORMAL } }) { Text("Tout") }
+                                TextButton({ files.indices.forEach { priorities[it] = FilePriority.SKIP } }) { Text("Rien") }
+                            }
+                        }
+                    }
+                    itemsIndexed(files.filter { !it.padding }, key = { _, f -> f.index }) { _, f ->
+                        val p = priorities.getOrElse(f.index) { FilePriority.NORMAL }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(p != FilePriority.SKIP, { on -> priorities[f.index] = if (on) FilePriority.NORMAL else FilePriority.SKIP })
+                            Column(Modifier.weight(1f)) {
+                                Text(f.path.substringAfterLast('/'), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    Format.size(f.size) + " · " + f.path.substringBeforeLast('/', ""),
+                                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (p != FilePriority.SKIP) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    p.label,
+                                    Modifier.clickable {
+                                        priorities[f.index] = when (p) {
+                                            FilePriority.NORMAL -> FilePriority.HIGH
+                                            FilePriority.HIGH -> FilePriority.MAX
+                                            FilePriority.MAX -> FilePriority.LOW
+                                            else -> FilePriority.NORMAL
+                                        }
+                                    }.padding(6.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Option(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(value, onChange)
+    }
+}

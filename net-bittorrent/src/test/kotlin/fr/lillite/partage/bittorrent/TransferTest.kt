@@ -18,9 +18,11 @@ import kotlin.random.Random
  * Then the receiver restarts and must resume from its saved state.
  */
 class TransferTest {
-    private fun options(port: Int) = TorrentOptions(
-        listenPort = port, dht = false, lsd = false, portMapping = false, fallbackTrackers = false,
-    ).let { it }
+    private val seedPort = TestPorts.free()
+    private val leechPort = TestPorts.free()
+    private fun options(port: Int) = BtSettings(
+        listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
+    )
 
     @Test fun magnetTransferThenResumeAfterRestart() = runBlocking {
         val root = Files.createTempDirectory("bt").toFile()
@@ -29,16 +31,16 @@ class TransferTest {
         File(seedDir, "donnees.bin").writeBytes(payload)
         val torrent = TorrentBuilder().path(File(seedDir, "donnees.bin")).generate().entry().bencode()
 
-        val seeder = TorrentEngine(File(root, "seed/data"), seedDir, options(47101))
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDir, options(seedPort))
         val leecherData = File(root, "leech/data")
         val leecherDl = File(root, "leech/dl")
-        var leecher = TorrentEngine(leecherData, leecherDl, options(47102))
+        var leecher = TorrentEngine(leecherData, leecherDl, options(leechPort))
         try {
             seeder.start(); leecher.start()
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
 
-            val magnet = "magnet:?xt=urn:btih:$id&dn=donnees.bin&x.pe=127.0.0.1:47101"
+            val magnet = "magnet:?xt=urn:btih:$id&dn=donnees.bin&x.pe=127.0.0.1:$seedPort"
             assertEquals(id, leecher.add(Links.parse(magnet)!!))
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(payload, File(leecherDl, "donnees.bin").readBytes())
@@ -46,9 +48,49 @@ class TransferTest {
             // Restart: the torrent must come back from resume data, already complete.
             leecher.stop()
             assertTrue(File(leecherData, "resume/$id.resume").isFile)
-            leecher = TorrentEngine(leecherData, leecherDl, options(47102))
+            leecher = TorrentEngine(leecherData, leecherDl, options(leechPort))
             leecher.start()
             waitFor(60) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
+        } finally {
+            seeder.close(); leecher.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** v1-only, v2-only (BEP 52) and hybrid torrents, each fetched from a magnet link. */
+    @Test fun v1V2AndHybridTorrents() = runBlocking {
+        val kinds = listOf(
+            "v1" to TorrentBuilder.V1_ONLY,
+            "v2" to TorrentBuilder.V2_ONLY,
+            "hybride" to org.libtorrent4j.swig.create_flags_t(),
+        )
+        val root = Files.createTempDirectory("btv2").toFile()
+        val seedDir = File(root, "seed/dl").apply { mkdirs() }
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDir, options(seedPort))
+        val leecherDl = File(root, "leech/dl")
+        val leecher = TorrentEngine(File(root, "leech/data"), leecherDl, options(leechPort))
+        try {
+            seeder.start(); leecher.start()
+            kinds.forEachIndexed { n, (name, flags) ->
+                val payload = Random(n).nextBytes(1024 * 1024 + n)
+                val file = File(seedDir, "$name.bin").apply { writeBytes(payload) }
+                val bytes = TorrentBuilder().path(file).flags(flags).generate().entry().bencode()
+                val info = org.libtorrent4j.TorrentInfo(bytes)
+                val id = seeder.addTorrentBytes(bytes)
+                waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+
+                val hashes = info.swig().info_hashes()
+                val xt = buildList {
+                    if (hashes.has_v1()) add("xt=urn:btih:" + hashes.getV1().to_hex())
+                    if (hashes.has_v2()) add("xt=urn:btmh:1220" + hashes.getV2().to_hex())
+                }.joinToString("&")
+                val magnet = "magnet:?$xt&dn=$name.bin&x.pe=127.0.0.1:$seedPort"
+                assertEquals(name, id, leecher.add(Links.parse(magnet)!!))
+                waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
+                assertArrayEquals(name, payload, File(leecherDl, "$name.bin").readBytes())
+                leecher.pause(id)
+                waitFor(30) { leecher.transfers.value.any { it.id == id && it.state == TransferState.FINISHED } }
+            }
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()

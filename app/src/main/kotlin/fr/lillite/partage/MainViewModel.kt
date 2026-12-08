@@ -49,6 +49,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- BitTorrent add screen ----
+
+    /** State of the add screen: what is being added, its files once known, and the user's choices. */
+    data class AddRequest(
+        val magnet: String?,
+        val label: String,
+        val preview: fr.lillite.partage.bittorrent.TorrentPreview? = null,
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _addRequest = MutableStateFlow<AddRequest?>(null)
+    val addRequest: StateFlow<AddRequest?> = _addRequest.asStateFlow()
+    private var metadataJob: Job? = null
+
+    /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
+    fun openAddLink(link: String, label: String? = null) {
+        val parsed = fr.lillite.partage.core.Links.parse(link.trim())
+        if (parsed !is fr.lillite.partage.core.ParsedLink.Magnet && parsed !is fr.lillite.partage.core.ParsedLink.TorrentUrl) {
+            download(link, label)
+            return
+        }
+        ensureRunning()
+        val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
+        val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
+        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true)
+        metadataJob?.cancel()
+        metadataJob = viewModelScope.launch {
+            val result = runCatching {
+                if (!engines.started) engines.start()
+                if (magnet != null) engines.torrent.fetchMetadata(magnet, timeoutSeconds = 90)
+                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    engines.torrent.preview(engines.torrent.fetchTorrent((parsed as fr.lillite.partage.core.ParsedLink.TorrentUrl).url))
+                }
+            }
+            _addRequest.value = _addRequest.value?.copy(
+                preview = result.getOrNull(),
+                loading = false,
+                error = result.exceptionOrNull()?.message
+                    ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
+            )
+        }
+    }
+
+    fun openAddFile(bytes: ByteArray) {
+        ensureRunning()
+        _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
+            { AddRequest(magnet = null, label = it.name, preview = it) },
+            { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
+        )
+    }
+
+    fun cancelAdd() {
+        metadataJob?.cancel()
+        _addRequest.value = null
+    }
+
+    fun confirmAdd(opts: fr.lillite.partage.bittorrent.AddOptions) {
+        val r = _addRequest.value ?: return
+        metadataJob?.cancel()
+        _addRequest.value = null
+        viewModelScope.launch {
+            _message.value = runCatching {
+                if (!engines.started) engines.start()
+                when {
+                    r.magnet != null -> engines.torrent.addMagnet(r.magnet, opts)
+                    r.preview != null -> engines.torrent.addTorrentBytesEx(r.preview.torrentBytes, opts)
+                    else -> error("Rien à ajouter")
+                }
+            }.fold(
+                { if (it.duplicate) "Déjà présent : trackers fusionnés" else "Ajouté : " + r.label },
+                { "Échec : " + (it.message ?: "erreur") },
+            )
+        }
+    }
+
+    val torrents get() = engines.torrent.torrents
+    val bt get() = engines.torrent
+    fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
+    fun copyMessage(text: String) { _message.value = text }
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -67,7 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelSearch() { searchJob?.cancel() }
 
-    fun download(hit: MergedHit) = download(hit.best.link, hit.title)
+    fun download(hit: MergedHit) = openAddLink(hit.best.link, hit.title)
 
     fun download(link: String, label: String? = null) {
         ensureRunning()
@@ -89,7 +170,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resume(t: TransferInfo) = engines.engineFor(t).resume(t.id)
     fun remove(t: TransferInfo, deleteFiles: Boolean) = engines.engineFor(t).remove(t.id, deleteFiles)
 
-    fun update(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
+    fun update(change: (UserSettings) -> UserSettings) {
+        app.prefs.update(change)
+        engines.applySettings()
+    }
+
+    fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
+
+    fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
+        update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
     fun messageShown() { _message.value = null }
+
+    // ---- Tools ----
+
+    /** Opens a file in the user's video or music player while it downloads. */
+    fun play(id: String, index: Int, path: String) {
+        val url = bt.streamUrl(id, index) ?: run { _message.value = "Fichier pas encore disponible"; return }
+        val mime = fr.lillite.partage.bittorrent.StreamServer.mimeOf(path)
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(android.net.Uri.parse(url), mime)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(android.content.Intent.createChooser(intent, "Lire avec").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { _message.value = "Aucun lecteur installé" }
+    }
+
+    /** Peer addresses come as "ip:port" or "[ipv6]:port". */
+    fun ban(address: String) {
+        val ip = if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
+        _message.value = if (bt.banPeer(ip)) "Banni : $ip" else "Adresse non reconnue"
+    }
+
+    val stats get() = bt.stats
+
+    data class Creation(val running: Boolean = false, val piece: Int = 0, val total: Int = 0, val result: ByteArray? = null, val error: String? = null, val name: String = "")
+
+    private val _creation = MutableStateFlow(Creation())
+    val creation: StateFlow<Creation> = _creation.asStateFlow()
+    @Volatile private var cancelCreation = false
+
+    fun createTorrent(req: fr.lillite.partage.bittorrent.CreateRequest, seed: Boolean) {
+        ensureRunning()
+        cancelCreation = false
+        _creation.value = Creation(running = true, name = req.source.name)
+        viewModelScope.launch {
+            runCatching {
+                bt.createTorrent(req, seed, { cancelCreation }) { p, t -> _creation.value = _creation.value.copy(piece = p, total = t) }
+            }.fold(
+                { _creation.value = Creation(result = it, name = req.source.name) },
+                { _creation.value = Creation(error = it.message ?: "erreur", name = req.source.name) },
+            )
+        }
+    }
+
+    fun cancelCreation() { cancelCreation = true }
+
+    val rss get() = engines.rss
+
+    fun refreshRss() {
+        ensureRunning()
+        viewModelScope.launch {
+            _message.value = runCatching { engines.checkRss(force = true) }
+                .fold({ if (it.isEmpty()) "Flux à jour" else "Ajoutés par les règles : " + it.joinToString(", ") }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
+    fun resetCreation() { _creation.value = Creation() }
+
+    /** Writes the created .torrent where the user chose (a content:// address from the system picker). */
+    fun saveCreated(uri: android.net.Uri) {
+        val bytes = _creation.value.result ?: return
+        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("écriture impossible") }
+            .fold({ "Fichier .torrent enregistré" }, { "Échec : " + (it.message ?: "erreur") })
+    }
+
+    fun loadIpFilter(url: String) {
+        viewModelScope.launch {
+            _message.value = runCatching { bt.loadIpFilter(url) }.fold({ "Filtre IP : $it plages chargées" }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
+
+    fun setIpFilterText(text: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
 }

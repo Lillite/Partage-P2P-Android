@@ -41,10 +41,11 @@ object Trackers {
     }
 
     /** Refreshes [cache] at most once a day; returns the best list available. */
-    fun load(cache: File): List<String> {
+    fun load(cache: File, url: String = LIST_URL): List<String> {
         val fresh = cache.isFile && System.currentTimeMillis() - cache.lastModified() < 24 * 3600_000L
         if (!fresh) runCatching {
-            val c = URI(LIST_URL).toURL().openConnection() as HttpURLConnection
+            require(url.startsWith("https://")) { "HTTPS obligatoire" }
+            val c = URI(url).toURL().openConnection() as HttpURLConnection
             c.connectTimeout = 10_000
             c.readTimeout = 10_000
             c.instanceFollowRedirects = false

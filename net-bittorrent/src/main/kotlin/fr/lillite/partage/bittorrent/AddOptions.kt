@@ -1,0 +1,58 @@
+package fr.lillite.partage.bittorrent
+
+/** Priority of a file inside a torrent, as libtorrent understands it (0..7). */
+enum class FilePriority(val value: Int, val label: String) {
+    SKIP(0, "Ne pas télécharger"),
+    LOW(1, "Basse"),
+    NORMAL(4, "Normale"),
+    HIGH(6, "Haute"),
+    MAX(7, "Maximale");
+
+    companion object {
+        fun of(v: Int) = entries.lastOrNull { v >= it.value } ?: SKIP
+    }
+}
+
+/** Choices made on the add screen. Null fields keep the engine's defaults. */
+data class AddOptions(
+    val savePath: String? = null,
+    /** One entry per file of the torrent, in torrent order. */
+    val filePriorities: List<FilePriority>? = null,
+    val startPaused: Boolean = false,
+    val sequential: Boolean = false,
+    /** Trust the files already on disk without checking them (seed mode). */
+    val skipHashCheck: Boolean = false,
+    val topOfQueue: Boolean = false,
+    /** Bytes per second, 0 = no limit of its own. */
+    val downloadLimit: Int = 0,
+    val uploadLimit: Int = 0,
+    val superSeeding: Boolean = false,
+    val category: String = "",
+    val tags: Set<String> = emptySet(),
+)
+
+data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)
+
+/** What the add screen shows before the torrent is added. */
+data class TorrentPreview(
+    val id: String,
+    val v1Hash: String?,
+    val v2Hash: String?,
+    val name: String,
+    val totalSize: Long,
+    val pieceLength: Int,
+    val pieces: Int,
+    val isPrivate: Boolean,
+    val files: List<TorrentFileEntry>,
+    /** Bencoded .torrent, kept so that adding needs no second download. */
+    val torrentBytes: ByteArray,
+) {
+    val version: String get() = when {
+        v1Hash != null && v2Hash != null -> "hybride (v1 + v2)"
+        v2Hash != null -> "v2"
+        else -> "v1"
+    }
+}
+
+/** Result of an add: [duplicate] when the torrent was already there and only its trackers were merged. */
+data class AddResult(val id: String, val duplicate: Boolean)

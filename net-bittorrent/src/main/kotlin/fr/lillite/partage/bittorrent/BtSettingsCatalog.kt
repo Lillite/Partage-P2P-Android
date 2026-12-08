@@ -1,0 +1,180 @@
+package fr.lillite.partage.bittorrent
+
+private typealias S = SettingItem.Section
+
+/**
+ * Describes every BitTorrent setting for the settings screens: section, label, help
+ * text, type and how to read and change it. The screens are generated from this list.
+ */
+sealed class SettingItem(val key: String, val section: Section, val label: String, val help: String) {
+    class Bool(key: String, section: Section, label: String, help: String, val get: (BtSettings) -> Boolean, val set: (BtSettings, Boolean) -> BtSettings) :
+        SettingItem(key, section, label, help)
+
+    /** Whole number; [unit] is shown next to it; [scale] converts the shown value to the stored one (e.g. KiB/s → B/s). */
+    class Number(
+        key: String, section: Section, label: String, help: String, val unit: String, val min: Int, val max: Int,
+        val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings, val scale: Int = 1,
+    ) : SettingItem(key, section, label, help)
+
+    class Choice(key: String, section: Section, label: String, help: String, val options: List<String>, val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings) :
+        SettingItem(key, section, label, help)
+
+    class Text(key: String, section: Section, label: String, help: String, val secret: Boolean = false, val get: (BtSettings) -> String, val set: (BtSettings, String) -> BtSettings) :
+        SettingItem(key, section, label, help)
+
+    /** Current value as text, for search results and summaries. */
+    fun display(s: BtSettings): String = when (this) {
+        is Bool -> if (get(s)) "Activé" else "Désactivé"
+        is Number -> (get(s) / scale).let { v -> if (v == 0 && min == 0 && unit.endsWith("/s")) "Illimité" else "$v $unit".trim() }
+        is Choice -> options.getOrElse(get(s)) { "?" }
+        is Text -> if (secret) (if (get(s).isEmpty()) "—" else "••••••") else get(s).ifEmpty { "—" }
+    }
+
+    fun isDefault(s: BtSettings, base: BtSettings): Boolean = display(s) == display(base)
+
+    /** Value of [base] for this setting copied into [s]: the "Rétablir" button. */
+    fun reset(s: BtSettings, base: BtSettings): BtSettings = when (this) {
+        is Bool -> set(s, get(base))
+        is Number -> set(s, get(base))
+        is Choice -> set(s, get(base))
+        is Text -> set(s, get(base))
+    }
+
+    enum class Section(val title: String, val summary: String) {
+        CONNECTION("Connexion", "Port, UPnP, NAT-PMP, TCP et µTP, limites de connexions"),
+        DISCOVERY("Découverte de pairs", "DHT, PEX, LSD, trackers, relance des torrents pauvres"),
+        RATES("Débits", "Limites globales, algorithmes d'envoi"),
+        QUEUE("Téléchargement et file d'attente", "Torrents actifs, choix des pièces, fin de partie"),
+        DISK("Disque et mémoire", "Threads, cache, tampons"),
+        SEEDING("Partage", "Ratio et durée de partage"),
+        SECURITY("Sécurité et confidentialité", "Chiffrement, mode anonyme, proxy, filtre IP"),
+        ADVANCED("Avancé", "File d'alertes, éditeur brut libtorrent"),
+    }
+}
+
+object BtSettingsCatalog {
+
+
+    val items: List<SettingItem> = buildList {
+        fun bool(key: String, s: S, label: String, help: String, get: (BtSettings) -> Boolean, set: (BtSettings, Boolean) -> BtSettings) =
+            add(SettingItem.Bool(key, s, label, help, get, set))
+        fun num(key: String, s: S, label: String, help: String, unit: String, min: Int, max: Int, get: (BtSettings) -> Int, set: (BtSettings, Int) -> BtSettings, scale: Int = 1) =
+            add(SettingItem.Number(key, s, label, help, unit, min, max, get, set, scale))
+        fun <E : Enum<E>> choice(key: String, s: S, label: String, help: String, values: Array<E>, labels: List<String>, get: (BtSettings) -> E, set: (BtSettings, E) -> BtSettings) =
+            add(SettingItem.Choice(key, s, label, help, labels, { get(it).ordinal }, { b, i -> set(b, values[i.coerceIn(0, values.size - 1)]) }))
+        fun text(key: String, s: S, label: String, help: String, get: (BtSettings) -> String, set: (BtSettings, String) -> BtSettings, secret: Boolean = false) =
+            add(SettingItem.Text(key, s, label, help, secret, get, set))
+
+        // Connection
+        num("listenPort", S.CONNECTION, "Port d'écoute", "Port sur lequel les autres pairs te contactent. 0 = un port au hasard entre 49152 et 65535.", "", 0, 65535, { it.listenPort }, { b, v -> b.copy(listenPort = v) })
+        bool("randomPortOnStart", S.CONNECTION, "Port aléatoire à chaque démarrage", "Change de port à chaque lancement, plus difficile à repérer ou à bloquer.", { it.randomPortOnStart }, { b, v -> b.copy(randomPortOnStart = v) })
+        bool("upnp", S.CONNECTION, "UPnP", "Demande à la box d'ouvrir le port automatiquement. Plus de pairs joignables.", { it.upnp }, { b, v -> b.copy(upnp = v) })
+        bool("natpmp", S.CONNECTION, "NAT-PMP", "Même rôle qu'UPnP, avec un autre protocole (box Apple, certains routeurs).", { it.natpmp }, { b, v -> b.copy(natpmp = v) })
+        bool("showNatErrors", S.CONNECTION, "Afficher les erreurs NAT", "Prévient quand la box refuse d'ouvrir le port.", { it.showNatErrors }, { b, v -> b.copy(showNatErrors = v) })
+        bool("tcpIncoming", S.CONNECTION, "TCP entrant", "Accepter les connexions TCP des autres pairs.", { it.tcpIncoming }, { b, v -> b.copy(tcpIncoming = v) })
+        bool("tcpOutgoing", S.CONNECTION, "TCP sortant", "Contacter les pairs en TCP.", { it.tcpOutgoing }, { b, v -> b.copy(tcpOutgoing = v) })
+        bool("utpIncoming", S.CONNECTION, "µTP entrant", "Accepter µTP : protocole sur UDP qui laisse passer le reste du trafic (navigation, appels).", { it.utpIncoming }, { b, v -> b.copy(utpIncoming = v) })
+        bool("utpOutgoing", S.CONNECTION, "µTP sortant", "Contacter les pairs en µTP.", { it.utpOutgoing }, { b, v -> b.copy(utpOutgoing = v) })
+        choice("mixedMode", S.CONNECTION, "Partage TCP / µTP", "Comment répartir le débit quand des pairs TCP et µTP sont connectés.", MixedMode.entries.toTypedArray(), listOf("Priorité à TCP", "Proportionnel au nombre de pairs"), { it.mixedMode }, { b, v -> b.copy(mixedMode = v) })
+        choice("ipVersion", S.CONNECTION, "IPv4 / IPv6", "Protocoles Internet utilisés.", IpVersion.entries.toTypedArray(), listOf("Les deux", "IPv4 seulement", "IPv6 seulement"), { it.ipVersion }, { b, v -> b.copy(ipVersion = v) })
+        text("networkInterface", S.CONNECTION, "Interface réseau", "Nom ou adresse d'interface à utiliser, par exemple tun0 pour un VPN. Vide = toutes.", { it.networkInterface }, { b, v -> b.copy(networkInterface = v.trim()) })
+        bool("seedingOutgoing", S.CONNECTION, "Connexion sortante pour le partage", "Les torrents en partage contactent eux-mêmes des pairs (peut entraîner des coûts sur données mobiles).", { it.seedingOutgoingConnections }, { b, v -> b.copy(seedingOutgoingConnections = v) })
+        num("connectionsLimit", S.CONNECTION, "Connexions max. (toutes)", "Nombre total de pairs connectés en même temps.", "", 10, 10000, { it.connectionsLimit }, { b, v -> b.copy(connectionsLimit = v) })
+        num("connectionsPerTorrent", S.CONNECTION, "Connexions max. par torrent", "", "", 2, 5000, { it.connectionsPerTorrent }, { b, v -> b.copy(connectionsPerTorrent = v) })
+        num("uploadSlots", S.CONNECTION, "Envois simultanés max. (tous)", "Nombre de pairs à qui on envoie en même temps.", "", 1, 1000, { it.uploadSlots }, { b, v -> b.copy(uploadSlots = v) })
+        num("uploadSlotsPerTorrent", S.CONNECTION, "Envois simultanés max. par torrent", "", "", 1, 500, { it.uploadSlotsPerTorrent }, { b, v -> b.copy(uploadSlotsPerTorrent = v) })
+        num("connectionsPerSecond", S.CONNECTION, "Nouvelles connexions par seconde", "Vitesse à laquelle on contacte de nouveaux pairs.", "/s", 1, 1000, { it.connectionsPerSecond }, { b, v -> b.copy(connectionsPerSecond = v) })
+        num("peerConnectTimeout", S.CONNECTION, "Délai de connexion", "", "s", 1, 120, { it.peerConnectTimeout }, { b, v -> b.copy(peerConnectTimeout = v) })
+        num("peerTimeout", S.CONNECTION, "Délai d'inactivité d'un pair", "", "s", 10, 3600, { it.peerTimeout }, { b, v -> b.copy(peerTimeout = v) })
+        num("requestTimeout", S.CONNECTION, "Délai d'une requête de pièce", "", "s", 5, 600, { it.requestTimeout }, { b, v -> b.copy(requestTimeout = v) })
+        bool("multipleConnectionsPerIp", S.CONNECTION, "Plusieurs connexions par IP", "Autorise plusieurs pairs derrière une même adresse (même box).", { it.multipleConnectionsPerIp }, { b, v -> b.copy(multipleConnectionsPerIp = v) })
+        bool("blockPrivilegedPorts", S.CONNECTION, "Ignorer les ports < 1024", "Évite de contacter des pairs sur des ports système.", { it.blockPrivilegedPorts }, { b, v -> b.copy(blockPrivilegedPorts = v) })
+
+        // Discovery
+        bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -> b.copy(dhtIndexer = v) })
+        bool("dht", S.DISCOVERY, "DHT", "Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie.", { it.dht }, { b, v -> b.copy(dht = v) })
+        text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })
+        bool("dhtExtendedRoutingTable", S.DISCOVERY, "Table DHT étendue", "Garde plus de nœuds : recherches plus rapides.", { it.dhtExtendedRoutingTable }, { b, v -> b.copy(dhtExtendedRoutingTable = v) })
+        bool("dhtAggressiveLookups", S.DISCOVERY, "Recherches DHT agressives", "Interroge plus de nœuds à la fois.", { it.dhtAggressiveLookups }, { b, v -> b.copy(dhtAggressiveLookups = v) })
+        num("dhtMaxPeersReply", S.DISCOVERY, "Pairs par réponse DHT", "", "", 10, 500, { it.dhtMaxPeersReply }, { b, v -> b.copy(dhtMaxPeersReply = v) })
+        num("dhtSearchBranching", S.DISCOVERY, "Parallélisme des recherches DHT", "", "", 1, 64, { it.dhtSearchBranching }, { b, v -> b.copy(dhtSearchBranching = v) })
+        bool("pex", S.DISCOVERY, "PEX", "Les pairs s'échangent leurs listes de pairs.", { it.pex }, { b, v -> b.copy(pex = v) })
+        bool("lsd", S.DISCOVERY, "LSD (découverte locale)", "Trouve les pairs du même réseau local, sans passer par Internet.", { it.lsd }, { b, v -> b.copy(lsd = v) })
+        bool("announceToAllTrackers", S.DISCOVERY, "Annoncer à tous les trackers", "Contacte tous les trackers en même temps au lieu d'un seul.", { it.announceToAllTrackers }, { b, v -> b.copy(announceToAllTrackers = v) })
+        bool("announceToAllTiers", S.DISCOVERY, "Annoncer à tous les niveaux", "", { it.announceToAllTiers }, { b, v -> b.copy(announceToAllTiers = v) })
+        bool("preferUdpTrackers", S.DISCOVERY, "Trackers UDP en priorité", "Plus légers que HTTP.", { it.preferUdpTrackers }, { b, v -> b.copy(preferUdpTrackers = v) })
+        num("numWant", S.DISCOVERY, "Pairs demandés à chaque tracker", "", "", 10, 1000, { it.numWant }, { b, v -> b.copy(numWant = v) })
+        bool("addFallbackTrackers", S.DISCOVERY, "Trackers publics de secours", "Ajoutés aux torrents publics qui manquent de pairs. Jamais aux torrents privés.", { it.addFallbackTrackers }, { b, v -> b.copy(addFallbackTrackers = v) })
+        text("fallbackTrackersUrl", S.DISCOVERY, "Liste de trackers de secours (URL)", "Liste mise à jour une fois par jour, en HTTPS.", { it.fallbackTrackersUrl }, { b, v -> b.copy(fallbackTrackersUrl = v.trim()) })
+        num("boostBelowPeers", S.DISCOVERY, "Relancer sous ce nombre de pairs", "Un torrent qui a moins de pairs est réannoncé partout.", "pairs", 0, 1000, { it.boostBelowPeers }, { b, v -> b.copy(boostBelowPeers = v) })
+        num("boostIntervalMinutes", S.DISCOVERY, "Intervalle entre deux relances", "", "min", 1, 120, { it.boostIntervalMinutes }, { b, v -> b.copy(boostIntervalMinutes = v) })
+        bool("reannounceOnIpChange", S.DISCOVERY, "Réannoncer quand l'adresse IP change", "Utile en passant du Wi-Fi aux données mobiles.", { it.reannounceOnIpChange }, { b, v -> b.copy(reannounceOnIpChange = v) })
+        bool("validateHttpsTrackers", S.DISCOVERY, "Valider le certificat des trackers HTTPS", "Le certificat des trackers et web seeds HTTPS est vérifié avec le magasin du système.", { it.validateHttpsTrackers }, { b, v -> b.copy(validateHttpsTrackers = v) })
+        bool("ssrfMitigation", S.DISCOVERY, "Protection SSRF", "Empêche un tracker de faire contacter des adresses du réseau local.", { it.ssrfMitigation }, { b, v -> b.copy(ssrfMitigation = v) })
+
+        // Rates
+        num("downloadLimit", S.RATES, "Réception max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.downloadLimit }, { b, v -> b.copy(downloadLimit = v) }, scale = 1024)
+        num("uploadLimit", S.RATES, "Envoi max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.uploadLimit }, { b, v -> b.copy(uploadLimit = v) }, scale = 1024)
+        bool("altSpeed", S.RATES, "Vitesse réduite (tortue)", "Applique les limites réduites ci-dessous tout de suite.", { it.altSpeed }, { b, v -> b.copy(altSpeed = v) })
+        num("altDownloadLimit", S.RATES, "Vitesse réduite : réception", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altDownloadLimit }, { b, v -> b.copy(altDownloadLimit = v) }, scale = 1024)
+        num("altUploadLimit", S.RATES, "Vitesse réduite : envoi", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altUploadLimit }, { b, v -> b.copy(altUploadLimit = v) }, scale = 1024)
+        bool("schedule", S.RATES, "Planificateur", "Active la vitesse réduite sur une plage horaire (écran Outils pour les jours et heures).", { it.schedule.enabled }, { b, v -> b.copy(schedule = b.schedule.copy(enabled = v)) })
+        bool("rateLimitIpOverhead", S.RATES, "Compter le surcoût du protocole", "Les limites incluent les en-têtes TCP/IP.", { it.rateLimitIpOverhead }, { b, v -> b.copy(rateLimitIpOverhead = v) })
+        choice("choker", S.RATES, "Algorithme d'envoi (téléchargement)", "Par débit : récompense les pairs qui nous envoient vite.", Choker.entries.toTypedArray(), listOf("Nombre fixe d'envois", "Par débit"), { it.choker }, { b, v -> b.copy(choker = v) })
+        choice("seedChoker", S.RATES, "Algorithme d'envoi (partage)", "", SeedChoker.entries.toTypedArray(), listOf("Tourniquet", "Envoi le plus rapide", "Anti-sangsue"), { it.seedChoker }, { b, v -> b.copy(seedChoker = v) })
+
+        // Queue
+        bool("queueing", S.QUEUE, "File d'attente", "Limite le nombre de torrents actifs en même temps.", { it.queueing }, { b, v -> b.copy(queueing = v) })
+        num("activeDownloads", S.QUEUE, "Téléchargements actifs max.", "", "", 1, 1000, { it.activeDownloads }, { b, v -> b.copy(activeDownloads = v) })
+        num("activeSeeds", S.QUEUE, "Partages actifs max.", "", "", 1, 1000, { it.activeSeeds }, { b, v -> b.copy(activeSeeds = v) })
+        num("activeLimit", S.QUEUE, "Torrents actifs max.", "", "", 1, 2000, { it.activeLimit }, { b, v -> b.copy(activeLimit = v) })
+        bool("ignoreSlowTorrents", S.QUEUE, "Ne pas compter les torrents lents", "Un torrent lent ne bloque pas la file.", { it.ignoreSlowTorrents }, { b, v -> b.copy(ignoreSlowTorrents = v) })
+        num("slowDownRate", S.QUEUE, "Seuil de lenteur en réception", "", "Kio/s", 0, 100_000, { it.slowDownRate }, { b, v -> b.copy(slowDownRate = v) }, scale = 1024)
+        num("slowUpRate", S.QUEUE, "Seuil de lenteur en envoi", "", "Kio/s", 0, 100_000, { it.slowUpRate }, { b, v -> b.copy(slowUpRate = v) }, scale = 1024)
+        bool("prioritizePartialPieces", S.QUEUE, "Finir les pièces entamées d'abord", "Rend les fichiers rares utilisables plus vite.", { it.prioritizePartialPieces }, { b, v -> b.copy(prioritizePartialPieces = v) })
+        bool("pieceExtentAffinity", S.QUEUE, "Pièces voisines groupées", "Moins d'accès disque dispersés.", { it.pieceExtentAffinity }, { b, v -> b.copy(pieceExtentAffinity = v) })
+        bool("strictEndGame", S.QUEUE, "Fin de partie stricte", "Demande les dernières pièces à plusieurs pairs pour finir plus vite.", { it.strictEndGame }, { b, v -> b.copy(strictEndGame = v) })
+        num("wholePiecesThreshold", S.QUEUE, "Seuil de pièces entières", "Un pair qui envoie une pièce plus vite que ce délai la reçoit en entier.", "s", 1, 600, { it.wholePiecesThreshold }, { b, v -> b.copy(wholePiecesThreshold = v) })
+        num("maxOutRequestQueue", S.QUEUE, "File de requêtes par pair", "Plus grand = meilleur débit sur les liaisons rapides.", "", 10, 10000, { it.maxOutRequestQueue }, { b, v -> b.copy(maxOutRequestQueue = v) })
+        bool("autoSequential", S.QUEUE, "Séquentiel automatique", "Passe en séquentiel quand l'essaim est très bien fourni.", { it.autoSequential }, { b, v -> b.copy(autoSequential = v) })
+        num("maxPeerlistSize", S.QUEUE, "Pairs mémorisés par torrent", "", "", 100, 100_000, { it.maxPeerlistSize }, { b, v -> b.copy(maxPeerlistSize = v) })
+
+        // Disk
+        num("aioThreads", S.DISK, "Threads disque", "", "", 1, 64, { it.aioThreads }, { b, v -> b.copy(aioThreads = v) })
+        num("hashingThreads", S.DISK, "Threads de vérification", "", "", 1, 32, { it.hashingThreads }, { b, v -> b.copy(hashingThreads = v) })
+        num("maxQueuedDiskMiB", S.DISK, "File d'écriture max.", "", "Mio", 1, 2048, { it.maxQueuedDiskMiB }, { b, v -> b.copy(maxQueuedDiskMiB = v) })
+        num("checkingMemBlocks", S.DISK, "Mémoire de vérification", "En blocs de 16 Kio.", "blocs", 16, 65536, { it.checkingMemBlocks }, { b, v -> b.copy(checkingMemBlocks = v) })
+        num("sendBufferKiB", S.DISK, "Tampon d'envoi", "", "Kio", 16, 65536, { it.sendBufferKiB }, { b, v -> b.copy(sendBufferKiB = v) })
+        num("sendBufferLowKiB", S.DISK, "Seuil bas du tampon d'envoi", "", "Kio", 1, 16384, { it.sendBufferLowKiB }, { b, v -> b.copy(sendBufferLowKiB = v) })
+        num("sendBufferFactor", S.DISK, "Facteur du tampon d'envoi", "", "%", 1, 1000, { it.sendBufferFactor }, { b, v -> b.copy(sendBufferFactor = v) })
+        num("filePoolSize", S.DISK, "Fichiers ouverts max.", "", "", 10, 5000, { it.filePoolSize }, { b, v -> b.copy(filePoolSize = v) })
+
+        // Seeding
+        num("shareRatioPercent", S.SEEDING, "Ratio cible", "Arrête de partager les torrents de la file à ce ratio. 0 = jamais.", "%", 0, 100_000, { (it.shareRatioLimit * 100).toInt() }, { b, v -> b.copy(shareRatioLimit = v / 100f) })
+        num("seedTimeLimitMinutes", S.SEEDING, "Durée de partage max.", "0 = sans limite.", "min", 0, 5_256_000, { it.seedTimeLimitMinutes }, { b, v -> b.copy(seedTimeLimitMinutes = v) })
+
+        // Security
+        choice("encryption", S.SECURITY, "Chiffrement", "Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter.", Encryption.entries.toTypedArray(), listOf("Désactivé", "Préféré", "Obligatoire"), { it.encryption }, { b, v -> b.copy(encryption = v) })
+        bool("anonymousMode", S.SECURITY, "Mode anonyme", "Masque le nom et la version du client.", { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) })
+        choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -> b.copy(proxyType = v) })
+        text("proxyHost", S.SECURITY, "Proxy : adresse", "", { it.proxyHost }, { b, v -> b.copy(proxyHost = v.trim()) })
+        num("proxyPort", S.SECURITY, "Proxy : port", "", "", 0, 65535, { it.proxyPort }, { b, v -> b.copy(proxyPort = v) })
+        text("proxyUser", S.SECURITY, "Proxy : identifiant", "", { it.proxyUser }, { b, v -> b.copy(proxyUser = v) })
+        text("proxyPassword", S.SECURITY, "Proxy : mot de passe", "", { it.proxyPassword }, { b, v -> b.copy(proxyPassword = v) }, secret = true)
+        bool("proxyPeers", S.SECURITY, "Proxy pour les pairs", "", { it.proxyPeers }, { b, v -> b.copy(proxyPeers = v) })
+        bool("proxyTrackers", S.SECURITY, "Proxy pour les trackers", "", { it.proxyTrackers }, { b, v -> b.copy(proxyTrackers = v) })
+        bool("proxyHostnames", S.SECURITY, "Résoudre les noms via le proxy", "Évite les fuites DNS.", { it.proxyHostnames }, { b, v -> b.copy(proxyHostnames = v) })
+        bool("ipFilterEnabled", S.SECURITY, "Filtre IP", "Bloque les adresses de la liste chargée (écran Outils).", { it.ipFilterEnabled }, { b, v -> b.copy(ipFilterEnabled = v) })
+        text("ipFilterUrl", S.SECURITY, "Filtre IP : adresse de la liste", "HTTPS. Formats eMule .dat, PeerGuardian .p2p ou CIDR, éventuellement compressés en gzip.", { it.ipFilterUrl }, { b, v -> b.copy(ipFilterUrl = v.trim()) })
+        bool("applyIpFilterToTrackers", S.SECURITY, "Filtre IP aussi pour les trackers", "", { it.applyIpFilterToTrackers }, { b, v -> b.copy(applyIpFilterToTrackers = v) })
+
+        // Advanced
+        num("alertQueueSize", S.ADVANCED, "File d'alertes du moteur", "", "", 100, 1_000_000, { it.alertQueueSize }, { b, v -> b.copy(alertQueueSize = v) })
+    }
+
+    fun search(query: String): List<SettingItem> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return items.filter { it.label.lowercase().contains(q) || it.help.lowercase().contains(q) || it.section.title.lowercase().contains(q) }
+    }
+}
