@@ -220,13 +220,11 @@ class Ed2kEngine(
         override val name = "Serveur eD2k"
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            if (hashTarget(query.text) != null) return@flow
             val s = session ?: error("eMule n'est pas démarré")
             if (srv.primary?.loggedIn != true) error("Aucun serveur eD2k connecté")
             serverSearchLock.withLock {
-                val request = SearchRequest.makeRequest(
-                    query.minSize ?: 0, query.maxSize ?: 0, 0, 0,
-                    ed2kType(query.category), query.extension ?: "", "", 0, 0, query.text,
-                )
+                val request = serverRequest(query)
                 var pages = 0
                 while (pages < 5) {
                     // Subscribe before sending, so a fast answer cannot be missed.
@@ -250,11 +248,9 @@ class Ed2kEngine(
         override val name = "Tous les serveurs eD2k"
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
+            if (hashTarget(query.text) != null) { close(); awaitClose(); return@callbackFlow }
             if (session == null) error("eMule n'est pas démarré")
-            val request = SearchRequest.makeRequest(
-                query.minSize ?: 0, query.maxSize ?: 0, 0, 0,
-                ed2kType(query.category), query.extension ?: "", "", 0, 0, query.text,
-            )
+            val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
             val handle = srv.globalSearch(request) { _, entries ->
                 entries.forEach { e ->
@@ -277,6 +273,7 @@ class Ed2kEngine(
         override val name = "Kad"
         override val network = NetworkId.KAD
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            if (isRelated(query.text) || hashTarget(query.text) != null) return@flow
             if (session == null) error("eMule n'est pas démarré")
             val k = kad ?: error("Kad est désactivé")
             val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
@@ -295,6 +292,47 @@ class Ed2kEngine(
                 hits.forEach { emit(it) }
             }
         }.flowOn(Dispatchers.IO)
+    }
+
+    /**
+     * ED-23, search by hash: an ed2k link or a bare MD4 gives one result with the sources Kad
+     * knows and the names people published notes under. A bare hash needs a name and a size
+     * to make a link: from our own files, the notes, or else nothing is shown.
+     */
+    val hashSearch: SearchSource = object : SearchSource {
+        override val name = "Empreinte (Kad)"
+        override val network = NetworkId.KAD
+        override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            val label = name
+            val target = hashTarget(query.text) ?: return@flow
+            val k = kad ?: error("Kad est désactivé")
+            val hash = Hash.fromString(target.md4.uppercase())
+            val local = knownFile(target.md4)
+            var name = target.name ?: local?.first
+            val size = target.size ?: local?.second
+            val sources = kadAsk { l -> k.searchSources(hash, size ?: 0, l) }.size
+            if (name == null) {
+                name = kadAsk { l -> k.searchNotes(hash, size ?: 0, l) }.mapNotNull { KadNote.of(it)?.fileName?.takeIf { n -> n.isNotBlank() } }
+                    .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            }
+            if (name == null || size == null || size <= 0) {
+                if (sources > 0) error("$sources source(s) sur Kad, mais nom ou taille inconnus : colle le lien ed2k complet")
+                return@flow
+            }
+            val safe = Links.safeName(name)
+            emit(SearchHit(safe, size, Links.ed2kLink(safe, size, target.md4), NetworkId.KAD, label, ContentId.Ed2kHash(target.md4), sources = sources))
+        }.flowOn(Dispatchers.IO)
+    }
+
+    /** Name and size of a file we share, download or downloaded, by its MD4. */
+    private fun knownFile(md4: String): Pair<String, Long>? {
+        shared.files.value.firstOrNull { it.known.md4Hex.equals(md4, true) }?.let { return it.known.name to it.known.size }
+        metas[md4.lowercase()]?.let { m ->
+            val sz = handle(m.id)?.size ?: m.size
+            if (sz > 0) return m.name to sz
+        }
+        _history.value.firstOrNull { it.md4.equals(md4, true) }?.let { return it.name to it.size }
+        return null
     }
 
     /** Runs one Kad search and waits for its answers (40 s at most). */
@@ -1487,23 +1525,11 @@ class Ed2kEngine(
         /** What a Kad keyword search sends: one keyword and the full expression. */
         class KadPlan(val keyword: String, val expression: SearchRequest?)
 
-        /** Words of the query outside boolean operators and excluded (NOT) terms. */
-        private fun positiveText(text: String): String {
-            val out = StringBuilder()
-            var skipNext = false
-            for (w in text.split(Regex("\\s+"))) {
-                when {
-                    w == "AND" || w == "OR" -> {}
-                    w == "NOT" -> skipNext = true
-                    skipNext -> skipNext = false
-                    else -> out.append(w.trim('"', '(', ')')).append(' ')
-                }
-            }
-            return out.toString()
-        }
-
         fun kadQuery(q: SearchQuery): KadPlan? {
-            val keyword = KadPublisher.words(positiveText(q.text)).maxByOrNull { it.toByteArray(Charsets.UTF_8).size } ?: return null
+            // Kad looks up one word: the longest of those every result must hold (with OR, of any branch;
+            // the expression sent along and our own check keep only real matches)
+            val required = fr.lillite.partage.core.SearchExpr.requiredTerms(q.expr).joinToString(" ")
+            val keyword = KadPublisher.words(required.ifBlank { q.plainText }).maxByOrNull { it.toByteArray(Charsets.UTF_8).size } ?: return null
             val type = when (q.category) {
                 Category.ALL -> ""
                 // Kad publishes archives and disc images as "Pro" (eMule): filtered again on the extension here.
@@ -1511,7 +1537,7 @@ class Ed2kEngine(
                 else -> ed2kType(q.category)
             }
             val expr = runCatching {
-                SearchRequest.makeRequest(q.minSize ?: 0, q.maxSize ?: 0, 0, 0, type, q.extension ?: "", "", 0, 0, q.text)
+                SearchRequest.makeRequest(q.minSize ?: 0, q.maxSize ?: 0, q.minSources, q.minComplete, type, q.extension ?: "", q.codec ?: "", q.minDuration, q.minBitrate, q.text)
             }.getOrNull()
             return KadPlan(keyword, expr)
         }
@@ -1519,7 +1545,7 @@ class Ed2kEngine(
         /** Our own check of a Kad answer: every word, the type, the extension and the sizes. */
         fun kadMatches(q: SearchQuery, fileName: String, size: Long): Boolean {
             val name = fr.lillite.partage.core.normalize(fileName)
-            if (!KadPublisher.words(positiveText(q.text)).all { name.contains(fr.lillite.partage.core.normalize(it)) }) return false
+            if (!q.expr.matches(name)) return false
             q.minSize?.let { if (size < it) return false }
             q.maxSize?.let { if (it > 0 && size > it) return false }
             q.extension?.takeIf { it.isNotBlank() }?.let { ext ->
@@ -1546,6 +1572,34 @@ class Ed2kEngine(
 
         private fun shortKey(hex: String) = if (hex.length > 12) hex.take(12) + "…" else hex
 
+        /** The server request: eMule's « related:: » search, or the text with every filter. */
+        fun isRelated(text: String) = text.trim().startsWith("related::", ignoreCase = true)
+
+        /** Text of a related search (ED-23): servers answer with files often downloaded together. */
+        fun relatedQuery(md4: String) = "related::" + md4.lowercase()
+
+        fun serverRequest(q: SearchQuery): SearchRequest {
+            q.text.trim().takeIf { it.startsWith("related::", ignoreCase = true) }?.let { t ->
+                val hex = t.substringAfter("::").trim()
+                return SearchRequest.makeRelatedSearchRequest(Hash.fromString(hex.uppercase()))
+            }
+            return SearchRequest.makeRequest(
+                q.minSize ?: 0, q.maxSize ?: 0, q.minSources, q.minComplete,
+                ed2kType(q.category), q.extension ?: "", q.codec ?: "", q.minDuration, q.minBitrate, q.text,
+            )
+        }
+
+        data class HashTarget(val md4: String, val name: String?, val size: Long?)
+
+        private val MD4 = Regex("^(?:ed2k:)?([0-9a-fA-F]{32})$")
+
+        /** An ed2k file link or a bare MD4 (32 hex digits) typed in the search box. */
+        fun hashTarget(text: String): HashTarget? {
+            val t = text.trim()
+            (Links.parse(t) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.let { return HashTarget(it.hash.hex.lowercase(), it.name, it.size) }
+            return MD4.find(t)?.let { HashTarget(it.groupValues[1].lowercase(), null, null) }
+        }
+
         fun ed2kType(c: Category) = when (c) {
             Category.ALL -> ""
             Category.VIDEO -> "Video"
@@ -1569,7 +1623,18 @@ class Ed2kEngine(
                 id = ContentId.Ed2kHash(hex),
                 sources = e.sources,
                 completeSources = e.completeSources,
+                meta = meta(e),
             )
+        }
+
+        private fun meta(e: SearchEntry): fr.lillite.partage.core.FileMeta? {
+            val codec = runCatching { e.mediaCodec }.getOrNull()?.takeIf { it.isNotBlank() }
+            val length = runCatching { e.mediaLength }.getOrDefault(0)
+            val bitrate = runCatching { e.mediaBitrate }.getOrDefault(0)
+            val rating = runCatching { e.fileRating }.getOrDefault(0)
+            val aich = runCatching { e.aichHash }.getOrNull()
+            if (codec == null && length <= 0 && bitrate <= 0 && rating <= 0 && aich == null) return null
+            return fr.lillite.partage.core.FileMeta(codec, length.coerceAtLeast(0), bitrate.coerceAtLeast(0), rating, aich)
         }
     }
 }

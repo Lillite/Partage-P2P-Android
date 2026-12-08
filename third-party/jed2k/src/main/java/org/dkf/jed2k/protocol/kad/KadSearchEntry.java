@@ -159,4 +159,22 @@ public class KadSearchEntry implements Serializable, SearchEntry {
     public String toString() {
         return "KadSearchEntry(kid=" + this.getKid() + ", info=" + this.getInfo() + ")";
     }
+
+    @Override
+    public int getFileRating() {
+        org.dkf.jed2k.protocol.tag.Tag t = org.dkf.jed2k.protocol.tag.Tag.getTagById(org.dkf.jed2k.protocol.tag.Tag.FT_FILERATING, info);
+        if (t == null) return 0;
+        try {
+            // eMule sends the average on 0-5, some servers on 0-255 scaled by 51
+            int v = t.asIntValue();
+            return v > 5 ? Math.min(5, Math.round(v / 51f)) : Math.max(0, v);
+        } catch (RuntimeException e) { return 0; }
+    }
+
+    @Override
+    public String getAichHash() {
+        org.dkf.jed2k.protocol.tag.Tag t = org.dkf.jed2k.protocol.tag.Tag.getTagById(org.dkf.jed2k.protocol.tag.Tag.FT_AICH_HASH, info);
+        if (t == null) return null;
+        try { String v = t.asStringValue(); return v == null || v.isEmpty() ? null : v; } catch (RuntimeException e) { return null; }
+    }
 }

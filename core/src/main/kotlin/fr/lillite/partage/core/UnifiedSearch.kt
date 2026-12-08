@@ -31,6 +31,10 @@ data class MergedHit(
     val sources: Int,
     val completeSources: Int,
     val score: Double,
+    /** Already shared, downloading, downloaded, known or suspected fake (with the reasons). */
+    val check: HitCheck = HitCheck(),
+    /** Best rating reported (1 to 5, 0 when none), and audio/video details when a network gave them. */
+    val meta: FileMeta? = null,
 ) {
     /** The link to download first: the one with the most sources. */
     val best: SearchHit get() = links.maxBy { it.sources }
@@ -54,10 +58,17 @@ class UnifiedSearch(
     private val maxHits: Int = 2_000,
     /** Snapshots are sent at most this often: the screen redraws a few times a second, not once per hit. */
     private val publishEveryMillis: Long = 300,
+    /** What the app knows about a file (shared, downloaded, known fake); the fake heuristics are always on. */
+    private val inspector: HitInspector? = null,
+    /** Results whose name holds one of these words are dropped (ED-25). */
+    private val blockedWords: List<String> = emptyList(),
+    /** Results marked fake or suspect are dropped instead of shown in red. */
+    private val hideFakes: Boolean = false,
 ) {
     fun run(query: SearchQuery): Flow<SearchSnapshot> = callbackFlow {
         val lock = Mutex()
-        val merger = Merger(query, maxHits)
+        val merger = Merger(query, maxHits, inspector, hideFakes)
+        val blocked = blockedWords.map { normalize(it) }.filter { it.isNotEmpty() }
         val states = sources.associate { it.name to (SourceState.Running as SourceState) }.toMutableMap()
 
         var dirty = false
@@ -78,8 +89,14 @@ class UnifiedSearch(
             var count = 0
             val end: SourceState = try {
                 withTimeout(timeoutMillis) {
-                    source.search(query).collect { hit ->
+                    // catalogues that only take words get the text without operators
+                    val q = if (query.advanced && source.network == NetworkId.BITTORRENT) query.copy(text = query.plainText) else query
+                    source.search(q).collect { hit ->
                         if (!matchesFilters(hit, query)) return@collect
+                        if (blocked.isNotEmpty()) {
+                            val n = normalize(hit.title)
+                            if (blocked.any { n.contains(it) }) return@collect
+                        }
                         count++
                         lock.withLock { if (merger.add(hit)) dirty = true }
                     }
@@ -112,6 +129,15 @@ class UnifiedSearch(
             if (q.minSize != null && hit.size in 1 until q.minSize) return false
             if (q.maxSize != null && hit.size > q.maxSize) return false
             if (q.extension != null && !hit.title.endsWith("." + q.extension.trimStart('.'), ignoreCase = true)) return false
+            // sources: only when the catalogue counts them (0 means « unknown » for many)
+            if (q.minSources > 0 && hit.sources in 1 until q.minSources) return false
+            if (q.minComplete > 0 && hit.network != NetworkId.BITTORRENT && hit.completeSources < q.minComplete) return false
+            hit.meta?.let { m ->
+                if (!q.codec.isNullOrBlank() && !m.codec.isNullOrBlank() && !m.codec.contains(q.codec.trim(), ignoreCase = true)) return false
+                if (q.minBitrate > 0 && m.bitrate in 1 until q.minBitrate) return false
+                if (q.minDuration > 0 && m.duration in 1 until q.minDuration) return false
+            }
+            if (q.advanced && !q.expr.matches(normalize(hit.title))) return false
             if (q.category != Category.ALL) {
                 val c = categoryOf(hit.title)
                 if (c != null && c != q.category) return false
@@ -137,7 +163,12 @@ class UnifiedSearch(
     }
 }
 
-internal class Merger(private val query: SearchQuery, private val maxHits: Int) {
+internal class Merger(
+    private val query: SearchQuery,
+    private val maxHits: Int,
+    private val inspector: HitInspector? = null,
+    private val hideFakes: Boolean = false,
+) {
     private val groups = LinkedHashMap<String, MutableList<SearchHit>>()
     /** Merged result per group, rebuilt only when the group changed. */
     private val merged = HashMap<String, MergedHit>()
@@ -157,7 +188,9 @@ internal class Merger(private val query: SearchQuery, private val maxHits: Int) 
         return true
     }
 
-    fun sorted(): List<MergedHit> = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }.sortedByDescending { it.score }
+    fun sorted(): List<MergedHit> = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
+        .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
+        .sortedByDescending { it.score }
 
     private fun rel(title: String) = relevanceCache.getOrPut(title) { relevance(title) }
 
@@ -166,6 +199,16 @@ internal class Merger(private val query: SearchQuery, private val maxHits: Int) 
         val sources = list.maxOf { it.sources }
         val complete = list.maxOf { it.completeSources }
         val title = list.maxBy { rel(it.title) }.title
+        val check = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck())
+        val metas = list.mapNotNull { it.meta }
+        val meta = if (metas.isEmpty()) null else FileMeta(
+            codec = metas.firstNotNullOfOrNull { it.codec?.takeIf { c -> c.isNotBlank() } },
+            duration = metas.maxOf { it.duration },
+            bitrate = metas.maxOf { it.bitrate },
+            rating = metas.maxOf { it.rating },
+            aich = metas.firstNotNullOfOrNull { it.aich },
+        )
+        val fake = HitMark.FAKE in check.marks || HitMark.SUSPECT in check.marks
         MergedHit(
             key = key,
             title = title,
@@ -175,7 +218,10 @@ internal class Merger(private val query: SearchQuery, private val maxHits: Int) 
             origins = list.mapTo(linkedSetOf()) { it.origin },
             sources = sources,
             completeSources = complete,
-            score = rel(title) * 10 + ln(1.0 + sources) + 0.5 * ln(1.0 + complete) + 0.3 * list.size,
+            // fakes sink to the bottom, as eMule's « faux connu » colour warns
+            score = rel(title) * 10 + ln(1.0 + sources) + 0.5 * ln(1.0 + complete) + 0.3 * list.size - (if (fake) 100 else 0),
+            check = check,
+            meta = meta,
         )
     }
 
