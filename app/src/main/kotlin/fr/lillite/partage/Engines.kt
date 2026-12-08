@@ -274,11 +274,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     private fun torrentSettings(l: Link): BtSettings {
         val bt = btSettings()
-        return when {
+        val chosen = when {
             prefs.settings.value.poorLink -> bt.withProfile(BtProfile.POOR_LINK)
             l == Link.MOBILE && bt.profile in setOf(BtProfile.MAX_SPEED, BtProfile.BALANCED) -> bt.withProfile(BtProfile.MOBILE_DATA)
             else -> bt
         }
+        // The DHT indexer fetches metadata of unknown torrents all day: only on Wi-Fi,
+        // never on mobile data (data plan, battery) nor on a poor link.
+        return if (l != Link.WIFI || prefs.settings.value.poorLink) chosen.copy(dhtIndexer = false) else chosen
     }
 
     private fun loadServers(): List<Ed2kServer> = runCatching {
