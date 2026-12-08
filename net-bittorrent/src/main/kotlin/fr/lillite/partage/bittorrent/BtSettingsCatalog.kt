@@ -92,6 +92,7 @@ object BtSettingsCatalog {
 
         // Discovery
         bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -> b.copy(dhtIndexer = v) })
+        bool("dhtIndexerOnMobile", S.DISCOVERY, "Index DHT aussi en données mobiles", "Par défaut, l'index DHT ne se remplit que sur Wi-Fi. Activé, il continue en 4G/5G : plus de torrents trouvés, mais il consomme du forfait (souvent plusieurs centaines de Mo par jour) et de la batterie.", { it.dhtIndexerOnMobile }, { b, v -> b.copy(dhtIndexerOnMobile = v) })
         bool("dht", S.DISCOVERY, "DHT", "Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie.", { it.dht }, { b, v -> b.copy(dht = v) })
         text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })
         bool("dhtExtendedRoutingTable", S.DISCOVERY, "Table DHT étendue", "Garde plus de nœuds : recherches plus rapides.", { it.dhtExtendedRoutingTable }, { b, v -> b.copy(dhtExtendedRoutingTable = v) })
