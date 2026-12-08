@@ -1,7 +1,10 @@
-// BitTorrent through libtorrent-rasterbar 2.x (C++), reached from Kotlin via libtorrent4j.
+// BitTorrent through libtorrent-rasterbar (C++), reached from Kotlin via libtorrent4j.
+// libtorrent4j is kept over jlibtorrent: it is on Maven Central (no access token needed
+// to build) and wraps the newer libtorrent branch (WebTorrent, BEP 51 sampling, pread disk I/O).
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -37,6 +40,7 @@ dependencies {
     implementation(libs.libtorrent4j.arm)
     implementation(libs.libtorrent4j.x64)
     implementation(libs.coroutines.android)
+    implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     // Desktop build of the same libtorrent, to run real transfers in JVM tests.

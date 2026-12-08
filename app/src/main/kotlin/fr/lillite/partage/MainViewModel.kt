@@ -89,7 +89,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resume(t: TransferInfo) = engines.engineFor(t).resume(t.id)
     fun remove(t: TransferInfo, deleteFiles: Boolean) = engines.engineFor(t).remove(t.id, deleteFiles)
 
-    fun update(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
+    fun update(change: (UserSettings) -> UserSettings) {
+        app.prefs.update(change)
+        engines.applySettings()
+    }
+
+    fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
+
+    fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
+        update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
     fun messageShown() { _message.value = null }
 }

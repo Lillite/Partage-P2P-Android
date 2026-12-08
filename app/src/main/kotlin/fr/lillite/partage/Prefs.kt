@@ -1,7 +1,7 @@
 package fr.lillite.partage
 
 import android.content.Context
-import fr.lillite.partage.bittorrent.Encryption
+import fr.lillite.partage.bittorrent.BtSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,9 +14,9 @@ data class Indexer(val name: String, val url: String, val apiKey: String, val en
 @Serializable
 data class UserSettings(
     val wifiOnly: Boolean = false,
-    val encryption: Encryption = Encryption.PREFERRED,
     val poorLink: Boolean = false,
-    val anonymousMode: Boolean = false,
+    /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
+    val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
     val ed2k: Boolean = true,
     val kad: Boolean = true,

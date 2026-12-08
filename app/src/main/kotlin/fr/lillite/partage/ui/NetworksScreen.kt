@@ -66,10 +66,11 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         Toggle("Connexion instable : un téléchargement à la fois, moins de connexions", settings.poorLink) { v -> vm.update { it.copy(poorLink = v) } }
 
         Section("Sécurité")
-        Toggle("Chiffrement BitTorrent obligatoire (moins de pairs)", settings.encryption == Encryption.REQUIRED) { v ->
-            vm.update { it.copy(encryption = if (v) Encryption.REQUIRED else Encryption.PREFERRED) }
+        val bt = vm.btSettings()
+        Toggle("Chiffrement BitTorrent obligatoire (moins de pairs)", bt.encryption == Encryption.REQUIRED) { v ->
+            vm.updateBt { it.copy(encryption = if (v) Encryption.REQUIRED else Encryption.PREFERRED) }
         }
-        Toggle("Mode anonyme BitTorrent (masque le client et la version)", settings.anonymousMode) { v -> vm.update { it.copy(anonymousMode = v) } }
+        Toggle("Mode anonyme BitTorrent (masque le client et la version)", bt.anonymousMode) { v -> vm.updateBt { it.copy(anonymousMode = v) } }
         Text(
             "Sur BitTorrent et eD2k, votre adresse IP est visible des pairs. Utilisez un VPN si vous voulez la masquer.",
             style = MaterialTheme.typography.bodySmall,

@@ -2,9 +2,10 @@ package fr.lillite.partage
 
 import android.content.Context
 import android.os.Environment
-import fr.lillite.partage.bittorrent.LinkProfile
+import android.app.ActivityManager
+import fr.lillite.partage.bittorrent.BtProfile
+import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
-import fr.lillite.partage.bittorrent.TorrentOptions
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
@@ -42,7 +43,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = File(downloadRoot, "BitTorrent"),
-        options = torrentOptions(prefs.settings.value, LinkProfile.WIFI),
+        settings = torrentSettings(Link.WIFI),
     )
 
     val ed2k = Ed2kEngine(
@@ -76,9 +77,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.stop()
     }
 
-    fun applyLink(profile: LinkProfile) {
-        torrent.apply(torrentOptions(prefs.settings.value, profile))
+    @Volatile private var link = Link.WIFI
+
+    fun applyLink(l: Link) {
+        link = l
+        torrent.apply(torrentSettings(l))
     }
+
+    /** Applies settings changed by the user. */
+    fun applySettings() = torrent.apply(torrentSettings(link))
+
+    /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
+    fun btSettings(): BtSettings = prefs.settings.value.bt ?: BtSettings.preset(BtProfile.recommended(totalRam())).also { bt ->
+        prefs.update { it.copy(bt = bt) }
+    }
+
+    private fun totalRam(): Long = runCatching {
+        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+    }.getOrDefault(0L)
 
     fun searchSources(): List<SearchSource> {
         val s = prefs.settings.value
@@ -107,11 +123,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return torrent.addTorrentBytes(bytes)
     }
 
-    private fun torrentOptions(s: UserSettings, profile: LinkProfile) = TorrentOptions(
-        profile = if (s.poorLink) LinkProfile.POOR else profile,
-        encryption = s.encryption,
-        anonymousMode = s.anonymousMode,
-    )
+    /**
+     * On mobile data, or when the user says the link is poor, the connection and queue
+     * values come from a lighter profile; every other choice of the user is kept.
+     */
+    private fun torrentSettings(l: Link): BtSettings {
+        val bt = btSettings()
+        return when {
+            prefs.settings.value.poorLink -> bt.withProfile(BtProfile.POOR_LINK)
+            l == Link.MOBILE && bt.profile in setOf(BtProfile.MAX_SPEED, BtProfile.BALANCED) -> bt.withProfile(BtProfile.MOBILE_DATA)
+            else -> bt
+        }
+    }
 
     private fun loadServers(): List<Ed2kServer> = runCatching {
         val text = context.assets.open("serveurs-ed2k.json").use { it.readBytes().toString(Charsets.UTF_8) }
