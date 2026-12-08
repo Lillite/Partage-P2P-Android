@@ -75,6 +75,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
             "app" -> AppSettings(vm)
+            "create" -> CreateTorrentScreen(vm)
+            "ipfilter" -> IpFilterScreen(vm)
+            "schedule" -> SchedulerScreen(vm)
+            "stats" -> StatsScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
@@ -87,6 +91,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 private fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "app" -> "Application, batterie et stockage"
+    "create" -> "Créer un torrent"
+    "ipfilter" -> "Filtre IP et pairs bannis"
+    "schedule" -> "Vitesse réduite et planificateur"
+    "stats" -> "Statistiques"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
@@ -118,6 +126,13 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry(s.title, s.summary) { open(s.name) }
         }
         item {
+            Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
+            Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
+            Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
+            HorizontalDivider()
+            Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
@@ -342,6 +357,10 @@ private fun AppSettings(vm: MainViewModel) {
             }
             HorizontalDivider()
             Entry("Dossier par défaut", vm.defaultSavePath()) {}
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("Pour partager ou enregistrer n'importe où sur le téléphone :", style = MaterialTheme.typography.bodySmall)
+                AllFilesAccessButton()
+            }
         }
     }
     if (themeDialog) Choose("Thème", themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }

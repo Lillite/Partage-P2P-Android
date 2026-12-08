@@ -181,4 +181,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
     fun messageShown() { _message.value = null }
+
+    // ---- Tools ----
+
+    /** Opens a file in the user's video or music player while it downloads. */
+    fun play(id: String, index: Int, path: String) {
+        val url = bt.streamUrl(id, index) ?: run { _message.value = "Fichier pas encore disponible"; return }
+        val mime = fr.lillite.partage.bittorrent.StreamServer.mimeOf(path)
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(android.net.Uri.parse(url), mime)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(android.content.Intent.createChooser(intent, "Lire avec").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { _message.value = "Aucun lecteur installé" }
+    }
+
+    /** Peer addresses come as "ip:port" or "[ipv6]:port". */
+    fun ban(address: String) {
+        val ip = if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
+        _message.value = if (bt.banPeer(ip)) "Banni : $ip" else "Adresse non reconnue"
+    }
+
+    val stats get() = bt.stats
+
+    data class Creation(val running: Boolean = false, val piece: Int = 0, val total: Int = 0, val result: ByteArray? = null, val error: String? = null, val name: String = "")
+
+    private val _creation = MutableStateFlow(Creation())
+    val creation: StateFlow<Creation> = _creation.asStateFlow()
+    @Volatile private var cancelCreation = false
+
+    fun createTorrent(req: fr.lillite.partage.bittorrent.CreateRequest, seed: Boolean) {
+        ensureRunning()
+        cancelCreation = false
+        _creation.value = Creation(running = true, name = req.source.name)
+        viewModelScope.launch {
+            runCatching {
+                bt.createTorrent(req, seed, { cancelCreation }) { p, t -> _creation.value = _creation.value.copy(piece = p, total = t) }
+            }.fold(
+                { _creation.value = Creation(result = it, name = req.source.name) },
+                { _creation.value = Creation(error = it.message ?: "erreur", name = req.source.name) },
+            )
+        }
+    }
+
+    fun cancelCreation() { cancelCreation = true }
+    fun resetCreation() { _creation.value = Creation() }
+
+    /** Writes the created .torrent where the user chose (a content:// address from the system picker). */
+    fun saveCreated(uri: android.net.Uri) {
+        val bytes = _creation.value.result ?: return
+        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("écriture impossible") }
+            .fold({ "Fichier .torrent enregistré" }, { "Échec : " + (it.message ?: "erreur") })
+    }
+
+    fun loadIpFilter(url: String) {
+        viewModelScope.launch {
+            _message.value = runCatching { bt.loadIpFilter(url) }.fold({ "Filtre IP : $it plages chargées" }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
+
+    fun setIpFilterText(text: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
 }

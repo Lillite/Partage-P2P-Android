@@ -59,6 +59,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.PeerFlags
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
@@ -250,6 +251,9 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
                                 })
                             }
                             DropdownMenuItem({ Text("Renommer…") }, { renaming = f.index; open = false })
+                            if (f.path.substringAfterLast('.', "").lowercase() in StreamServer.playable) {
+                                DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, f.index, f.path); open = false })
+                            }
                         }
                     }
                 }
@@ -285,9 +289,10 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
         if (d.peers.isEmpty()) item { Text("Aucun pair connecté.", Modifier.padding(16.dp)) }
         items(d.peers, key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                    Text("Bannir", Modifier.clickable { vm.ban(p.address) }.padding(start = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${p.client} · ${p.connection} · ${p.source}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
