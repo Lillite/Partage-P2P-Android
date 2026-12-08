@@ -52,7 +52,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         handle(intent)
-        setContent { Theme { Root(vm) } }
+        setContent {
+            val prefs by vm.settings.collectAsState()
+            Theme(prefs.theme, prefs.dynamicColor) { Root(vm) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -86,11 +89,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Theme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Unit) {
+    val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }

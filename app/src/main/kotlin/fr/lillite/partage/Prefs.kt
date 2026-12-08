@@ -15,6 +15,16 @@ data class Indexer(val name: String, val url: String, val apiKey: String, val en
 data class UserSettings(
     val wifiOnly: Boolean = false,
     val poorLink: Boolean = false,
+    /** "system", "light" or "dark". */
+    val theme: String = "system",
+    /** Material You colours from the wallpaper (Android 12 and later). */
+    val dynamicColor: Boolean = true,
+    /** Pause every transfer while the phone is not charging. */
+    val chargingOnly: Boolean = false,
+    /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */
+    val lowBatteryPercent: Int = 15,
+    /** Start the transfer service when the phone boots. */
+    val startOnBoot: Boolean = false,
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,

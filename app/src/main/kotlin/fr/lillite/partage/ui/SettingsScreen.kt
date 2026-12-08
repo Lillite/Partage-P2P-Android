@@ -74,6 +74,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         when (val p = page) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "app" -> AppSettings(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
@@ -85,6 +86,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 
 private fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
+    "app" -> "Application, batterie et stockage"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
@@ -116,6 +118,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry(s.title, s.summary) { open(s.name) }
         }
         item {
+            Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
@@ -313,4 +316,74 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
             dismissButton = { TextButton({ importing = false }) { Text("Annuler") } },
         )
     }
+}
+
+@Composable
+private fun AppSettings(vm: MainViewModel) {
+    val s by vm.settings.collectAsState()
+    val ctx = LocalContext.current
+    var themeDialog by remember { mutableStateOf(false) }
+    var batteryDialog by remember { mutableStateOf(false) }
+    val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
+    val levels = listOf(0, 10, 15, 20, 30, 50)
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
+            Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            HorizontalDivider()
+            Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
+            Entry(
+                "Pause sur batterie faible : " + if (s.lowBatteryPercent == 0) "jamais" else "sous ${s.lowBatteryPercent} %",
+                "Les transferts reprennent quand la batterie remonte ou que le téléphone est branché",
+            ) { batteryDialog = true }
+            Toggle("Démarrer avec le téléphone", "Relance les transferts après un redémarrage", s.startOnBoot) { v -> vm.update { it.copy(startOnBoot = v) } }
+            Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
+                runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }
+            HorizontalDivider()
+            Entry("Dossier par défaut", vm.defaultSavePath()) {}
+        }
+    }
+    if (themeDialog) Choose("Thème", themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
+    if (batteryDialog) Choose(
+        "Pause sur batterie faible",
+        levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
+        { v -> vm.update { it.copy(lowBatteryPercent = v) } },
+    ) { batteryDialog = false }
+}
+
+@Composable
+private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun <T> Choose(title: String, options: List<Pair<T, String>>, current: T, pick: (T) -> Unit, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (v, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(v == current) { pick(v); close() }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(v == current, null)
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
 }
