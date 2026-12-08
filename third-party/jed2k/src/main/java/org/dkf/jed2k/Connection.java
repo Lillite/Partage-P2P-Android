@@ -94,6 +94,8 @@ public abstract class Connection implements Dispatcher {
         this.packetCombainer = packetCombiner;
         this.session = session;
         socket = SocketChannel.open();
+        java.net.InetAddress bind = session.bindAddress;
+        if (bind != null) socket.bind(new java.net.InetSocketAddress(bind, 0));
         socket.configureBlocking(false);
         key = socket.register(session.selector, SelectionKey.OP_CONNECT, this);
     }

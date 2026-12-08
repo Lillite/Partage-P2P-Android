@@ -68,6 +68,29 @@ data class EmuleSettings(
     val credits: Boolean = true,
     /** Most files offered to each server (big lists get refused). */
     val maxOffered: Int = 2_000,
+    // ---- Identity and security (step 4) ----
+    val ipFilter: Boolean = true,
+    /** eMule's level: ranges below it are blocked (127 = eMule's default). */
+    val ipFilterLevel: Int = 127,
+    val ipFilterUrl: String = fr.lillite.partage.ed2k.IpFilter.DEFAULT_URL,
+    /** Download the list again every week. */
+    val ipFilterAutoUpdate: Boolean = true,
+    /** Unix time (ms) of the last successful download of the list. */
+    val ipFilterLastUpdate: Long = 0,
+    /** Apply the IP filter to servers too. */
+    val filterServers: Boolean = true,
+    /** Secure identification (RSA): protects the credits others earn with us. */
+    val secureIdent: Boolean = true,
+    /** Protocol obfuscation: 0 off, 1 supported, 2 requested (eMule's default), 3 required. */
+    val obfuscation: Int = 2,
+    /** AICH: repair corrupt parts block by block, and answer other clients. */
+    val aich: Boolean = true,
+    /** Hours a client that sent corrupt data stays banned; 0 = no ban. */
+    val corruptBanHours: Int = 3,
+    /** Every eMule socket on the VPN's address; eMule stops when the VPN goes down. */
+    val vpnOnly: Boolean = false,
+    /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */
+    val vpnInterface: String = "",
 )
 
 @Serializable

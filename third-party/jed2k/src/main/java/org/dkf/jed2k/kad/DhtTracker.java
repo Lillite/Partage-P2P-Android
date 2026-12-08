@@ -50,6 +50,9 @@ public class DhtTracker extends Thread {
     private static int OUTPUT_BUFFER_LIMIT = 8128;
     private static int INPUT_BUFFER_LIMIT = 8128;
 
+    /** Local address to bind to (a VPN's), null for any. Set before start. */
+    public volatile InetAddress bindAddress = null;
+
     public DhtTracker(int listenPort
             , final KadId id
             , final InetSocketAddress storagePoint) {
@@ -77,7 +80,7 @@ public class DhtTracker extends Thread {
         node.setAddress(localAddress);
 
         try {
-            InetSocketAddress addr = new InetSocketAddress(listenPort);
+            InetSocketAddress addr = bindAddress != null ? new InetSocketAddress(bindAddress, listenPort) : new InetSocketAddress(listenPort);
             log.debug("[tracker] starting {}", addr.getAddress().getHostAddress());
             selector = Selector.open();
             channel = DatagramChannel.open();

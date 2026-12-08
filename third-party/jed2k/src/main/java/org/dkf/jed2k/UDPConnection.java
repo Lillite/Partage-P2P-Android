@@ -40,6 +40,8 @@ public class UDPConnection {
             bufferIncoming = ByteBuffer.allocate(4096);
             bufferOutgoing = ByteBuffer.allocate(4096);
             channel = DatagramChannel.open();
+            java.net.InetAddress bind = session.bindAddress;
+            if (bind != null) channel.bind(new java.net.InetSocketAddress(bind, 0));
             channel.configureBlocking(false);
             key = channel.register(session.selector, SelectionKey.OP_READ, this);
         } catch(ClosedChannelException e) {

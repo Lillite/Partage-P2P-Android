@@ -115,6 +115,8 @@ class Ed2kEngine(
     private val maxOffered: () -> Int = { 2_000 },
     /** IP filter and bans settings; read every few seconds. */
     private val security: () -> SecurityConfig = { SecurityConfig() },
+    /** Address every socket is bound to (the VPN's when eMule is tied to it), null for any. */
+    private val bindAddress: () -> java.net.InetAddress? = { null },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -143,6 +145,10 @@ class Ed2kEngine(
     val identity = Ed2kIdentity({ rsaKey }, credits, { session?.clientId ?: 0 })
     /** Banned clients (by user hash and address). */
     val bans = Bans(dataDir)
+    /** Address the sockets are bound to (VPN), null when not bound. */
+    @Volatile var boundTo: String? = null
+        private set
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
@@ -274,7 +280,12 @@ class Ed2kEngine(
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
         s.clientExtension = ClientExtensions(listOf(identity, aich))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
+        val bind = bindAddress()
+        s.bindAddress = bind
+        boundTo = bind?.hostAddress
+        if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
         s.start()
+        // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
         restoreTransfers(s)
@@ -556,6 +567,11 @@ class Ed2kEngine(
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }
 
+    /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */
+    suspend fun testPorts(url: String = PortTest.DEFAULT_URL): PortTestResult = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        PortTest.diagnose(PortTest.tcp(options.tcpPort, url), state.value, boundTo != null)
+    }
+
     /** Downloads the IP filter from [url]; returns the number of ranges. */
     suspend fun updateIpFilter(url: String): Int = kotlinx.coroutines.withContext(Dispatchers.IO) { ipFilter.update(url) }
 
@@ -654,6 +670,7 @@ class Ed2kEngine(
         val id = saved?.target?.takeIf { !it.isAllZeros } ?: KadId(Hash.random(false))
         kadId = id
         val t = DhtTracker(options.kadPort, id, null)
+        t.bindAddress = s.bindAddress
         t.start()
         s.dhtTracker = t
         kad = t

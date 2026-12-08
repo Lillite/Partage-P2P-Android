@@ -49,10 +49,12 @@ class ServerUdp(
     port: Int,
     private val listener: ServerUdpListener,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Local address to bind to (a VPN's), null for any. */
+    bind: java.net.InetAddress? = null,
 ) : Closeable {
-    private val socket: DatagramSocket = runCatching { DatagramSocket(port) }.getOrElse {
+    private val socket: DatagramSocket = runCatching { DatagramSocket(java.net.InetSocketAddress(bind, port)) }.getOrElse {
         Journal.w(TAG, "Port UDP $port occupé, port libre choisi pour les serveurs")
-        DatagramSocket(0)
+        DatagramSocket(java.net.InetSocketAddress(bind, 0))
     }
     private val random = SecureRandom()
     /** "ip:udpPort" of each known server → its id (host:tcpPort). */

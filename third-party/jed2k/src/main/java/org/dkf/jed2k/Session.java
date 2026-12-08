@@ -253,7 +253,8 @@ public class Session extends Thread {
                 assert selector != null;
                 log.info("start listening on port {}", settings.listenPort);
                 ssc = ServerSocketChannel.open();
-                ssc.socket().bind(new InetSocketAddress(settings.listenPort));
+                java.net.InetAddress bind = bindAddress;
+                ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);
                 ssc.register(selector, SelectionKey.OP_ACCEPT);
                 pushAlert(new ListenAlert("", settings.listenPort));
@@ -496,6 +497,11 @@ public class Session extends Thread {
 
     /** Protocol obfuscation: 0 off, 1 supported, 2 requested, 3 required (refuse plain incoming). */
     public volatile int obfuscationMode = 1;
+    /**
+     * Local address every socket is bound to (a VPN's address): traffic never leaves by
+     * another interface, and stops if that address goes away. Null: any interface.
+     */
+    public volatile java.net.InetAddress bindAddress = null;
     /** Most random padding bytes in a handshake (eMule: 128). */
     public volatile int obfuscationPadding = 128;
 

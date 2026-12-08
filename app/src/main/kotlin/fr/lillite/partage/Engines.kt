@@ -63,7 +63,64 @@ class Engines(private val context: Context, val prefs: Prefs) {
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
         uploadConfig = ::uploadConfig,
         maxOffered = { prefs.settings.value.emule.maxOffered },
+        security = ::securityConfig,
+        bindAddress = ::vpnAddress,
     )
+
+    private fun securityConfig(): fr.lillite.partage.ed2k.SecurityConfig = prefs.settings.value.emule.let { e ->
+        fr.lillite.partage.ed2k.SecurityConfig(
+            ipFilter = e.ipFilter, ipFilterLevel = e.ipFilterLevel, filterServers = e.filterServers,
+            secureIdent = e.secureIdent, obfuscation = e.obfuscation, aich = e.aich, corruptBanHours = e.corruptBanHours,
+        )
+    }
+
+    /**
+     * Address of the VPN when eMule must go through it; null when it need not, or when no VPN
+     * is up (eMule then stays off: see [ed2kAllowed]).
+     */
+    fun vpnAddress(): java.net.InetAddress? {
+        val e = prefs.settings.value.emule
+        if (!e.vpnOnly) return null
+        return runCatching {
+            if (e.vpnInterface.isNotBlank()) {
+                java.net.NetworkInterface.getByName(e.vpnInterface.trim())?.takeIf { it.isUp }
+                    ?.inetAddresses?.toList()?.firstOrNull { it is java.net.Inet4Address }
+            } else {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                @Suppress("DEPRECATION")
+                cm.allNetworks.asSequence()
+                    .filter { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true }
+                    .mapNotNull { cm.getLinkProperties(it) }
+                    .flatMap { it.linkAddresses.asSequence() }
+                    .map { it.address }
+                    .firstOrNull { it is java.net.Inet4Address }
+            }
+        }.getOrNull()
+    }
+
+    private var vpnWatched = false
+
+    /** Follows the VPN: eMule tied to it starts, stops or moves to its new address with it. */
+    private fun watchVpn() {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val req = android.net.NetworkRequest.Builder()
+            .addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN)
+            .removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) = vpnChanged("VPN disponible")
+                override fun onLinkPropertiesChanged(network: android.net.Network, lp: android.net.LinkProperties) = vpnChanged("VPN modifié")
+                override fun onLost(network: android.net.Network) = vpnChanged("VPN perdu")
+            })
+        }.onFailure { Journal.w("Réseaux", "Suivi du VPN impossible : ${it.message}") }
+    }
+
+    private fun vpnChanged(why: String) {
+        if (!prefs.settings.value.emule.vpnOnly) return
+        Journal.i("Réseaux", "$why : eMule suit le VPN")
+        applyEd2kLink()
+    }
 
     /**
      * Router of the active network, from Android's routing table (apps cannot read
@@ -113,8 +170,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (ed2kAllowed()) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
                 updateServerList()
+                updateIpFilterIfDue()
             } else if (s.ed2k) {
-                Journal.i("Réseaux", "eMule non démarré : données mobiles (Réglages › eMule pour l'autoriser)")
+                Journal.i("Réseaux", if (s.emule.vpnOnly && vpnAddress() == null) "eMule non démarré : il est lié au VPN et aucun VPN n'est actif"
+                    else "eMule non démarré : données mobiles (Réglages › eMule pour l'autoriser)")
+            }
+            if (!vpnWatched) {
+                vpnWatched = true
+                watchVpn()
+                // The weekly IP filter update, checked every 6 hours while the app runs.
+                scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L); if (ed2k.status.value.running) updateIpFilterIfDue() } }
             }
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
@@ -186,6 +251,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         val run = ed2kAllowed()
         val running = ed2k.status.value.running
+        // Tied to the VPN and its address changed: start again on the new one.
+        val moved = running && run && ed2k.boundTo != vpnAddress()?.hostAddress
+        if (moved) {
+            scope.launch(Dispatchers.IO) {
+                synchronized(this@Engines) {
+                    if (!started) return@synchronized
+                    Journal.i("Réseaux", "eMule redémarré sur la nouvelle adresse du VPN")
+                    runCatching { ed2k.stop() }
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                    Unit
+                }
+            }
+            return
+        }
         if (run == running) return
         scope.launch(Dispatchers.IO) {
             synchronized(this@Engines) {
@@ -194,7 +273,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
                 } else {
-                    Journal.i("Réseaux", "eMule arrêté : données mobiles")
+                    Journal.i("Réseaux", if (prefs.settings.value.emule.vpnOnly && vpnAddress() == null) "eMule arrêté : pas de VPN" else "eMule arrêté : données mobiles")
                     runCatching { ed2k.stop() }
                 }
                 Unit
@@ -419,7 +498,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** eMule stays off on mobile data unless the user allows it. */
     private fun ed2kAllowed(): Boolean {
         val s = prefs.settings.value
-        return s.ed2k && (link != Link.MOBILE || s.emule.onMobile)
+        return s.ed2k && (link != Link.MOBILE || s.emule.onMobile) && (!s.emule.vpnOnly || vpnAddress() != null)
+    }
+
+    /** Downloads the IP filter again when the weekly update is due, off the caller's thread. */
+    fun updateIpFilterIfDue(force: Boolean = false) {
+        val e = prefs.settings.value.emule
+        if (!force && (!e.ipFilter || !e.ipFilterAutoUpdate)) return
+        val due = force || System.currentTimeMillis() - e.ipFilterLastUpdate > 7 * 24 * 3_600_000L || ed2k.ipFilter.size == 0
+        if (!due) return
+        scope.launch(Dispatchers.IO) {
+            runCatching { ed2k.updateIpFilter(e.ipFilterUrl) }
+                .onSuccess { n ->
+                    Journal.i("eMule", "Filtre IP mis à jour : $n plages")
+                    prefs.update { it.copy(emule = it.emule.copy(ipFilterLastUpdate = System.currentTimeMillis())) }
+                }
+                .onFailure { Journal.w("eMule", "Mise à jour du filtre IP impossible : ${it.message}") }
+        }
     }
 
     /** Updates the server list from the directories (at most every 6 h), off the caller's thread. */

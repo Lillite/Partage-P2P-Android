@@ -90,7 +90,7 @@ internal class Ed2kServers(
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
-        udp = runCatching { ServerUdp(udpPort, listener) }
+        udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
             .getOrNull()
         connectNext()
