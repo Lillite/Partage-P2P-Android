@@ -366,6 +366,16 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
     val pickMet = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { metUri = uri; pickPart.launch(arrayOf("*/*")) }
     }
+    var collection by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickCollection = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            vm.readCollection(uri)?.let { c ->
+                text = (text.lines().filter { it.isNotBlank() } + c.files.map { it.link() }).joinToString("\n")
+                collection = "« ${c.name} »" + (if (c.author.isNotBlank()) " de ${c.author}" else "") + " : ${c.files.size} fichier(s). Retire les lignes que tu ne veux pas."
+            }
+        }
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -379,6 +389,8 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Liens ed2k://|file|… (un par ligne)") }, minLines = 3)
+                    TextButton({ pickCollection.launch(arrayOf("*/*")) }) { Text("Ouvrir une collection (.emulecollection)…") }
+                    collection?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text("Catégorie", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().clickable { category = null }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(category == null, { category = null }); Text("Automatique (règles des catégories)")
@@ -706,6 +718,18 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
     }
     androidx.compose.runtime.LaunchedEffect(d.id) { load() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        val fromSources = remember(d.id, loading) { vm.commentsFor(d.id) }
+        if (fromSources.isNotEmpty()) {
+            Text("Envoyés par les sources", fontWeight = FontWeight.SemiBold)
+            fromSources.forEach { c ->
+                Text(
+                    c.client + " : " + fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(c.rating) { "?" } + if (c.comment.isNotBlank()) " « ${c.comment} »" else "",
+                    Modifier.padding(vertical = 3.dp),
+                    color = if (c.rating == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
         Text("Notes et commentaires publiés dans Kad par ceux qui ont ce fichier.", style = MaterialTheme.typography.bodySmall)
         TextButton({ load() }, enabled = !loading) { Text(if (loading) "Recherche dans Kad… (jusqu'à 40 s)" else "Chercher à nouveau") }
         val list = notes

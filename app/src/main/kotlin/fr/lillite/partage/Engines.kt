@@ -105,6 +105,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 enabled = e.antiLeech, banHours = e.antiLeechHours.coerceIn(1, 168), extraNames = e.antiLeechNames,
                 creditThieves = e.antiLeechCreditThieves, aggressive = e.antiLeechAggressive,
             ),
+            community = fr.lillite.partage.ed2k.CommunityConfig(
+                showShared = e.showShared.coerceIn(0, 2), messages = e.messages, spamFilter = e.spamFilter,
+                spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly,
+            ),
         )
     }
 
@@ -424,6 +428,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
     }
 
+    /** A message from another eMule client (ED-67): one notification per conversation. */
+    private fun notifyMessage(c: fr.lillite.partage.ed2k.Conversation, text: String) = runCatching {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("messages", "Messages eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.content.Intent(context, MainActivity::class.java).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = android.app.PendingIntent.getActivity(context, 4100, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(5000 + (c.key.hashCode() and 0x3FF), androidx.core.app.NotificationCompat.Builder(context, "messages")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Message de ${c.name}")
+            .setContentText(text)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setAutoCancel(true).build())
+    }
+
+    init { ed2k.community.onMessage = { c, t -> notifyMessage(c, t) } }
+
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
     val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))
 
@@ -489,6 +509,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 ed2kServers.save()
                 "liste de serveurs ($n nouveau(x))"
             }
+            is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> {
+                ed2k.community.addFriend(link.name, link.host, link.port)
+                return "ami ${link.name}"
+            }
+            is fr.lillite.partage.core.ParsedLink.Ed2kSearch -> error("Lien de recherche : à ouvrir dans l'onglet Recherche")
             is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> return kotlinx.coroutines.withContext(Dispatchers.IO) {
                 // Kept for the next start too, so it works while eMule is stopped.
                 val n = ed2k.kadImportNodesFrom(link.url)

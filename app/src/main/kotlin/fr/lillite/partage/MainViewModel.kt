@@ -334,6 +334,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
     fun openAddLink(link: String, label: String? = null) {
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
+        if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kSearch) {
+            _goSearch.value++
+            search(SearchQuery(parsed.query), newTab = true)
+            return
+        }
         if (parsed !is fr.lillite.partage.core.ParsedLink.Magnet && parsed !is fr.lillite.partage.core.ParsedLink.TorrentUrl) {
             download(link, label)
             return
@@ -729,6 +734,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setIpFilterText(text: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
+
+    // ---- Community (eMule step 8) ----
+
+    val friends get() = engines.ed2k.community.friends
+    val conversations get() = engines.ed2k.community.conversations
+    val remoteFiles get() = engines.ed2k.community.browse
+
+    fun addFriend(name: String, host: String, port: Int) = background { engines.ed2k.community.addFriend(name, host, port) }
+    fun removeFriend(key: String) = engines.ed2k.community.removeFriend(key)
+    fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
+    fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
+    fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
+    fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
+    fun markRead(key: String) = engines.ed2k.community.markRead(key)
+    fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
+    fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
+    fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)
+
+    /** Reads an eMule collection (binary or text) from a file the user picked (ED-63). */
+    suspend fun readCollection(uri: android.net.Uri): fr.lillite.partage.ed2k.Ed2kCollection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(16 shl 20) }
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Collection"
+            fr.lillite.partage.ed2k.Ed2kCollection.parse(bytes, name)
+        }.onFailure { _message.value = "Collection illisible : " + (it.message ?: "erreur") }.getOrNull()
+    }
+
+    /** Writes the shared files [md4s] as a collection (text form, which eMule reads) into [uri]. */
+    fun writeCollection(uri: android.net.Uri, md4s: List<String>) {
+        app.io.launch {
+            _message.value = runCatching {
+                val byHash = engines.ed2k.shared.files.value.associateBy { it.known.md4Hex.lowercase() }
+                val files = md4s.mapNotNull { byHash[it.lowercase()]?.known }.map {
+                    fr.lillite.partage.ed2k.CollectionFile(it.name, it.size, it.md4Hex.lowercase(), it.aichBase32)
+                }
+                require(files.isNotEmpty()) { "aucun fichier" }
+                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
+                "Collection de ${files.size} fichier(s) enregistrée"
+            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
         }
     }
 

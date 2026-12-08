@@ -68,4 +68,12 @@ class LinksTest {
         val link = Links.ed2kLink("a|b.txt", 5, "0123456789ABCDEF0123456789ABCDEF")
         assertTrue(Links.parse(link) is ParsedLink.Ed2kFile)
     }
+
+    @Test fun friendSearchAndStyledLinks() {
+        assertEquals(ParsedLink.Ed2kFriend("Léa", "1.2.3.4", 4662), Links.parse(Links.friendLink("Léa", "1.2.3.4", 4662)))
+        assertEquals(ParsedLink.Ed2kSearch("grand voyage"), Links.parse(Links.searchLink("grand voyage")))
+        val l = Links.ed2kLink("a<b>.mkv", 1024, "0123456789abcdef0123456789abcdef")
+        assertEquals(true, Links.styled(l, "a<b>.mkv", 1024, Links.LinkStyle.HTML).contains("a&lt;b&gt;.mkv"))
+        assertEquals(true, Links.styled(l, "x", 1024, Links.LinkStyle.BBCODE).startsWith("[url=ed2k://"))
+    }
 }

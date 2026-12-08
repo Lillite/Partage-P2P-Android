@@ -102,6 +102,13 @@ data class EmuleSettings(
     val antiLeechNames: List<String> = emptyList(),
     val antiLeechCreditThieves: Boolean = true,
     val antiLeechAggressive: Boolean = true,
+    // ---- Community (step 8) ----
+    /** Who may list our shared files: 0 nobody, 1 friends, 2 everybody. */
+    val showShared: Int = 1,
+    val messages: Boolean = true,
+    val messagesFriendsOnly: Boolean = false,
+    val spamFilter: Boolean = true,
+    val spamWords: List<String> = emptyList(),
     /** Every eMule socket on the VPN's address; eMule stops when the VPN goes down. */
     val vpnOnly: Boolean = false,
     /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */

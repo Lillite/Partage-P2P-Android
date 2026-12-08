@@ -23,6 +23,8 @@ public class FileRequest extends Hash implements Dispatchable {
     public int completeSources = -1;
     /** Outgoing: extended version to write (0 = plain request). */
     private int writeVersion;
+    /** Outgoing: eMule's part count of the file (size / part + 1), written before the bits. */
+    private int ed2kParts;
 
     /** For PacketCombiner, which builds incoming packets by reflection. */
     public FileRequest() {
@@ -34,10 +36,11 @@ public class FileRequest extends Hash implements Dispatchable {
     }
 
     /** An extended request: [have] is our part status (null = the whole file), [complete] our complete-source count. */
-    public FileRequest(Hash h, int version, boolean[] have, int complete) {
+    public FileRequest(Hash h, int version, boolean[] have, int ed2kParts, int complete) {
         super(h);
         this.writeVersion = Math.min(version, 2);
         this.parts = have;
+        this.ed2kParts = ed2kParts;
         this.completeSources = complete;
     }
 
@@ -49,11 +52,13 @@ public class FileRequest extends Hash implements Dispatchable {
                 int n = src.getShort() & 0xFFFF;
                 if (n == 0) {
                     hasNothing = true;
-                } else if (src.remaining() >= (n + 7) / 8) {
-                    boolean[] p = new boolean[n];
-                    for (int i = 0; i < (n + 7) / 8; i++) {
+                } else {
+                    // eMule writes the count as size / part + 1 but only the bits of the real parts
+                    int bytes = Math.min((n + 7) / 8, src.remaining());
+                    boolean[] p = new boolean[Math.min(n, bytes * 8)];
+                    for (int i = 0; i < bytes; i++) {
                         int b = src.get() & 0xFF;
-                        for (int j = 0; j < 8 && i * 8 + j < n; j++) p[i * 8 + j] = (b & (1 << j)) != 0;
+                        for (int j = 0; j < 8 && i * 8 + j < p.length; j++) p[i * 8 + j] = (b & (1 << j)) != 0;
                     }
                     parts = p;
                 }
@@ -74,7 +79,7 @@ public class FileRequest extends Hash implements Dispatchable {
         if (parts == null) {
             dst.putShort((short) 0);
         } else {
-            dst.putShort((short) parts.length);
+            dst.putShort((short) Math.max(ed2kParts, 1));
             for (int i = 0; i < (parts.length + 7) / 8; i++) {
                 int b = 0;
                 for (int j = 0; j < 8 && i * 8 + j < parts.length; j++) if (parts[i * 8 + j]) b |= 1 << j;

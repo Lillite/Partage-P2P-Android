@@ -922,7 +922,7 @@ public class Session extends Thread {
         });
     }
 
-    private PeerConnection findPeerConnection(Endpoint endpoint) {
+    public PeerConnection findPeerConnection(Endpoint endpoint) {
         for(PeerConnection p: connections) {
             if (p.hasEndpoint() && endpoint.compareTo(p.getEndpoint()) == 0) return p;
         }

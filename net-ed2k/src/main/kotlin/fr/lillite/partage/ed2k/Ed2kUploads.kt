@@ -235,7 +235,7 @@ class Ed2kUploads(
         tag(c).lastFile = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
         (hash as? org.dkf.jed2k.protocol.client.FileRequest)?.let { r ->
-            val parts = r.parts ?: if (r.hasNothing) BooleanArray(partCount(f.size)) else null
+            val parts = (r.parts ?: if (r.hasNothing) BooleanArray(0) else null)?.copyOf(pieces(f.size))
             if (parts != null) {
                 val m = needs.getOrPut(f.hex) { LinkedHashMap() }
                 m.remove(user(c)); m[user(c)] = parts
@@ -244,6 +244,12 @@ class Ed2kUploads(
         }
         val name = f.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
         c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, buf(16 + 2 + name.size) { put(hashBytes(f)).putShort(name.size.toShort()).put(name) }))
+        // our rating and comment, to clients that read them (eMule sends them right after the name)
+        f.entry?.known?.let { k ->
+            if ((k.rating > 0 || k.comment.isNotBlank()) && c.remote().acceptsComments()) {
+                c.send(packet(EMULE, Community.OP_FILEDESC, Community.fileDesc(k.rating, k.comment)))
+            }
+        }
         return true
     }
 
@@ -257,7 +263,8 @@ class Ed2kUploads(
         } else {
             val bits = ByteArray((have.size + 7) / 8)
             have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
-            buf(18 + bits.size) { put(hashBytes(f)).putShort(have.size.toShort()).put(bits) }
+            // the count is eMule's (size / part + 1), the bits cover the real parts
+            buf(18 + bits.size) { put(hashBytes(f)).putShort(partCount(f.size).toShort()).put(bits) }
         }
         c.send(packet(EDONKEY, OP_FILESTATUS, body))
         return true
@@ -271,7 +278,7 @@ class Ed2kUploads(
     private fun visibleParts(f: Served, user: String): BooleanArray? {
         val c = config
         if (!c.sotn && c.hideOvershares <= 0) return f.have
-        val n = f.have?.size ?: partCount(f.size)
+        val n = f.have?.size ?: pieces(f.size)
         if (n <= 1) return f.have
         val base = f.have ?: BooleanArray(n) { true }
         val show = base.copyOf()
@@ -313,6 +320,9 @@ class Ed2kUploads(
         return true
     }
 
+    /** True for a friend with a friend slot: served at once, outside the queue and the slot count. */
+    @Volatile var friendSlot: (String) -> Boolean = { false }
+
     /** True when the client asking for a slot is a leecher (it is then banned and dropped). */
     @Volatile var leechCheck: (PeerConnection) -> Boolean = { false }
 
@@ -344,7 +354,8 @@ class Ed2kUploads(
         } else {
             w.file = f.hex; w.lastSeen = t; w.conn = c; udpOf(w, c)
         }
-        if (slots.size < wantedSlots() && best(t)?.user == u) {
+        val friend = friendSlot(u) && slots.keys.none { friendSlot(it) }
+        if (friend || (slots.size < wantedSlots() && best(t)?.user == u)) {
             grant(s, queue.remove(u)!!, t)
         } else {
             sendRank(c, u, t)
@@ -778,6 +789,9 @@ class Ed2kUploads(
 
         /** eMule's part count in a status: size / part + 1 (an empty last part when it divides). */
         fun partCount(size: Long): Int = (size / Ed2kHasher.PART_SIZE + 1).toInt()
+
+        /** Real parts of a file (the bits of a status). */
+        fun pieces(size: Long): Int = ((size + Ed2kHasher.PART_SIZE - 1) / Ed2kHasher.PART_SIZE).toInt().coerceAtLeast(1)
         private val INCOMPRESSIBLE = setOf(
             "zip", "rar", "7z", "gz", "bz2", "xz", "zst", "cab", "jar", "apk",
             "mp3", "ogg", "opus", "flac", "aac", "m4a", "wma",

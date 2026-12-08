@@ -211,6 +211,18 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (e.corruptBanHours == 0) "Jamais" else "Pendant ${e.corruptBanHours} h (seulement s'il a envoyé surtout du corrompu)",
             e.corruptBanHours, max = 48, unit = " h",
         ) { v -> vm.updateEmule { it.copy(corruptBanHours = v) } }
+        Heading("Communauté")
+        Clickable(
+            "Qui peut voir mes fichiers partagés",
+            listOf("Personne", "Mes amis seulement", "Tout le monde")[e.showShared.coerceIn(0, 2)] + "\nAppuie pour changer",
+        ) { vm.updateEmule { it.copy(showShared = (it.showShared + 1) % 3) } }
+        Switch2("Messages", "Les autres clients peuvent t'écrire (onglet Clients)", e.messages) { v -> vm.updateEmule { it.copy(messages = v) } }
+        if (e.messages) {
+            Switch2("Amis seulement", "Ignore les messages de ceux qui ne sont pas tes amis", e.messagesFriendsOnly) { v -> vm.updateEmule { it.copy(messagesFriendsOnly = v) } }
+            Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
+            if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+        }
+
         Heading("Anti-leecher")
         Switch2(
             "Détecter les leechers",
@@ -323,6 +335,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "spamWords" -> ListEditor(
+            "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
         "leechNames" -> ListEditor(
             "Noms et mods à bannir", "Un mot par ligne (4 lettres au moins pour un pseudo) : tout pseudo ou mod qui le contient est banni",
             e.antiLeechNames, emptyList(), { editing = null },

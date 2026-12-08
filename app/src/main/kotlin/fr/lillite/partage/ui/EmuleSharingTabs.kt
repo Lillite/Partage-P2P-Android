@@ -71,6 +71,8 @@ fun EmuleSharedTab(vm: MainViewModel) {
     var sort by rememberSaveable { mutableStateOf(ShareSort.NAME) }
     var session by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<SharedEntry?>(null) }
+    var copyAll by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
 
     val shown = files.filter { filter.isBlank() || it.known.name.contains(filter.trim(), ignoreCase = true) }.let { l ->
         when (sort) {
@@ -80,6 +82,15 @@ fun EmuleSharedTab(vm: MainViewModel) {
             ShareSort.SENT -> l.sortedByDescending { if (session) it.sessionTransferred.get() else it.transferred.get() }
             ShareSort.PRIORITY -> l.sortedByDescending { it.known.priority.factor }
         }
+    }
+
+    val makeCollection = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> uri?.let { u -> vm.writeCollection(u, shown.map { it.known.md4Hex }) } }
+    if (copyAll) BatchLinksDialog(shown, { copyAll = false }) { text, n ->
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))
+        vm.copyMessage("$n lien(s) copié(s)")
+        copyAll = false
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -105,6 +116,10 @@ fun EmuleSharedTab(vm: MainViewModel) {
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
             )
             TextButton({ vm.rescanShared() }) { Text("Analyser") }
+        }
+        if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ copyAll = true }) { Text("Copier les liens") }
+            TextButton({ makeCollection.launch("Partage P2P.emulecollection") }) { Text("Créer une collection") }
         }
         OutlinedTextField(
             filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -159,6 +174,41 @@ private fun SharedRow(f: SharedEntry, session: Boolean, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** Copies the links of the files shown (ED-64): plain, HTML or BBCode, with or without AICH. */
+@Composable
+private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: (String, Int) -> Unit) {
+    var style by remember { mutableStateOf(fr.lillite.partage.core.Links.LinkStyle.PLAIN) }
+    var aich by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Copier ${files.size} lien(s)") },
+        text = {
+            Column {
+                fr.lillite.partage.core.Links.LinkStyle.entries.forEach { s ->
+                    Row(Modifier.fillMaxWidth().clickable { style = s }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(style == s, { style = s }); Text(s.label)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(aich, { aich = it }); Text("Avec la racine AICH (h=)")
+                }
+                Text("Ce sont les fichiers affichés : filtre la liste d'abord pour n'en copier qu'une partie.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val text = files.joinToString("\n") { f ->
+                    val k = f.known
+                    val link = fr.lillite.partage.core.Links.ed2kLink(k.name, k.size, k.md4Hex, if (aich) k.aichBase32 else null, emptyList(), emptyList())
+                    fr.lillite.partage.core.Links.styled(link, k.name, k.size, style)
+                }
+                copy(text, files.size)
+            }) { Text("Copier") }
+        },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }
 
 /** What AUTO means right now (eMule's rule: by the number of clients waiting for the file). */

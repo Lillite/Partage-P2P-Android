@@ -72,11 +72,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
                 2 -> EmuleUploadsTab(vm)
                 3 -> EmuleServersTab(vm, state)
                 4 -> EmuleKadTab(vm, state)
-                5 -> Upcoming(
-                    "Clients",
-                    "Amis et slot ami, messages avec filtre anti-spam, clients bannis, fichiers partagés d'un client, fiche complète de chaque client.",
-                    "étape 8",
-                )
+                5 -> EmuleClientsTab(vm, state)
                 else -> StatsTab(state)
             }
         }

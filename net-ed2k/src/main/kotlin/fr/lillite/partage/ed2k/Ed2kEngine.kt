@@ -168,6 +168,8 @@ class Ed2kEngine(
     val bans = Bans(dataDir)
     /** Leecher detection (ED-58): known mods and names, impossible hashes, stolen credits, hammering. */
     val antiLeech = AntiLeech(bans, identity::state)
+    /** Friends, messages, shared-file listings and comments (ED-66 to ED-68). */
+    val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
     /** Address the sockets are bound to (VPN), null when not bound. */
     @Volatile var boundTo: String? = null
         private set
@@ -417,7 +419,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
@@ -437,6 +439,7 @@ class Ed2kEngine(
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
+        uploads.friendSlot = community::hasFriendSlot
         s.peerFilter = peerFilter
         uploads.sessionRef = s
         uploads.config = uploadConfig()
@@ -1139,6 +1142,7 @@ class Ed2kEngine(
         aich.enabled = c.aich
         aich.corruptBanHours = c.corruptBanHours
         antiLeech.config = c.antiLeech
+        community.config = c.community
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
         kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         val k = kadConfig()

@@ -386,6 +386,8 @@ public class PeerConnection extends Connection {
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
+        /** Reads ratings and comments (OP_FILEDESC). */
+        public boolean acceptsComments() { return misc1.acceptCommentVer >= 1; }
         /** AICH support announced by the client (eMule: bit 0). */
         public boolean supportsAich() { return (misc1.aichVersion & 0x01) != 0; }
     }
@@ -433,7 +435,10 @@ public class PeerConnection extends Connection {
         MiscOptions mo = new MiscOptions();
         mo.unicodeSupport = 1;
         mo.dataCompVer = session.getCompressionVersion();  // support data compression
-        mo.noViewSharedFiles = 1; // temp value
+        // others may ask for our shared files; the application answers or refuses (OP_ASKSHAREDDENIEDANS)
+        mo.noViewSharedFiles = 0;
+        // ratings and comments (OP_FILEDESC) are read and sent
+        mo.acceptCommentVer = 1;
         // source exchange: we read versions 1 to 4 and answer with SX2 (setSourceExt2 below)
         mo.sourceExchange1Ver = session.settings.sourceExchange ? 4 : 0;
         // UDP version 4 (eMule): we answer OP_REASKFILEPING on our UDP port and reask our sources by UDP
@@ -618,14 +623,15 @@ public class PeerConnection extends Connection {
 
     /** Our file request; with our parts when the other client reads extended requests. */
     private FileRequest fileRequest(Transfer t) {
-        int v = remotePeerInfo.misc1.extendedRequestsVer;
-        if (v <= 0 || !t.hasPicker()) return new FileRequest(t.getHash());
+        // We announce extended requests: eMule and aMule then refuse a plain 16-byte request, whatever they announce.
+        int ed2kParts = (int) (t.size() / Constants.PIECE_SIZE + 1);
+        if (!t.hasPicker()) return new FileRequest(t.getHash(), 1, null, ed2kParts, -1);
         int n = t.getPicker().getPieceCount();
         boolean[] have = new boolean[n];
         boolean any = false;
         for (int i = 0; i < n; i++) { have[i] = t.getPicker().havePiece(i); any |= have[i]; }
         // "0 parts" means "I have nothing yet" for eMule
-        return new FileRequest(t.getHash(), 1, any ? have : null, -1);
+        return new FileRequest(t.getHash(), 1, any ? have : null, ed2kParts, -1);
     }
 
     /** True (and the connection closed) when the client is banned or its address filtered. */

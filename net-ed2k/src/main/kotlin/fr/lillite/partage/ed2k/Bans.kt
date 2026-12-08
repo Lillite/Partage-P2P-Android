@@ -106,4 +106,5 @@ data class SecurityConfig(
     /** Hours a client that sent corrupt data stays banned (0: never banned). */
     val corruptBanHours: Int = 3,
     val antiLeech: AntiLeechConfig = AntiLeechConfig(),
+    val community: CommunityConfig = CommunityConfig(),
 )

@@ -29,6 +29,10 @@ sealed interface ParsedLink {
     /** ed2k://|nodeslist|URL|/ : a Kad nodes.dat to join Kad with. */
     data class Ed2kNodesList(val url: String) : ParsedLink
     data class TorrentUrl(val url: String) : ParsedLink
+    /** ed2k://|friend|name|ip|port|/ : a friend to add (eMule). */
+    data class Ed2kFriend(val name: String, val host: String, val port: Int) : ParsedLink
+    /** ed2k://|search|words|/ : a search to run. */
+    data class Ed2kSearch(val query: String) : ParsedLink
 }
 
 object Links {
@@ -127,6 +131,13 @@ object Links {
                 ?.let { ParsedLink.Ed2kServerList(it) }
             "nodeslist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?.let { ParsedLink.Ed2kNodesList(it) }
+            "friend" -> {
+                if (parts.size < 4) return null
+                val port = parts[3].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                val host = parts[2].takeIf { it.isNotBlank() } ?: return null
+                ParsedLink.Ed2kFriend(decode(parts[1]).take(100), host, port)
+            }
+            "search" -> parts.getOrNull(1)?.let { decode(it).trim() }?.takeIf { it.isNotEmpty() }?.let { ParsedLink.Ed2kSearch(it.take(200)) }
             else -> null
         }
     }
@@ -145,6 +156,25 @@ object Links {
         if (!aich.isNullOrBlank()) append("h=").append(aich.uppercase()).append('|')
         append('/')
         if (sources.isNotEmpty()) append("|sources,").append(sources.joinToString(",")).append("|/")
+    }
+
+    fun friendLink(name: String, host: String, port: Int): String =
+        "ed2k://|friend|" + java.net.URLEncoder.encode(name.replace("|", "_"), "UTF-8").replace("+", "%20") + "|$host|$port|/"
+
+    fun searchLink(query: String): String =
+        "ed2k://|search|" + java.net.URLEncoder.encode(query.replace("|", " "), "UTF-8").replace("+", "%20") + "|/"
+
+    /** How a copied link is written (ED-64): plain, an HTML anchor, or a forum BBCode tag. */
+    enum class LinkStyle(val label: String) { PLAIN("Lien seul"), HTML("HTML"), BBCODE("BBCode") }
+
+    /** [link] in [style], with [name] and [size] as the text of HTML and BBCode. */
+    fun styled(link: String, name: String, size: Long, style: LinkStyle): String {
+        val text = "$name (${Format.size(size)})"
+        return when (style) {
+            LinkStyle.PLAIN -> link
+            LinkStyle.HTML -> "<a href=\"" + link.replace("\"", "%22") + "\">" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</a>"
+            LinkStyle.BBCODE -> "[url=" + link.replace("]", "%5D") + "]" + text.replace("[", "(").replace("]", ")") + "[/url]"
+        }
     }
 
     /** A file name that cannot escape its download folder. */
