@@ -1,6 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,15 +12,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -254,7 +250,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         }
     }
 
-    actionsFor?.let { t -> TorrentActions(vm, torrents.firstOrNull { it.id == t.id } ?: t, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    actionsFor?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
 
     if (pasteLink) {
         val clip = remember { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
@@ -346,49 +342,6 @@ private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
         if (labels.isNotEmpty()) Text(labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
-}
-
-/** Actions on one torrent. The full detail screen (files, peers, trackers, pieces) comes in step 3. */
-@Composable
-private fun TorrentActions(vm: MainViewModel, t: BtTorrent, onClose: () -> Unit, onDelete: () -> Unit, onCategory: () -> Unit) {
-    val ctx = LocalContext.current
-    fun act(block: () -> Unit) { block(); onClose() }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(t.name, maxLines = 3, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Essaim : ${t.totalSeedsInSwarm} sources complètes, ${t.totalPeersInSwarm} pairs connus\n" +
-                        "Reçu ${Format.size(t.downloadedTotal)} · envoyé ${Format.size(t.uploadedTotal)}\n" +
-                        "Dossier : ${t.savePath}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.width(8.dp))
-                val items = listOf(
-                    "Forcer le démarrage" to { vm.bt.forceStart(t.id) },
-                    (if (t.sequential) "Désactiver le séquentiel" else "Téléchargement séquentiel") to { vm.bt.setSequential(t.id, !t.sequential) },
-                    "Revérifier les fichiers" to { vm.bt.recheck(t.id) },
-                    "Réannoncer (trackers, DHT, LSD)" to { vm.bt.reannounce(t.id) },
-                    "Monter dans la file" to { vm.bt.queueUp(t.id); Unit },
-                    "Descendre dans la file" to { vm.bt.queueDown(t.id); Unit },
-                    "Haut de la file" to { vm.bt.queueTop(t.id); Unit },
-                    "Bas de la file" to { vm.bt.queueBottom(t.id); Unit },
-                    "Copier le lien magnet" to {
-                        vm.bt.magnetOf(t.id)?.let {
-                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", it))
-                            vm.copyMessage("Lien magnet copié")
-                        }
-                        Unit
-                    },
-                )
-                items.forEach { (label, action) -> TextButton({ act(action) }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) } }
-                TextButton({ onClose(); onCategory() }, Modifier.fillMaxWidth()) { Text("Catégorie et étiquettes…", Modifier.fillMaxWidth()) }
-                TextButton({ onClose(); onDelete() }, Modifier.fillMaxWidth()) { Text("Supprimer…", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { TextButton(onClose) { Text("Fermer") } },
-    )
 }
 
 internal fun torrentStateLabel(s: TransferState) = when (s) {
