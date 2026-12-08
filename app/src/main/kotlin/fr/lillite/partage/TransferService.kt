@@ -60,7 +60,7 @@ class TransferService : LifecycleService() {
             while (isActive) {
                 runCatching { update(app) }.onFailure { if (n % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 if (n % 30 == 29) launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } }
-                if (n % 30 == 0 && rssRunning.compareAndSet(false, true)) launch { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } // every minute; each feed keeps its own interval
+                if (n % 30 == 0 && rssRunning.compareAndSet(false, true)) launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } // every minute; each feed keeps its own interval
                 if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
                 n++
                 delay(2000)
@@ -72,8 +72,9 @@ class TransferService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
             fr.lillite.partage.core.Journal.i("Service", "« Tout arrêter » touché")
-            (application as PartageApp).engines.stop()
-            stopSelf()
+            // Stopping waits for resume data (up to several seconds): never on the main thread.
+            val app = application as PartageApp
+            app.io.launch { runCatching { app.engines.stop() }; kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { stopSelf() } }
         }
         return START_STICKY
     }
@@ -82,7 +83,8 @@ class TransferService : LifecycleService() {
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
-        (application as PartageApp).engines.stop()
+        val app = application as PartageApp
+        app.io.launch { runCatching { app.engines.stop() }.onFailure { fr.lillite.partage.core.Journal.e("Service", "Arrêt des réseaux", it) } }
         super.onDestroy()
     }
 
@@ -110,10 +112,15 @@ class TransferService : LifecycleService() {
         }
         (lastStates.keys - now.keys).forEach { k -> fr.lillite.partage.core.Journal.i("Transferts", "${k.first.label} ${k.second} retiré") }
         lastStates.clear(); now.forEach { (k, t) -> lastStates[k] = t.state }
-        if (wifiOnlyBlocked) active.forEach { app.engines.engineFor(it).pause(it.id); autoPaused += it.network to it.id }
+        // Pause and resume take the session lock: off the main thread.
+        if (wifiOnlyBlocked && active.isNotEmpty()) {
+            active.forEach { autoPaused += it.network to it.id }
+            app.io.launch { active.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
+        }
         if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
-            list.filter { (it.network to it.id) in autoPaused }.forEach { app.engines.engineFor(it).resume(it.id) }
+            val back = list.filter { (it.network to it.id) in autoPaused }
             autoPaused.clear()
+            app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } } }
         }
         val busy = active.isNotEmpty() && !wifiOnlyBlocked
         if (busy && !wake.isHeld) wake.acquire(6 * 3600_000L)

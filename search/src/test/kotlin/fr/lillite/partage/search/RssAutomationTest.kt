@@ -45,6 +45,10 @@ class RssAutomationTest {
         val m = a.process(feed, listOf(item("Show S01E02 1080p"), item("Show S01E02 720p"), item("Show S01E01 720p"), item("Other S01E02")))
         assertEquals(listOf("Show S01E02 720p"), m.map { it.item.title }) // oldest release of the new episode, once
         assertTrue(m.single().link!!.startsWith("magnet:"))
+        // Not added yet (the add failed): offered again at the next refresh.
+        val again = a.process(feed, listOf(item("Show S01E02 1080p"), item("Show S01E02 720p")))
+        assertEquals(listOf("Show S01E02 720p"), again.map { it.item.title })
+        a.markDone(again.single())
         // Survives a restart.
         val b = RssAutomation(file)
         assertEquals(0, b.process(feed, listOf(item("Show S01E02 2160p"))).size)

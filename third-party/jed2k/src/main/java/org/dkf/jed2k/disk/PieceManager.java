@@ -107,7 +107,10 @@ public class PieceManager extends BlocksEnumerator {
         try {
             // read data from file to buffer
             handler.getReadChannel().position(bytesOffset);
-            while(buffer.hasRemaining()) handler.getReadChannel().read(buffer);
+            while(buffer.hasRemaining()) {
+                // fichier plus court que prévu : erreur au lieu de boucler indéfiniment
+                if (handler.getReadChannel().read(buffer) < 0) throw new JED2KException(ErrorCode.END_OF_STREAM);
+            }
             buffer.flip();
         }
         catch(IOException e) {

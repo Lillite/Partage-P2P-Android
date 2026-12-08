@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import fr.lillite.partage.core.Format
+import kotlinx.coroutines.launch
 
 /** Home screen widget: speeds, active transfers, and a pause button. */
 class SpeedWidget : AppWidgetProvider() {
@@ -18,8 +19,14 @@ class SpeedWidget : AppWidgetProvider() {
         if (intent.action == ACTION_TOGGLE) {
             val e = (context.applicationContext as PartageApp).engines
             if (!e.started) TransferService.start(context)
-            if (e.torrent.isAllPaused) e.torrent.resumeAll() else e.torrent.pauseAll()
-            refresh(context)
+            val app = context.applicationContext as PartageApp
+            val pending = goAsync()
+            app.io.launch {
+                try {
+                    runCatching { if (e.torrent.isAllPaused) e.torrent.resumeAll() else e.torrent.pauseAll() }
+                    runCatching { refresh(context) }
+                } finally { pending.finish() }
+            }
         }
     }
 

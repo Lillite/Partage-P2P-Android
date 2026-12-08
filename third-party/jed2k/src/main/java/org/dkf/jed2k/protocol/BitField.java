@@ -188,9 +188,12 @@ public class BitField implements Iterable<Boolean>, Serializable {
 
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
-        int size = src.getShort();
-        byte[] temp = new byte[bitsToBytes(size)];
+        int size;
+        byte[] temp;
         try {
+            // taille non signée : évite un tableau de taille négative
+            size = src.getShort() & 0xFFFF;
+            temp = new byte[bitsToBytes(size)];
             src.get(temp);
         } catch(BufferUnderflowException e) {
             throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);

@@ -31,7 +31,8 @@ class WebUiServer(
 
     private val server = ServerSocket(port, 50, if (bindAll) null else InetAddress.getLoopbackAddress())
     private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "web-ui").apply { isDaemon = true } }
-    private val sessions = ConcurrentHashMap.newKeySet<String>()
+    /** Session id -> time it was created; a session lasts [SESSION_MS]. */
+    private val sessions = ConcurrentHashMap<String, Long>()
     private val failures = ConcurrentHashMap<String, Pair<Int, Long>>()
     private val json = Json { encodeDefaults = true }
     @Volatile private var open = true
@@ -73,17 +74,22 @@ class WebUiServer(
         val form = parseForm(body)
         val ip = socket.inetAddress.hostAddress
         val token = headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("sid=") }?.substringAfter("sid=")
-        val authed = token != null && token in sessions
+        val now = System.currentTimeMillis()
+        sessions.entries.removeIf { now - it.value > SESSION_MS }
+        val authed = token != null && sessions.containsKey(token)
 
         when {
+            // A name that resolves to us only by DNS rebinding is refused: the page is reached by IP address.
+            !hostOk(headers) -> text(out, 421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
             method == "GET" && path == "/" -> html(out, if (authed) PAGE else LOGIN)
+            method == "POST" && path == "/login" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
             method == "POST" && path == "/login" -> {
                 val f = failures[ip]
                 if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < 60_000) return text(out, 429, "Trop d'essais, réessayez dans une minute")
                 if (constantEquals(form["password"].orEmpty(), password)) {
                     failures.remove(ip)
                     val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-                    sessions += sid
+                    sessions[sid] = System.currentTimeMillis()
                     write(out, "HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 } else {
                     failures[ip] = ((f?.first ?: 0) + 1) to System.currentTimeMillis()
@@ -128,9 +134,17 @@ class WebUiServer(
                 engine.apply(engine.settings.copy(altSpeed = form["on"] == "1"))
                 text(out, 200, "ok")
             }
-            method == "POST" && path == "/logout" -> { token?.let { sessions -= it }; text(out, 200, "ok") }
+            method == "POST" && path == "/logout" -> { token?.let { sessions.remove(it) }; text(out, 200, "ok") }
             else -> text(out, 404, "Introuvable")
         }
+    }
+
+    /** Host must be an IP address or localhost (with an optional port). */
+    private fun hostOk(h: Map<String, String>): Boolean {
+        val raw = h["host"]?.trim() ?: return false
+        if (raw.startsWith("[")) return raw.substringAfter('[').substringBefore(']').matches(Regex("[0-9a-fA-F:.]+(%[\\w.-]+)?"))
+        val host = raw.substringBefore(':')
+        return host.equals("localhost", ignoreCase = true) || host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))
     }
 
     private fun sameOrigin(h: Map<String, String>): Boolean {
@@ -158,7 +172,7 @@ class WebUiServer(
 
     private fun respond(out: OutputStream, code: Int, type: String, body: String) {
         val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 429 -> "Too Many Requests"; else -> "Error" }
+        val reason = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 421 -> "Misdirected Request"; 429 -> "Too Many Requests"; else -> "Error" }
         write(out, "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" +
             "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n")
         out.write(bytes); out.flush()
@@ -170,6 +184,7 @@ class WebUiServer(
     private fun write(out: OutputStream, s: String) { out.write(s.toByteArray(Charsets.ISO_8859_1)); out.flush() }
 
     companion object {
+        private const val SESSION_MS = 7L * 24 * 3600_000
         private const val STYLE = "body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}header{padding:12px 16px;background:#1d1d1d;display:flex;gap:12px;align-items:center;flex-wrap:wrap}" +
             "input{padding:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee}button{padding:8px 12px;border-radius:6px;border:0;background:#3a6ea5;color:#fff;cursor:pointer}" +
             "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a2a2a;text-align:left;font-size:14px}progress{width:120px}.b{background:#333;margin-right:4px}"

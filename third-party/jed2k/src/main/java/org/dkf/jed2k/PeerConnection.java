@@ -247,6 +247,10 @@ public class PeerConnection extends Connection {
             } catch(JED2KException e) {
                 log.error("error on read in transfer data mode {}", e.toString());
                 close(e.getErrorCode());
+            } catch(RuntimeException e) {
+                // données malformées : fermer la connexion, pas le thread Session
+                log.error("runtime error on read in transfer data mode {}", e.toString());
+                close(ErrorCode.INTERNAL_ERROR);
             }
         } else {
             super.onReadable();
@@ -591,6 +595,11 @@ public class PeerConnection extends Connection {
         session.closeConnection(this);
     }
 
+    // vrai si la connexion n'est rattachée à aucun transfert
+    boolean hasNoTransfer() {
+        return transfer == null;
+    }
+
     @Override
     void secondTick(long tickIntervalMS) {
         if (isDisconnecting()) return;
@@ -670,10 +679,22 @@ public class PeerConnection extends Connection {
             throws JED2KException {
         log.debug("{} << hashset answer", endpoint);
         if (transfer != null) {
+            int pieceCount = transfer.getPicker().getPieceCount();
+            int partsCount = value.getParts().size();
+            // taille multiple exacte de PIECE_SIZE : eMule ajoute le hachage d'une partie vide
+            boolean extraPart = (transfer.size() % Constants.PIECE_SIZE == 0) && partsCount == pieceCount + 1;
             if (transfer.getHash().equals(value.getHash())
+                    && partsCount > 0
                     && transfer.getHash().equals(Hash.fromHashSet(value.getParts()))
-                    && transfer.getPicker().getPieceCount() == value.getParts().size()) {
-                transfer.setHashSet(value.getHash(), value.getParts());
+                    && (pieceCount == partsCount || extraPart)) {
+                if (extraPart) {
+                    // hachage vérifié sur toutes les parties, on retire la dernière (vide)
+                    ArrayList<Hash> parts = new ArrayList<Hash>(value.getParts());
+                    parts.remove(parts.size() - 1);
+                    transfer.setHashSet(value.getHash(), parts);
+                } else {
+                    transfer.setHashSet(value.getHash(), value.getParts());
+                }
                 write(new StartUpload(transfer.getHash()));
             } else {
                 log.warn("incorrect getHash set answer {} for transfer getHash {}"
@@ -743,6 +764,10 @@ public class PeerConnection extends Connection {
      */
     void receiveCompressedData(long offset, long compressedLength, int payloadSize) throws JED2KException {
         assert header.isDefined();
+        // taille compressée invalide : refuser
+        if (compressedLength <= 0 || compressedLength > Constants.BLOCK_SIZE) {
+            throw new JED2KException(ErrorCode.PEER_REQUEST_OVERFLOW);
+        }
         PieceBlock b = PieceBlock.make(offset);
         PendingBlock pb = getDownloading(b);
 
@@ -772,6 +797,10 @@ public class PeerConnection extends Connection {
      */
     void receiveData(final PeerRequest r, final boolean compressed) throws JED2KException {
         //log.debug("{} receive data: {}", getEndpoint(), r);
+        // requête hors bornes d'un bloc : rejet avant toute écriture dans le tampon
+        if (r.length < 0 || r.inBlockOffset() + r.length > Constants.BLOCK_SIZE) {
+            throw new JED2KException(ErrorCode.PEER_REQUEST_OVERFLOW);
+        }
         transferringData = true;
         recvReq = r;
         recvPos = 0;
@@ -870,6 +899,7 @@ public class PeerConnection extends Connection {
         if (transfer.getPicker().isBlockDownloaded(blockFinished)) {
             log.warn("{} request {} references to downloaded block {}, remove pending block and skip data", getEndpoint(), recvReq, blockFinished);
             downloadQueue.remove(pb);
+            releaseBuffer(pb);
             skipData();
             return;
         }
@@ -921,6 +951,8 @@ public class PeerConnection extends Connection {
                         log.warn("{} block {} wasn't downloading, do not write"
                             , getEndpoint()
                             , pb.block);
+                        // bloc non écrit : rendre le tampon au pool
+                        releaseBuffer(pb);
                     }
 
                     // write block to disk here
@@ -1069,6 +1101,15 @@ public class PeerConnection extends Connection {
         }
         else {
             close(ErrorCode.NO_ERROR);
+        }
+    }
+
+    // rend le tampon du bloc au pool de la session
+    private void releaseBuffer(final PendingBlock pb) {
+        if (pb.buffer != null) {
+            pb.buffer.clear();
+            session.getBufferPool().deallocate(pb.buffer, Time.currentTime());
+            pb.buffer = null;
         }
     }
 

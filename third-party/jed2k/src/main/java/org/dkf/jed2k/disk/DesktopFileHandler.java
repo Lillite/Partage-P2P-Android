@@ -6,8 +6,8 @@ import org.slf4j.Logger;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 
 /**
  * Created by inkpot on 30.01.2017.
@@ -21,9 +21,10 @@ public class DesktopFileHandler extends FileHandler {
     }
 
     @Override
-    protected FileOutputStream allocateOutputStream() throws JED2KException {
+    protected RandomAccessFile allocateWriteFile() throws JED2KException {
         try {
-            return new FileOutputStream(file);
+            // "rw" conserve les données déjà téléchargées
+            return new RandomAccessFile(file, "rw");
         } catch(IOException e) {
             throw new JED2KException(ErrorCode.IO_EXCEPTION);
         }

@@ -364,9 +364,13 @@ public class Session extends Thread {
             }
         }
 
+        // connexions sans transfert (entrantes) : timeout et statistiques ; copie car close() modifie la liste
+        for(final PeerConnection c: new ArrayList<PeerConnection>(connections)) {
+            if (c.hasNoTransfer()) c.secondTick(tickIntervalMS);
+        }
+
         processDiskTasks();
 
-        // TODO - run second tick on peer connections
         // execute user's commands
         Runnable r = commands.poll();
         while(r != null) {
@@ -389,7 +393,17 @@ public class Session extends Thread {
             while(!aborted && !interrupted()) {
                 int channelCount = selector.select(1000);
                 Time.updateCachedTime();
-                on_tick(ErrorCode.NO_ERROR, channelCount);
+                try {
+                    on_tick(ErrorCode.NO_ERROR, channelCount);
+                } catch(RuntimeException e) {
+                    // une erreur inattendue ne doit pas arrêter le thread Session
+                    log.error("[run] unexpected runtime error in tick", e);
+                    try {
+                        selector.selectedKeys().clear();
+                    } catch(RuntimeException ignored) {
+                        // sélecteur déjà fermé
+                    }
+                }
             }
         }
         catch(IOException e) {
@@ -474,6 +488,17 @@ public class Session extends Thread {
     void incomingConnection() {
         try {
             SocketChannel sc = ssc.accept();
+            if (sc == null) return;
+            if (connections.size() >= settings.sessionConnectionsLimit) {
+                // limite atteinte : refuser la connexion entrante
+                log.debug("incoming connection rejected, limit {} reached", settings.sessionConnectionsLimit);
+                try {
+                    sc.close();
+                } catch(IOException e) {
+                    log.error("unable to close rejected socket {}", e.toString());
+                }
+                return;
+            }
             PeerConnection p = PeerConnection.make(sc, this);
             connections.add(p);
         }
@@ -583,13 +608,20 @@ public class Session extends Thread {
         }
 
         serverConection = null;
+        // les rappels demandés via ce serveur ne sont plus valides
+        callbacks.clear();
+    }
+
+    // n'écrire au serveur qu'après la poignée de main
+    private boolean serverReady() {
+        return serverConection != null && serverConection.isHandshakeCompleted();
     }
 
     public void search(final SearchRequest value) {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverConection != null) {
+                if (serverReady()) {
                     serverConection.search(value);
                 }
             }
@@ -618,7 +650,7 @@ public class Session extends Thread {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverConection != null) {
+                if (serverReady()) {
                     serverConection.searchMore();
                 }
             }
@@ -765,7 +797,7 @@ public class Session extends Thread {
     }
 
     void sendSourcesRequest(final Hash h, final long size) {
-        if (serverConection != null) serverConection.sendFileSourcesRequest(h, size);
+        if (serverReady()) serverConection.sendFileSourcesRequest(h, size);
     }
 
     void sendDhtSourcesRequest(final Hash h, final long size, final Transfer t) {

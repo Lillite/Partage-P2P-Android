@@ -73,9 +73,10 @@ public abstract class PacketCombiner {
                 log.trace("Compressed data size {} uncompressed data size {}", compressedData.length, resultLength);
             } catch(DataFormatException e) {
                 throw new JED2KException(ErrorCode.INFLATE_ERROR);
+            } finally {
+                // libère la mémoire native même en cas d'erreur
+                decompresser.end();
             }
-
-            decompresser.end();
             src.clear();
 
             // TODO (apavlov) need mechanism to increase buffer size and set it to originator because now buffer will use only once

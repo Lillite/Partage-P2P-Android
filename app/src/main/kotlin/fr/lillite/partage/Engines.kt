@@ -225,7 +225,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     suspend fun checkRss(force: Boolean = false): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
-        for (m in rss.refresh(force = force)) {
+        // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
+        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) { rss.refresh(force = force) }
+        for (m in matches) {
             val link = m.link ?: continue
             val opts = fr.lillite.partage.bittorrent.AddOptions(
                 savePath = m.rule.savePath.ifBlank { null }, category = m.rule.category,
@@ -235,7 +237,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 ensureStarted()
                 if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
                 else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
+            }.onSuccess {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { rss.markDone(m) }
                 added += m.item.title
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                fr.lillite.partage.core.Journal.w("RSS", "« ${m.item.title.take(80)} » pas ajouté, nouvel essai au prochain passage : ${it.message}")
             }
         }
         return added

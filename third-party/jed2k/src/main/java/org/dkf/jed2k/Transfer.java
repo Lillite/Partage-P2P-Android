@@ -100,7 +100,7 @@ public class Transfer {
         assert(hash != null);
         assert(size != 0);
         numPieces = Utils.divCeil(this.size, Constants.PIECE_SIZE).intValue();
-        int blocksInLastPiece = Utils.divCeil(size % Constants.PIECE_SIZE, Constants.BLOCK_SIZE).intValue();
+        int blocksInLastPiece = Utils.blocksInLastPiece(size);
         session = s;
         log.debug("created transfer {} dataSize {}", this.hash, this.size);
 
@@ -150,15 +150,24 @@ public class Transfer {
         }
 
         for(final PieceBlock b: rd.downloadedBlocks) {
-            picker.downloadPiece(b.pieceIndex);
-            ByteBuffer buffer = session.allocatePoolBuffer();
+            // allouer d'abord : le picker ne change qu'après une allocation réussie
+            ByteBuffer buffer = null;
+            try {
+                buffer = session.allocatePoolBuffer();
+            } catch(JED2KException e) {
+                log.warn("[transfer] restore stopped, no buffer for block {}: {}", b, e.toString());
+            }
+
             if (buffer == null) {
                 log.warn("{} have no enough buffers to restore transfer {} "
                         , session.getBufferPool()
                         , b);
-                return;
+                // blocs restants re-téléchargés plus tard
+                if (lastResumeBlock == null) setState(TransferStatus.TransferState.DOWNLOADING);
+                break;
             }
 
+            picker.downloadPiece(b.pieceIndex);
             setState(TransferStatus.TransferState.LOADING_RESUME_DATA);
             lastResumeBlock = b;
             asyncRestoreBlock(b, buffer);
@@ -498,12 +507,14 @@ public class Transfer {
 
         // if we have last piece - correct total done since last piece size possibly is not equals whole piece size
         if (picker.havePiece(lastPiece)) {
-            int corr = (int)(size() % Constants.PIECE_SIZE - Constants.PIECE_SIZE);
+            // dernière pièce pleine si la taille est un multiple exact
+            long rem = size() % Constants.PIECE_SIZE;
+            int corr = (rem == 0) ? 0 : (int)(rem - Constants.PIECE_SIZE);
             assert corr <= 0;
             status.totalDone += corr;
         }
 
-        int blocksInLastPiece = Utils.divCeil(size % Constants.PIECE_SIZE, Constants.BLOCK_SIZE).intValue();
+        int blocksInLastPiece = Utils.blocksInLastPiece(size);
         PieceBlock lastBlock = new PieceBlock(numPieces - 1, blocksInLastPiece - 1);
 
         List<DownloadingPiece> dq = picker.getDownloadingQueue();

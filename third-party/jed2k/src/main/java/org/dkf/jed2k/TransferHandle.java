@@ -67,6 +67,18 @@ public class TransferHandle implements Comparable<TransferHandle> {
         return 0;
     }
 
+    // vrai si une sauvegarde de reprise est en attente pour ce transfert
+    public final boolean isNeedSaveResumeData() {
+        Transfer t = transfer.get();
+        if (t != null) {
+            synchronized (ses) {
+                return t.isNeedSaveResumeData();
+            }
+        }
+
+        return false;
+    }
+
     public final File getFile() {
         Transfer t = transfer.get();
         if (t != null) {

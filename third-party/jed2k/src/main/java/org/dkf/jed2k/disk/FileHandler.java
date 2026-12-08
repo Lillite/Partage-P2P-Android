@@ -5,8 +5,8 @@ import org.slf4j.Logger;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 
 /**
@@ -19,7 +19,7 @@ public abstract class FileHandler {
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(FileHandler.class);
     protected File file;
 
-    private FileOutputStream wStream;
+    private RandomAccessFile wFile; // "rw" : ne tronque jamais le fichier existant
     private FileInputStream rStream;
     private FileChannel[] channels = {null, null};
 
@@ -29,9 +29,9 @@ public abstract class FileHandler {
 
     public FileChannel getWriteChannel() throws JED2KException {
         if (channels[WRITE] == null) {
-            assert wStream == null;
-            wStream = allocateOutputStream();
-            channels[WRITE] = wStream.getChannel();
+            assert wFile == null;
+            wFile = allocateWriteFile();
+            channels[WRITE] = wFile.getChannel();
         }
 
         return channels[WRITE];
@@ -61,14 +61,14 @@ public abstract class FileHandler {
             }
         }
 
-        if (wStream != null) {
+        if (wFile != null) {
             try {
-                wStream.close();
+                wFile.close();
             } catch(IOException e) {
-                log.error("unable to close write stream {}", e.toString());
+                log.error("unable to close write file {}", e.toString());
             }
             finally {
-                wStream = null;
+                wFile = null;
             }
         }
 
@@ -93,7 +93,8 @@ public abstract class FileHandler {
     }
 
 
-    protected abstract FileOutputStream allocateOutputStream() throws JED2KException;
+    // ouverture en écriture sans troncature (ni mode ajout)
+    protected abstract RandomAccessFile allocateWriteFile() throws JED2KException;
     protected abstract FileInputStream allocateInputStream() throws JED2KException;
     protected abstract void deleteFile() throws JED2KException;
 }

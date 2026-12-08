@@ -107,6 +107,9 @@ class Ed2kEngine(
     @Volatile private var serverUsers = 0
     @Volatile private var serverFiles = 0
     @Volatile private var lastNodesFetch = 0L
+    @Volatile private var sessionDeadLogged = false
+    /** Transfers whose resume alert stop() is waiting for. */
+    private val pendingResume = ConcurrentHashMap.newKeySet<String>()
 
     private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -195,17 +198,30 @@ class Ed2kEngine(
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
         pump?.cancel()
+        // Wait for each transfer's resume alert (3 s at most) before shutting down.
+        pendingResume.clear()
+        runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.forEach { pendingResume.add(it.hash.toString().lowercase()) } }
         s.saveResumeData()
-        // Let the session thread emit the resume alerts before shutting down.
-        Thread.sleep(500)
+        val deadline = System.currentTimeMillis() + 3_000
+        while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
+            drain(s)
+            if (pendingResume.isNotEmpty()) Thread.sleep(50)
+        }
         drain(s)
-        kad?.let { t -> runCatching { saveKad(t) }; t.abort() }
+        if (pendingResume.isNotEmpty()) Journal.w(TAG, "Reprise non sauvegardée pour ${pendingResume.size} fichier(s)")
+        pendingResume.clear()
+        kad?.let { t ->
+            runCatching { saveKad(t) }
+            t.abort()
+            runCatching { t.join(2_000) }
+        }
         kad = null
         runCatching { s.stopUPnP() }
         s.abort()
         runCatching { s.join(5_000) }
         session = null
         connected = null
+        sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
     }
 
@@ -297,7 +313,10 @@ class Ed2kEngine(
                     connectNext()
                 }
             }
-            is TransferResumeDataAlert -> writeResume(a)
+            is TransferResumeDataAlert -> {
+                writeResume(a)
+                pendingResume.remove(a.hash.toString().lowercase())
+            }
             is TransferDiskIOErrorAlert -> {
                 errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
                 Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
@@ -327,6 +346,19 @@ class Ed2kEngine(
     }
 
     private fun refresh(s: Session) {
+        // The jed2k thread can die on an unexpected error: report it instead of showing a frozen state.
+        if (!s.isAlive) {
+            if (!sessionDeadLogged) {
+                sessionDeadLogged = true
+                Journal.e(TAG, "Le moteur jed2k s'est arrêté de façon inattendue")
+            }
+            _status.value = EngineStatus(
+                running = false,
+                headline = "eMule s'est arrêté de façon inattendue",
+                details = listOf("Redémarrez eMule ou l'application ; détails dans le Journal"),
+            )
+            return
+        }
         _transfers.value = s.transfers.filter { it.isValid }.map { h ->
             val st = h.status
             val id = h.hash.toString().lowercase()

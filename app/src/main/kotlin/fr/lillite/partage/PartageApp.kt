@@ -26,6 +26,9 @@ class PartageApp : Application() {
     lateinit var crashes: CrashReports
         private set
 
+    /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
+    val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
