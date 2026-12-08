@@ -101,6 +101,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.ed2k.SecurityConfig(
             ipFilter = e.ipFilter, ipFilterLevel = e.ipFilterLevel, filterServers = e.filterServers,
             secureIdent = e.secureIdent, obfuscation = e.obfuscation, aich = e.aich, corruptBanHours = e.corruptBanHours,
+            antiLeech = fr.lillite.partage.ed2k.AntiLeechConfig(
+                enabled = e.antiLeech, banHours = e.antiLeechHours.coerceIn(1, 168), extraNames = e.antiLeechNames,
+                creditThieves = e.antiLeechCreditThieves, aggressive = e.antiLeechAggressive,
+            ),
         )
     }
 

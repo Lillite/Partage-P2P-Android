@@ -313,8 +313,12 @@ class Ed2kUploads(
         return true
     }
 
+    /** True when the client asking for a slot is a leecher (it is then banned and dropped). */
+    @Volatile var leechCheck: (PeerConnection) -> Boolean = { false }
+
     override fun onStartUpload(c: PeerConnection, hash: Hash?) {
         val s = sessionOf(c) ?: return
+        if (slots[user(c)] == null && leechCheck(c)) { queue.remove(user(c)); return }
         val hex = hash?.let { hexOf(it) } ?: tag(c).lastFile ?: return
         val f = served(s, hash ?: Hash.fromString(hex.uppercase())) ?: run {
             c.send(org.dkf.jed2k.protocol.RawPacket(EDONKEY, OP_FILEREQANSNOFIL, Hash.fromString(hex.uppercase()).getValue()))

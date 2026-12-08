@@ -211,6 +211,18 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (e.corruptBanHours == 0) "Jamais" else "Pendant ${e.corruptBanHours} h (seulement s'il a envoyé surtout du corrompu)",
             e.corruptBanHours, max = 48, unit = " h",
         ) { v -> vm.updateEmule { it.copy(corruptBanHours = v) } }
+        Heading("Anti-leecher")
+        Switch2(
+            "Détecter les leechers",
+            "Bannit les mods de leechers connus (DarkMule, LSD…), les empreintes impossibles et les faux clients eMule",
+            e.antiLeech,
+        ) { v -> vm.updateEmule { it.copy(antiLeech = v) } }
+        if (e.antiLeech) {
+            Switch2("Vol de crédits", "Bannit le client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
+            Switch2("Clients agressifs", "Bannit qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
+            Count("Durée du bannissement", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
+            Clickable("Noms et mods à bannir en plus", if (e.antiLeechNames.isEmpty()) "Aucun : la liste intégrée seulement" else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
+        }
         val banCount = remember(editing) { vm.bans().size }
         Clickable("Clients bannis", if (banCount == 0) "Aucun" else "$banCount client(s) : appuie pour voir ou lever") { editing = "bans" }
 
@@ -311,6 +323,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "leechNames" -> ListEditor(
+            "Noms et mods à bannir", "Un mot par ligne (4 lettres au moins pour un pseudo) : tout pseudo ou mod qui le contient est banni",
+            e.antiLeechNames, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(antiLeechNames = v) } }
         "offered" -> NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
         "ipUrl" -> TextEditor("Adresse de la liste", "Fichier ipfilter.dat, liste P2P, ou les mêmes en .zip / .gz", e.ipFilterUrl, { editing = null }) { v ->
             if (v.startsWith("http://") || v.startsWith("https://")) vm.updateEmule { it.copy(ipFilterUrl = v) }

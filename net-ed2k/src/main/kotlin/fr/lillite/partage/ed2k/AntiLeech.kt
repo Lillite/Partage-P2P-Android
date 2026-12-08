@@ -1,0 +1,114 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import org.dkf.jed2k.ClientExtension
+import org.dkf.jed2k.PeerConnection
+
+/** Anti-leecher settings (ED-58), Réglages › eMule › Sécurité. */
+data class AntiLeechConfig(
+    val enabled: Boolean = true,
+    /** Hours a detected leecher stays banned. */
+    val banHours: Int = 2,
+    /** Extra words of nicknames and mods to ban (the user's list, or one fetched from a URL). */
+    val extraNames: List<String> = emptyList(),
+    /** Ban clients whose secure identity contradicts the key we know (credit theft). */
+    val creditThieves: Boolean = true,
+    /** Ban clients asking for a slot again and again (eMule asks every 29 minutes). */
+    val aggressive: Boolean = true,
+)
+
+/**
+ * Detection of leechers, as the DLP of eMule mods does it: known leecher mods and nicknames,
+ * impossible user hashes, a client name that lies about its software, stolen credits, and
+ * clients that hammer us with slot requests. A hit is a timed ban (Bans), with its reason.
+ */
+class AntiLeech(
+    private val bans: Bans,
+    private val identity: (String) -> IdentState?,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ClientExtension {
+    @Volatile var config = AntiLeechConfig()
+
+    /** Bans by reason this session, for the statistics. */
+    val caught = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private val asks = HashMap<String, ArrayDeque<Long>>()
+
+    override fun onHelloDone(c: PeerConnection) {
+        val reason = verdict(c) ?: return
+        punish(c, reason)
+    }
+
+    /** Called for each slot request; true when the client was banned for it. */
+    fun onSlotRequest(c: PeerConnection): Boolean {
+        val cfg = config
+        if (!cfg.enabled) return false
+        val u = user(c)
+        if (cfg.creditThieves && identity(u) == IdentState.BAD_GUY) { punish(c, "vol de crédits (clé d'identité usurpée)"); return true }
+        if (!cfg.aggressive) return false
+        val t = now()
+        val q = synchronized(asks) {
+            if (asks.size > 5_000) asks.clear()
+            asks.getOrPut(u) { ArrayDeque() }.also { d -> d.addLast(t); while (d.isNotEmpty() && t - d.first() > AGGRESSIVE_WINDOW) d.removeFirst() }.size
+        }
+        if (q > AGGRESSIVE_ASKS) { punish(c, "demandes de slot trop rapprochées ($q en 10 min)"); return true }
+        return false
+    }
+
+    /** Why [c] is a leecher, or null. */
+    fun verdict(c: PeerConnection): String? {
+        val cfg = config
+        if (!cfg.enabled) return null
+        val nick = c.remoteName().orEmpty()
+        val mod = c.remote().modVersion.orEmpty()
+        return judge(nick, mod, c.remote().userHash.getValue(), c.software().orEmpty(), cfg.extraNames)
+    }
+
+    private fun punish(c: PeerConnection, reason: String) {
+        val u = user(c)
+        val ip = c.socketAddress()?.address?.hostAddress
+        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: ip ?: u
+        bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L)
+        caught.merge(reason.substringBefore(" ("), 1, Int::plus)
+        Journal.i("Sécurité", "Leecher banni ${config.banHours} h : $name ($reason)")
+        runCatching { c.closeUpload() }
+    }
+
+    private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
+
+    companion object {
+        private const val AGGRESSIVE_WINDOW = 10 * 60_000L
+        private const val AGGRESSIVE_ASKS = 5
+
+        /**
+         * Leecher mods and nicknames the DLP lists have carried for years (lower case, matched as
+         * parts of the nickname or mod string).
+         */
+        val BAD_NAMES = listOf(
+            "darkmule", "freeza", "applejuice", "speedmule", "bionicmule", "blackrat", "zambor",
+            "egomule", "hardmule", "leechmule", "sharethief", "eplus", "lsd", "dm-", "e+",
+        )
+        /** Words matched only as whole mod names (too short or too common inside nicknames). */
+        private val BAD_MODS = setOf("lsd", "e+", "dm-")
+
+        /** The rules, without a connection: [hash] is the 16-byte user hash. */
+        fun judge(nick: String, mod: String, hash: ByteArray, software: String, extra: List<String> = emptyList()): String? {
+            if (hash.size == 16 && (hash.all { it == hash[0] })) return "empreinte d'utilisateur impossible"
+            val n = nick.lowercase()
+            val m = mod.lowercase().trim()
+            val names = BAD_NAMES + extra.map { it.lowercase().trim() }.filter { it.length >= 2 }
+            for (w in names) {
+                val inMod = m.isNotEmpty() && (if (w in BAD_MODS) m == w || m.startsWith("$w ") || m.startsWith("$w.") else m.contains(w))
+                val inNick = w !in BAD_MODS && w.length >= 4 && n.contains(w)
+                if (inMod) return "mod de leecher « $mod »"
+                if (inNick) return "pseudo de leecher « $nick »"
+            }
+            // eMule and aMule mark their hashes (bytes 5 and 14): a client calling itself eMule without them lies
+            val marked = hash.size == 16 && hash[5].toInt() == 14 && hash[14].toInt() == 111
+            if (!marked && (n.contains("emule") || software.startsWith("eMule")) && m.isEmpty() && nick.contains("http://emule-project.net")) {
+                return "faux client eMule"
+            }
+            return null
+        }
+    }
+}

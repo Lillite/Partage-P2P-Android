@@ -96,6 +96,12 @@ data class EmuleSettings(
     val aich: Boolean = true,
     /** Hours a client that sent corrupt data stays banned; 0 = no ban. */
     val corruptBanHours: Int = 3,
+    /** Anti-leecher (step 8): known leecher mods and names, stolen credits, hammering clients. */
+    val antiLeech: Boolean = true,
+    val antiLeechHours: Int = 2,
+    val antiLeechNames: List<String> = emptyList(),
+    val antiLeechCreditThieves: Boolean = true,
+    val antiLeechAggressive: Boolean = true,
     /** Every eMule socket on the VPN's address; eMule stops when the VPN goes down. */
     val vpnOnly: Boolean = false,
     /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */
