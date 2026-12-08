@@ -100,7 +100,7 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule client"
         private const val VERSION_29 = 0x12.toByte()
         private const val KEY_MAX = 80
 

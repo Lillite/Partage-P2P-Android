@@ -751,7 +751,7 @@ class Ed2kUploads(
     private fun hexOf(h: Hash): String = h.getValue().joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule client"
         const val EDONKEY = 0xE3.toByte()
         const val EMULE = 0xC5.toByte()
         const val OP_SENDINGPART = 0x46.toByte()

@@ -109,6 +109,11 @@ data class EmuleSettings(
     val messagesFriendsOnly: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
+    // ---- Notifications (step 8) ----
+    val notifyFinished: Boolean = true,
+    val notifyHighIdLost: Boolean = true,
+    val notifyServerLost: Boolean = false,
+    val notifyDiskLow: Boolean = true,
     /** Every eMule socket on the VPN's address; eMule stops when the VPN goes down. */
     val vpnOnly: Boolean = false,
     /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */

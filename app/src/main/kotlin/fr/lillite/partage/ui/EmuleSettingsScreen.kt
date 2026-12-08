@@ -223,6 +223,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
         }
 
+        Heading("Notifications")
+        Switch2("Téléchargement terminé", "Une notification à chaque fichier eMule fini", e.notifyFinished) { v -> vm.updateEmule { it.copy(notifyFinished = v) } }
+        Switch2("ID haute perdue", "Prévient quand le serveur te passe en ID basse (port fermé ou VPN changé)", e.notifyHighIdLost) { v -> vm.updateEmule { it.copy(notifyHighIdLost = v) } }
+        Switch2("Serveur perdu", "Prévient quand la connexion au serveur tombe", e.notifyServerLost) { v -> vm.updateEmule { it.copy(notifyServerLost = v) } }
+        Switch2("Espace presque plein", "Prévient sous 2 Go libres dans le dossier des téléchargements", e.notifyDiskLow) { v -> vm.updateEmule { it.copy(notifyDiskLow = v) } }
+
         Heading("Anti-leecher")
         Switch2(
             "Détecter les leechers",

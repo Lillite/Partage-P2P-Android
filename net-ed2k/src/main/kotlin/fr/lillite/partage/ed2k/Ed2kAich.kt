@@ -333,7 +333,7 @@ class Ed2kAich(
     fun close() { io.shutdownNow() }
 
     private companion object {
-        const val TAG = "eMule"
+        const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()
         const val OP_AICHREQUEST = 0x9B.toByte()
         const val OP_AICHANSWER = 0x9C.toByte()

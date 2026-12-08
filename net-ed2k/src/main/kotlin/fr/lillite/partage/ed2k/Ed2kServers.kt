@@ -358,7 +358,7 @@ internal class Ed2kServers(
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule serveur"
         const val MAX_SECONDARY = 10
         const val LOGIN_TIMEOUT = 20_000L
         /** Servers that failed this often are tried last. */

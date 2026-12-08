@@ -332,7 +332,7 @@ class Community(
     private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val TAG = "Communauté"
+        private const val TAG = "eMule client"
         const val EDONKEY = 0xE3.toByte()
         const val EMULE = 0xC5.toByte()
         const val OP_ASKSHAREDFILES = 0x4A.toByte()

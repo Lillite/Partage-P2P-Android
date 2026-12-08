@@ -70,7 +70,7 @@ class AntiLeech(
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: ip ?: u
         bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L)
         caught.merge(reason.substringBefore(" ("), 1, Int::plus)
-        Journal.i("Sécurité", "Leecher banni ${config.banHours} h : $name ($reason)")
+        Journal.i("eMule sécurité", "Leecher banni ${config.banHours} h : $name ($reason)")
         runCatching { c.closeUpload() }
     }
 

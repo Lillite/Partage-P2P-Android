@@ -688,6 +688,9 @@ public class Session extends Thread {
         }
     }
 
+    /** Open client connections, for the statistics. */
+    public int connectionCount() { return connections.size(); }
+
     public void post(final Runnable r) {
         commands.add(r);
     }

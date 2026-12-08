@@ -85,7 +85,7 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
     fun list(): List<Ban> { val t = now(); return byKey.values.filter { it.active(t) }.sortedByDescending { it.since } }
 
     private companion object {
-        const val TAG = "eMule"
+        const val TAG = "eMule sécurité"
         fun esc(s: String) = s.replace('\t', ' ').replace('\n', ' ')
         fun unesc(s: String) = s
     }

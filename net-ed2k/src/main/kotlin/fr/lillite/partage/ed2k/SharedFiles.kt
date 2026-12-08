@@ -236,7 +236,7 @@ class SharedFiles(
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule client"
         /** eMule's MAXFILECOMMENTLEN. */
         const val MAX_COMMENT = 128
     }

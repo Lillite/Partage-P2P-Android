@@ -271,7 +271,7 @@ class KadPublisher(
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule Kad"
         const val MIN_CONTACTS = 5
         private const val INTERVAL = 2_000L
         private val MAX_RUNNING = intArrayOf(2, 3, 1)

@@ -442,7 +442,33 @@ class Engines(private val context: Context, val prefs: Prefs) {
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 
-    init { ed2k.community.onMessage = { c, t -> notifyMessage(c, t) } }
+    init {
+        ed2k.community.onMessage = { c, t -> notifyMessage(c, t) }
+        scope.launch { ed2k.events.collect { notifyEvent(it) } }
+    }
+
+    /** eMule events worth a notification (ED-72), each behind its own switch. */
+    private fun notifyEvent(e: fr.lillite.partage.ed2k.Ed2kEvent) {
+        val s = prefs.settings.value.emule
+        val (title, text) = when (e) {
+            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else "Téléchargement terminé" to e.name
+            fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> if (!s.notifyHighIdLost) return else "eMule : ID basse" to "Tu n'es plus joignable : moins de sources. Vérifie le port ou le VPN."
+            is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> if (!s.notifyServerLost) return else "eMule : serveur perdu" to "Déconnecté de ${e.name}, reconnexion en cours"
+            is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> if (!s.notifyDiskLow) return else "Espace presque plein" to "Il reste ${fr.lillite.partage.core.Format.size(e.freeBytes)} : les téléchargements eMule risquent de s'arrêter"
+        }
+        runCatching {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            nm.createNotificationChannel(android.app.NotificationChannel("emule", "Événements eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            val open = android.content.Intent(context, MainActivity::class.java).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val pi = android.app.PendingIntent.getActivity(context, 4200, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            val id = when (e) { is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> 6000 + (e.name.hashCode() and 0x3FF); else -> 5900 + e.javaClass.simpleName.length }
+            nm.notify(id, androidx.core.app.NotificationCompat.Builder(context, "emule")
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title).setContentText(text)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(pi).setAutoCancel(true).build())
+        }
+    }
 
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
     val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))

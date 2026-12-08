@@ -169,6 +169,16 @@ class Ed2kEngine(
     /** Leecher detection (ED-58): known mods and names, impossible hashes, stolen credits, hammering. */
     val antiLeech = AntiLeech(bans, identity::state)
     /** Friends, messages, shared-file listings and comments (ED-66 to ED-68). */
+    /** Statistics and graphs (ED-69, ED-70). */
+    val stats = Ed2kStats(File(dataDir, "stats.txt"))
+
+    private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
+    /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
+    val events: kotlinx.coroutines.flow.SharedFlow<Ed2kEvent> = _events
+    private var wasHighId = false
+    private var lastServer: String? = null
+    private var diskWarnedAt = 0L
+
     val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
     /** Address the sockets are bound to (VPN), null when not bound. */
     @Volatile var boundTo: String? = null
@@ -462,6 +472,7 @@ class Ed2kEngine(
         runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.forEach { pendingResume.add(it.hash.toString().lowercase()) } }
         s.saveResumeData()
         saveSources(s)
+        stats.save()
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
             drain(s)
@@ -836,6 +847,8 @@ class Ed2kEngine(
         _history.value = listOf(e) + _history.value.filter { it.md4 != id }
         lastFinishedCategory = m.category
         Journal.i(TAG, "Téléchargement terminé : ${dest.name} → ${dir.path}")
+        stats.fileFinished()
+        _events.tryEmit(Ed2kEvent.Finished(dest.name))
         runCatching { onFinished(dest, cat) }
         scope.launch(Dispatchers.IO) { shared.rescan() }
     }
@@ -975,6 +988,7 @@ class Ed2kEngine(
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); applySources(s); offerIfDue(s) }
                 if (tick % 1500 == 17) saveSources(s)
+                if (tick % 1500 == 19) stats.save()
                 if (tick % 5 == 1) { completeFinished(s); manageQueue() }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
@@ -1091,11 +1105,42 @@ class Ed2kEngine(
             transfers = _transfers.value.size,
         )
         _state.value = st
+        runCatching {
+            stats.sample(rates.left.toLong(), rates.right.toLong(), s.connectionCount(), _downloads.value.filter { !it.finished }.sumOf { it.sources }, uploads.state.value.queue.size)
+            watchEvents(s, st)
+        }
         _status.value = EngineStatus(
             running = true,
             headline = "eMule actif · " + st.serverLine(),
             details = listOf(st.kadLine(), "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
         )
+    }
+
+    /** Turns state changes into events, once each (ED-72). */
+    private fun watchEvents(s: Session, st: Ed2kState) {
+        val high = st.server?.let { !org.dkf.jed2k.Utils.isLowId(it.clientId) } ?: false
+        if (wasHighId && st.server != null && !high) _events.tryEmit(Ed2kEvent.HighIdLost)
+        if (st.server != null) wasHighId = high
+        val server = st.server?.server?.name
+        if (lastServer != null && server == null) _events.tryEmit(Ed2kEvent.ServerLost(lastServer!!))
+        lastServer = server
+        val now = System.currentTimeMillis()
+        if (now - diskWarnedAt > 3_600_000L) {
+            val free = downloadDir.usableSpace
+            if (free in 1 until LOW_DISK && _downloads.value.any { !it.finished }) { diskWarnedAt = now; _events.tryEmit(Ed2kEvent.DiskLow(free)) }
+        }
+    }
+
+    /**
+     * Clients by software and version (ED-69): the sources of our downloads and the clients of our
+     * upload queue and slots.
+     */
+    fun clientSoftware(): Map<String, Int> {
+        val names = ArrayList<String>()
+        _downloads.value.filter { !it.finished }.forEach { d -> runCatching { sources(d.id) }.getOrDefault(emptyList()).forEach { names += it.software ?: "inconnu" } }
+        uploads.state.value.queue.forEach { names += it.software }
+        uploads.state.value.uploads.forEach { names += it.software }
+        return names.map { it.ifBlank { "inconnu" } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.associate { it.key to it.value }
     }
 
     // ---- sharing ----
@@ -1670,3 +1715,5 @@ class Ed2kEngine(
 }
 
 private const val TAG = "eMule"
+/** Below this free space with downloads running, the user is warned. */
+private const val LOW_DISK = 2L * 1024 * 1024 * 1024

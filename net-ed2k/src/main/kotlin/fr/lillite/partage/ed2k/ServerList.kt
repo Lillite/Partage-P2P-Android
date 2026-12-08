@@ -228,7 +228,7 @@ class ServerList(
     private fun sorted(l: List<ServerEntry>) = l.sortedWith(compareBy<ServerEntry> { prioRank(it.priority) }.thenByDescending { it.users }.thenBy { it.name.lowercase() })
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule serveur"
         private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
 
         /**

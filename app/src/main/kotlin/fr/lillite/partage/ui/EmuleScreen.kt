@@ -1,6 +1,14 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,7 +81,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
                 3 -> EmuleServersTab(vm, state)
                 4 -> EmuleKadTab(vm, state)
                 5 -> EmuleClientsTab(vm, state)
-                else -> StatsTab(state)
+                else -> StatsTab(vm, state)
             }
         }
     }
@@ -142,20 +150,121 @@ private fun ConnectionDiagnostic(state: Ed2kState, onClose: () -> Unit) {
     )
 }
 
+private enum class Period(val label: String) { HOUR("1 h"), DAY("24 h"), MONTH("30 j") }
+private enum class Metric(val label: String) { RATES("Débits"), CONNECTIONS("Connexions"), SOURCES("Sources"), QUEUE("File d'attente") }
+private val LOG_CATEGORIES = listOf("Tout" to "", "Serveurs" to "eMule serveur", "Kad" to "eMule Kad", "Clients" to "eMule client", "Sécurité" to "eMule sécurité")
+
+/** Statistics (ED-69), graphs (ED-70) and the eMule log by category (ED-71). */
 @Composable
-private fun StatsTab(state: Ed2kState) {
+private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); tick++ } }
+    val snap = remember(tick) { runCatching { vm.ed2kStats() }.getOrNull() }
+    var period by rememberSaveable { mutableStateOf(Period.HOUR) }
+    var metric by rememberSaveable { mutableStateOf(Metric.RATES) }
+    var software by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var logCat by rememberSaveable { mutableIntStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Session", fontWeight = FontWeight.SemiBold)
-        Text("Réception : ${Format.rate(state.downRate)} · envoi : ${Format.rate(state.upRate)}")
-        Text("Téléchargements : ${state.transfers}")
-        Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""))
-        state.portMapping?.let { Text(it) }
-        state.externalAddress?.let { Text("Adresse publique : $it") }
-        Text(
-            "À venir (étape 8) : arbre complet des statistiques d'eMule (session et cumul, surcharge, clients par logiciel), graphiques sur 1 h, 24 h et 30 jours.",
-            Modifier.padding(top = 12.dp),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Text("En ce moment", fontWeight = FontWeight.SemiBold)
+        Text("Réception ${Format.rate(state.downRate)} · envoi ${Format.rate(state.upRate)} · ${state.transfers} téléchargement(s)", style = MaterialTheme.typography.bodySmall)
+        Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        if (snap != null) {
+            Totals("Cette session", snap.session, showSessions = false)
+            Totals("Depuis toujours", snap.total, showSessions = true)
+            Text(
+                "La surcharge du protocole (octets hors données) n'est pas encore mesurée : les chiffres ci-dessus sont les données des fichiers.",
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text("Graphique", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Period.entries.forEach { p -> FilterChip(period == p, { period = p }, label = { Text(p.label) }) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Metric.entries.forEach { m -> FilterChip(metric == m, { metric = m }, label = { Text(m.label) }) }
+            }
+            val points = when (period) { Period.HOUR -> snap.hour; Period.DAY -> snap.day; Period.MONTH -> snap.month }
+            val series: List<Pair<String, List<Long>>> = when (metric) {
+                Metric.RATES -> listOf("Réception" to points.map { it.down }, "Envoi" to points.map { it.up })
+                Metric.CONNECTIONS -> listOf("Connexions" to points.map { it.connections.toLong() })
+                Metric.SOURCES -> listOf("Sources" to points.map { it.sources.toLong() })
+                Metric.QUEUE -> listOf("Clients en file" to points.map { it.queue.toLong() })
+            }
+            LineChart(series, if (metric == Metric.RATES) { v -> Format.rate(v) } else { v -> v.toString() })
+        }
+
+        Text("Clients par logiciel", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+        val sw = software
+        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Compter les sources et la file") }
+        else if (sw.isEmpty()) Text("Aucun client pour l'instant.", style = MaterialTheme.typography.bodySmall)
+        else {
+            val total = sw.values.sum()
+            sw.entries.take(20).forEach { (k, n) -> Text("$k : $n (${n * 100 / total.coerceAtLeast(1)} %)", style = MaterialTheme.typography.bodySmall) }
+            TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Actualiser") }
+        }
+
+        Text("Journal eMule", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LOG_CATEGORIES.forEachIndexed { i, (label, _) -> FilterChip(logCat == i, { logCat = i }, label = { Text(label) }) }
+        }
+        val tag = LOG_CATEGORIES[logCat].second
+        val lines = remember(tick, logCat) {
+            vm.emuleLog().filter { l -> tag.isEmpty() || l.contains("] $tag:") || (tag == "eMule Kad" && l.contains("] eMule:") && l.contains("Kad")) }.takeLast(80).reversed()
+        }
+        if (lines.isEmpty()) Text("Rien dans cette catégorie depuis le démarrage.", style = MaterialTheme.typography.bodySmall)
+        lines.forEach { Text(it.substringAfter("] "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp)) }
+        Text("Le journal complet, toutes catégories, se partage depuis Réglages › Journal et diagnostic.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Totals(title: String, t: fr.lillite.partage.ed2k.StatTotals, showSessions: Boolean) {
+    Text(title, Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+    val ratio = if (t.downloaded > 0) "%.2f".format(t.uploaded.toDouble() / t.downloaded) else "–"
+    Text("Reçu ${Format.size(t.downloaded)} · envoyé ${Format.size(t.uploaded)} · ratio $ratio", style = MaterialTheme.typography.bodySmall)
+    Text("Pointes : ${Format.rate(t.peakDown)} en réception, ${Format.rate(t.peakUp)} en envoi", style = MaterialTheme.typography.bodySmall)
+    Text(
+        "Durée ${t.runtimeSec / 3600} h ${t.runtimeSec % 3600 / 60} min · ${t.finished} fichier(s) terminé(s)" + if (showSessions) " · ${t.sessions} session(s)" else "",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/**
+ * A small line chart: one or two series on one axis, 2 px lines, a recessive grid, the legend
+ * above and the maximum on the axis.
+ */
+@Composable
+private fun LineChart(series: List<Pair<String, List<Long>>>, format: (Long) -> String) {
+    val colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val max = series.flatMap { it.second }.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val n = series.maxOf { it.second.size }
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        series.forEachIndexed { i, (name, v) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Canvas(Modifier.padding(end = 4.dp).size(10.dp)) { drawCircle(colors[i]) }
+                Text("$name : " + format(v.lastOrNull() ?: 0), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    if (n < 2) { Text("Pas encore assez de mesures pour tracer.", style = MaterialTheme.typography.bodySmall); return }
+    Text("max " + format(max), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(140.dp).padding(vertical = 4.dp)) {
+        for (k in 0..4) {
+            val y = size.height * k / 4
+            drawLine(grid, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1f)
+        }
+        series.forEachIndexed { i, (_, values) ->
+            val path = androidx.compose.ui.graphics.Path()
+            values.forEachIndexed { j, v ->
+                val x = size.width * j / (n - 1).coerceAtLeast(1)
+                val y = size.height * (1f - v.toFloat() / max)
+                if (j == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, colors[i], style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+        }
     }
 }
 

@@ -1,0 +1,9 @@
+package fr.lillite.partage.ed2k
+
+/** Something the user may want a notification for (ED-72). */
+sealed interface Ed2kEvent {
+    data object HighIdLost : Ed2kEvent
+    data class ServerLost(val name: String) : Ed2kEvent
+    data class DiskLow(val freeBytes: Long) : Ed2kEvent
+    data class Finished(val name: String) : Ed2kEvent
+}

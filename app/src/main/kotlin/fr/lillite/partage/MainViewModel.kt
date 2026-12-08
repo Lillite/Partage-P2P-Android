@@ -778,6 +778,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- Statistics and log (eMule step 8) ----
+
+    fun ed2kStats(): fr.lillite.partage.ed2k.StatsSnapshot = engines.ed2k.stats.snapshot()
+
+    suspend fun clientSoftware(): Map<String, Int> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.clientSoftware() }.getOrDefault(emptyMap()) }
+
+    /** The latest eMule lines of the app's log (all categories). */
+    fun emuleLog(): List<String> = fr.lillite.partage.core.Journal.recent().filter { it.contains("] eMule") }
+
     // ---- Upload mods (eMule step 8) ----
 
     fun setPowerShare(md4Hex: String, on: Boolean) = updateEmule {

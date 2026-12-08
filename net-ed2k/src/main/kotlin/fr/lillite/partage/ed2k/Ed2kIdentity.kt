@@ -167,7 +167,7 @@ class Ed2kIdentity(
     override fun onDisconnect(c: PeerConnection) { c.extTag = null }
 
     private companion object {
-        const val TAG = "eMule"
+        const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()
         const val OP_PUBLICKEY = 0x85.toByte()
         const val OP_SIGNATURE = 0x86.toByte()

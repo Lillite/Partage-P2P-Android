@@ -197,7 +197,7 @@ class Ed2kBuddy(
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule Kad"
         const val EMULE: Byte = 0xC5.toByte()
         const val OP_CALLBACK: Byte = 0x99.toByte()
         const val OP_BUDDYPING: Byte = 0x9F.toByte()

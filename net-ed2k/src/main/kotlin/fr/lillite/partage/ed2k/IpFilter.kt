@@ -120,7 +120,7 @@ class IpFilter(private val dir: File) {
     }
 
     companion object {
-        private const val TAG = "eMule"
+        private const val TAG = "eMule sécurité"
         /** eMule's default: ranges with a level below 127 are blocked. */
         const val DEFAULT_LEVEL = 127
         const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"
