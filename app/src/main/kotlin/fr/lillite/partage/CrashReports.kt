@@ -22,10 +22,17 @@ class CrashReports(private val context: Context) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching { write("java", "Fil : ${t.name}\n\n" + e.stackTraceToString()) }
+            runCatching { fr.lillite.partage.core.Journal.e("Plantage", "Exception non gérée dans ${t.name}", e); fr.lillite.partage.core.Journal.flush() }
             previous?.uncaughtException(t, e)
         }
         runCatching { collectExitReasons() }
     }
+
+    /** A non-fatal failure worth a report (a network that could not start, a frozen start…). */
+    fun record(kind: String, e: Throwable) = runCatching { write(kind, e.stackTraceToString()) }
+    fun record(kind: String, text: String) = runCatching { write(kind, text) }
+
+    fun describeApp(): String = "Partage P2P ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.firstOrNull()}"
 
     fun list(): List<File> = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
 
@@ -56,6 +63,8 @@ class CrashReports(private val context: Context) {
         val last = prefs.getLong("derniereSortie", 0)
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
         for (i in infos.sortedBy { it.timestamp }) {
+            fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio")
             val kind = when (i.reason) {
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
                 ApplicationExitInfo.REASON_ANR -> "blocage"

@@ -42,11 +42,24 @@ class TransferService : LifecycleService() {
         @Suppress("DEPRECATION")
         wifi = getSystemService(WifiManager::class.java).createWifiLock(
             if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "partage:wifi")
+        fr.lillite.partage.core.Journal.i("Service", "Service de transfert lancé")
+        // A start that never ends (a lock, a native call stuck) is reported with every thread's stack.
+        lifecycleScope.launch {
+            delay(45_000)
+            val t = app.engines.startingThread ?: return@launch
+            val dump = Thread.getAllStackTraces().entries.joinToString("\n\n") { (th, st) ->
+                "Fil « ${th.name} » (${th.state})" + (if (th == t) " ← démarrage" else "") + "\n" + st.joinToString("\n") { "    at $it" }
+            }
+            fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux bloqué depuis 45 s\n$dump")
+            app.crashes.record("demarrage-bloque", dump)
+        }
         lifecycleScope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.start() } }
+                .onFailure { fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux", it) }
             var n = 0
             while (isActive) {
-                runCatching { update(app) }
+                runCatching { update(app) }.onFailure { if (n % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
+                if (n % 30 == 29) launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } }
                 if (n % 30 == 0) launch { runCatching { app.engines.checkRss() } } // every minute; each feed keeps its own interval
                 if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
                 n++
@@ -58,6 +71,7 @@ class TransferService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
+            fr.lillite.partage.core.Journal.i("Service", "« Tout arrêter » touché")
             (application as PartageApp).engines.stop()
             stopSelf()
         }
@@ -65,6 +79,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         (application as PartageApp).engines.stop()
@@ -83,6 +98,18 @@ class TransferService : LifecycleService() {
             else -> null
         }
         val wifiOnlyBlocked = blockedBy != null
+        if (blockedBy != lastBlocked) {
+            fr.lillite.partage.core.Journal.i("Service", if (blockedBy == null) "Transferts autorisés" else "Transferts en pause : $blockedBy (batterie ${battery.percent} %, en charge ${battery.charging})")
+            lastBlocked = blockedBy
+        }
+        // Every change of state of a transfer (started, paused, finished, error…).
+        val now = list.associate { (it.network to it.id) to it }
+        now.forEach { (k, t) ->
+            val before = lastStates[k]
+            if (before != t.state) fr.lillite.partage.core.Journal.i("Transferts", "${t.network.label} « ${t.name.take(80)} » : ${before ?: "nouveau"} → ${t.state}" + (t.error?.let { " · $it" } ?: ""))
+        }
+        (lastStates.keys - now.keys).forEach { k -> fr.lillite.partage.core.Journal.i("Transferts", "${k.first.label} ${k.second} retiré") }
+        lastStates.clear(); now.forEach { (k, t) -> lastStates[k] = t.state }
         if (wifiOnlyBlocked) active.forEach { app.engines.engineFor(it).pause(it.id); autoPaused += it.network to it.id }
         if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
             list.filter { (it.network to it.id) in autoPaused }.forEach { app.engines.engineFor(it).resume(it.id) }
@@ -103,6 +130,9 @@ class TransferService : LifecycleService() {
         }
         getSystemService(NotificationManager::class.java).notify(ID, build(text))
     }
+
+    private var lastBlocked: String? = null
+    private val lastStates = HashMap<Pair<fr.lillite.partage.core.NetworkId, String>, fr.lillite.partage.core.TransferState>()
 
     private class Battery(val percent: Int, val charging: Boolean)
 

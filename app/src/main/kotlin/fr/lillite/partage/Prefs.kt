@@ -45,6 +45,8 @@ data class UserSettings(
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */
     val disabledSources: Set<String> = emptySet(),
+    /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
+    val detailedLog: Boolean = false,
 )
 
 /** User settings, stored as one JSON document in private app storage. */
@@ -58,8 +60,22 @@ class Prefs(context: Context) {
         prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings()
 
     fun update(change: (UserSettings) -> UserSettings) {
-        val next = change(_settings.value)
+        val before = _settings.value
+        val next = change(before)
         prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), next)).apply()
         _settings.value = next
+        if (next != before) runCatching { logChanges(before, next) }
+    }
+
+    /** Writes which settings changed to the log (secrets are masked by the log itself). */
+    private fun logChanges(a: UserSettings, b: UserSettings) {
+        fun flat(o: kotlinx.serialization.json.JsonElement, prefix: String, out: MutableMap<String, String>) {
+            if (o is kotlinx.serialization.json.JsonObject) o.forEach { (k, v) -> flat(v, if (prefix.isEmpty()) k else "$prefix.$k", out) }
+            else out[prefix] = o.toString()
+        }
+        val x = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), a), "", x)
+        val y = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), b), "", y)
+        val changed = (x.keys + y.keys).filter { x[it] != y[it] }
+        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
     }
 }

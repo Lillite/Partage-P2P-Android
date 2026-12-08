@@ -36,6 +36,7 @@ object Http {
             .post(json.toRequestBody("application/json".toMediaType())).build())
 
     private suspend fun execute(client: OkHttpClient, request: Request): String {
+        val t0 = System.currentTimeMillis()
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
@@ -45,7 +46,8 @@ object Http {
             })
         }
         return response.use { r ->
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${request.url.encodedPath} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")
             val body = r.body.source()
             body.request(MAX_BODY + 1)
             if (body.buffer.size > MAX_BODY) throw IOException("Réponse trop volumineuse")
