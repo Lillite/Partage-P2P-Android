@@ -18,6 +18,20 @@ public class Peer implements Comparable<Peer> {
     public byte[] userHash = null;
     /** eMule crypt options of the source: bit 0 supported, 1 requested, 2 required. */
     public int cryptOptions = 0;
+    /** When the source last answered (ms, 0: never), for the source saver. */
+    public long lastSeen = 0;
+    /** Since when the source has no part we need (ms, 0: it has some). */
+    public long noNeededSince = 0;
+    /** The source said its upload queue is full. */
+    public boolean queueFull = false;
+    /** Our place in its upload queue (0: unknown or not queued). */
+    public int queueRank = 0;
+    /** Software name and version seen in its hello (kept once disconnected). */
+    public String clientName = null;
+    /** Parts it has, from its last file status (null: unknown, empty: complete). */
+    public org.dkf.jed2k.protocol.BitField parts = null;
+    /** Low ID source behind a server (callback needed): never connected directly. */
+    public boolean lowId = false;
 
     public Peer(Endpoint ep) {
         assert ep != null;

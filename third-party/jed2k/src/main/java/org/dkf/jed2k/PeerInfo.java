@@ -13,6 +13,10 @@ public class PeerInfo {
     public static final byte RESUME = 0x8;
     /** From an ed2k link (|sources,…|) or a saved source list. */
     public static final byte LINK = 0x10;
+    /** Received from another client (source exchange). */
+    public static final byte SX = 0x20;
+    /** Reloaded from the saved sources of the previous run (source saver). */
+    public static final byte SAVED = 0x40;
 
     private int downloadSpeed   = 0;
     private int payloadDownloadSpeed = 0;

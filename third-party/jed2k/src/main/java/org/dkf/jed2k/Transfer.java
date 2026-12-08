@@ -92,6 +92,18 @@ public class Transfer {
 
     private SpeedMonitor speedMon = new SpeedMonitor(30);
 
+    // ---- download options (eMule) ----
+    public static final int PRIO_LOW = 0, PRIO_NORMAL = 1, PRIO_HIGH = 2;
+    /** Download priority: which file gets connections and shared sources first. */
+    public volatile int priority = PRIO_NORMAL;
+    /** eMule's "auto" priority: high for rare files, low for common ones. */
+    public volatile boolean autoPriority = false;
+    /** Sources kept for this file (0: the session's limit). */
+    public volatile int maxSources = 0;
+    /** A4AF: sources that also have other files are asked for this one first. */
+    public volatile boolean a4afAuto = false;
+    private long nextDropCheck = 0;
+
     public Transfer(Session s, final AddTransferParams atp) throws JED2KException {
         assert(s != null);
         this.hash = atp.getHash();
@@ -268,6 +280,46 @@ public class Transfer {
         policy.addPeer(p);
     }
 
+    /** Priority used now (auto: from the number of sources, like eMule: ≤ 100 high, < 200 normal). */
+    public int effectivePriority() {
+        if (!autoPriority) return priority;
+        int n = policy.size();
+        return n <= 100 ? PRIO_HIGH : n < 200 ? PRIO_NORMAL : PRIO_LOW;
+    }
+
+    /** Sources this file may keep: per file limit, lowered so that every file fits in the global one. */
+    int sourceLimit() {
+        if (session == null) return Policy.MAX_PEER_LIST_SIZE;
+        Settings s = session.settings;
+        int lim = maxSources > 0 ? maxSources : s.maxSourcesPerFile;
+        if (s.autoHardLimit && s.maxSourcesTotal > 0) {
+            int active = Math.max(1, session.activeTransfers());
+            lim = Math.min(lim, Math.max(50, s.maxSourcesTotal / active));
+        }
+        return Math.max(1, lim);
+    }
+
+    boolean globalLimitReached() {
+        return session != null && session.settings.maxSourcesTotal > 0 && session.totalSources() >= session.settings.maxSourcesTotal;
+    }
+
+    boolean wasDropped(Endpoint ep) {
+        return session != null && session.wasDropped(hash, ep);
+    }
+
+    /** One connection per client: A4AF sources go to the file chosen for them, and never twice. */
+    boolean mayConnect(Peer p) {
+        if (session == null) return true;
+        if (session.hasConnectionTo(p.getEndpoint())) return false;
+        Transfer owner = session.a4afOwner(p.getEndpoint());
+        return owner == null || owner == this;
+    }
+
+    /** Known sources (for the A4AF choice): null if [ep] is not one. */
+    Peer findSource(Endpoint ep) { return policy.findPeer(ep); }
+
+    int numSources() { return policy.size(); }
+
     final void addPeer(Endpoint endpoint, int sourceFlag) throws JED2KException {
         if (session.blocked(endpoint)) return;
         policy.addPeer(new Peer(endpoint, true, sourceFlag));
@@ -316,6 +368,12 @@ public class Transfer {
     }
 
     void disconnectAll(BaseErrorCode ec) {
+        if (session != null && Time.currentTime() >= nextDropCheck) {
+            nextDropCheck = Time.currentTime() + Time.seconds(10);
+            List<Endpoint> dropped = policy.dropUseless(Time.currentTime(), session.settings);
+            if (!dropped.isEmpty()) session.rememberDropped(hash, dropped);
+        }
+
         Iterator<PeerConnection> itr = connections.iterator();
         while(itr.hasNext()) {
             PeerConnection c = itr.next();
@@ -689,5 +747,118 @@ public class Transfer {
 
     boolean isNeedSaveResumeData() {
         return needSaveResumeData;
+    }
+
+    /** A known source, for the source list and the source saver. */
+    public static final class SourceRecord {
+        public Endpoint endpoint;
+        public byte[] userHash;
+        public int cryptOptions;
+        public int sourceFlag;
+        public long lastSeen;
+        public int failCount;
+        public boolean connected;
+        public boolean lowId;
+        public boolean noNeededParts;
+        public boolean queueFull;
+        public int queueRank;
+        public String clientName;
+        public org.dkf.jed2k.protocol.BitField parts;
+        /** Live connection only: speed (bytes/s) and bytes received. */
+        public long downloadRate;
+        public long downloaded;
+        /** Live connection only: obfuscated, and the client's software. */
+        public boolean obfuscated;
+        /** The source is asked for another file now (A4AF). */
+        public boolean a4af;
+    }
+
+    /** Every known source with its state (on the session thread or under the session lock). */
+    public List<SourceRecord> sources() {
+        List<SourceRecord> res = new ArrayList<SourceRecord>();
+        for (Peer p : policy) {
+            SourceRecord r = new SourceRecord();
+            r.endpoint = p.getEndpoint();
+            r.userHash = p.userHash;
+            r.cryptOptions = p.cryptOptions;
+            r.sourceFlag = p.getSourceFlag();
+            r.lastSeen = p.lastSeen;
+            r.failCount = p.getFailCount();
+            r.lowId = p.lowId;
+            r.noNeededParts = p.noNeededSince != 0;
+            r.queueFull = p.queueFull;
+            r.queueRank = p.queueRank;
+            r.clientName = p.clientName;
+            r.parts = p.parts;
+            PeerConnection c = p.getConnection();
+            if (c != null) {
+                r.connected = true;
+                Hash uh = c.userHash();
+                if (uh != null) r.userHash = uh.getValue();
+                r.cryptOptions = c.remoteCryptOptions();
+                r.downloadRate = (long) c.statistics().downloadPayloadRate();
+                r.downloaded = c.statistics().totalPayloadDownload();
+                r.obfuscated = c.isObfuscated();
+                if (c.remoteName() != null) r.clientName = c.remoteName();
+                if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
+                if (c.queueRank > 0) r.queueRank = c.queueRank;
+            }
+            if (session != null && !r.connected) {
+                Transfer owner = session.a4afOwner(p.getEndpoint());
+                r.a4af = owner != null && owner != this;
+            }
+            res.add(r);
+        }
+        return res;
+    }
+
+    /** Sources worth saving for the next run: seen within [maxAgeMs], best first, at most [max]. */
+    public List<SourceRecord> sourcesToSave(long now, long maxAgeMs, int max) {
+        List<SourceRecord> all = new ArrayList<SourceRecord>();
+        for (SourceRecord r : sources()) {
+            if (r.lowId || r.lastSeen == 0 || now - r.lastSeen > maxAgeMs) continue;
+            all.add(r);
+        }
+        Collections.sort(all, new Comparator<SourceRecord>() {
+            @Override
+            public int compare(SourceRecord a, SourceRecord b) { return Long.compare(b.lastSeen, a.lastSeen); }
+        });
+        return all.size() > max ? new ArrayList<SourceRecord>(all.subList(0, max)) : all;
+    }
+
+    /** Sources saved by the previous run (source loader). */
+    public void loadSources(List<SourceRecord> saved) {
+        for (SourceRecord r : saved) {
+            try {
+                if (session != null && session.blocked(r.endpoint)) continue;
+                Peer p = new Peer(r.endpoint, true, PeerInfo.SAVED);
+                p.userHash = r.userHash;
+                p.cryptOptions = r.cryptOptions;
+                p.lastSeen = r.lastSeen;
+                policy.addPeer(p);
+            } catch (JED2KException e) {
+                break;
+            }
+        }
+    }
+
+    /** Adds a source by hand or from a link. */
+    public void addSource(Endpoint ep, int flag) throws JED2KException { addPeer(ep, flag); }
+
+    /** Forgets a source (not connected). */
+    public boolean removeSource(Endpoint ep) { return policy.remove(ep); }
+
+    /** Parts already present here (for the part bar). */
+    public boolean[] havePieces() {
+        boolean[] res = new boolean[numPieces];
+        if (hasPicker()) for (int i = 0; i < numPieces; ++i) res[i] = picker.havePiece(i);
+        return res;
+    }
+
+    /** Pieces being downloaded now. */
+    public boolean[] downloadingPieces() {
+        boolean[] res = new boolean[numPieces];
+        if (hasPicker()) for (DownloadingPiece dp : picker.getDownloadingQueue()) res[dp.pieceIndex] = true;
+        return res;
     }
 }

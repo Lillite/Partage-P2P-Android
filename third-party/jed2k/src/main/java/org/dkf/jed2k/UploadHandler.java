@@ -26,6 +26,14 @@ public interface UploadHandler {
     /** Everything queued on [c] went out to the socket: room to send more data now. */
     default void onDrained(PeerConnection c) {}
     /** OP_REASKFILEPING from a client in our queue (UDP); answer with OP_REASKACK and its rank. */
+    /**
+     * Clients downloading a complete shared file [hash] from us (in a slot or in the queue), for
+     * the source exchange: eMule answers with them for its complete files.
+     */
+    default java.util.List<Transfer.SourceRecord> sourcesFor(org.dkf.jed2k.protocol.Hash hash, PeerConnection requester) {
+        return java.util.Collections.emptyList();
+    }
+
     default void onUdpReask(Session s, java.net.InetSocketAddress from, byte[] payload) {}
     /** About once a second: slots, queue upkeep, sending within the rate limit. */
     void secondTick(Session s, long now);

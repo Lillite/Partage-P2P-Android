@@ -49,6 +49,7 @@ import org.dkf.jed2k.DhtInitialData
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.Settings
 import org.dkf.jed2k.TransferHandle
+import org.dkf.jed2k.Utils
 import org.dkf.jed2k.alert.Alert
 import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.alert.SearchResultAlert
@@ -123,6 +124,8 @@ class Ed2kEngine(
     private val bindAddress: () -> java.net.InetAddress? = { null },
     /** Kad settings; read every few seconds. */
     private val kadConfig: () -> KadConfig = { KadConfig() },
+    /** Source settings (limits, exchange, dropping, saver); read every few seconds. */
+    private val sourceConfig: () -> SourceConfig = { SourceConfig() },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -131,6 +134,7 @@ class Ed2kEngine(
     private var kad: DhtTracker? = null
     private var kadId: KadId? = null
     private var pump: Job? = null
+    private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     private val kadFile = File(dataDir, "kad.state")
     /** Last nodes.dat the user imported (file or nodeslist link). */
@@ -341,6 +345,7 @@ class Ed2kEngine(
             serverPingTimeout = 60
             serverSearchTimeout = 25
             compressionVersion = 1
+            sourceConfig().applyTo(this)
         }
         val s = Session(st)
         session = s
@@ -385,6 +390,7 @@ class Ed2kEngine(
         pendingResume.clear()
         runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.forEach { pendingResume.add(it.hash.toString().lowercase()) } }
         s.saveResumeData()
+        saveSources(s)
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
             drain(s)
@@ -457,8 +463,62 @@ class Ed2kEngine(
         val s = session ?: return
         s.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
         File(resumeDir, "$id.atp").delete()
+        sourceSaver.delete(id)
         aich.forget(id)
         errors.remove(id)
+    }
+
+    private fun applySources(s: Session) {
+        val c = sourceConfig()
+        s.configure { c.applyTo(it) }
+    }
+
+    private fun saveSources(s: Session) {
+        val c = sourceConfig()
+        if (!c.saveSources) return
+        val now = System.currentTimeMillis()
+        runCatching {
+            s.transfers.filter { it.isValid && !it.isFinished }.forEach { h ->
+                val list = h.with { t -> t.sourcesToSave(now, c.savedMaxAgeHours * 3_600_000L, c.savedPerFile) } ?: return@forEach
+                sourceSaver.save(h.hash.toString().lowercase(), list)
+            }
+        }.onFailure { Journal.w(TAG, "Sauvegarde des sources", it) }
+    }
+
+    /** Every known source of a download, with its state (Détails › Sources). */
+    fun sources(id: String): List<SourceInfo> {
+        val h = handle(id) ?: return emptyList()
+        return h.with { t ->
+            val total = t.numPieces()
+            t.sources().map { r ->
+                val ip = Utils.int2Address(r.endpoint.ip).hostAddress
+                SourceInfo(
+                    address = ip,
+                    port = r.endpoint.port,
+                    client = r.clientName,
+                    userHash = r.userHash?.joinToString("") { "%02x".format(it) },
+                    origins = SourceOrigin.of(r.sourceFlag),
+                    connected = r.connected,
+                    downRate = r.downloadRate,
+                    downloaded = r.downloaded,
+                    parts = r.parts?.let { if (it.size() == 0) total else it.count() },
+                    totalParts = total,
+                    queueRank = r.queueRank,
+                    queueFull = r.queueFull,
+                    noNeededParts = r.noNeededParts,
+                    obfuscation = r.obfuscated || (r.cryptOptions and 0x02) != 0,
+                    lowId = r.lowId,
+                    a4af = r.a4af,
+                    failures = r.failCount,
+                    lastSeen = r.lastSeen,
+                )
+            }
+        }.orEmpty()
+    }
+
+    /** Source exchange counters (requests and answers, both ways). */
+    fun sourceExchangeStats(): SxStats? = session?.sourceExchange?.let {
+        SxStats(it.requestsSent, it.answersReceived, it.sourcesReceived, it.requestsReceived, it.answersSent, it.sourcesSent)
     }
 
     private fun handle(id: String): TransferHandle? =
@@ -475,7 +535,8 @@ class Ed2kEngine(
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick() }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
-                if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); offerIfDue(s) }
+                if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); applySources(s); offerIfDue(s) }
+                if (tick % 1500 == 17) saveSources(s)
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
@@ -995,7 +1056,12 @@ class Ed2kEngine(
                 val target = File(atp.filepath.asString())
                 require(target.canonicalPath.startsWith(downloadDir.canonicalPath + File.separator)) { "Chemin hors du dossier" }
                 atp.setExternalFileHandler(DesktopFileHandler(target))
-                s.addTransfer(atp)
+                val h = s.addTransfer(atp)
+                val c = sourceConfig()
+                if (c.saveSources) {
+                    val saved = sourceSaver.load(f.name.removeSuffix(".atp"), c.savedMaxAgeHours * 3_600_000L)
+                    if (saved.isNotEmpty()) h.with { t -> t.loadSources(saved) }
+                }
             }.onFailure { f.renameTo(File(f.path + ".bad")) }
         }
     }

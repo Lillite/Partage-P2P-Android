@@ -92,7 +92,11 @@ public class QueuedSources {
         e.nextReask = now + REASK;
         e.peer = c.getPeer();
         // no new TCP connection before the next reask
-        if (e.peer != null) e.peer.setNextConnection(now + REASK + Time.minutes(1));
+        if (e.peer != null) {
+            e.peer.setNextConnection(now + REASK + Time.minutes(1));
+            e.peer.queueRank = rank;
+            e.peer.queueFull = false;
+        }
         boolean keep = !session.isReachable() && (e.kept == c || keptCount() < MAX_KEPT);
         e.kept = keep ? c : null;
         log.debug("[queue] {} rank {} for {}{}", e.endpoint, rank, t.getHash(), keep ? " (connection kept)" : "");
@@ -190,6 +194,7 @@ public class QueuedSources {
                     BitField parts = new BitField();
                     parts.get(b);
                     if (b.remaining() >= 2) e.rank = b.getShort() & 0xFFFF;
+                    if (e.peer != null && parts.size() > 0) e.peer.parts = parts;
                 } catch (Exception ex) {
                     if (payload.length >= 2) e.rank = ByteBuffer.wrap(payload, payload.length - 2, 2).order(ByteOrder.LITTLE_ENDIAN).getShort() & 0xFFFF;
                 }
@@ -198,10 +203,12 @@ public class QueuedSources {
                 e.nextReask = now + REASK;
                 e.lastAck = now;
                 e.acks++;
+                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
                 log.debug("[queue] {} reask ack, rank {}", from, e.rank);
                 return true;
             }
             case OP_QUEUEFULL:
+                if (e.peer != null) e.peer.queueFull = true;
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + REASK;

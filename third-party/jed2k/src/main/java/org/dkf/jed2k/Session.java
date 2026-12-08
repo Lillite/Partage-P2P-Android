@@ -56,6 +56,13 @@ public class Session extends Thread {
     final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
     /** Sources that hold us in their waiting queue. */
     public final QueuedSources queued = new QueuedSources(this);
+    /** Source exchange with other clients (SX). */
+    public final SourceExchange sourceExchange = new SourceExchange(this);
+    /** Sources dropped as useless, by file: not taken back before the time stored. */
+    private final Map<Hash, Map<Endpoint, Long>> dropped = new HashMap<>();
+    /** A4AF forced by the user: shared sources go to this file first (null: automatic). */
+    private volatile Hash a4afForced = null;
+    private long lastSxPrune = 0;
     private ByteBuffer skipDataBuffer = null;
     private byte[] zBuffer = null;
     long zBufferLastAllocatedTime = 0;
@@ -380,6 +387,10 @@ public class Session extends Thread {
             sc.secondTick(tickIntervalMS);
         }
 
+        if (Time.currentTime() - lastSxPrune > 60_000L) {
+            lastSxPrune = Time.currentTime();
+            sourceExchange.prune(lastSxPrune);
+        }
         try {
             queued.tick(Time.currentTime());
         } catch (RuntimeException e) {
@@ -590,6 +601,9 @@ public class Session extends Thread {
             }
             PeerConnection p = PeerConnection.make(sc, this);
             connections.add(p);
+            if (log.isDebugEnabled()) {
+                try { log.debug("[session] incoming connection from {} on {}", sc.getRemoteAddress(), sc.getLocalAddress()); } catch (IOException ignored) { }
+            }
         }
         catch(IOException e) {
             log.error("Socket accept failed {}", e);
@@ -1053,6 +1067,99 @@ public class Session extends Thread {
      * executes each second
      * traverse transfers list and try to connect new peers if limits not exceeded and transfer want more peers
      */
+    /** Files that look for sources now (not paused, not finished). */
+    int activeTransfers() {
+        int n = 0;
+        for (Transfer t : transfers.values()) if (!t.isPaused() && !t.isAborted() && !t.isFinished()) n++;
+        return n;
+    }
+
+    /** Sources known for all files. */
+    int totalSources() {
+        int n = 0;
+        for (Transfer t : transfers.values()) n += t.numSources();
+        return n;
+    }
+
+    void rememberDropped(Hash h, List<Endpoint> eps) {
+        long until = Time.currentTime() + Time.minutes(Math.max(0, settings.droppedMemoryMinutes));
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) dropped.put(h, m = new HashMap<>());
+        for (Endpoint e : eps) m.put(e, until);
+    }
+
+    boolean wasDropped(Hash h, Endpoint ep) {
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) return false;
+        Long until = m.get(ep);
+        if (until == null) return false;
+        if (until < Time.currentTime()) { m.remove(ep); return false; }
+        return true;
+    }
+
+    /** A connection to this client exists already (for any file, or an upload). */
+    boolean hasConnectionTo(Endpoint ep) {
+        for (PeerConnection c : connections) {
+            if (c.isDisconnecting()) continue;
+            if (ep.equals(c.getEndpoint())) return true;
+            if (!c.hasNoTransfer() || c.userHash() != null) {
+                Endpoint l = c.remoteListenEndpoint();
+                if (ep.equals(l)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A4AF: the file a source shared by several downloads is asked for. Forced file first, then
+     * files with "A4AF auto", then the highest priority, then the rarest; a file where the source
+     * has nothing we need comes last. Null when only one file knows the source.
+     */
+    Transfer a4afOwner(Endpoint ep) {
+        Transfer best = null;
+        int count = 0;
+        Hash forced = a4afForced;
+        for (Transfer t : transfers.values()) {
+            if (t.isPaused() || t.isAborted() || t.isFinished()) continue;
+            Peer p = t.findSource(ep);
+            if (p == null) continue;
+            count++;
+            if (best == null || a4afBetter(t, p, best, best.findSource(ep), forced)) best = t;
+        }
+        return count > 1 ? best : null;
+    }
+
+    private static boolean a4afBetter(Transfer a, Peer pa, Transfer b, Peer pb, Hash forced) {
+        boolean ua = pa.noNeededSince == 0, ub = pb == null || pb.noNeededSince == 0;
+        if (ua != ub) return ua;
+        if (forced != null && (a.getHash().equals(forced) != b.getHash().equals(forced))) return a.getHash().equals(forced);
+        if (a.a4afAuto != b.a4afAuto) return a.a4afAuto;
+        if (a.effectivePriority() != b.effectivePriority()) return a.effectivePriority() > b.effectivePriority();
+        if (a.numSources() != b.numSources()) return a.numSources() < b.numSources();
+        return a.getHash().compareTo(b.getHash()) < 0;
+    }
+
+    /** Sends every shared source to [h] first (null: back to automatic). */
+    public void forceA4af(Hash h) { a4afForced = h; }
+
+    public Hash getA4afForced() { return a4afForced; }
+
+    /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */
+    boolean requestCallback(Endpoint server, int lowId, Hash h) {
+        if (server == null || server.getIP() == 0 || callbacks.containsKey(lowId)) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHighId()) {
+                sc.sendCallbackRequest(lowId);
+                callbacks.put(lowId, h);
+                return true;
+            }
+        }
+        return false;
+    }
+
     void connectNewPeers() {
         int stepsSinceLastConnect = 0;
         int maxConnectionsPerSecond = settings.maxConnectionsPerSecond;
@@ -1061,9 +1168,15 @@ public class Session extends Thread {
 
         if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit) {
             //log.finest("connectNewPeers with transfers count " + numTransfers);
+            // high priority files get the connections first (eMule's download priority)
+            List<Transfer> ordered = new ArrayList<Transfer>(transfers.values());
+            Collections.sort(ordered, new Comparator<Transfer>() {
+                @Override
+                public int compare(Transfer a, Transfer b) { return Integer.compare(b.effectivePriority(), a.effectivePriority()); }
+            });
             while (enumerateCandidates) {
-                for (Map.Entry<Hash, Transfer> entry : transfers.entrySet()) {
-                    Transfer t = entry.getValue();
+                for (Transfer t : ordered) {
+                    if (connections.size() >= settings.sessionConnectionsLimit) { enumerateCandidates = false; break; }
 
                     if (t.wantMorePeers()) {
                         try {
@@ -1193,6 +1306,12 @@ public class Session extends Thread {
 
     public Hash getUserAgent() { return settings.userAgent; }
     public int getClientId() { return clientId; }
+
+    /** Live settings (the fields are read at each use; change them under the session lock). */
+    public Settings getSettings() { return settings; }
+
+    /** Applies [f] to the settings under the session lock. */
+    public synchronized void configure(java.util.function.Consumer<Settings> f) { f.accept(settings); }
     public int getListenPort() { return settings.listenPort; }
 
     /** eMule connect options: bit 0 crypt supported, 1 requested, 2 required. */

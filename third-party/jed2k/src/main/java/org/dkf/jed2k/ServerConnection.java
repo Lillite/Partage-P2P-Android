@@ -414,6 +414,15 @@ public class ServerConnection extends Connection {
         }
     }
 
+    /** We have a high ID on this server (a callback through it is possible). */
+    boolean isHighId() { return clientId != 0 && !Utils.isLowId(clientId); }
+
+    /** The server's address as an eD2k endpoint (null before connecting). */
+    Endpoint serverEndpoint() {
+        InetSocketAddress a = getAddress();
+        return a == null || a.getAddress() == null ? null : Endpoint.fromInet(a);
+    }
+
     void sendCallbackRequest(final int clientId) {
         write(new CallbackRequest(clientId));
     }

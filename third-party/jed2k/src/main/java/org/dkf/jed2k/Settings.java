@@ -14,6 +14,24 @@ public class Settings {
     public int modBuild = 0;
     public int maxFailCount = 20;
     public int maxPeerListSize = 100;
+    /** eMule's limits: sources kept per file, and for all files together (0: none). */
+    public int maxSourcesPerFile = 400;
+    public int maxSourcesTotal = 5000;
+    /** "Hard limit" set by rarity: a file gets its share of the global limit, never under 50. */
+    public boolean autoHardLimit = true;
+    /** Sources on local networks (10/8, 192.168/16…) accepted from exchanges (off like eMule). */
+    public boolean lanSources = false;
+    /** Source exchange (SX) with other clients, both ways, and the size of our answers. */
+    public boolean sourceExchange = true;
+    public int sourceExchangeMaxAnswer = 500;
+    /** Dropping of useless sources: no needed part for this long (minutes, 0: never). */
+    public int dropNoNeededMinutes = 30;
+    /** Drop the sources whose queue is full. */
+    public boolean dropFullQueue = true;
+    /** Drop the sources that put us lower than this rank (0: never). */
+    public int dropRankAbove = 0;
+    /** Minutes a dropped source is not taken back from servers, Kad or exchanges. */
+    public int droppedMemoryMinutes = 45;
     public int minPeerReconnectTime = 10;
     public int peerConnectionTimeout = 5;
     public int sessionConnectionsLimit = 20;

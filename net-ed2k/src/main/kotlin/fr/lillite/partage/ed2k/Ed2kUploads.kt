@@ -273,6 +273,35 @@ class Ed2kUploads(
      * rank (OP_REASKACK), as in eMule's CClientUDPSocket. Unknown file: OP_FILENOTFOUND; not
      * queued and the queue full: OP_QUEUEFULL; not queued otherwise: no answer (it asks over TCP).
      */
+    /** Our downloaders of a complete file (slots and queue), for the source exchange. */
+    override fun sourcesFor(hash: Hash, requester: PeerConnection): List<org.dkf.jed2k.Transfer.SourceRecord> {
+        val hex = hexOf(hash)
+        val me = user(requester)
+        val out = ArrayList<org.dkf.jed2k.Transfer.SourceRecord>()
+        fun add(u: String, point: Endpoint, socketIp: Int) {
+            if (u == me || point.port == 0) return
+            val id = point.ip
+            // hello ID 0: a client without server, reachable on its socket address
+            val ip = when {
+                id == 0 -> socketIp
+                org.dkf.jed2k.Utils.isLowId(id) -> return
+                else -> id
+            }
+            if (ip == 0) return
+            out += org.dkf.jed2k.Transfer.SourceRecord().apply {
+                endpoint = Endpoint(ip, point.port)
+                userHash = u.takeIf { it.length == 32 }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray()
+                cryptOptions = if (u in crypt) 0x03 else 0
+                connected = true
+            }
+        }
+        slots.values.filter { it.file.hex == hex }.forEach { s ->
+            add(s.user, s.point, s.conn?.socketAddress()?.let { Endpoint.fromInet(it).ip } ?: 0)
+        }
+        queue.values.filter { it.file == hex }.forEach { add(it.user, it.point, it.ip) }
+        return out
+    }
+
     override fun onUdpReask(s: Session, from: java.net.InetSocketAddress, payload: ByteArray) {
         if (payload.size < 16) return
         val udp = s.dhtTracker ?: return

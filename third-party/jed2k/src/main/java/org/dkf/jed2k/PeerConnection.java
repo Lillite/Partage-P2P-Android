@@ -432,7 +432,8 @@ public class PeerConnection extends Connection {
         mo.unicodeSupport = 1;
         mo.dataCompVer = session.getCompressionVersion();  // support data compression
         mo.noViewSharedFiles = 1; // temp value
-        mo.sourceExchange1Ver = 0; //SOURCE_EXCHG_LEVEL - important value
+        // source exchange: we read versions 1 to 4 and answer with SX2 (setSourceExt2 below)
+        mo.sourceExchange1Ver = session.settings.sourceExchange ? 4 : 0;
         // UDP version 4 (eMule): we answer OP_REASKFILEPING on our UDP port and reask our sources by UDP
         mo.udpVer = session.kadPort != 0 ? 4 : 0;
         ClientExtension ext = session.clientExtension;
@@ -442,7 +443,7 @@ public class PeerConnection extends Connection {
         MiscOptions2 mo2 = new MiscOptions2();
         mo2.setCaptcha();
         mo2.setLargeFiles();
-        mo2.setSourceExt2();
+        if (session.settings.sourceExchange) mo2.setSourceExt2();
         mo2.setCrypt(session.obfuscationMode);
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_VERSION, null, (int)Utils.makeFullED2KVersion(ClientSoftware.SO_AMULE.value,
@@ -640,6 +641,8 @@ public class PeerConnection extends Connection {
 
     @Override
     public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
+        log.debug("{} << packet {}", endpoint, value);
+        if (value.payload != null && value.protocol == (byte) 0xC5 && session.sourceExchange.onPacket(this, value.opcode, value.payload)) return;
         ClientExtension ext = session.clientExtension;
         if (ext != null && value.payload != null) ext.onPacket(this, value.protocol, value.opcode, value.payload);
     }
@@ -692,6 +695,16 @@ public class PeerConnection extends Connection {
     }
 
     public int remoteUdpPort() { return remotePeerInfo.udpPort; }
+
+    /** Source exchange the client understands: 2 for SX2, else its SX1 version. */
+    public boolean remoteSupportsSx2() { return remotePeerInfo.misc2.supportSourceExt2(); }
+    public int remoteSx1Version() { return remotePeerInfo.misc1.sourceExchange1Ver; }
+
+    /** eMule crypt options of the client (bit 0 supported, 1 requested, 2 required). */
+    public int remoteCryptOptions() {
+        int v = remotePeerInfo.misc2.value;
+        return ((v >> 7) & 1) | (((v >> 8) & 1) << 1) | (((v >> 9) & 1) << 2);
+    }
 
     public int remoteUdpVersion() { return remotePeerInfo.misc1.udpVer; }
 
@@ -783,7 +796,11 @@ public class PeerConnection extends Connection {
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
         // being queued is not a failure: the source is asked again later
-        if (ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING) failed = true;
+        if (ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING && ec != ErrorCode.NO_NEEDED_PARTS) failed = true;
+        if (availabilityCounted && transfer != null && transfer.hasPicker()) {
+            transfer.getPicker().removeAvailability(remotePieces);
+            availabilityCounted = false;
+        }
         UploadHandler u = session.uploadHandler;
         if (u != null) {
             try { u.onDisconnect(this); } catch (RuntimeException e) { log.error("upload handler on disconnect {}", e.toString()); }
@@ -818,7 +835,9 @@ public class PeerConnection extends Connection {
         // check timeout on connection; an upload in progress counts as activity, and a
         // queued client waits for our answer, so the upload handler's own timers rule then
         long lastActivity = Math.max(lastReceive, uploadTag != null ? lastSend : 0);
-        if (!keepAlive && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
+        if (closeAt != 0 && Time.currentTime() >= closeAt) {
+            close(ErrorCode.NO_NEEDED_PARTS);
+        } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
     }
@@ -859,7 +878,36 @@ public class PeerConnection extends Connection {
     public void onClientFileStatusAnswer(FileStatusAnswer value)
             throws JED2KException {
         log.debug("{} << file status answer", endpoint);
+        if (availabilityCounted && transfer != null && transfer.hasPicker()) transfer.getPicker().removeAvailability(remotePieces);
         remotePieces = value.bitfield;
+        availabilityCounted = false;
+        Peer peer = getPeer();
+        if (peer != null) {
+            peer.lastSeen = Time.currentTime();
+            peer.parts = remotePieces;
+            peer.clientName = remotePeerInfo.modName;
+        }
+        if (transfer != null && transfer.hasPicker()) {
+            PiecePicker picker = transfer.getPicker();
+            if (!picker.hasNeededPieces(remotePieces)) {
+                // eMule's "no needed parts": asked again 29 minutes later, dropped after a while
+                if (peer != null) {
+                    if (peer.noNeededSince == 0) peer.noNeededSince = Time.currentTime();
+                    peer.setNextConnection(Time.currentTime() + QueuedSources.REASK);
+                }
+                // its other sources may have what we need: wait a little for the answer before closing
+                if (session.sourceExchange.maybeAsk(this, transfer)) {
+                    closeAt = Time.currentTime() + Time.seconds(20);
+                } else {
+                    close(ErrorCode.NO_NEEDED_PARTS);
+                }
+                return;
+            }
+            if (peer != null) peer.noNeededSince = 0;
+            picker.addAvailability(remotePieces);
+            availabilityCounted = true;
+            session.sourceExchange.maybeAsk(this, transfer);
+        }
         if (transfer != null) {
             if (transfer.size() >= Constants.PIECE_SIZE) {
                 write(new HashSetRequest(transfer.getHash()));
@@ -951,6 +999,16 @@ public class PeerConnection extends Connection {
         }
         requestBlocks();
     }
+
+    /** Nothing to download here: closed once the source exchange answer came (or at this time). */
+    private long closeAt = 0;
+
+    void onSourcesAnswered() {
+        if (closeAt != 0) close(ErrorCode.NO_NEEDED_PARTS);
+    }
+
+    /** This source's parts are counted in the picker's availability. */
+    private boolean availabilityCounted = false;
 
     /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
     private boolean acceptPending = false;
@@ -1330,7 +1388,7 @@ public class PeerConnection extends Connection {
         if (transfer == null || !transfer.hasPicker() || transferringData || !downloadQueue.isEmpty()) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
-        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed());
+        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed(), remotePieces);
         RequestParts64 reqp = new RequestParts64(transfer.getHash());
 
         while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
@@ -1379,6 +1437,8 @@ public class PeerConnection extends Connection {
     BitField getRemotePieces() {
         return remotePieces;
     }
+
+    public BitField remotePiecesOrNull() { return remotePieces; }
 
     /**
      * submit task to executor service to async write block to disk

@@ -27,8 +27,8 @@ public class Policy extends AbstractCollection<Peer> {
     public boolean isConnectCandidate(final Peer pe) {
         assert(pe != null);
         // TODO - use fail count parameter here
-        return !(pe.hasConnection() || !pe.isConnectable() || pe.getFailCount() > 10)
-                && (transfer == null || (transfer.canReach(pe) && !transfer.isBlocked(pe)));
+        return !(pe.hasConnection() || !pe.isConnectable() || pe.getFailCount() > 10 || pe.lowId)
+                && (transfer == null || (transfer.canReach(pe) && !transfer.isBlocked(pe) && transfer.mayConnect(pe)));
     }
 
     public boolean isEraseCandidate(Peer pe) {
@@ -47,18 +47,26 @@ public class Policy extends AbstractCollection<Peer> {
     public boolean addPeer(Peer p) throws JED2KException {
         assert(p != null);
 
-        if (MAX_PEER_LIST_SIZE != 0 && peers.size() >= MAX_PEER_LIST_SIZE) {
-            erasePeers();
-            if (peers.size() >= MAX_PEER_LIST_SIZE) throw new JED2KException(ErrorCode.PEER_LIMIT_EXEEDED);
-        }
-
         int insertPos = Collections.binarySearch(peers, p);
+        if (insertPos < 0) {
+            // a source dropped a moment ago is not taken back from the next server or exchange answer
+            if (transfer != null && transfer.wasDropped(p.getEndpoint())) return false;
+            int max = maxPeers();
+            boolean full = (max != 0 && peers.size() >= max) || (transfer != null && transfer.globalLimitReached());
+            if (full) {
+                erasePeers();
+                full = (max != 0 && peers.size() >= max) || (transfer != null && transfer.globalLimitReached());
+                if (full) throw new JED2KException(ErrorCode.PEER_LIMIT_EXEEDED);
+                insertPos = Collections.binarySearch(peers, p);
+            }
+        }
 
         // update peer source flag
         if (insertPos >= 0) {
             Peer old = peers.get(insertPos);
             old.setSourceFlag(old.getSourceFlag() | p.getSourceFlag());
             if (p.userHash != null) { old.userHash = p.userHash; old.cryptOptions = p.cryptOptions; }
+            if (!p.lowId) old.lowId = false;
             return false;
         }
 
@@ -71,7 +79,8 @@ public class Policy extends AbstractCollection<Peer> {
      */
     public void erasePeers() {
 
-        if (MAX_PEER_LIST_SIZE == 0 || peers.isEmpty()) return;
+        int max = maxPeers();
+        if (max == 0 || peers.isEmpty()) return;
 
         int eraseCandidate = -1;
 
@@ -79,8 +88,8 @@ public class Policy extends AbstractCollection<Peer> {
         assert roundRobin >=0;
         assert roundRobin < peers.size();
 
-        int lowWatermark = MAX_PEER_LIST_SIZE * 95 / 100;
-        if (lowWatermark == MAX_PEER_LIST_SIZE) --lowWatermark;
+        int lowWatermark = max * 95 / 100;
+        if (lowWatermark == max) --lowWatermark;
 
         for (int iterations = Math.min(peers.size(), 300); iterations > 0; --iterations)
         {
@@ -186,7 +195,7 @@ public class Policy extends AbstractCollection<Peer> {
             assert(pe != null);
             int current = roundRobin;
 
-            if (peers.size() > MAX_PEER_LIST_SIZE) {
+            if (peers.size() > maxPeers()) {
                 if (isEraseCandidate(pe) && (eraseCandidate == -1 || !comparePeerErase(peers.get(eraseCandidate), pe))) {
                     if (shouldEraseImmediately(pe)) {
                         if (eraseCandidate > current) --eraseCandidate;
@@ -229,6 +238,44 @@ public class Policy extends AbstractCollection<Peer> {
         }
 
         return false;
+    }
+
+    /** Sources this file may keep: its own limit, else the session's (tests without a transfer: 100). */
+    int maxPeers() {
+        return transfer == null ? MAX_PEER_LIST_SIZE : transfer.sourceLimit();
+    }
+
+    /**
+     * Drops the useless sources (not connected): no needed part for too long, full queue, rank too
+     * high, or failing again and again. Returns the endpoints dropped.
+     */
+    public List<Endpoint> dropUseless(long now, Settings s) {
+        List<Endpoint> dropped = new ArrayList<Endpoint>();
+        Iterator<Peer> it = peers.iterator();
+        while (it.hasNext()) {
+            Peer p = it.next();
+            if (p.hasConnection()) continue;
+            boolean drop = false;
+            if (s.dropNoNeededMinutes > 0 && p.noNeededSince != 0 && now - p.noNeededSince > Time.minutes(s.dropNoNeededMinutes)) drop = true;
+            if (s.dropFullQueue && p.queueFull) drop = true;
+            if (s.dropRankAbove > 0 && p.queueRank > s.dropRankAbove) drop = true;
+            if (p.getFailCount() > 10) drop = true;
+            if (drop) {
+                dropped.add(p.getEndpoint());
+                it.remove();
+            }
+        }
+        if (roundRobin >= peers.size()) roundRobin = 0;
+        return dropped;
+    }
+
+    /** Removes one source (the user's choice, or a ban). */
+    public boolean remove(Endpoint ep) {
+        int pos = Collections.binarySearch(peers, new Peer(ep));
+        if (pos < 0 || peers.get(pos).hasConnection()) return false;
+        peers.remove(pos);
+        if (roundRobin >= peers.size()) roundRobin = 0;
+        return true;
     }
 
     public void conectionClosed(PeerConnection c, long sessionTime) {
@@ -302,6 +349,8 @@ public class Policy extends AbstractCollection<Peer> {
         if (Utils.isBit(sourceBitmask, PeerInfo.DHT)) ret |= 1 << 4;
         if (Utils.isBit(sourceBitmask, PeerInfo.INCOMING)) ret |= 1 << 3;
         if (Utils.isBit(sourceBitmask, PeerInfo.RESUME)) ret |= 1 << 2;
+        if (Utils.isBit(sourceBitmask, PeerInfo.SX)) ret |= 1 << 1;
+        if (Utils.isBit(sourceBitmask, PeerInfo.SAVED)) ret |= 1;
         return ret;
     }
 
