@@ -54,6 +54,8 @@ public class Session extends Thread {
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
     /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
     final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
+    /** Sources that hold us in their waiting queue. */
+    public final QueuedSources queued = new QueuedSources(this);
     private ByteBuffer skipDataBuffer = null;
     private byte[] zBuffer = null;
     long zBufferLastAllocatedTime = 0;
@@ -376,6 +378,12 @@ public class Session extends Thread {
 
         for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
             sc.secondTick(tickIntervalMS);
+        }
+
+        try {
+            queued.tick(Time.currentTime());
+        } catch (RuntimeException e) {
+            log.error("[session] queued sources {}", e.toString());
         }
 
         final UploadHandler uh = uploadHandler;
@@ -1297,6 +1305,33 @@ public class Session extends Thread {
      */
     public synchronized void setDhtTracker(final DhtTracker tracker) {
         dhtTracker = new WeakReference<DhtTracker>(tracker);
+        // client UDP (reasks) arrives on the Kad socket, which is our announced UDP port
+        if (tracker != null) tracker.clientUdpHandler = this::onClientUdp;
+    }
+
+    /** OP_REASKFILEPING and its answers, from the Kad thread: handled on the session thread. */
+    private boolean onClientUdp(final byte opcode, final byte[] payload, final java.net.InetSocketAddress from) {
+        if (opcode < QueuedSources.OP_REASKFILEPING || opcode > QueuedSources.OP_QUEUEFULL) return false;
+        if (blocked(Endpoint.fromInet(from))) return true;
+        post(() -> {
+            if (opcode == QueuedSources.OP_REASKFILEPING) {
+                UploadHandler u = uploadHandler;
+                if (u != null) u.onUdpReask(this, from, payload);
+            } else {
+                queued.onUdp(opcode, payload, from);
+            }
+        });
+        return true;
+    }
+
+    /** Can other clients connect to us: a high ID on a server, or Kad says our TCP port is open. */
+    public boolean isReachable() {
+        if (clientId != 0 && !Utils.isLowId(clientId)) return true;
+        for (ServerConnection sc : new ArrayList<ServerConnection>(secondaryServers)) {
+            if (sc.getClientId() != 0 && !Utils.isLowId(sc.getClientId())) return true;
+        }
+        DhtTracker t = dhtTracker.get();
+        return t != null && !t.isFirewalled();
     }
 
     public synchronized DhtTracker getDhtTracker() {

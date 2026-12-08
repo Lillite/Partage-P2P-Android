@@ -198,6 +198,20 @@ public class Transfer {
         return (picker != null)?picker.numHave():numPieces;
     }
 
+    /** Our parts as eMule writes them (OP_REASKFILEPING, file status): a bit per part we have. */
+    public org.dkf.jed2k.protocol.BitField partStatus() {
+        org.dkf.jed2k.protocol.BitField b = new org.dkf.jed2k.protocol.BitField(numPieces());
+        if (hasPicker()) {
+            for (int i = 0; i != picker.numPieces(); ++i) if (picker.havePiece(i)) b.setBit(i);
+        }
+        return b;
+    }
+
+    /** Complete sources known for the file (eMule's m_nCompleteSourcesCount); 0 when unknown. */
+    public int completeSources() {
+        return 0;
+    }
+
     public int numPieces() {
         return numPieces;
     }

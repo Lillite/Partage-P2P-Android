@@ -201,7 +201,8 @@ public class Policy extends AbstractCollection<Peer> {
             ++roundRobin;
             if (!isConnectCandidate(pe)) continue;
             if (candidate != -1 && comparePeers(peers.get(candidate), pe)) continue;
-            if (pe.getNextConnection() != 0 && pe.getNextConnection() < sessionTime) continue;
+            // not before the time set for it (a source that queued us is asked again 29 min later)
+            if (pe.getNextConnection() != 0 && pe.getNextConnection() > sessionTime) continue;
             // 10 seconds timeout for each fail
             if (pe.getLastConnected() != 0 && (sessionTime < pe.getLastConnected() + Time.seconds(pe.getFailCount() + 1)*MIN_RECONNECT_TIMEOUT)) continue;
             candidate = current;

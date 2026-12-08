@@ -123,4 +123,14 @@ class KadRulesTest {
         idx.addNote(file, note, 2)
         assertEquals(1, idx.getNotesByHash(file).size)
     }
+
+    @Test fun obfuscatedClientUdpRoundTrip() {
+        val hash = ByteArray(16) { it.toByte() }
+        val ip = byteArrayOf(10, 77, 0, 1)
+        val plain = byteArrayOf(0xC5.toByte(), 0x91.toByte(), 0, 0, 3, 0)
+        val enc = org.dkf.jed2k.crypt.UdpObfuscation.encryptClient(plain, hash, ip, java.util.Random(1))!!
+        assertTrue(org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(enc[0]))
+        assertEquals(plain.toList(), org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, hash, ip)!!.toList())
+        assertEquals(null, org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, ByteArray(16), ip))
+    }
 }

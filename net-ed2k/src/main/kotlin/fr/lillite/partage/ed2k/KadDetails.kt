@@ -54,3 +54,15 @@ data class KadDetails(
     /** Contacts once a minute, last 24 h, oldest first. */
     val history: List<Int>,
 )
+
+/** A source that put us in its waiting queue (we ask again every 29 min). */
+data class QueuedSource(
+    val md4Hex: String,
+    val address: String,
+    val rank: Int,
+    val since: Long,
+    /** Last OP_REASKACK received over UDP; 0 when none. */
+    val lastUdpAnswer: Long,
+    val udpAnswers: Int,
+    val udp: Boolean,
+)

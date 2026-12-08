@@ -175,6 +175,8 @@ public class DhtTracker extends Thread {
         return INPUT_BUFFER_LIMIT;
     }
 
+    private static final byte[][] FALLBACK_IPS = { new byte[4], { 127, 0, 0, 1 } };
+
     private void onReadable() {
         try {
             assert incomingBuffer.remaining() == incomingBuffer.capacity();
@@ -183,12 +185,35 @@ public class DhtTracker extends Thread {
             incomingBuffer.flip();
             final KadGuard guard = node.getGuard();
             if (!guard.acceptFrom(address)) return;
+            if (incomingBuffer.hasRemaining() && org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(incomingBuffer.get(incomingBuffer.position()))) {
+                // an obfuscated client UDP packet (eMule encrypts its answers to clients that support it)
+                Hash ours = node.getClientHash();
+                byte[] raw = new byte[incomingBuffer.remaining()];
+                incomingBuffer.get(raw);
+                byte[] plain = ours == null ? null : org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), address.getAddress().getAddress());
+                // a sender that does not know its public address yet keys with another one: aMule's
+                // GetPublicIP falls back to its local address (often 127.0.0.1), eMule's to 0.0.0.0
+                if (ours != null) {
+                    for (int i = 0; plain == null && i < FALLBACK_IPS.length; i++) {
+                        plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), FALLBACK_IPS[i]);
+                    }
+                }
+                if (plain == null) {
+                    log.debug("[tracker] undecodable packet from {} hash {} raw {}", address, ours, org.dkf.jed2k.Utils.byte2String(raw));
+                    return;
+                }
+                incomingBuffer.clear();
+                incomingBuffer.put(plain);
+                incomingBuffer.flip();
+            }
             incomingHeader.get(incomingBuffer);
             if (incomingHeader.key().protocol == (byte) 0xC5) {
                 if (!guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
                 // eMule client UDP (we announce the Kad port as our UDP port): not Kad
                 byte[] payload = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(payload);
+                ClientUdpHandler cu = clientUdpHandler;
+                if (cu != null && cu.onClientUdp(incomingHeader.key().packet, payload, address)) return;
                 KadBuddyListener bl = buddyListener;
                 if (bl != null) bl.onClientUdp(incomingHeader.key().packet, payload, address);
                 return;
@@ -445,6 +470,13 @@ public class DhtTracker extends Thread {
         IndexedImpl idx = node.getIndex();
         return idx == null ? new int[3] : new int[]{idx.getTotalFiles(), idx.getTotalSources(), idx.getTotalNotes()};
     }
+
+    /** eD2k client UDP (0xC5) other than buddy traffic: the session's reasks. */
+    public interface ClientUdpHandler {
+        boolean onClientUdp(byte opcode, byte[] payload, InetSocketAddress from);
+    }
+
+    public volatile ClientUdpHandler clientUdpHandler = null;
 
     /** Kad protections: IP filter, bans, LAN contacts, request limits. */
     public KadGuard getGuard() {

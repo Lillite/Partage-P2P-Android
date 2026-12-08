@@ -424,9 +424,8 @@ public class PeerConnection extends Connection {
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
         hello.properties.add(Tag.tag(Tag.CT_VERSION, null, session.getAppVersion()));
-        // high 16 bits: Kad port; low: eD2k client UDP port (0: we do not answer UDP reasks, peers use TCP)
-        // Kad port in both halves: like eMule, our client UDP port is the Kad socket (callbacks for
-        // the clients we are buddy of arrive there); eD2k UDP reasks reaching it go unanswered, peers then use TCP.
+        // high 16 bits: Kad port; low: eD2k client UDP port. Kad port in both halves: like eMule, our
+        // client UDP port is the Kad socket (buddy callbacks and UDP reasks arrive there).
         hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, ((session.kadPort & 0xFFFF) << 16) | (session.kadPort & 0xFFFF)));
 
         MiscOptions mo = new MiscOptions();
@@ -434,6 +433,8 @@ public class PeerConnection extends Connection {
         mo.dataCompVer = session.getCompressionVersion();  // support data compression
         mo.noViewSharedFiles = 1; // temp value
         mo.sourceExchange1Ver = 0; //SOURCE_EXCHG_LEVEL - important value
+        // UDP version 4 (eMule): we answer OP_REASKFILEPING on our UDP port and reask our sources by UDP
+        mo.udpVer = session.kadPort != 0 ? 4 : 0;
         ClientExtension ext = session.clientExtension;
         mo.supportSecIdent = ext != null ? ext.secureIdentLevel() & 0x07 : 0;
         mo.aichVersion = ext != null ? ext.aichVersion() & 0x07 : 0;
@@ -577,6 +578,11 @@ public class PeerConnection extends Connection {
             h = session.hashCallbacks.remove(remotePeerInfo.userHash);
         }
 
+        if (h == null && remotePeerInfo.userHash != null) {
+            // a source whose queue we wait in, connecting to give us an upload slot
+            h = session.queued.transferFor(remotePeerInfo.userHash);
+        }
+
         if (h != null) {
             session.callbacks.remove(value.point.getIP());
             t = session.transfers.get(h);
@@ -675,6 +681,30 @@ public class PeerConnection extends Connection {
     /** Where the client listens: its IP (high ID) and TCP port, from its Hello. */
     public Endpoint remotePoint() { return remotePeerInfo.point; }
 
+    /** Remote user hash once the hello exchange is done, else null. */
+    public Hash userHash() { return remotePeerInfo.handshake || !remotePeerInfo.userHash.equals(new Hash()) ? remotePeerInfo.userHash : null; }
+
+    /** Where the client listens: the socket's address with the port from its hello. */
+    public Endpoint remoteListenEndpoint() {
+        java.net.InetSocketAddress a = socketAddress();
+        if (a == null) return getEndpoint();
+        return new Endpoint(Endpoint.fromInet(a).getIP(), remotePeerInfo.point.getPort());
+    }
+
+    public int remoteUdpPort() { return remotePeerInfo.udpPort; }
+
+    public int remoteUdpVersion() { return remotePeerInfo.misc1.udpVer; }
+
+    /** Number of the queue we sit in at this client (0: none), from OP_QUEUERANKING. */
+    public volatile int queueRank = 0;
+
+    /** Ask again over this open connection (we are queued and firewalled). */
+    void reaskOverTcp() {
+        if (transfer != null && !isDisconnecting()) write(new StartUpload(transfer.getHash()));
+    }
+
+    void closeQuietly() { if (!isDisconnecting()) close(ErrorCode.NO_ERROR); }
+
     /** Address the connection really comes from. */
     public java.net.InetSocketAddress socketAddress() {
         try { return (java.net.InetSocketAddress) socket.getRemoteAddress(); } catch (Exception e) { return null; }
@@ -752,7 +782,8 @@ public class PeerConnection extends Connection {
 
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
-        if (ec != ErrorCode.NO_ERROR) failed = true;
+        // being queued is not a failure: the source is asked again later
+        if (ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING) failed = true;
         UploadHandler u = session.uploadHandler;
         if (u != null) {
             try { u.onDisconnect(this); } catch (RuntimeException e) { log.error("upload handler on disconnect {}", e.toString()); }
@@ -839,7 +870,7 @@ public class PeerConnection extends Connection {
                     transfer.setHashSet(h, new ArrayList<Hash>() {{
                         add(h);
                     }});
-                    write(new StartUpload(transfer.getHash()));
+                    startUploadOrRequest();
                 } else {
                     log.warn("getHash from response {} mismatch transfer's getHash {}"
                         , value.hash
@@ -881,7 +912,7 @@ public class PeerConnection extends Connection {
                 } else {
                     transfer.setHashSet(value.getHash(), value.getParts());
                 }
-                write(new StartUpload(transfer.getHash()));
+                startUploadOrRequest();
             } else {
                 log.warn("incorrect getHash set answer {} for transfer getHash {}"
                     , value.getHash()
@@ -909,12 +940,41 @@ public class PeerConnection extends Connection {
     @Override
     public void onAcceptUpload(AcceptUpload value) throws JED2KException {
         log.debug("{} << accept upload", endpoint);
+        queueRank = 0;
+        keepAlive = false;
+        Hash uh = userHash();
+        if (uh != null) session.queued.served(uh);
+        // a source that gives us a slot right after connecting: wait for its file status first
+        if (remotePieces == null) {
+            acceptPending = true;
+            return;
+        }
         requestBlocks();
+    }
+
+    /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
+    private boolean acceptPending = false;
+
+    /** End of the file handshake: ask for a slot, or start at once if the source already gave one. */
+    private void startUploadOrRequest() {
+        if (acceptPending) {
+            acceptPending = false;
+            requestBlocks();
+        } else {
+            write(new StartUpload(transfer.getHash()));
+        }
     }
 
     @Override
     public void onQueueRanking(QueueRanking value) throws JED2KException {
-        log.debug("{} << queue ranking {} ", endpoint, value.rank);
+        int rank = value.rank & 0xFFFF;
+        log.debug("{} << queue ranking {} ", endpoint, rank);
+        queueRank = rank;
+        // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
+        if (session.queued.onRanking(this, transfer, rank)) {
+            keepAlive = true;
+            return;
+        }
         close(ErrorCode.QUEUE_RANKING);
     }
 

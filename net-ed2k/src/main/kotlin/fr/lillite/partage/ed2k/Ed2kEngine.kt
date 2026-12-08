@@ -857,6 +857,15 @@ class Ed2kEngine(
     /** Our Kad UDP port (bootstrap address for other nodes). */
     val kadUdpPort: Int get() = options.kadPort
 
+    /** Sources that hold us in their queue: file, address, rank, UDP answers. */
+    fun queuedSources(): List<QueuedSource> = session?.let { s ->
+        runCatching {
+            s.queued.snapshot().map { e ->
+                QueuedSource(e.transfer.toString().lowercase(), e.endpoint?.toString() ?: "?", e.rank, e.since, e.lastAck, e.acks, e.udpPort > 0)
+            }
+        }.getOrNull()
+    } ?: emptyList()
+
     /** Runs the Kad firewall test now (Kad screen). */
     fun kadRecheckFirewall(): Boolean = kad?.let { runCatching { it.checkFirewall() }.isSuccess } ?: false
 

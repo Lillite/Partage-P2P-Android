@@ -122,6 +122,10 @@ public class NodeImpl implements ReqDispatcher {
         return out;
     }
 
+    public Hash getClientHash() {
+        return clientHash;
+    }
+
     public KadGuard getGuard() {
         return guard;
     }

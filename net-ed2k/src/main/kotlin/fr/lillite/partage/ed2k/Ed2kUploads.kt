@@ -94,7 +94,17 @@ class Ed2kUploads(
         var software: String,
         /** No new slot try before this time (unreachable client). */
         var retryAt: Long = 0,
+        /** Socket address and client UDP port/version: OP_REASKFILEPING comes from there. */
+        var ip: Int = 0,
+        var udpPort: Int = 0,
+        var udpVersion: Int = 0,
     )
+
+    private fun udpOf(w: Waiting, c: PeerConnection) {
+        c.socketAddress()?.let { w.ip = Endpoint.fromInet(it).ip }
+        w.udpPort = c.remoteUdpPort()
+        w.udpVersion = c.remoteUdpVersion()
+    }
 
     private class Slot(
         val user: String,
@@ -178,7 +188,7 @@ class Ed2kUploads(
     override fun onHandshake(c: PeerConnection) {
         val u = user(c)
         credits.seen(u)
-        queue[u]?.let { it.lastSeen = now(); it.conn = c; it.point = Endpoint().assign(c.remotePoint()) }
+        queue[u]?.let { it.lastSeen = now(); it.conn = c; it.point = Endpoint().assign(c.remotePoint()); udpOf(it, c) }
         val slot = slots[u] ?: return
         if (slot.conn == null || slot.conn!!.isClosed) {
             // We called this client back because its slot came up.
@@ -246,16 +256,50 @@ class Ed2kUploads(
         val w = queue[u]
         if (w == null) {
             if (queue.size >= config.maxQueue) return // eMule: no answer when the queue is full
-            queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c))
+            queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c)).also { udpOf(it, c) }
             if (c.remote().supportsObfuscation()) crypt.add(u) else crypt.remove(u)
         } else {
-            w.file = f.hex; w.lastSeen = t; w.conn = c
+            w.file = f.hex; w.lastSeen = t; w.conn = c; udpOf(w, c)
         }
         if (slots.size < wantedSlots() && best(t)?.user == u) {
             grant(s, queue.remove(u)!!, t)
         } else {
             sendRank(c, u, t)
         }
+    }
+
+    /**
+     * OP_REASKFILEPING (UDP) from a client of our queue: it stays in the queue and learns its
+     * rank (OP_REASKACK), as in eMule's CClientUDPSocket. Unknown file: OP_FILENOTFOUND; not
+     * queued and the queue full: OP_QUEUEFULL; not queued otherwise: no answer (it asks over TCP).
+     */
+    override fun onUdpReask(s: Session, from: java.net.InetSocketAddress, payload: ByteArray) {
+        if (payload.size < 16) return
+        val udp = s.dhtTracker ?: return
+        val hash = Hash.fromBytes(payload.copyOf(16))
+        val f = served(s, hash)
+        if (f == null) { udp.sendClientUdp(OP_FILENOTFOUND, hash.getValue(), from); return }
+        val ip = Endpoint.fromInet(from).ip
+        val w = queue.values.firstOrNull { it.ip == ip && it.udpPort == from.port }
+        if (w == null) {
+            if (queue.size >= config.maxQueue) udp.sendClientUdp(OP_QUEUEFULL, ByteArray(0), from)
+            return
+        }
+        val t = now()
+        w.lastSeen = t
+        w.file = f.hex
+        f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = t / 1000 }
+        val r = rank(w.user, t).coerceIn(1, 0xFFFF)
+        val have = f.have
+        val bits = if (have == null || have.all { it }) ByteArray(0) else ByteArray((have.size + 7) / 8).also { b ->
+            have.forEachIndexed { i, h -> if (h) b[i / 8] = (b[i / 8].toInt() or (1 shl (i % 8))).toByte() }
+        }
+        val body = if (w.udpVersion > 3) {
+            buf(2 + bits.size + 2) { putShort(if (bits.isEmpty()) 0 else have!!.size.toShort()); put(bits); putShort(r.toShort()) }
+        } else {
+            buf(2) { putShort(r.toShort()) }
+        }
+        udp.sendClientUdp(OP_REASKACK, body, from)
     }
 
     override fun onRequestParts(c: PeerConnection, hash: Hash, begin: LongArray, end: LongArray) {
@@ -580,6 +624,9 @@ class Ed2kUploads(
         const val OP_REQFILENAMEANSWER = 0x59.toByte()
         const val OP_COMPRESSEDPART = 0x40.toByte()
         const val OP_QUEUERANKING = 0x60.toByte()
+        const val OP_REASKACK = 0x91.toByte()
+        const val OP_FILENOTFOUND = 0x92.toByte()
+        const val OP_QUEUEFULL = 0x93.toByte()
         const val OP_COMPRESSEDPART_I64 = 0xA1.toByte()
         const val OP_SENDINGPART_I64 = 0xA2.toByte()
         /** eMule sends file data in 10 KiB packets. */
