@@ -214,6 +214,11 @@ class TorrentEngine(
         return s.copy(listenPort = sessionPort).toSettingsPack()
     }
 
+    /** Pauses every torrent at once without touching their own states (quick settings tile, widget). */
+    fun pauseAll() = synchronized(sessionLock) { if (session.isRunning) session.pause() }
+    fun resumeAll() = synchronized(sessionLock) { if (session.isRunning) session.resume() }
+    val isAllPaused: Boolean get() = runCatching { session.isRunning && session.isPaused }.getOrDefault(false)
+
     // ---- Statistics ----
 
     private fun updateStats() {

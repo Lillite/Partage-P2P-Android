@@ -32,6 +32,10 @@ data class UserSettings(
     val lowBatteryPercent: Int = 15,
     /** Start the transfer service when the phone boots. */
     val startOnBoot: Boolean = false,
+    /** Remote control page for a computer on the same network. */
+    val webUi: Boolean = false,
+    val webUiPort: Int = 8080,
+    val webUiPassword: String = "",
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,

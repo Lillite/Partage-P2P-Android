@@ -56,6 +56,28 @@
                 android:value="Peer-to-peer file transfers that must keep their connections open while the screen is off." />
         </service>
 
+        <service
+            android:name=".PauseTile"
+            android:exported="true"
+            android:icon="@android:drawable/ic_media_pause"
+            android:label="Partage P2P"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".SpeedWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_speed_info" />
+        </receiver>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

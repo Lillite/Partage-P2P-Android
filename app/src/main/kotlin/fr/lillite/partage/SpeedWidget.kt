@@ -1,0 +1,50 @@
+package fr.lillite.partage
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import fr.lillite.partage.core.Format
+
+/** Home screen widget: speeds, active transfers, and a pause button. */
+class SpeedWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_TOGGLE) {
+            val e = (context.applicationContext as PartageApp).engines
+            if (!e.started) TransferService.start(context)
+            if (e.torrent.isAllPaused) e.torrent.resumeAll() else e.torrent.pauseAll()
+            refresh(context)
+        }
+    }
+
+    companion object {
+        const val ACTION_TOGGLE = "fr.lillite.partage.WIDGET_TOGGLE"
+
+        fun refresh(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, SpeedWidget::class.java))
+            if (ids.isEmpty()) return
+            val e = (context.applicationContext as PartageApp).engines
+            val list = e.torrent.torrents.value
+            val v = RemoteViews(context.packageName, R.layout.widget_speed)
+            v.setTextViewText(R.id.widget_rates, "↓ ${Format.rate(list.sumOf { it.downRate })}  ↑ ${Format.rate(list.sumOf { it.upRate })}")
+            v.setTextViewText(R.id.widget_count, when {
+                !e.started -> "Arrêté"
+                e.torrent.isAllPaused -> "En pause · ${list.size} torrents"
+                else -> "${list.count { it.isActive }} actifs sur ${list.size}"
+            })
+            v.setTextViewText(R.id.widget_toggle, if (e.started && e.torrent.isAllPaused) "Reprendre" else "Pause")
+            v.setOnClickPendingIntent(R.id.widget_toggle, PendingIntent.getBroadcast(context, 0,
+                Intent(context, SpeedWidget::class.java).setAction(ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE))
+            v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0,
+                Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            manager.updateAppWidget(ids, v)
+        }
+    }
+}

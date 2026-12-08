@@ -75,11 +75,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         if (s.bittorrent) torrent.start()
         if (s.ed2k) ed2k.start()
+        applyWebUi()
     }
 
     fun stop() {
         if (!started) return
         started = false
+        runCatching { webUi?.close() }; webUi = null
         torrent.stop()
         ed2k.stop()
     }
@@ -92,7 +94,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** Applies settings changed by the user. */
-    fun applySettings() = torrent.apply(torrentSettings(link))
+    fun applySettings() {
+        torrent.apply(torrentSettings(link))
+        applyWebUi()
+    }
+
+    @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
+    @Volatile var webUiError: String? = null
+        private set
+
+    /** Starts, restarts or stops the web interface to match the settings. */
+    @Synchronized fun applyWebUi() {
+        val s = prefs.settings.value
+        val want = s.webUi && started && s.webUiPassword.length >= 8
+        val cur = webUi
+        if (cur != null && (!want || cur.port != s.webUiPort)) { cur.close(); webUi = null }
+        if (want && webUi == null) {
+            webUiError = null
+            webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword) }
+                .onFailure { webUiError = it.message }.getOrNull()
+        }
+    }
+
+    /** Addresses where the web interface answers, for the settings screen. */
+    fun webUiAddresses(): List<String> = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
+            .map { "http://${it.hostAddress}:${prefs.settings.value.webUiPort}" }
+    }.getOrDefault(emptyList())
 
     /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
     fun btSettings(): BtSettings = prefs.settings.value.bt ?: BtSettings.preset(BtProfile.recommended(totalRam())).also { bt ->

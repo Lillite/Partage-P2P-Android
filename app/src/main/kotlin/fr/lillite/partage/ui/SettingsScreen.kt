@@ -359,6 +359,30 @@ private fun AppSettings(vm: MainViewModel) {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
             HorizontalDivider()
+            HorizontalDivider()
+            Toggle("Interface web", "Pilote les torrents depuis un ordinateur du même réseau (HTTP, à réserver à un réseau de confiance)", s.webUi) { v ->
+                vm.update { it.copy(webUi = v) }
+            }
+            var pass by remember { mutableStateOf(s.webUiPassword) }
+            var port by remember { mutableStateOf(s.webUiPort.toString()) }
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(pass, { pass = it }, Modifier.weight(1f), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(start = 8.dp).weight(0.5f), label = { Text("Port") }, singleLine = true)
+            }
+            TextButton({ vm.update { it.copy(webUiPassword = pass, webUiPort = (port.toIntOrNull() ?: 8080).coerceIn(1024, 65535)) } },
+                Modifier.padding(horizontal = 8.dp), enabled = pass.length >= 8) { Text("Enregistrer") }
+            if (s.webUi) {
+                val err = vm.engines.webUiError
+                Text(
+                    when {
+                        s.webUiPassword.length < 8 -> "Choisis un mot de passe pour l'activer."
+                        err != null -> "Erreur : $err"
+                        else -> "Adresse : " + vm.engines.webUiAddresses().joinToString(", ").ifEmpty { "aucun réseau" }
+                    },
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            HorizontalDivider()
             Entry("Dossier par défaut", vm.defaultSavePath()) {}
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text("Pour partager ou enregistrer n'importe où sur le téléphone :", style = MaterialTheme.typography.bodySmall)

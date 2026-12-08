@@ -48,6 +48,7 @@ class TransferService : LifecycleService() {
             while (isActive) {
                 update(app)
                 if (n % 30 == 0) launch { runCatching { app.engines.checkRss() } } // every minute; each feed keeps its own interval
+                if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
                 n++
                 delay(2000)
             }
