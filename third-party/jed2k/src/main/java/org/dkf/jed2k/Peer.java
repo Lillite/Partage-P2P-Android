@@ -28,6 +28,8 @@ public class Peer implements Comparable<Peer> {
     public int queueRank = 0;
     /** Software name and version seen in its hello (kept once disconnected). */
     public String clientName = null;
+    /** Software and version seen at the last connection. */
+    public String software = null;
     /** Parts it has, from its last file status (null: unknown, empty: complete). */
     public org.dkf.jed2k.protocol.BitField parts = null;
     /** Low ID source behind a server (callback needed): never connected directly. */

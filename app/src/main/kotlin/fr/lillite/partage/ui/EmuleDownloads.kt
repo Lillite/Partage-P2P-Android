@@ -249,13 +249,15 @@ private fun rowLine(d: Ed2kDownload): String {
 
 /**
  * eMule's part bar: green complete, yellow downloading, red corrupt (being repaired), and for
- * missing parts blue when connected sources have them (darker the more there are), grey when none.
+ * missing parts blue when connected sources have them (darker the more there are), purple when a
+ * single source has it (rare), grey when none.
  */
 @Composable
 fun PartBar(parts: List<Byte>, availability: List<Int>, modifier: Modifier) {
     val complete = Color(0xFF2E7D32)
     val downloading = Color(0xFFF9A825)
     val corrupt = Color(0xFFC62828)
+    val rare = Color(0xFF8E24AA)
     val none = MaterialTheme.colorScheme.surfaceVariant
     val maxAvail = (availability.maxOrNull() ?: 0).coerceAtLeast(1)
     Canvas(modifier) {
@@ -267,7 +269,11 @@ fun PartBar(parts: List<Byte>, availability: List<Int>, modifier: Modifier) {
                 2 -> complete
                 1 -> downloading
                 3 -> corrupt
-                else -> if (a > 0) Color(0xFF1565C0).copy(alpha = 0.3f + 0.7f * a / maxAvail) else none
+                else -> when {
+                    a == 1 -> rare
+                    a > 1 -> Color(0xFF1565C0).copy(alpha = 0.3f + 0.7f * a / maxAvail)
+                    else -> none
+                }
             }
             // overlap by a pixel so thousands of parts leave no gaps
             drawRect(c, Offset(i * w, 0f), Size(w + 1f, size.height))
@@ -608,7 +614,8 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
         items(sorted, key = { it.address + ":" + it.port }) { s ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(
-                    (s.client ?: "Client inconnu") + " · " + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
+                    listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
+                        " · " + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 val state = when {
@@ -682,6 +689,7 @@ private fun Legend() {
         item(Color(0xFF2E7D32), "complète")
         item(Color(0xFFF9A825), "en cours")
         item(Color(0xFF1565C0), "chez des sources")
+        item(Color(0xFF8E24AA), "rare (une source)")
         item(MaterialTheme.colorScheme.surfaceVariant, "chez aucune source")
         item(Color(0xFFC62828), "corrompue")
     }

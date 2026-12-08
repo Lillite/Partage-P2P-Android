@@ -784,6 +784,8 @@ public class Transfer {
         public boolean queueFull;
         public int queueRank;
         public String clientName;
+        /** Software and version ("eMule v0.70b"), known once connected. */
+        public String software;
         public org.dkf.jed2k.protocol.BitField parts;
         /** Live connection only: speed (bytes/s) and bytes received. */
         public long downloadRate;
@@ -810,6 +812,7 @@ public class Transfer {
             r.queueFull = p.queueFull;
             r.queueRank = p.queueRank;
             r.clientName = p.clientName;
+            r.software = p.software;
             r.parts = p.parts;
             PeerConnection c = p.getConnection();
             if (c != null) {
@@ -821,6 +824,7 @@ public class Transfer {
                 r.downloaded = c.statistics().totalPayloadDownload();
                 r.obfuscated = c.isObfuscated();
                 if (c.remoteName() != null) r.clientName = c.remoteName();
+                if (c.software() != null) r.software = c.software();
                 if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
                 if (c.queueRank > 0) r.queueRank = c.queueRank;
             }

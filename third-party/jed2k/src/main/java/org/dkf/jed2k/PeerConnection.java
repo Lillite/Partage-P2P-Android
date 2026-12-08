@@ -379,6 +379,8 @@ public class PeerConnection extends Connection {
         public int version = 0;
         public String modVersion;
         public int modNumber = 0;
+        /** CT_EMULE_VERSION: compatible client id (8 bits), then major, minor, update, build. */
+        public int emuleVersion = -1;
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
@@ -508,8 +510,7 @@ public class PeerConnection extends Connection {
                 //  7 Min Version (Only need 0-99)
                 //  3 Upd Version (Only need 0-5)
                 //  7 Bld Version (Only need 0-99)
-                //m_options.m_nCompatibleClient = (p->asInt() >> 24);
-                //m_options.m_nClientVersion = p->asInt() & 0x00ffffff;
+                remotePeerInfo.emuleVersion = tag.intValue();
                 break;
             default:
                 break;
@@ -680,6 +681,12 @@ public class PeerConnection extends Connection {
     public boolean supportsLargeFiles() { return remotePeerInfo.misc2.supportLargeFiles(); }
 
     public String remoteName() { return remotePeerInfo.modName; }
+
+    /** The client's software and version, as eMule shows it ("eMule v0.70b", "aMule 2.3.3"…); null before its hello. */
+    public String software() {
+        if (!remotePeerInfo.handshake && remotePeerInfo.modName == null) return null;
+        return ClientSoftware.describe(remotePeerInfo.emuleVersion, remotePeerInfo.version, remotePeerInfo.userHash.getValue(), remotePeerInfo.modVersion);
+    }
 
     /** Where the client listens: its IP (high ID) and TCP port, from its Hello. */
     public Endpoint remotePoint() { return remotePeerInfo.point; }
@@ -886,6 +893,7 @@ public class PeerConnection extends Connection {
             peer.lastSeen = Time.currentTime();
             peer.parts = remotePieces;
             peer.clientName = remotePeerInfo.modName;
+            peer.software = software();
         }
         if (transfer != null && transfer.hasPicker()) {
             PiecePicker picker = transfer.getPicker();

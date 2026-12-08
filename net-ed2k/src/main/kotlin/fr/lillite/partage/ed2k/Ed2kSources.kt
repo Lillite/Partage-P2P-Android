@@ -64,7 +64,10 @@ enum class SourceOrigin(val flag: Int, val label: String) {
 data class SourceInfo(
     val address: String,
     val port: Int,
+    /** The user's nickname (CT_NAME). */
     val client: String?,
+    /** Software and version ("eMule v0.70b", "aMule 2.3.3"), once connected. */
+    val software: String? = null,
     val userHash: String?,
     val origins: List<SourceOrigin>,
     val connected: Boolean,

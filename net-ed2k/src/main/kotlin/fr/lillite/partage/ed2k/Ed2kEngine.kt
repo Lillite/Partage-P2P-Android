@@ -867,6 +867,7 @@ class Ed2kEngine(
                     address = ip,
                     port = r.endpoint.port,
                     client = r.clientName,
+                    software = r.software,
                     userHash = r.userHash?.joinToString("") { "%02x".format(it) },
                     origins = SourceOrigin.of(r.sourceFlag),
                     connected = r.connected,

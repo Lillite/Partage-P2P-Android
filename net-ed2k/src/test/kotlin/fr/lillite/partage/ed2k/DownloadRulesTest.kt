@@ -95,4 +95,14 @@ class DownloadRulesTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun namesClientSoftware() {
+        fun v(compat: Int, major: Int, minor: Int, update: Int) = (compat shl 24) or (major shl 17) or (minor shl 10) or (update shl 7)
+        assertEquals("aMule 2.3.3", org.dkf.jed2k.ClientSoftware.describe(v(3, 2, 3, 3), 0x3c, null, null))
+        assertEquals("eMule v0.70b", org.dkf.jed2k.ClientSoftware.describe(v(0, 0, 70, 1), 0x3c, null, null))
+        assertEquals("eMule v0.50a [Xtreme 8.1]", org.dkf.jed2k.ClientSoftware.describe(v(0, 0, 50, 0), 0x3c, null, "Xtreme 8.1"))
+        val oldEmule = ByteArray(16).also { it[5] = 14; it[14] = 111 }
+        assertEquals("eMule (ancien)", org.dkf.jed2k.ClientSoftware.describe(-1, 0x3c, oldEmule, null))
+        assertEquals("eDonkey v1000", org.dkf.jed2k.ClientSoftware.describe(-1, 1000, ByteArray(16), null))
+    }
 }
