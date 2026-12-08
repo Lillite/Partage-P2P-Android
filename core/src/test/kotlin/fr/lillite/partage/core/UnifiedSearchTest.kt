@@ -78,4 +78,31 @@ class UnifiedSearchTest {
         assertTrue(!UnifiedSearch.matchesFilters(hit("A", "movie.mkv", 1), q))
         assertTrue(!UnifiedSearch.matchesFilters(hit("A", "song.flac", 1).copy(size = 5), q))
     }
+
+    @Test fun blockedWordsInspectorAndFakes() = kotlinx.coroutines.runBlocking {
+        val md4 = "0123456789abcdef0123456789abcdef"
+        val src = source("E", NetworkId.ED2K) {
+            listOf(
+                SearchHit("voyage.2024.mkv", 700_000_000, "ed2k://|file|voyage.2024.mkv|700000000|$md4|/", NetworkId.ED2K, "E", ContentId.Ed2kHash(md4), 10),
+                SearchHit("voyage.2024.1080p.avi.exe", 700_000_000, "x", NetworkId.ED2K, "E", ContentId.Ed2kHash("f".repeat(32)), 50),
+                SearchHit("voyage interdit.mkv", 700_000_000, "y", NetworkId.ED2K, "E", ContentId.Ed2kHash("e".repeat(32)), 5),
+            )
+        }
+        val inspector = HitInspector { links -> if (links.any { (it.id as? ContentId.Ed2kHash)?.hex == md4 }) HitCheck(setOf(HitMark.DOWNLOADED)) else HitCheck() }
+        val last = UnifiedSearch(listOf(src), inspector = inspector, blockedWords = listOf("Interdit")).run(SearchQuery("voyage")).toList().last()
+        assertEquals(listOf("voyage.2024.mkv", "voyage.2024.1080p.avi.exe"), last.hits.map { it.title })
+        assertTrue(HitMark.DOWNLOADED in last.hits[0].check.marks)
+        assertTrue(HitMark.SUSPECT in last.hits[1].check.marks)
+        val hidden = UnifiedSearch(listOf(src), hideFakes = true).run(SearchQuery("voyage")).toList().last()
+        assertEquals(listOf("voyage.2024.mkv", "voyage interdit.mkv"), hidden.hits.map { it.title })
+    }
+
+    @Test fun advancedQueriesFilterEveryNetwork() {
+        val q = SearchQuery("voyage NOT cam")
+        assertTrue(q.advanced)
+        assertEquals("voyage", q.plainText)
+        assertTrue(UnifiedSearch.matchesFilters(hit("A", "Le voyage 1080p", 1), q))
+        assertTrue(!UnifiedSearch.matchesFilters(hit("A", "Le voyage CAM", 1), q))
+        assertTrue(!SearchQuery("ed2k://|file|a (b).mkv|1|0123456789abcdef0123456789abcdef|/").advanced)
+    }
 }

@@ -357,26 +357,75 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
 
-    fun searchSources(): List<SearchSource> {
+    /**
+     * Sources for one search. [emule] and [bittorrent] are the network selector; [mode] picks the
+     * eMule search ("all", "server", "global", "kad"). A hash or ed2k link asks Kad for that file
+     * only; a related search (related::md4) goes to the servers only.
+     */
+    fun searchSources(
+        query: fr.lillite.partage.core.SearchQuery? = null,
+        emule: Boolean = prefs.settings.value.searchEmule,
+        bittorrent: Boolean = prefs.settings.value.searchBittorrent,
+        mode: String = prefs.settings.value.emuleSearchMode,
+    ): List<SearchSource> {
         val s = prefs.settings.value
+        val text = query?.text.orEmpty()
+        if (query != null && Ed2kEngine.hashTarget(text) != null) return if (s.ed2k && s.kad) listOf(ed2k.hashSearch) else emptyList()
+        if (query != null && Ed2kEngine.isRelated(text)) {
+            return if (!s.ed2k) emptyList() else listOfNotNull(ed2k.serverSearch, ed2k.globalSearch.takeIf { s.emule.globalSearch || mode == "global" })
+        }
         val list = mutableListOf<SearchSource>()
-        if (s.ed2k) list += ed2k.serverSearch
-        if (s.ed2k && s.emule.globalSearch) list += ed2k.globalSearch
-        if (s.ed2k && s.kad) list += ed2k.kadSearch
-        if (s.internetArchive) list += InternetArchiveSource()
-        if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
-        if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
-        s.indexers.filter { it.enabled }.forEach {
-            list += when (it.kind) {
-                "rss" -> RssSearchSource(it.name, it.url)
-                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
-                else -> TorznabSource(it.name, it.url, it.apiKey)
+        if (emule && s.ed2k) {
+            if (mode == "all" || mode == "server") list += ed2k.serverSearch
+            if ((mode == "all" && s.emule.globalSearch) || mode == "global") list += ed2k.globalSearch
+            if ((mode == "all" || mode == "kad") && s.kad) list += ed2k.kadSearch
+        }
+        if (bittorrent) {
+            if (s.internetArchive) list += InternetArchiveSource()
+            if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
+            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            s.indexers.filter { it.enabled }.forEach {
+                list += when (it.kind) {
+                    "rss" -> RssSearchSource(it.name, it.url)
+                    "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                    else -> TorznabSource(it.name, it.url, it.apiKey)
+                }
             }
         }
         return list
     }
 
-    fun search() = UnifiedSearch(searchSources())
+    /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
+    val searchInspector = fr.lillite.partage.core.HitInspector { links ->
+        val e = runCatching { ed2k.searchInspector.inspect(links) }.getOrDefault(fr.lillite.partage.core.HitCheck())
+        val ids = links.mapNotNull { (it.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex }.toSet()
+        if (ids.isEmpty()) return@HitInspector e
+        val have = torrent.torrents.value.filter { it.id.lowercase() in ids }
+        val marks = have.map {
+            when (it.state) {
+                fr.lillite.partage.core.TransferState.SEEDING, fr.lillite.partage.core.TransferState.FINISHED -> fr.lillite.partage.core.HitMark.DOWNLOADED
+                else -> fr.lillite.partage.core.HitMark.DOWNLOADING
+            }
+        }.toSet()
+        e + fr.lillite.partage.core.HitCheck(marks)
+    }
+
+    fun search(
+        query: fr.lillite.partage.core.SearchQuery? = null,
+        emule: Boolean = prefs.settings.value.searchEmule,
+        bittorrent: Boolean = prefs.settings.value.searchBittorrent,
+        mode: String = prefs.settings.value.emuleSearchMode,
+    ): UnifiedSearch {
+        val s = prefs.settings.value
+        return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+    }
+
+    /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
+    val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))
+
+    /** Runs the saved searches that are due; returns how many new results were found. */
+    suspend fun checkSavedSearches(force: Boolean = false): Int =
+        savedSearches.check(force, prefs.settings.value.savedSearchHours) { q, emule, bt -> search(q, emule, bt, "all") }
 
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))

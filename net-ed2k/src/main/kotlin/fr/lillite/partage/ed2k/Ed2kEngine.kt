@@ -324,6 +324,25 @@ class Ed2kEngine(
         }.flowOn(Dispatchers.IO)
     }
 
+    /** Files the user marked as fake (ED-22). */
+    val fakes = FakeList(File(dataDir, "fakes.txt"))
+
+    /**
+     * What we know about a result (ED-21, ED-22): shared, downloading, already downloaded,
+     * or in the user's fake list. Called for every merged result: lookups only, no disk.
+     */
+    val searchInspector = fr.lillite.partage.core.HitInspector { links ->
+        val marks = HashSet<fr.lillite.partage.core.HitMark>()
+        val reasons = ArrayList<String>()
+        for (md4 in links.mapNotNull { (it.id as? ContentId.Ed2kHash)?.hex?.lowercase() }.distinct()) {
+            if (fakes.contains(md4)) { marks += fr.lillite.partage.core.HitMark.FAKE; reasons += "dans ta liste des faux" }
+            if (shared.files.value.any { it.known.md4Hex.equals(md4, true) }) marks += fr.lillite.partage.core.HitMark.SHARED
+            if (metas.containsKey(md4)) marks += fr.lillite.partage.core.HitMark.DOWNLOADING
+            else if (_history.value.any { it.md4.equals(md4, true) }) marks += fr.lillite.partage.core.HitMark.DOWNLOADED
+        }
+        fr.lillite.partage.core.HitCheck(marks, reasons)
+    }
+
     /** Name and size of a file we share, download or downloaded, by its MD4. */
     private fun knownFile(md4: String): Pair<String, Long>? {
         shared.files.value.firstOrNull { it.known.md4Hex.equals(md4, true) }?.let { return it.known.name to it.known.size }

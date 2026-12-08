@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     /** magnet:, ed2k: links and .torrent files opened from other apps. */
     private fun handle(intent: Intent?) {
+        intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
@@ -133,6 +134,8 @@ private fun Root(vm: MainViewModel) {
         message?.let { snackbar.showSnackbar(it); vm.messageShown() }
     }
     val pending by vm.pending.collectAsState()
+    val goSearch by vm.goSearch.collectAsState()
+    LaunchedEffect(goSearch) { if (goSearch > 0) tab = 0 }
     pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },

@@ -157,6 +157,18 @@ data class UserSettings(
     val disabledSources: Set<String> = emptySet(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
+    // ---- Search (eMule step 7) ----
+    /** Network selector of the search screen (Tout = both), remembered between searches. */
+    val searchEmule: Boolean = true,
+    val searchBittorrent: Boolean = true,
+    /** eMule search: "all" (server, global, Kad), "server", "global" or "kad". */
+    val emuleSearchMode: String = "all",
+    /** Results whose name holds one of these words are never shown (ED-25). */
+    val blockedWords: List<String> = emptyList(),
+    /** Hide fakes and suspects instead of showing them in red. */
+    val hideFakes: Boolean = false,
+    /** Saved searches with an alert are checked this often, in hours. */
+    val savedSearchHours: Int = 6,
 )
 
 /** User settings, stored as one JSON document in private app storage. */

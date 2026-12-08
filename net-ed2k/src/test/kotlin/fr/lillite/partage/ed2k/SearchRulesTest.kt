@@ -57,4 +57,25 @@ class SearchRulesTest {
         assertTrue(FakeCheck.inspect(listOf(hit("a.mkv", 700_000_000, FileMeta(rating = 1)))).reasons.isNotEmpty())
         assertTrue(FakeCheck.inspect(listOf(hit("Film.2024.1080p.mkv", 700_000_000, FileMeta(rating = 5)))).reasons.isEmpty())
     }
+
+    @Test fun fakeListImportsAndPersists() {
+        val dir = kotlin.io.path.createTempDirectory("fakes").toFile()
+        val f = java.io.File(dir, "fakes.txt")
+        val l = FakeList(f)
+        val text = """
+            ed2k://|file|Faux%20film.avi|734003200|0123456789ABCDEF0123456789ABCDEF|/
+            FEDCBA9876543210FEDCBA9876543210,123456,Autre faux.mkv,x
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+            pas une empreinte 1234
+        """.trimIndent()
+        assertEquals(3, l.import(text))
+        assertEquals(0, l.import(text))
+        val again = FakeList(f)
+        assertTrue(again.contains("0123456789abcdef0123456789abcdef"))
+        assertEquals("Faux film.avi", again.list().first { it.md4.startsWith("0123") }.name)
+        assertEquals(123456L, again.list().first { it.md4.startsWith("fedc") }.size)
+        again.remove("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        assertFalse(FakeList(f).contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        dir.deleteRecursively()
+    }
 }

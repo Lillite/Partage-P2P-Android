@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
@@ -292,9 +293,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Builds the full diagnostic file off the screen's thread. */
     suspend fun diagnostic(): java.io.File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diagnostic.build(app) }
 
-    private val _search = MutableStateFlow<SearchSnapshot?>(null)
-    val search: StateFlow<SearchSnapshot?> = _search.asStateFlow()
-    private var searchJob: Job? = null
 
     /** A link or file opened from another app, waiting for the user's confirmation. */
     sealed interface Pending {
@@ -419,18 +417,129 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         TransferService.start(app)
     }
 
-    fun search(text: String, category: Category) {
-        if (text.isBlank()) return
+    /** One search tab (ED-24): its query, the networks asked, and the live results. */
+    data class SearchTab(
+        val id: Long,
+        val query: SearchQuery,
+        val emule: Boolean,
+        val bittorrent: Boolean,
+        val mode: String,
+        val snapshot: SearchSnapshot? = null,
+    )
+
+    private val _searchTabs = MutableStateFlow<List<SearchTab>>(emptyList())
+    val searchTabs: StateFlow<List<SearchTab>> = _searchTabs.asStateFlow()
+    private val _currentSearch = MutableStateFlow(0L)
+    val currentSearch: StateFlow<Long> = _currentSearch.asStateFlow()
+    private val searchJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    private var nextTabId = 1L
+
+    /** Asks the main screen to show the search tab (a saved-search notification was touched). */
+    private val _goSearch = MutableStateFlow(0)
+    val goSearch: StateFlow<Int> = _goSearch.asStateFlow()
+
+    val savedSearches get() = engines.savedSearches.list
+
+    fun search(text: String, category: Category) { if (text.isNotBlank()) search(SearchQuery(text.trim(), category)) }
+
+    /**
+     * Runs [q] in the current tab, or in a new one ([newTab], or when there is none yet). The network
+     * selector and the eMule mode come from the settings unless given.
+     */
+    fun search(
+        q: SearchQuery,
+        newTab: Boolean = false,
+        emule: Boolean = settings.value.searchEmule,
+        bittorrent: Boolean = settings.value.searchBittorrent,
+        mode: String = settings.value.emuleSearchMode,
+    ) {
         ensureRunning()
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+        val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
+        val id = reuse?.id ?: nextTabId++
+        val tab = SearchTab(id, q, emule, bittorrent, mode)
+        _searchTabs.update { tabs ->
+            val list = if (reuse != null) tabs.map { if (it.id == id) tab else it } else tabs + tab
+            // eight tabs at most: the oldest goes
+            if (list.size > MAX_SEARCH_TABS) list.drop(list.size - MAX_SEARCH_TABS) else list
+        }
+        _searchTabs.value.map { it.id }.toSet().let { live -> searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() } }
+        _currentSearch.value = id
+        searchJobs.remove(id)?.cancel()
+        searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
-            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search() }
-            s.run(SearchQuery(text.trim(), category)).collect { _search.value = it }
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
+            s.run(q).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
-    fun cancelSearch() { searchJob?.cancel() }
+    fun selectSearchTab(id: Long) { _currentSearch.value = id }
+
+    fun closeSearchTab(id: Long) {
+        searchJobs.remove(id)?.cancel()
+        val tabs = _searchTabs.value
+        val i = tabs.indexOfFirst { it.id == id }
+        _searchTabs.value = tabs.filterNot { it.id == id }
+        if (_currentSearch.value == id) _currentSearch.value = _searchTabs.value.getOrNull((i - 1).coerceAtLeast(0))?.id ?: 0L
+    }
+
+    fun cancelSearch() { searchJobs[_currentSearch.value]?.cancel() }
+
+    /** Files often downloaded with this one (ED-23), asked to the eD2k servers, in a new tab. */
+    fun relatedSearch(md4: String) =
+        search(SearchQuery(fr.lillite.partage.ed2k.Ed2kEngine.relatedQuery(md4)), newTab = true, emule = true, bittorrent = false)
+
+    fun saveSearch(tab: SearchTab) {
+        engines.savedSearches.add(tab.query, tab.emule, tab.bittorrent, tab.snapshot?.hits?.map { it.key }.orEmpty())
+        _message.value = "Recherche enregistrée : tu seras prévenu des nouveaux résultats"
+    }
+
+    fun removeSavedSearch(id: Long) = engines.savedSearches.remove(id)
+    fun setSavedAlert(id: Long, on: Boolean) = engines.savedSearches.setAlert(id, on)
+
+    /** Opens a saved search in a new tab and forgets its "new" marks. */
+    fun openSaved(id: Long) {
+        val s = engines.savedSearches.list.value.firstOrNull { it.id == id } ?: return
+        engines.savedSearches.opened(id)
+        _goSearch.value++
+        search(s.query(), newTab = true, emule = s.emule, bittorrent = s.bittorrent, mode = "all")
+    }
+
+    fun checkSavedNow() {
+        app.io.launch {
+            val n = runCatching { engines.checkSavedSearches(force = true) }.getOrElse { _message.value = "Échec : " + (it.message ?: "erreur"); return@launch }
+            _message.value = if (n == 0) "Aucun nouveau résultat" else "$n nouveau(x) résultat(s)"
+        }
+    }
+
+    /** Remembers the network selector and the eMule mode (ED-18). */
+    fun setSearchNetworks(emule: Boolean, bittorrent: Boolean, mode: String) =
+        app.prefs.update { it.copy(searchEmule = emule, searchBittorrent = bittorrent, emuleSearchMode = mode) }
+
+    fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
+    fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
+    fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
+
+    // ---- Fake list (ED-22) ----
+
+    fun markFake(hit: MergedHit) {
+        val e = hit.links.firstNotNullOfOrNull { it.id as? fr.lillite.partage.core.ContentId.Ed2kHash } ?: run {
+            _message.value = "Seuls les fichiers eMule peuvent aller dans la liste des faux"; return
+        }
+        background { engines.ed2k.fakes.add(e.hex, hit.size, hit.title) }
+        _message.value = "Marqué comme faux : ${hit.title}"
+    }
+
+    fun fakeList(): List<fr.lillite.partage.ed2k.FakeList.Entry> = engines.ed2k.fakes.list()
+    fun removeFake(md4: String) = background { engines.ed2k.fakes.remove(md4) }
+
+    fun importFakes(uri: android.net.Uri) {
+        app.io.launch {
+            _message.value = runCatching {
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(8 shl 20) }
+                "${engines.ed2k.fakes.import(String(bytes, Charsets.UTF_8))} faux ajoutés"
+            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+        }
+    }
 
     fun download(hit: MergedHit) = openAddLink(hit.best.link, hit.title)
 
@@ -621,5 +730,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
         }
+    }
+
+    private companion object {
+        const val MAX_SEARCH_TABS = 8
     }
 }
