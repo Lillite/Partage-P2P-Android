@@ -177,6 +177,8 @@ class Ed2kEngine(
     /** Friends, messages, shared-file listings and comments (ED-66 to ED-68). */
     /** Statistics and graphs (ED-69, ED-70). */
     val stats = Ed2kStats(File(dataDir, "stats.txt"))
+    /** Countries of clients and servers (ED-76), from a local base the user downloads. */
+    val geoIp = GeoIp(File(dataDir, "geoip.bin"))
 
     // ---- rates: download limit, cross limits, scheduler, USS / NAFC (ED-73 to ED-75) ----
     private val speedSense = SpeedSense()
@@ -503,11 +505,13 @@ class Ed2kEngine(
         credits.load()
         applySecurity()
         if (ipFilter.size == 0) ipFilter.load()
+        if (geoIp.size == 0) geoIp.load()
         bans.load()
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
         uploads.friendSlot = community::hasFriendSlot
+        uploads.country = geoIp::country
         s.peerFilter = peerFilter
         uploads.sessionRef = s
         uploads.config = uploadConfig()
@@ -829,6 +833,12 @@ class Ed2kEngine(
     }
 
     /** Détails › Infos and Liens. */
+    /** Text report of a download (ED-77), without any source's address or nickname. */
+    fun fileReport(id: String): String? {
+        val d = _downloads.value.firstOrNull { it.id == id } ?: return null
+        return FileReport.build(d, fileInfo(id), runCatching { sources(id) }.getOrDefault(emptyList()))
+    }
+
     fun fileInfo(id: String): Ed2kFileInfo? {
         val m = metas[id]
         val h = handle(id)
@@ -1001,6 +1011,7 @@ class Ed2kEngine(
             t.sources().map { r ->
                 val ip = Utils.int2Address(r.endpoint.ip).hostAddress
                 SourceInfo(
+                    country = geoIp.country(ip),
                     address = ip,
                     port = r.endpoint.port,
                     client = r.clientName,

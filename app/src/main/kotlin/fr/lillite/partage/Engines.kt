@@ -233,6 +233,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
                 updateServerList()
                 updateIpFilterIfDue()
+                updateGeoIpIfDue()
             } else if (s.ed2k) {
                 if (s.emule.vpnOnly && vpnAddress() == null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to "En attente du VPN (eMule est lié au VPN)")
                 Journal.i("Réseaux", if (s.emule.vpnOnly && vpnAddress() == null) "eMule non démarré : il est lié au VPN et aucun VPN n'est actif"
@@ -242,7 +243,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 vpnWatched = true
                 watchVpn()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
-                scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L); if (ed2k.status.value.running) updateIpFilterIfDue() } }
+                scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L); if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } }
             }
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
@@ -688,6 +689,25 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     prefs.update { it.copy(emule = it.emule.copy(ipFilterLastUpdate = System.currentTimeMillis())) }
                 }
                 .onFailure { Journal.w("eMule", "Mise à jour du filtre IP impossible : ${it.message}") }
+        }
+    }
+
+    /**
+     * The country base (a few MB) is refreshed once a month, on Wi-Fi only; it is
+     * downloaded the first time the user turns flags on (or taps "Mettre à jour").
+     */
+    fun updateGeoIpIfDue(force: Boolean = false, done: (Result<Int>) -> Unit = {}) {
+        val e = prefs.settings.value.emule
+        if (!force && (!e.flags || link != Link.WIFI)) return
+        val age = System.currentTimeMillis() - ed2k.geoIp.updated
+        if (!force && ed2k.geoIp.size > 0 && age < 35 * 24 * 3_600_000L) return
+        scope.launch(Dispatchers.IO) {
+            if (ed2k.geoIp.size == 0) runCatching { ed2k.geoIp.load() }
+            if (!force && ed2k.geoIp.size > 0 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
+            val r = runCatching { ed2k.geoIp.update() }
+            r.onSuccess { Journal.i("eMule", "Base des pays à jour : $it plages") }
+                .onFailure { Journal.w("eMule", "Base des pays : ${it.message}") }
+            done(r)
         }
     }
 

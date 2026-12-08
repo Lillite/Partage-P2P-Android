@@ -136,7 +136,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             }
         }
         items(shown, key = { it.id }) { s ->
-            ServerRow(s, inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites) { selected = s }
+            ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites) { selected = s }
             HorizontalDivider()
         }
     }
@@ -186,12 +186,12 @@ private fun LinkLine(kind: String, l: ServerLink) {
 }
 
 @Composable
-private fun ServerRow(s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, onClick: () -> Unit) {
+private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (s.static) Icon(Icons.Default.Star, "Statique", Modifier.padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(s.name, fontWeight = if (use != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(flag + s.name, fontWeight = if (use != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 listOfNotNull(

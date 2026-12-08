@@ -627,7 +627,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(
                     listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
-                        " · " + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
+                        " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 val state = when {
@@ -782,6 +782,29 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
                     )
                 }) { Text("Partager") }
             }
+        }
+        Text("Rapport de fichier", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        Text("Résumé à coller sur un forum ou à envoyer à qui a partagé le fichier : progression, parties, sources par logiciel et par pays. Aucune adresse ni pseudo n'y figure.", style = MaterialTheme.typography.bodySmall)
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        Row {
+            TextButton({
+                scope.launch {
+                    val r = vm.ed2kReport(d.id) ?: return@launch
+                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Rapport", r))
+                    vm.copyMessage("Rapport copié")
+                }
+            }) { Text("Copier le rapport") }
+            TextButton({
+                scope.launch {
+                    val r = vm.ed2kReport(d.id) ?: return@launch
+                    ctx.startActivity(
+                        android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, r), null,
+                        ),
+                    )
+                }
+            }) { Text("Partager") }
         }
         if (i.partHashes.isNotEmpty()) Text("Le lien ed2k contient les empreintes des ${i.partHashes.size} parties (p=) et la racine AICH (h=) quand elle est sûre.", style = MaterialTheme.typography.bodySmall)
         Text("QR code", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))

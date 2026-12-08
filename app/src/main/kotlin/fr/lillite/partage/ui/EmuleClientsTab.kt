@@ -111,7 +111,7 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onCopy: 
     Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(f.name, fontWeight = FontWeight.Medium)
+                Text(vm.flag(f.host) + f.name, fontWeight = FontWeight.Medium)
                 Text(
                     "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else "jamais vu",
                     style = MaterialTheme.typography.bodySmall,

@@ -83,6 +83,8 @@ data class SourceInfo(
     val lowId: Boolean,
     /** Asked for another of our downloads now (A4AF). */
     val a4af: Boolean,
+    /** Country code from the local GeoIP base (null: unknown or no base). */
+    val country: String? = null,
     val failures: Int,
     val lastSeen: Long,
 )

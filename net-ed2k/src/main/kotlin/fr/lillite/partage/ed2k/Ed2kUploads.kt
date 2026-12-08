@@ -56,10 +56,11 @@ data class UploadInfo(
     val sent: Long,
     val since: Long,
     val credit: Double,
+    val country: String? = null,
 )
 
 /** One client waiting in our queue. */
-data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean)
+data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean, val country: String? = null)
 
 data class UploadState(
     val uploads: List<UploadInfo> = emptyList(),
@@ -190,6 +191,10 @@ class Ed2kUploads(
     private val spread = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
     /** Parts the recent downloaders of a file have (extended requests), for SOTN; per MD4 hex, then user. */
     private val needs = HashMap<String, LinkedHashMap<String, BooleanArray>>()
+
+    /** Country of an IPv4 address (the engine's GeoIP base). */
+    @Volatile var country: (String) -> String? = { null }
+    private fun countryOf(p: Endpoint): String? = runCatching { country(org.dkf.jed2k.Utils.int2Address(p.ip).hostAddress) }.getOrNull()
 
     private val _state = MutableStateFlow(UploadState())
     val state: StateFlow<UploadState> = _state.asStateFlow()
@@ -729,9 +734,9 @@ class Ed2kUploads(
         val names = { hex: String -> shared.get(hex)?.known?.name ?: hex }
         val waiting = queue.values.map { it to score(it, now) }.sortedByDescending { it.second }
         _state.value = UploadState(
-            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user)) },
+            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point)) },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
-                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip))
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point))
             },
             slots = wantedSlots(),
             rate = rate,

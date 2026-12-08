@@ -369,7 +369,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${u.client} (${u.software}) · ${Format.rate(u.rate)} · ${Format.size(u.sent)} · ${duration((System.currentTimeMillis() - u.since) / 1000)}" +
+                    "${vm.flagOf(u.country)}${u.client} (${u.software}) · ${Format.rate(u.rate)} · ${Format.size(u.sent)} · ${duration((System.currentTimeMillis() - u.since) / 1000)}" +
                         " · crédits ×${"%.1f".format(u.credit)}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -389,7 +389,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${w.client} (${w.software}) · attend depuis ${duration(w.waitingSec)} · score ${Format.count(w.score)}" + if (w.lowId) " · ID basse" else "",
+                    "${vm.flagOf(w.country)}${w.client} (${w.software}) · attend depuis ${duration(w.waitingSec)} · score ${Format.count(w.score)}" + if (w.lowId) " · ID basse" else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

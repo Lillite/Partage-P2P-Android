@@ -41,6 +41,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val e = prefs.emule
     var editing by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.addShareFolder(it) } }
+    val geoImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importGeoIp(it) } }
     val ipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIpFilter(it) } }
     val idExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { vm.exportIdentity(it) } }
     val idImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIdentity(it) } }
@@ -254,6 +255,16 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Amis seulement", "Ignore les messages de ceux qui ne sont pas tes amis", e.messagesFriendsOnly) { v -> vm.updateEmule { it.copy(messagesFriendsOnly = v) } }
             Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+        }
+
+        Heading("Pays")
+        Switch2("Drapeaux", "Le drapeau du pays devant chaque client et serveur, d'après une base locale (rien n'est envoyé)", e.flags) { v ->
+            vm.updateEmule { it.copy(flags = v) }
+        }
+        if (e.flags) {
+            val geo = remember(editing, e.flags) { vm.geoIpInfo() }
+            Clickable("Base des pays", "$geo\nMise à jour chaque mois en Wi-Fi. ${fr.lillite.partage.ed2k.GeoIp.CREDIT}") { vm.updateGeoIp() }
+            Clickable("Importer une base", "Fichier CSV de DB-IP (début,fin,pays), compressé .gz ou non") { geoImport.launch(arrayOf("*/*")) }
         }
 
         Heading("Notifications")

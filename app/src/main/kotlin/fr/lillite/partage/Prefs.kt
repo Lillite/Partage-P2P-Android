@@ -71,6 +71,8 @@ data class EmuleSettings(
     val speedSense: Int = 0,
     /** Extra latency allowed over the quietest one, ms (USS). */
     val pingTolerance: Int = 80,
+    /** Country flags of clients and servers (local DB-IP base, updated monthly on Wi-Fi). */
+    val flags: Boolean = true,
     /** Host pinged by USS: past the router, so that the modem's queue shows. */
     val pingHost: String = "1.1.1.1",
     /** Upload slots; 0 = automatic (eMule's rule: open slots while each runs well). */

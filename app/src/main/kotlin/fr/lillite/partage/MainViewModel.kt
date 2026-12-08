@@ -144,6 +144,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** "🇫🇷 " for an IPv4 address, or "" (flags off, no base, unknown address). */
+    fun flag(ip: String?): String =
+        if (!settings.value.emule.flags) "" else fr.lillite.partage.ed2k.GeoIp.flag(engines.ed2k.geoIp.country(ip)).let { if (it.isEmpty()) "" else "$it " }
+
+    /** Same, from a country code already looked up by the engine. */
+    fun flagOf(cc: String?): String =
+        if (!settings.value.emule.flags || cc == null) "" else fr.lillite.partage.ed2k.GeoIp.flag(cc) + " "
+
+    fun geoIpInfo(): String {
+        val g = engines.ed2k.geoIp
+        return if (g.size == 0) "Base absente : appuie pour la télécharger (quelques Mo)"
+        else "${g.size} plages · mise à jour le " + java.text.DateFormat.getDateInstance().format(java.util.Date(g.updated))
+    }
+
+    fun updateGeoIp() {
+        _message.value = "Téléchargement de la base des pays…"
+        engines.updateGeoIpIfDue(force = true) { r ->
+            _message.value = r.fold({ "Base des pays à jour : $it plages" }, { "Base des pays : ${it.message}" })
+        }
+    }
+
+    fun importGeoIp(uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)!!.use { engines.ed2k.geoIp.import(it) }
+                }
+            }.onSuccess { _message.value = "Base des pays importée : $it plages" }
+                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+        }
+    }
+
     fun importIpFilter(uri: android.net.Uri) {
         viewModelScope.launch {
             runCatching {
@@ -247,6 +279,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.sources(id) }.getOrDefault(emptyList()) }
     suspend fun ed2kSxStats(): fr.lillite.partage.ed2k.SxStats? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.sourceExchangeStats() }
+    suspend fun ed2kReport(id: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.fileReport(id) }.getOrNull() }
     suspend fun ed2kFileInfo(id: String): fr.lillite.partage.ed2k.Ed2kFileInfo? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.fileInfo(id) }
 
