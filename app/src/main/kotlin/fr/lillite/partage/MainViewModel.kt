@@ -224,6 +224,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelCreation() { cancelCreation = true }
+
+    val rss get() = engines.rss
+
+    fun refreshRss() {
+        ensureRunning()
+        viewModelScope.launch {
+            _message.value = runCatching { engines.checkRss(force = true) }
+                .fold({ if (it.isEmpty()) "Flux à jour" else "Ajoutés par les règles : " + it.joinToString(", ") }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
     fun resetCreation() { _creation.value = Creation() }
 
     /** Writes the created .torrent where the user chose (a content:// address from the system picker). */

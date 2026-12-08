@@ -79,6 +79,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "ipfilter" -> IpFilterScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
+            "rss" -> RssScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
@@ -95,6 +96,7 @@ private fun pageTitle(p: String) = when (p) {
     "ipfilter" -> "Filtre IP et pairs bannis"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
+    "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
@@ -130,6 +132,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

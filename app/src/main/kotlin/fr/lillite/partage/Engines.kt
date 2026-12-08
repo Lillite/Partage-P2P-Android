@@ -119,6 +119,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     fun search() = UnifiedSearch(searchSources())
 
+    /** RSS feeds and automatic download rules. */
+    val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
+
+    /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
+    suspend fun checkRss(force: Boolean = false): List<String> {
+        if (!prefs.settings.value.bittorrent) return emptyList()
+        val added = mutableListOf<String>()
+        for (m in rss.refresh(force = force)) {
+            val link = m.link ?: continue
+            val opts = fr.lillite.partage.bittorrent.AddOptions(
+                savePath = m.rule.savePath.ifBlank { null }, category = m.rule.category,
+                startPaused = m.rule.startPaused, tags = setOf("rss"),
+            )
+            runCatching {
+                if (!started) start()
+                if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
+                else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
+                added += m.item.title
+            }
+        }
+        return added
+    }
+
     /** Public catalogues with a JSON or RSS interface, all queried at once. */
     fun publicSources(): List<SearchSource> = listOf(
         KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource(), RssSearchSource.nyaa(),

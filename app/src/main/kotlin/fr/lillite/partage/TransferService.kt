@@ -44,8 +44,11 @@ class TransferService : LifecycleService() {
             if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "partage:wifi")
         lifecycleScope.launch {
             app.engines.start()
+            var n = 0
             while (isActive) {
                 update(app)
+                if (n % 30 == 0) launch { runCatching { app.engines.checkRss() } } // every minute; each feed keeps its own interval
+                n++
                 delay(2000)
             }
         }
