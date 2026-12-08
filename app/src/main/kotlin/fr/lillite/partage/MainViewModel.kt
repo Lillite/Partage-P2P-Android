@@ -80,6 +80,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportServerMet(): ByteArray = engines.ed2kServers.export()
 
+    // ---- eMule sharing and upload ----
+    val sharedFiles get() = app.engines.ed2k.shared.files
+    val hashing get() = app.engines.ed2k.shared.hashing
+    val uploadState get() = app.engines.ed2k.uploadState
+
+    fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
+        background { engines.ed2k.setSharePriority(md4Hex, p) }
+    }
+
+    fun rescanShared() {
+        engines.ed2k.rescanShared()
+        _message.value = "Nouvelle analyse des fichiers partagés…"
+    }
+
+    /** A folder picked with the system picker: keep read access across reboots, then share it. */
+    fun addShareFolder(uri: android.net.Uri) {
+        val r = app.contentResolver
+        runCatching { r.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+        updateEmule { e -> if (uri.toString() in e.shareFolders) e else e.copy(shareFolders = e.shareFolders + uri.toString()) }
+        engines.ed2k.rescanShared()
+    }
+
+    fun removeShareFolder(tree: String) {
+        updateEmule { it.copy(shareFolders = it.shareFolders - tree) }
+        runCatching {
+            app.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(tree), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        engines.ed2k.rescanShared()
+    }
+
+    fun shareFolderLabel(tree: String): String = engines.safShares.label(tree)
+
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }
         background { engines.applySettings() }

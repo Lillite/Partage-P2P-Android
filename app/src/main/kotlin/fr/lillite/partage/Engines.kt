@@ -58,6 +58,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
+        extraShares = { prefs.settings.value.emule.let { e -> safShares.list(e.shareFolders, e.shareSubfolders, shareExclude()) } },
+        shareExclude = ::shareExclude,
+        hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
+        uploadConfig = ::uploadConfig,
+        maxOffered = { prefs.settings.value.emule.maxOffered },
     )
 
     /**
@@ -353,6 +358,40 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }.getOrDefault(emptyList())
 
     /** Server use for the current network, from the eMule settings. */
+    val safShares = SafShares(context)
+
+    private fun shareExclude(): List<String> =
+        fr.lillite.partage.ed2k.ShareScan.DEFAULT_EXCLUDE + prefs.settings.value.emule.shareExclude
+
+    /** Upload settings for the current link: limits and upload itself differ on mobile data. */
+    private fun uploadConfig(): fr.lillite.partage.ed2k.UploadConfig {
+        val e = prefs.settings.value.emule
+        val mobile = link == Link.MOBILE
+        return fr.lillite.partage.ed2k.UploadConfig(
+            enabled = e.uploadEnabled && (!mobile || e.uploadOnMobile),
+            maxRate = (if (mobile) e.uploadLimitMobile else e.uploadLimitWifi).coerceAtLeast(0) * 1024L,
+            slots = e.uploadSlots.coerceAtLeast(0),
+            maxQueue = e.maxQueue.coerceAtLeast(0),
+            compression = e.uploadCompression,
+            credits = e.credits,
+            shareIncomplete = e.shareIncomplete,
+        )
+    }
+
+    @Volatile private var chargingAt = 0L
+    @Volatile private var chargingValue = false
+
+    /** Plugged in (cached 30 s: the hash worker asks often). */
+    private fun charging(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - chargingAt > 30_000) {
+            val i = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            chargingValue = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            chargingAt = now
+        }
+        return chargingValue
+    }
+
     private fun serverPolicy(): fr.lillite.partage.ed2k.ServerPolicy {
         val e = prefs.settings.value.emule
         val mobile = link == Link.MOBILE

@@ -68,16 +68,8 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         Box(Modifier.weight(1f)) {
             when (tab) {
                 0 -> Ed2kTransfers(vm)
-                1 -> Upcoming(
-                    "Fichiers partagés",
-                    "Dossiers partagés, hachage MD4 et AICH en arrière-plan (en charge seulement, réglable), priorités, spread bars et PowerShare.",
-                    "étape 3",
-                )
-                2 -> Upcoming(
-                    "Envois et file d'attente",
-                    "Envois en cours, file d'attente avec score et rang, crédits de chaque client, slots automatiques.",
-                    "étape 3",
-                )
+                1 -> EmuleSharedTab(vm)
+                2 -> EmuleUploadsTab(vm)
                 3 -> EmuleServersTab(vm, state)
                 4 -> KadTab(state)
                 5 -> Upcoming(

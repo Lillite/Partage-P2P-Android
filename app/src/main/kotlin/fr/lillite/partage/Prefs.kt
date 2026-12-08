@@ -44,6 +44,30 @@ data class EmuleSettings(
     /** Servers tried first on Wi-Fi and on mobile data (by host:port). */
     val wifiFavorites: Set<String> = emptySet(),
     val mobileFavorites: Set<String> = emptySet(),
+    // ---- Sharing and upload (step 3) ----
+    /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
+    val shareFolders: List<String> = emptyList(),
+    val shareSubfolders: Boolean = true,
+    /** Extra exclusion patterns (* and ?), on top of the built-in ones (.part, .tmp…). */
+    val shareExclude: List<String> = emptyList(),
+    /** Share the verified parts of files still downloading (eMule does, it helps rare files). */
+    val shareIncomplete: Boolean = true,
+    /** Hash new shared files only while charging (MD4 + AICH reads the whole file). */
+    val hashOnlyCharging: Boolean = true,
+    val uploadEnabled: Boolean = true,
+    /** Upload on mobile data: off by default (data plan). */
+    val uploadOnMobile: Boolean = false,
+    /** Upload limits in KiB/s; 0 = no limit. */
+    val uploadLimitWifi: Int = 0,
+    val uploadLimitMobile: Int = 50,
+    /** Upload slots; 0 = automatic (eMule's rule: open slots while each runs well). */
+    val uploadSlots: Int = 0,
+    val maxQueue: Int = 5_000,
+    val uploadCompression: Boolean = true,
+    /** eMule credits (clients.met): who sent us data moves up our queue. */
+    val credits: Boolean = true,
+    /** Most files offered to each server (big lists get refused). */
+    val maxOffered: Int = 2_000,
 )
 
 @Serializable

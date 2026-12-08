@@ -1,5 +1,7 @@
 package fr.lillite.partage.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,12 +32,13 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.ed2k.ServerList
 import kotlin.math.roundToInt
 
-/** Réglages › eMule: connection and servers (the other sections arrive with their steps). */
+/** Réglages › eMule: connection, servers, sharing and upload (the other sections arrive with their steps). */
 @Composable
 fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val e = prefs.emule
     var editing by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.addShareFolder(it) } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Connexion")
@@ -63,8 +66,53 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(maxServerFails = v) } }
         Clickable("Serveurs bloqués", e.blockedServers.joinToString(", ").ifEmpty { "Aucun (nom ou adresse, * pour n'importe quoi)" }) { editing = "blocked" }
         Switch2("Afficher les messages des serveurs", "Message de bienvenue et avertissements, dans l'onglet Serveurs", e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
+
+        Heading("Partage")
         Text(
-            "Les autres rubriques (ports, Kad, partage, sécurité, files d'attente…) arrivent avec leurs étapes.",
+            "Tes téléchargements eMule terminés sont toujours partagés. Ajoute d'autres dossiers ici (lecture seule, l'appli n'y écrit rien).",
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        e.shareFolders.forEach { f ->
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(vm.shareFolderLabel(f), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton({ vm.removeShareFolder(f) }) { Text("Retirer") }
+            }
+        }
+        TextButton({ picker.launch(null) }, Modifier.padding(horizontal = 8.dp)) { Text("Ajouter un dossier partagé") }
+        Switch2("Sous-dossiers", "Partager aussi le contenu des sous-dossiers", e.shareSubfolders) { v -> vm.updateEmule { it.copy(shareSubfolders = v) } }
+        Clickable(
+            "Fichiers exclus",
+            (listOf("intégrés : *.part, *.tmp, *.crdownload…") + e.shareExclude).joinToString(", "),
+        ) { editing = "exclude" }
+        Switch2(
+            "Partager les fichiers en cours",
+            "Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres (comme eMule) : aide les fichiers rares",
+            e.shareIncomplete,
+        ) { v -> vm.updateEmule { it.copy(shareIncomplete = v) } }
+        Switch2(
+            "Hacher seulement sur chargeur",
+            "Le calcul des empreintes MD4 et AICH lit chaque fichier en entier : le faire branché ménage la batterie",
+            e.hashOnlyCharging,
+        ) { v -> vm.updateEmule { it.copy(hashOnlyCharging = v) } }
+        Clickable("Fichiers publiés par serveur", "${e.maxOffered} au plus (les plus demandés d'abord) ; les serveurs refusent les listes trop longues") { editing = "offered" }
+
+        Heading("Envoi")
+        Switch2("Envoi activé", "Désactivé : personne ne peut télécharger chez toi, et ton rang chez les autres baisse (crédits)", e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
+        Switch2("Envoi en données mobiles", "Coupé par défaut : l'envoi consomme le forfait en continu", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
+        Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { editing = "limitWifi" }
+        Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { editing = "limitMobile" }
+        Count(
+            "Slots d'envoi",
+            if (e.uploadSlots == 0) "Automatique : un slot de plus tant que chacun dépasse 10 Ko/s, un de moins quand ils rampent" else "Nombre fixe de clients servis en même temps",
+            e.uploadSlots, max = 20,
+        ) { v -> vm.updateEmule { it.copy(uploadSlots = v) } }
+        Clickable("Taille de la file d'attente", "${e.maxQueue} clients au plus") { editing = "queue" }
+        Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
+        Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
+
+        Text(
+            "Les autres rubriques (ports, Kad, sécurité…) arrivent avec leurs étapes.
             Modifier.padding(16.dp),
             style = MaterialTheme.typography.bodySmall,
         )
@@ -78,6 +126,17 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             reset = ServerList.DEFAULT_URLS,
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(listUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
+        "exclude" -> ListEditor(
+            "Fichiers exclus",
+            "Un motif par ligne : * remplace n'importe quel texte, ? un caractère (ex. : *.nfo, brouillon*). Les exclusions intégrées s'appliquent toujours.",
+            e.shareExclude,
+            reset = emptyList(),
+            close = { editing = null },
+        ) { l -> vm.updateEmule { it.copy(shareExclude = l) }; vm.rescanShared() }
+        "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
+        "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
+        "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "offered" -> NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
         "blocked" -> ListEditor(
             "Serveurs bloqués",
             "Un nom ou une adresse par ligne ; * remplace n'importe quel texte (ex. : *spam*, 1.2.3.*).",
@@ -145,6 +204,31 @@ private fun ListEditor(title: String, help: String, current: List<String>, reset
         confirmButton = {
             TextButton({ save(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()); close() }) { Text("Enregistrer") }
         },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
+}
+
+private fun rateLabel(kib: Int) = if (kib <= 0) "Sans limite" else "$kib Ko/s"
+
+@Composable
+private fun NumberEditor(title: String, help: String, current: Int, close: () -> Unit, save: (Int) -> Unit) {
+    var text by remember { mutableStateOf(current.toString()) }
+    val value = text.trim().toIntOrNull()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(help, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    text, { text = it.filter(Char::isDigit).take(6) },
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                )
+            }
+        },
+        confirmButton = { TextButton({ value?.let(save); close() }, enabled = value != null) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
 }
