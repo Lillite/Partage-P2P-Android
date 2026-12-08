@@ -99,6 +99,7 @@ class TorrentEngine(
             AlertType.ADD_TORRENT.swig(),
             AlertType.SAVE_RESUME_DATA.swig(),
             AlertType.SAVE_RESUME_DATA_FAILED.swig(),
+            AlertType.DHT_SAMPLE_INFOHASHES.swig(),
             AlertType.TORRENT_ERROR.swig(),
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.METADATA_RECEIVED.swig(),
@@ -107,7 +108,8 @@ class TorrentEngine(
 
         override fun alert(alert: Alert<*>) {
             // Resume data must be written even while closing; nothing else may touch native objects then.
-            if (alert is SaveResumeDataAlert) { writeResume(alert); pendingResume.decrementAndGet(); return }
+            if (alert is SaveResumeDataAlert) { if (idOf(alert.handle()) !in fetching) writeResume(alert); pendingResume.decrementAndGet(); return }
+            if (alert is org.libtorrent4j.alerts.DhtSampleInfohashesAlert) { onSamples(alert); return }
             if (alert.type() == AlertType.SAVE_RESUME_DATA_FAILED) { pendingResume.decrementAndGet(); return }
             synchronized(alertLock) {
                 if (closing) return
@@ -121,7 +123,7 @@ class TorrentEngine(
                     val err = alert.error()
                     if (err.isError) return
                     val h = alert.handle()
-                    if (h.isValid) {
+                    if (h.isValid && idOf(h) !in fetching) {
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
@@ -156,10 +158,13 @@ class TorrentEngine(
         restoreTorrents()
         scope.launch(Dispatchers.IO) { fallback = Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl) }
         ticker = scope.launch { tick() }
+        if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
     }
 
     /** Serialises the once-a-second refresh with stop(): native calls on a stopped session crash the process. */
     private val sessionLock = Any()
+
+    @Volatile private var crawlerStarted = false
 
     /** Held by the alert callback; stop() takes it to be sure no callback is using a handle while the session closes. */
     private val alertLock = Any()
@@ -365,7 +370,7 @@ class TorrentEngine(
     }
 
     private fun forEachHandle(block: (TorrentHandle) -> Unit) {
-        session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }.forEach { runCatching { block(it) } }
+        session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
     }
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Magnet || link is ParsedLink.TorrentUrl
@@ -426,7 +431,92 @@ class TorrentEngine(
     suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60): TorrentPreview? = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         val tmp = File(dataDir, "metadata").apply { mkdirs() }
-        session.fetchMagnet(magnet, timeoutSeconds, tmp)?.let { preview(it) }
+        // The temporary torrent must not show in the list nor be saved for the next start.
+        val hash = (fr.lillite.partage.core.Links.parseMagnet(magnet)?.infoHash)?.hex
+        val already = hash != null && handle(hash) != null
+        if (hash != null && !already) fetching += hash
+        try {
+            session.fetchMagnet(magnet, timeoutSeconds, tmp)?.let { preview(it) }
+        } finally {
+            if (hash != null && !already) fetching -= hash
+        }
+    }
+
+    /** Info-hashes being fetched for their metadata only. */
+    private val fetching = ConcurrentHashMap.newKeySet<String>()
+
+    // ---- DHT crawler (BEP 51) feeding the local index ----
+
+    val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
+
+    data class CrawlStatus(val running: Boolean = false, val nodes: Int = 0, val sampled: Long = 0, val fetched: Long = 0, val indexed: Int = 0)
+    private val _crawl = MutableStateFlow(CrawlStatus())
+    val crawl: StateFlow<CrawlStatus> = _crawl.asStateFlow()
+
+    private val crawlNodes = java.util.ArrayDeque<Pair<String, Int>>()
+    private val crawlAsked = java.util.Collections.newSetFromMap(object : java.util.LinkedHashMap<String, Boolean>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Boolean>?) = size > 20_000
+    })
+    private val metaQueue = kotlinx.coroutines.channels.Channel<String>(1000, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    private val queuedHashes = ConcurrentHashMap.newKeySet<String>()
+    private val sampled = java.util.concurrent.atomic.AtomicLong()
+    private val fetched = java.util.concurrent.atomic.AtomicLong()
+
+    private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
+        a.samples().forEach { s ->
+            val h = s.toHex()
+            sampled.incrementAndGet()
+            if (h !in dhtIndex && queuedHashes.add(h)) metaQueue.trySend(h)
+        }
+        synchronized(crawlNodes) {
+            a.nodes().forEach { p ->
+                val ep = p.second
+                val key = ep.address().toString() + ":" + ep.port()
+                if (crawlNodes.size < 5000 && key !in crawlAsked) crawlNodes.add(ep.address().toString() to ep.port())
+            }
+        }
+    }
+
+    private fun startCrawler() {
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val on = settings.dhtIndexer && settings.dht && session.isRunning
+                if (on) {
+                    if (synchronized(crawlNodes) { crawlNodes.isEmpty() }) bootstrapCrawl()
+                    repeat(8) {
+                        val n = synchronized(crawlNodes) { crawlNodes.pollFirst() } ?: return@repeat
+                        crawlAsked += "${n.first}:${n.second}"
+                        val target = Sha1Hash.fromBytes(ByteArray(20).also { kotlin.random.Random.nextBytes(it) })
+                        synchronized(sessionLock) {
+                            if (session.isRunning) runCatching { session.swig().dht_sample_infohashes(org.libtorrent4j.UdpEndpoint(n.first, n.second).swig(), target.swig()) }
+                        }
+                    }
+                }
+                _crawl.value = CrawlStatus(on, synchronized(crawlNodes) { crawlNodes.size }, sampled.get(), fetched.get(), if (on || _crawl.value.indexed > 0) dhtIndex.size else 0)
+                delay(1000)
+            }
+        }
+        repeat(4) {
+            scope.launch(Dispatchers.IO) {
+                for (h in metaQueue) {
+                    queuedHashes -= h
+                    if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) continue
+                    val p = runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull() ?: continue
+                    fetched.incrementAndGet()
+                    dhtIndex.add(DhtEntry(h, p.name, p.totalSize, p.files.count { !it.padding }, p.files.filter { !it.padding }.take(20).map { it.path }))
+                }
+            }
+        }
+    }
+
+    private fun bootstrapCrawl() {
+        val hosts = settings.dhtBootstrapNodes.ifEmpty { BtSettings.DHT_ROUTERS }
+        hosts.forEach { hp ->
+            val host = hp.substringBeforeLast(':'); val port = hp.substringAfterLast(':').toIntOrNull() ?: return@forEach
+            runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull()?.forEach { a ->
+                synchronized(crawlNodes) { crawlNodes.add(a.hostAddress to port) }
+            }
+        }
     }
 
     private fun loadTorrent(data: ByteArray): add_torrent_params {
@@ -711,7 +801,7 @@ class TorrentEngine(
     }
 
     private fun refresh(boost: Boolean) {
-        val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }
+        val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.map { h ->
             val s = h.status()

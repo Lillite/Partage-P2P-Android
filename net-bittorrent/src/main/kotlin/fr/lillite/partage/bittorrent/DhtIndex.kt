@@ -1,0 +1,108 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.SearchSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
+
+/** One torrent discovered on the DHT, with what its metadata says. */
+@Serializable
+data class DhtEntry(
+    val hash: String,
+    val name: String,
+    val size: Long,
+    val files: Int,
+    /** Up to 20 file paths, so a search also finds what is inside a folder torrent. */
+    val paths: List<String> = emptyList(),
+    val seen: Long = System.currentTimeMillis(),
+)
+
+/**
+ * Local search index of torrents found by crawling the DHT (BEP 51 samples, BEP 9
+ * metadata). It grows on the phone itself: nothing depends on a website. Stored as
+ * JSON lines; the oldest entries go first once [maxEntries] is reached.
+ */
+class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val entries = ConcurrentHashMap<String, Pair<DhtEntry, String>>() // hash -> entry, normalised text
+
+    init { load() }
+
+    val size: Int get() = entries.size
+
+    operator fun contains(hash: String) = entries.containsKey(hash.lowercase())
+
+    fun add(e: DhtEntry): Boolean {
+        val h = e.hash.lowercase()
+        if (entries.containsKey(h) || e.name.isBlank()) return false
+        val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
+        entries[h] = entry to norm(entry.name + " " + entry.paths.joinToString(" "))
+        synchronized(this) {
+            file.parentFile?.mkdirs()
+            file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
+            if (entries.size > maxEntries) compact()
+        }
+        return true
+    }
+
+    /** Every term must appear in the name or a file path; accents and case are ignored. */
+    fun search(text: String, limit: Int = 500): List<DhtEntry> {
+        val terms = norm(text).split(' ').filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return emptyList()
+        return entries.values.asSequence()
+            .filter { (_, t) -> terms.all { t.contains(it) } }
+            .map { it.first }
+            .sortedByDescending { it.seen }
+            .take(limit)
+            .toList()
+    }
+
+    fun clear() = synchronized(this) { entries.clear(); file.delete() }
+
+    private fun load() {
+        if (!file.isFile) return
+        file.forEachLine { l ->
+            runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { e ->
+                entries[e.hash] = e to norm(e.name + " " + e.paths.joinToString(" "))
+            }
+        }
+        if (entries.size > maxEntries) synchronized(this) { compact() }
+    }
+
+    /** Keeps the newest 90 % and rewrites the file. */
+    private fun compact() {
+        val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(maxEntries * 9 / 10)
+        val keys = keep.map { it.hash }.toSet()
+        entries.keys.retainAll(keys)
+        val tmp = File(file.path + ".tmp")
+        tmp.bufferedWriter().use { w -> keep.forEach { w.write(json.encodeToString(DhtEntry.serializer(), it)); w.write("\n") } }
+        tmp.renameTo(file)
+    }
+
+    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+}
+
+/** The local DHT index as a search source, merged with the others in the unified search. */
+class DhtIndexSource(private val index: DhtIndex) : SearchSource {
+    override val name = "Index DHT local"
+    override val network = NetworkId.BITTORRENT
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        index.search(query.text).forEach { e ->
+            val id = Links.btih(e.hash) ?: return@forEach
+            emit(SearchHit(
+                title = e.name, size = e.size, network = NetworkId.BITTORRENT, origin = name, id = id,
+                link = "magnet:?xt=urn:btih:${e.hash}&dn=" + java.net.URLEncoder.encode(e.name, "UTF-8"),
+            ))
+        }
+    }
+}

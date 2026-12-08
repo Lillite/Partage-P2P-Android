@@ -96,6 +96,8 @@ data class BtSettings(
 
     // Peer discovery
     val dht: Boolean = true,
+    /** Crawl the DHT (BEP 51) and fetch metadata (BEP 9) to build a local search index. */
+    val dhtIndexer: Boolean = false,
     val dhtBootstrapNodes: List<String> = DHT_ROUTERS,
     val dhtExtendedRoutingTable: Boolean = true,
     val dhtMaxPeersReply: Int = 100,
@@ -367,7 +369,7 @@ data class BtSettings(
         /** All values of a profile. */
         fun preset(p: BtProfile): BtSettings = when (p) {
             BtProfile.MAX_SPEED -> BtSettings(
-                profile = p, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
+                profile = p, dhtIndexer = true, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
                 connectionsPerSecond = 100, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
                 maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 4, maxQueuedDiskMiB = 64,
                 checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,

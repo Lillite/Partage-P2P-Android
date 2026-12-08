@@ -91,6 +91,7 @@ object BtSettingsCatalog {
         bool("blockPrivilegedPorts", S.CONNECTION, "Ignorer les ports < 1024", "Évite de contacter des pairs sur des ports système.", { it.blockPrivilegedPorts }, { b, v -> b.copy(blockPrivilegedPorts = v) })
 
         // Discovery
+        bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -> b.copy(dhtIndexer = v) })
         bool("dht", S.DISCOVERY, "DHT", "Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie.", { it.dht }, { b, v -> b.copy(dht = v) })
         text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })
         bool("dhtExtendedRoutingTable", S.DISCOVERY, "Table DHT étendue", "Garde plus de nœuds : recherches plus rapides.", { it.dhtExtendedRoutingTable }, { b, v -> b.copy(dhtExtendedRoutingTable = v) })

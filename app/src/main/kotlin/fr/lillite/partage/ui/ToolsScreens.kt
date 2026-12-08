@@ -302,6 +302,7 @@ private fun TimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
 fun StatsScreen(vm: MainViewModel) {
     val s by vm.stats.collectAsState()
     val torrents by vm.torrents.collectAsState()
+    val crawl by vm.bt.crawl.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Depuis toujours", style = MaterialTheme.typography.titleMedium)
         Stat("Reçu", Format.size(s.allTimeDownload))
@@ -318,6 +319,13 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Pairs connectés", s.peers.toString())
         Stat("Nœuds DHT", s.dhtNodes.toString())
         Stat("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
+        HorizontalDivider()
+        Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
+        Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
+        Stat("Torrents indexés", crawl.indexed.toString())
+        Stat("Empreintes vues", crawl.sampled.toString())
+        Stat("Métadonnées reçues", crawl.fetched.toString())
+        Stat("Nœuds en attente", crawl.nodes.toString())
     }
 }
 

@@ -110,6 +110,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (s.ed2k && s.kad) list += ed2k.kadSearch
         if (s.internetArchive) list += InternetArchiveSource()
         if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
+        if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
         s.indexers.filter { it.enabled }.forEach {
             list += if (it.kind == "rss") RssSearchSource(it.name, it.url) else TorznabSource(it.name, it.url, it.apiKey)
         }
