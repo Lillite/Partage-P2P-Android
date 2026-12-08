@@ -100,6 +100,7 @@ class TorrentEngine(
             AlertType.SAVE_RESUME_DATA.swig(),
             AlertType.SAVE_RESUME_DATA_FAILED.swig(),
             AlertType.DHT_SAMPLE_INFOHASHES.swig(),
+            AlertType.CACHE_FLUSHED.swig(),
             AlertType.TORRENT_ERROR.swig(),
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.METADATA_RECEIVED.swig(),
@@ -110,6 +111,7 @@ class TorrentEngine(
             // Resume data must be written even while closing; nothing else may touch native objects then.
             if (alert is SaveResumeDataAlert) { if (idOf(alert.handle()) !in fetching) writeResume(alert); pendingResume.decrementAndGet(); return }
             if (alert is org.libtorrent4j.alerts.DhtSampleInfohashesAlert) { onSamples(alert); return }
+            if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
             if (alert.type() == AlertType.SAVE_RESUME_DATA_FAILED) { pendingResume.decrementAndGet(); return }
             synchronized(alertLock) {
                 if (closing) return
@@ -329,7 +331,25 @@ class TorrentEngine(
             StreamFile(File(fs.filePath(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), fs.filePath(index))
         }
 
-        override fun have(id: String, piece: Int): Boolean = synchronized(sessionLock) { handle(id)?.havePiece(piece) ?: false }
+        /**
+         * A piece counts only once it is hashed AND written out: libtorrent keeps fresh pieces
+         * in its write buffer for a while, and the file would read as zeros until then.
+         */
+        override fun have(id: String, piece: Int): Boolean = synchronized(sessionLock) {
+            val h = handle(id) ?: return false
+            if (!h.havePiece(piece)) return false
+            val st = flushState.getOrPut(id) { FlushState() }
+            synchronized(st) {
+                if (piece in st.flushed) return true
+                if (st.requested.isEmpty()) {
+                    // Everything we have now will be on disk when the flush completes.
+                    val total = h.torrentFile()?.numPieces() ?: 0
+                    for (p in 0 until total) if (h.havePiece(p)) st.requested += p
+                    h.flushCache()
+                }
+            }
+            false
+        }
 
         override fun want(id: String, first: Int, count: Int) = synchronized(sessionLock) {
             val h = handle(id) ?: return
@@ -344,6 +364,14 @@ class TorrentEngine(
     }
 
     @Volatile private var streamServer: StreamServer? = null
+
+    private class FlushState { val flushed = HashSet<Int>(); val requested = HashSet<Int>() }
+    private val flushState = ConcurrentHashMap<String, FlushState>()
+
+    private fun onFlushed(a: org.libtorrent4j.alerts.CacheFlushedAlert) = runCatching {
+        val st = flushState[idOf(a.handle())] ?: return@runCatching
+        synchronized(st) { st.flushed += st.requested; st.requested.clear() }
+    }
 
     /** Address a video player can open to play file [index] while it downloads. */
     fun streamUrl(id: String, index: Int): String? {
