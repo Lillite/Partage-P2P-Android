@@ -51,6 +51,35 @@ public class Session extends Thread {
     ArrayList<PeerConnection> connections = new ArrayList<PeerConnection>(); // incoming connections
     Settings settings = null;
     long lastTick = Time.currentTime();
+
+    // ---- download rate limit (token bucket refilled on each loop turn) ----
+    /** Bytes per second all peers may send us together; 0 = no limit. Set from any thread. */
+    public volatile long downloadRateLimit = 0;
+    private long downBudget = 0;
+    private long lastRefill = Time.currentTime();
+    private final java.util.ArrayList<Connection> throttled = new java.util.ArrayList<Connection>();
+
+    /** True when peers must wait before we read more of their data. */
+    boolean downloadPaused() { return downloadRateLimit > 0 && downBudget <= 0; }
+
+    /** Counts bytes read from peers against the limit. */
+    void consumeDownload(int n) { if (n > 0 && downloadRateLimit > 0) downBudget -= n; }
+
+    /** Stops reading this connection until the bucket refills. */
+    void throttle(Connection c) { if (!throttled.contains(c)) throttled.add(c); }
+
+    private void refillDownload() {
+        long now = Time.currentTime();
+        long limit = downloadRateLimit;
+        long elapsed = Math.max(0, now - lastRefill);
+        lastRefill = now;
+        if (limit <= 0) downBudget = 0;
+        else downBudget = Math.min(downBudget + limit * elapsed / 1000, Math.max(limit / 5, 16 * 1024));
+        if (!throttled.isEmpty() && !downloadPaused()) {
+            for (Connection c : throttled) c.resumeReading();
+            throttled.clear();
+        }
+    }
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
     /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
     final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
@@ -453,8 +482,9 @@ public class Session extends Thread {
             listen();
 
             while(!aborted && !interrupted()) {
-                int channelCount = selector.select(1000);
+                int channelCount = selector.select(throttled.isEmpty() ? 1000 : 50);
                 Time.updateCachedTime();
+                refillDownload();
                 try {
                     on_tick(ErrorCode.NO_ERROR, channelCount);
                 } catch(RuntimeException e) {

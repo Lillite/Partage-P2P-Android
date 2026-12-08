@@ -117,6 +117,39 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
+        Heading("Débits")
+        val rates by vm.rateStatus.collectAsState()
+        Text(
+            buildString {
+                append("Maintenant : envoi ").append(if (rates.paused) "en pause" else rateLabel((rates.upLimit / 1024).toInt()))
+                append(", réception ").append(if (rates.paused) "en pause" else rateLabel((rates.downLimit / 1024).toInt()))
+                rates.crossRatio?.let { append(" (règle eMule $it : l'envoi est sous 10 Ko/s)") }
+                rates.rule?.let { append("\nPlanificateur : ").append(it) }
+                rates.latencyMs?.let { l -> append("\nLatence $l ms (au calme : ${rates.baselineMs ?: "?"} ms)") }
+                if (rates.otherAppsUp > 0) append("\nAutres applis : ${fr.lillite.partage.core.Format.size(rates.otherAppsUp)}/s en envoi")
+            },
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { editing = "downWifi" }
+        Clickable("Limite de réception en données mobiles", rateLabel(e.downloadLimitMobile)) { editing = "downMobile" }
+        Switch2(
+            "Limites croisées (1:3, 1:4)",
+            "Règle d'eMule : envoi limité sous 4 Ko/s, réception à 3 fois l'envoi au plus ; sous 10 Ko/s, à 4 fois. Les autres clients eMule appliquent la même",
+            e.crossLimits,
+        ) { v -> vm.updateEmule { it.copy(crossLimits = v) } }
+        Clickable(
+            "Envoi adaptatif",
+            fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF }.label + "\nAppuie pour changer",
+        ) { vm.updateEmule { it.copy(speedSense = (it.speedSense + 1) % fr.lillite.partage.ed2k.SpeedSenseMode.entries.size) } }
+        if (e.speedSense == 1) {
+            Clickable("Tolérance de latence", "${e.pingTolerance} ms de plus que la latence au calme, mesurée vers ${e.pingHost}") { editing = "pingTol" }
+        }
+        Clickable(
+            "Planificateur",
+            if (e.schedule.isEmpty()) "Aucune règle : débits, slots et connexions selon l'heure et le jour"
+            else e.schedule.mapNotNull { fr.lillite.partage.ed2k.Schedule.decode(it) }.joinToString("\n") { (if (it.enabled) "" else "(désactivée) ") + it.name.ifBlank { it.describe() } },
+        ) { editing = "schedule" }
+
         Heading("Envoi : fonctions des mods")
         Count(
             "Slots PowerShare",
@@ -307,6 +340,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             reset = emptyList(),
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(shareExclude = l) }; vm.rescanShared() }
+        "downWifi" -> NumberEditor("Limite de réception en Wi-Fi", "En Ko/s ; 0 = sans limite", e.downloadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitWifi = v.coerceAtLeast(0)) } }
+        "downMobile" -> NumberEditor("Limite de réception en données mobiles", "En Ko/s ; 0 = sans limite", e.downloadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitMobile = v.coerceAtLeast(0)) } }
+        "pingTol" -> NumberEditor("Tolérance de latence", "En ms, entre 10 et 2000. Plus bas : la ligne reste vive, l'envoi plus lent", e.pingTolerance, { editing = null }) { v -> vm.updateEmule { it.copy(pingTolerance = v.coerceIn(10, 2_000)) } }
+        "schedule" -> ScheduleDialog(e.schedule, { editing = null }) { l -> vm.updateEmule { it.copy(schedule = l) } }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
         "srcFile" -> NumberEditor("Sources max. par fichier", "Entre 10 et 5000 (eMule : 400)", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = v.coerceIn(10, 5_000)) } }

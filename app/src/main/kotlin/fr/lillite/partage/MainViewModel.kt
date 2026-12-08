@@ -86,6 +86,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val sharedFiles get() = app.engines.ed2k.shared.files
     val hashing get() = app.engines.ed2k.shared.hashing
     val uploadState get() = app.engines.ed2k.uploadState
+    val rateStatus get() = app.engines.ed2k.rateStatus
 
     fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
         background { engines.ed2k.setSharePriority(md4Hex, p) }

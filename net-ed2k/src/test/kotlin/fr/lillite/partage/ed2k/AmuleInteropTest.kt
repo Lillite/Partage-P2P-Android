@@ -176,6 +176,43 @@ class AmuleInteropTest {
         assertArrayEquals(data, File(downloads, "interop.bin").readBytes())
     }
 
+    /** The download limit (ED-74/75) holds against a fast aMule: 4 MB at 200 KiB/s takes about 20 s. */
+    @Test fun respectsDownloadLimit() = runBlocking {
+        val shared = File(root, "partage-limite").apply { mkdirs() }
+        val data = ByteArray(4_000_000).also { java.util.Random(43).nextBytes(it) }
+        File(shared, "limite.bin").writeBytes(data)
+        val (amulePort, ec) = startAmule(shared)
+        val hash = sharedHash(ec, "limite.bin")
+        val downloads = File(root, "telechargements-limite")
+        val limit = 200 * 1024L
+        val e = Ed2kEngine(
+            dataDir = File(root, "ed2k-limite"),
+            downloadDir = downloads,
+            serverList = ServerList(File(root, "ed2k-limite/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
+            rateConfig = { RateConfig(downLimit = limit) },
+        )
+        engine = e
+        e.start()
+        e.add(Links.parse("ed2k://|file|limite.bin|${data.size}|$hash|/|sources,127.0.0.1:$amulePort|/")!!)
+        var started = 0L
+        val until = System.currentTimeMillis() + 120_000
+        var last = e.transfers.value.firstOrNull()
+        while (System.currentTimeMillis() < until && last?.state != TransferState.FINISHED) {
+            Thread.sleep(200)
+            last = e.transfers.value.firstOrNull()
+            if (started == 0L && (last?.doneBytes ?: 0) > 0) started = System.currentTimeMillis()
+        }
+        val took = System.currentTimeMillis() - started
+        assertEquals("Téléchargement non terminé : $last\n" + amuleLog(), TransferState.FINISHED, last?.state)
+        assertArrayEquals(data, File(downloads, "limite.bin").readBytes())
+        val rate = data.size * 1000L / took.coerceAtLeast(1)
+        println("Limite 200 Kio/s : ${took} ms, ${rate / 1024} Kio/s en moyenne")
+        assertTrue("trop rapide pour la limite : ${rate / 1024} Kio/s", rate < limit * 13 / 10)
+        assertTrue("limite trop sévère : ${rate / 1024} Kio/s", rate > limit / 2)
+    }
+
     /**
      * We open an obfuscated connection to aMule (which requires it): the source comes
      * from OP_FOUNDSOURCES_OBFU with aMule's user hash, the RC4 key.

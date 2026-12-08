@@ -240,7 +240,17 @@ public class PeerConnection extends Connection {
     }
 
     @Override
+    protected void onBytesRead(int n) { session.consumeDownload(n); }
+
+    @Override
     public void onReadable() {
+        // Download limit: wait for the bucket to refill (requests and hellos are tiny,
+        // but they wait too so that nothing reads past the limit).
+        if (session.downloadPaused()) {
+            pauseReading();
+            session.throttle(this);
+            return;
+        }
         if (transferringData) {
             try {
                 onReceiveData();

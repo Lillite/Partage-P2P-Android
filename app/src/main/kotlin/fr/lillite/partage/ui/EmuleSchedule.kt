@@ -1,0 +1,148 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.ed2k.Schedule
+import fr.lillite.partage.ed2k.ScheduleRule
+
+/**
+ * eMule's scheduler (ED-75): a list of rules; the last one in force wins. Each rule
+ * replaces, for its days and hours, the rates, slots or connections it names.
+ */
+@Composable
+fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) -> Unit) {
+    var rules by remember { mutableStateOf(lines.mapNotNull { Schedule.decode(it) }) }
+    // -1: the list; n >= 0: editing rule n; rules.size: a new rule.
+    var editing by remember { mutableIntStateOf(-1) }
+    if (editing >= 0) {
+        RuleEditor(rules.getOrNull(editing) ?: ScheduleRule(name = "Nuit", days = 0x7F, startMinute = 23 * 60, endMinute = 7 * 60), onCancel = { editing = -1 },
+            onDelete = if (editing < rules.size) ({ rules = rules.filterIndexed { i, _ -> i != editing }; editing = -1 }) else null,
+        ) { r ->
+            rules = if (editing < rules.size) rules.mapIndexed { i, o -> if (i == editing) r else o } else rules + r
+            editing = -1
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Planificateur") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Hors des plages, tes réglages habituels s'appliquent. Si deux règles se chevauchent, la plus basse de la liste l'emporte.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (rules.isEmpty()) Text("Aucune règle.", Modifier.padding(top = 12.dp))
+                rules.forEachIndexed { i, r ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name.ifBlank { "Règle ${i + 1}" }, style = MaterialTheme.typography.bodyLarge)
+                            Text(r.describe(), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } })
+                        TextButton(onClick = { editing = i }) { Text("Modifier") }
+                    }
+                }
+                TextButton(onClick = { editing = rules.size }) { Text("Ajouter une règle") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { save(rules.map { Schedule.encode(it) }); close() }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = close) { Text("Annuler") } },
+    )
+}
+
+private val DAY_NAMES = listOf("L", "Ma", "Me", "J", "V", "S", "D")
+
+private fun hm(v: Int) = "%02d:%02d".format(v / 60 % 24, v % 60)
+
+private fun parseHm(t: String): Int? {
+    val m = Regex("""^\s*(\d{1,2})(?:[:h](\d{2}))?\s*$""").find(t) ?: return null
+    val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].ifEmpty { "0" }.toInt()
+    return if (h in 0..24 && mi in 0..59) (h * 60 + mi) % (24 * 60) else null
+}
+
+@Composable
+private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -> Unit)?, onSave: (ScheduleRule) -> Unit) {
+    var name by remember { mutableStateOf(rule.name) }
+    var days by remember { mutableIntStateOf(rule.days) }
+    var start by remember { mutableStateOf(hm(rule.startMinute)) }
+    var end by remember { mutableStateOf(hm(rule.endMinute)) }
+    var up by remember { mutableStateOf(rule.upKiB?.toString() ?: "") }
+    var down by remember { mutableStateOf(rule.downKiB?.toString() ?: "") }
+    var slots by remember { mutableStateOf(rule.slots?.toString() ?: "") }
+    var conns by remember { mutableStateOf(rule.connections?.toString() ?: "") }
+    var pause by remember { mutableStateOf(rule.pause) }
+    val s = parseHm(start); val en = parseHm(end)
+    val valid = s != null && en != null && days != 0 &&
+        listOf(up, down, slots, conns).all { it.isBlank() || it.trim().toIntOrNull()?.let { v -> v >= 0 } == true }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Règle") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DAY_NAMES.forEachIndexed { i, d ->
+                        FilterChip(days and (1 shl i) != 0, { days = days xor (1 shl i) }, label = { Text(d) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text("De") }, singleLine = true, isError = s == null)
+                    OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text("À") }, singleLine = true, isError = en == null)
+                }
+                Text("Même heure de début et de fin : toute la journée. Une fin avant le début passe minuit.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mettre eMule en pause", Modifier.weight(1f))
+                    Switch(pause, { pause = it })
+                }
+                if (!pause) {
+                    Text("Laisse vide ce qui ne change pas ; 0 = sans limite.", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(up, { up = it }, Modifier.weight(1f), label = { Text("Envoi Ko/s") }, singleLine = true)
+                        OutlinedTextField(down, { down = it }, Modifier.weight(1f), label = { Text("Réception Ko/s") }, singleLine = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(slots, { slots = it }, Modifier.weight(1f), label = { Text("Slots") }, singleLine = true)
+                        OutlinedTextField(conns, { conns = it }, Modifier.weight(1f), label = { Text("Connexions") }, singleLine = true)
+                    }
+                }
+                onDelete?.let { TextButton(onClick = it) { Text("Supprimer la règle") } }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = {
+                onSave(
+                    ScheduleRule(
+                        name = name.trim(), enabled = rule.enabled, days = days, startMinute = s!!, endMinute = en!!,
+                        upKiB = up.trim().toIntOrNull().takeIf { !pause }, downKiB = down.trim().toIntOrNull().takeIf { !pause },
+                        slots = slots.trim().toIntOrNull().takeIf { !pause }, connections = conns.trim().toIntOrNull()?.coerceAtLeast(5).takeIf { !pause },
+                        pause = pause,
+                    ),
+                )
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Annuler") } },
+    )
+}

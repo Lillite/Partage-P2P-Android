@@ -60,6 +60,19 @@ data class EmuleSettings(
     /** Upload limits in KiB/s; 0 = no limit. */
     val uploadLimitWifi: Int = 0,
     val uploadLimitMobile: Int = 50,
+    /** Download limits in KiB/s; 0 = no limit. */
+    val downloadLimitWifi: Int = 0,
+    val downloadLimitMobile: Int = 0,
+    /** eMule's 1:3 / 1:4 rule: a small upload limit caps the download. */
+    val crossLimits: Boolean = true,
+    /** Scheduler rules, one per line (Schedule.encode). */
+    val schedule: List<String> = emptyList(),
+    /** Adaptive upload: 0 off, 1 latency (USS), 2 whole device (NAFC). */
+    val speedSense: Int = 0,
+    /** Extra latency allowed over the quietest one, ms (USS). */
+    val pingTolerance: Int = 80,
+    /** Host pinged by USS: past the router, so that the modem's queue shows. */
+    val pingHost: String = "1.1.1.1",
     /** Upload slots; 0 = automatic (eMule's rule: open slots while each runs well). */
     val uploadSlots: Int = 0,
     val maxQueue: Int = 5_000,

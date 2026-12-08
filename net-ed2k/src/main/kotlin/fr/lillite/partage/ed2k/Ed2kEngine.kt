@@ -130,6 +130,12 @@ class Ed2kEngine(
     private val downloadConfig: () -> DownloadConfig = { DownloadConfig() },
     /** A download is complete and in its folder (the app copies it elsewhere, scans media…). */
     private val onFinished: (File, Ed2kCategory?) -> Unit = { _, _ -> },
+    /** Download limit, cross limits, scheduler and adaptive upload; read every second. */
+    private val rateConfig: () -> RateConfig = { RateConfig() },
+    /** Round trip to a host past the router, ms (null: no answer); blocking, called off the loop. */
+    private val latencyProbe: () -> Long? = { null },
+    /** Bytes the whole device has sent since boot (null: unknown), for NAFC. */
+    private val deviceTxBytes: () -> Long? = { null },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -171,6 +177,58 @@ class Ed2kEngine(
     /** Friends, messages, shared-file listings and comments (ED-66 to ED-68). */
     /** Statistics and graphs (ED-69, ED-70). */
     val stats = Ed2kStats(File(dataDir, "stats.txt"))
+
+    // ---- rates: download limit, cross limits, scheduler, USS / NAFC (ED-73 to ED-75) ----
+    private val speedSense = SpeedSense()
+    @Volatile private var probing = false
+    @Volatile private var measuredLatency: Long? = null
+    private var lastTx: Pair<Long, Long>? = null
+    @Volatile private var deviceUpRate: Long? = null
+    private val _rates = MutableStateFlow(RateStatus())
+    val rateStatus: StateFlow<RateStatus> = _rates.asStateFlow()
+
+    private fun applyRates(s: Session) {
+        val base = uploadConfig()
+        val rc = rateConfig()
+        val rule = Schedule.active(rc.schedule)
+        val userUp = rule?.upKiB?.let { it * 1024L } ?: base.maxRate
+        val ourRate = uploads.state.value.rate
+        // NAFC: the device's upload rate from its byte counter.
+        val now = System.currentTimeMillis()
+        val tx = deviceTxBytes()
+        deviceUpRate = if (tx == null) null else lastTx?.let { (t0, b0) -> if (now > t0) (tx - b0).coerceAtLeast(0) * 1000 / (now - t0) else null }
+        if (tx != null) lastTx = now to tx
+        if (rc.speedSense == SpeedSenseMode.LATENCY && !probing) {
+            probing = true
+            scope.launch(Dispatchers.IO) {
+                try { measuredLatency = runCatching { latencyProbe() }.getOrNull() } finally { probing = false }
+            }
+        }
+        val sensed = if (!base.enabled) { speedSense.reset(); 0L }
+            else speedSense.step(rc.speedSense, rc, userUp, ourRate, measuredLatency, deviceUpRate)
+        val up = minLimit(userUp, sensed)
+        val pause = rule?.pause == true
+        uploads.config = base.copy(
+            enabled = base.enabled && !pause,
+            maxRate = up,
+            slots = rule?.slots ?: base.slots,
+        )
+        // Cross limits follow the upload limit the user asked for, not the sensed one: a
+        // saturated line must not cut the download too.
+        val cross = if (rc.crossLimits && base.enabled) CrossLimit.downCap(userUp) else 0
+        val userDown = rule?.downKiB?.let { it * 1024L } ?: rc.downLimit
+        val down = if (pause) 1L else minLimit(userDown, cross)
+        s.downloadRateLimit = down
+        val conns = rule?.connections ?: options.connections
+        s.configure { it.sessionConnectionsLimit = conns.coerceAtLeast(5) }
+        _rates.value = RateStatus(
+            upLimit = if (pause) 0 else up, downLimit = if (pause) 0 else down,
+            crossRatio = if (rc.crossLimits && base.enabled && !pause) CrossLimit.ratio(userUp) else null,
+            rule = rule?.let { it.name.ifBlank { it.describe() } }, paused = pause,
+            senseLimit = sensed, latencyMs = speedSense.lastLatency, baselineMs = speedSense.baseline,
+            otherAppsUp = speedSense.otherUp,
+        )
+    }
 
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
     /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
@@ -986,7 +1044,8 @@ class Ed2kEngine(
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick() }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
-                if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); applySources(s); offerIfDue(s) }
+                if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
+                if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s) }
                 if (tick % 1500 == 17) saveSources(s)
                 if (tick % 1500 == 19) stats.save()
                 if (tick % 5 == 1) { completeFinished(s); manageQueue() }

@@ -68,6 +68,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         kadConfig = ::kadConfig,
         sourceConfig = ::sourceConfig,
         downloadConfig = ::downloadConfig,
+        rateConfig = ::rateConfig,
+        latencyProbe = ::pingLatency,
+        deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
         },
@@ -80,6 +83,27 @@ class Engines(private val context: Context, val prefs: Prefs) {
             dropNoNeededMinutes = e.dropNoNeededMinutes, dropFullQueue = e.dropFullQueue, dropRankAbove = e.dropRankAbove,
             saveSources = e.saveSources, savedPerFile = e.savedSourcesPerFile,
         )
+    }
+
+    private fun rateConfig(): fr.lillite.partage.ed2k.RateConfig = prefs.settings.value.emule.let { e ->
+        val mobile = link == Link.MOBILE
+        fr.lillite.partage.ed2k.RateConfig(
+            downLimit = (if (mobile) e.downloadLimitMobile else e.downloadLimitWifi).coerceAtLeast(0) * 1024L,
+            crossLimits = e.crossLimits,
+            schedule = e.schedule.mapNotNull { fr.lillite.partage.ed2k.Schedule.decode(it) },
+            speedSense = fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF },
+            pingTolerance = e.pingTolerance.coerceIn(10, 2_000),
+        )
+    }
+
+    /** Round trip to the USS host: ICMP echo when Android allows it, else a TCP connection. */
+    private fun pingLatency(): Long? {
+        val host = prefs.settings.value.emule.pingHost.ifBlank { "1.1.1.1" }
+        return runCatching {
+            val a = java.net.InetAddress.getByName(host)
+            val t0 = System.nanoTime()
+            if (a.isReachable(2_000)) (System.nanoTime() - t0) / 1_000_000 else null
+        }.getOrNull()
     }
 
     private fun downloadConfig(): fr.lillite.partage.ed2k.DownloadConfig = prefs.settings.value.emule.let { e ->

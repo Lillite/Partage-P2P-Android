@@ -229,6 +229,7 @@ public abstract class Connection implements Dispatcher {
         int from = b.position();
         int n = socket.read(b);
         if (n > 0 && rxCipher != null) rxCipher.crypt(b, from, from + n);
+        if (n > 0) onBytesRead(n);
         return n;
     }
 
@@ -395,6 +396,19 @@ public abstract class Connection implements Dispatcher {
 
     void doRead() {
         key.interestOps(SelectionKey.OP_READ);
+    }
+
+    /** Bytes received (after decryption); peers count them against the download limit. */
+    protected void onBytesRead(int n) { }
+
+    /** Stops OP_READ events while the download limit is reached (writes go on). */
+    protected final void pauseReading() {
+        if (key != null && key.isValid()) key.interestOps(key.interestOps() & ~SelectionKey.OP_READ);
+    }
+
+    /** Called by the session when the bucket has bytes again. */
+    void resumeReading() {
+        if (key != null && key.isValid()) key.interestOps(key.interestOps() | SelectionKey.OP_READ);
     }
 
     protected abstract void onConnect() throws JED2KException;
