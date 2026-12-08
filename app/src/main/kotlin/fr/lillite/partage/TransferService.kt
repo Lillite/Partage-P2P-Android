@@ -60,7 +60,7 @@ class TransferService : LifecycleService() {
             while (isActive) {
                 runCatching { update(app) }.onFailure { if (n % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 if (n % 30 == 29) launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } }
-                if (n % 30 == 0) launch { runCatching { app.engines.checkRss() } } // every minute; each feed keeps its own interval
+                if (n % 30 == 0 && rssRunning.compareAndSet(false, true)) launch { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } // every minute; each feed keeps its own interval
                 if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
                 n++
                 delay(2000)
@@ -128,10 +128,16 @@ class TransferService : LifecycleService() {
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
-        getSystemService(NotificationManager::class.java).notify(ID, build(text))
+        // Rebuilding the notification every 2 s wakes the system UI for nothing: only on change.
+        if (text != lastText) {
+            lastText = text
+            getSystemService(NotificationManager::class.java).notify(ID, build(text))
+        }
     }
 
     private var lastBlocked: String? = null
+    private var lastText: String? = null
+    private val rssRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     private val lastStates = HashMap<Pair<fr.lillite.partage.core.NetworkId, String>, fr.lillite.partage.core.TransferState>()
 
     private class Battery(val percent: Int, val charging: Boolean)

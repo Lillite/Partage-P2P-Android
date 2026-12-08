@@ -98,6 +98,8 @@ data class BtSettings(
     val dht: Boolean = true,
     /** Crawl the DHT (BEP 51) and fetch metadata (BEP 9) to build a local search index. */
     val dhtIndexer: Boolean = false,
+    /** Let the indexer run on mobile data too (off: Wi-Fi only, to spare the data plan and battery). */
+    val dhtIndexerOnMobile: Boolean = false,
     val dhtBootstrapNodes: List<String> = DHT_ROUTERS,
     val dhtExtendedRoutingTable: Boolean = true,
     val dhtMaxPeersReply: Int = 100,

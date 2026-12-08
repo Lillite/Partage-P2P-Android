@@ -212,7 +212,9 @@ class TorrentEngine(
 
     fun close() { streamServer?.close(); streamServer = null; stop(); scope.cancel() }
 
-    fun apply(newSettings: BtSettings) {
+    fun apply(newSettings: BtSettings) { synchronized(sessionLock) { applyLocked(newSettings) } }
+
+    private fun applyLocked(newSettings: BtSettings) {
         val portChanged = newSettings.listenPort != settings.listenPort && newSettings.listenPort != 0
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         settings = newSettings
@@ -856,11 +858,14 @@ class TorrentEngine(
     @Volatile var lastExportError: String? = null
         private set
 
-    override fun pause(id: String) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
+    override fun pause(id: String) { synchronized(sessionLock) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } } }
 
-    override fun resume(id: String) { handle(id)?.let { it.setFlags(TorrentFlags.AUTO_MANAGED); it.resume() } }
+    override fun resume(id: String) { synchronized(sessionLock) { handle(id)?.let { it.setFlags(TorrentFlags.AUTO_MANAGED); it.resume() } } }
 
-    override fun remove(id: String, deleteFiles: Boolean) {
+    override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles) } }
+
+    private fun removeLocked(id: String, deleteFiles: Boolean) {
         val h = handle(id) ?: return
         Journal.i(TAG, "Suppression de $id" + if (deleteFiles) " avec les fichiers" else "")
         if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
@@ -872,12 +877,12 @@ class TorrentEngine(
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
     fun setSequential(id: String, on: Boolean) {
-        handle(id)?.let { if (on) it.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) else it.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) }
+        synchronized(sessionLock) { handle(id)?.let { if (on) it.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) else it.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) } }
     }
 
     fun magnetOf(id: String): String? = handle(id)?.makeMagnetUri()
 
-    private fun handle(id: String): TorrentHandle? = runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid }
+    private fun handle(id: String): TorrentHandle? = if (!session.isRunning) null else runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid }
 
     private fun idOf(h: TorrentHandle): String = h.swig().info_hashes().get_best().to_hex()
 
