@@ -63,18 +63,25 @@ jobs:
             flags="--prerelease"
             title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           fi
-          apk="PartageP2P-${tag}.apk"
-          cp apk/*.apk "$apk"
+          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal one.
+          files=()
+          for f in apk/*.apk; do
+            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
+            out="PartageP2P-${tag}${suffix:+-$suffix}.apk"
+            cp "$f" "$out"
+            files+=("$out")
+          done
+          ls -la "${files[@]}"
           cat > notes.md <<NOTES
           APK de débogage construit depuis \`${GITHUB_SHA::7}\` sur \`${GITHUB_REF_NAME}\`.
 
-          Installation : télécharger \`${apk}\` sur le téléphone, l'ouvrir et autoriser l'installation depuis cette source.
+          Installation : sur un téléphone récent (OnePlus 15 compris), prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
           Version de débogage : signée avec une clé de test, à réinstaller par-dessus les builds précédents.
 
           Changements : voir les pull requests fusionnées dans ce commit.
           NOTES
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$tag" "$apk" $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            gh release create "$tag" "${files[@]}" $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
