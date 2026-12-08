@@ -99,4 +99,6 @@ data class SecurityConfig(
     val filterServers: Boolean = true,
     /** eMule's secure identification (protects credits). */
     val secureIdent: Boolean = true,
+    /** Protocol obfuscation: 0 off, 1 supported, 2 requested (eMule's default), 3 required. */
+    val obfuscation: Int = 2,
 )

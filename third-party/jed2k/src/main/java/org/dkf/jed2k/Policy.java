@@ -27,7 +27,8 @@ public class Policy extends AbstractCollection<Peer> {
     public boolean isConnectCandidate(final Peer pe) {
         assert(pe != null);
         // TODO - use fail count parameter here
-        return !(pe.hasConnection() || !pe.isConnectable() || pe.getFailCount() > 10);
+        return !(pe.hasConnection() || !pe.isConnectable() || pe.getFailCount() > 10)
+                && (transfer == null || transfer.canReach(pe));
     }
 
     public boolean isEraseCandidate(Peer pe) {
@@ -55,7 +56,9 @@ public class Policy extends AbstractCollection<Peer> {
 
         // update peer source flag
         if (insertPos >= 0) {
-            peers.get(insertPos).setSourceFlag(peers.get(insertPos).getSourceFlag() | p.getSourceFlag());
+            Peer old = peers.get(insertPos);
+            old.setSourceFlag(old.getSourceFlag() | p.getSourceFlag());
+            if (p.userHash != null) { old.userHash = p.userHash; old.cryptOptions = p.cryptOptions; }
             return false;
         }
 

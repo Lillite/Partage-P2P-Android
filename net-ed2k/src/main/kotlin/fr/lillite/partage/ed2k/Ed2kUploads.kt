@@ -80,6 +80,9 @@ class Ed2kUploads(
         val open: () -> FileChannel,
     )
 
+    /** Waiting clients that support protocol obfuscation. */
+    private val crypt = HashSet<String>()
+
     private class Waiting(
         val user: String,
         var file: String,
@@ -228,6 +231,7 @@ class Ed2kUploads(
         if (w == null) {
             if (queue.size >= config.maxQueue) return // eMule: no answer when the queue is full
             queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c))
+            if (c.remote().supportsObfuscation()) crypt.add(u) else crypt.remove(u)
         } else {
             w.file = f.hex; w.lastSeen = t; w.conn = c
         }
@@ -313,6 +317,7 @@ class Ed2kUploads(
         if (now - rateWindowStart >= 5_000) {
             rate = rateWindowBytes * 1000 / maxOf(1, now - rateWindowStart)
             rateWindowBytes = 0; rateWindowStart = now
+            if (crypt.size > queue.size + slots.size) crypt.retainAll { it in queue || it in slots }
             slots.values.forEach { it.rate = it.rateWindow / 5; it.rateWindow = 0 }
             adaptSlots(now)
         }
@@ -380,7 +385,9 @@ class Ed2kUploads(
             conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
         } else {
-            s.connectForUpload(Endpoint().assign(w.point))
+            // Call back obfuscated when the client said it supports it (its user hash keys RC4).
+            val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null
+            s.connectForUpload(Endpoint().assign(w.point), key)
         }
         Journal.debug(TAG) { "Slot d'envoi pour ${w.name} (${f.name})" }
         return true

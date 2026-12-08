@@ -47,7 +47,7 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList()): Pair<Int, Int> {
+    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
@@ -80,6 +80,10 @@ class AmuleInteropTest {
             SlotAllocation=100000
             AddServersFromServer=0
             AddServersFromClient=0
+            [Obfuscation]
+            IsClientCryptLayerSupported=1
+            IsCryptLayerRequested=1
+            IsClientCryptLayerRequired=${if (cryptRequired) 1 else 0}
             [ExternalConnect]
             AcceptExternalConnections=1
             ECAddress=127.0.0.1
@@ -170,6 +174,47 @@ class AmuleInteropTest {
         assertArrayEquals(data, File(downloads, "interop.bin").readBytes())
     }
 
+    /**
+     * We open an obfuscated connection to aMule (which requires it): the source comes
+     * from OP_FOUNDSOURCES_OBFU with aMule's user hash, the RC4 key.
+     */
+    @Test fun downloadsFromAmuleObfuscated() = runBlocking {
+        val shared = File(root, "partage").apply { mkdirs() }
+        val data = ByteArray(3_000_000).also { java.util.Random(45).nextBytes(it) }
+        File(shared, "secret.bin").writeBytes(data)
+        val (amulePort, ec) = startAmule(shared, cryptRequired = true)
+        val hash = sharedHash(ec, "secret.bin")
+        // aMule's user hash: preferences.dat = version byte + 16 bytes.
+        // aMule then marks it as an eMule hash (bytes 5 and 14), see CPreferences::BuildItemList.
+        val amuleHash = File(root, "amule/preferences.dat").readBytes().copyOfRange(1, 17).also { it[5] = 14; it[14] = 111 }
+        val fake = FakeEd2kServer("faux", sources = { listOf(byteArrayOf(127, 0, 0, 1) to amulePort) }, obfuscatedSourceHash = amuleHash)
+        fakes += fake
+        val list = ServerList(File(root, "ed2k/server.met"), { emptyList() })
+        list.load()
+        list.add(ServerEntry("faux", "127.0.0.1", fake.port))
+        val downloads = File(root, "telechargements")
+        val e = Ed2kEngine(
+            dataDir = File(root, "ed2k"),
+            downloadDir = downloads,
+            serverList = list,
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
+            security = { SecurityConfig(obfuscation = 3) },
+        )
+        engine = e
+        e.start()
+        e.add(Links.parse("ed2k://|file|secret.bin|${data.size}|$hash|/")!!)
+        val until = System.currentTimeMillis() + 120_000
+        var last = e.transfers.value.firstOrNull()
+        while (System.currentTimeMillis() < until && last?.state != TransferState.FINISHED) {
+            Thread.sleep(500)
+            last = e.transfers.value.firstOrNull()
+        }
+        assertTrue("sources chiffrées demandées : ${fake.packets}", "obfu" in fake.packets)
+        assertEquals("Téléchargement non terminé : $last\n" + amuleLog(), TransferState.FINISHED, last?.state)
+        assertArrayEquals(data, File(downloads, "secret.bin").readBytes())
+    }
+
     private fun amulecmd(ec: Int, cmd: String): String {
         val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
             .redirectErrorStream(true).start()
@@ -232,6 +277,51 @@ class AmuleInteropTest {
         assertTrue("demandes comptées", files.getValue("envoi.bin").requests.get() >= 1)
         // aMule does secure identification: its signature checks out with our RSA code.
         assertEquals("identification sécurisée d'aMule : ${e.identity.all()}", listOf(IdentState.VERIFIED), e.identity.all().values.distinct())
+    }
+
+    /**
+     * aMule set to *require* obfuscation: it only contacts us if our source entry
+     * (OP_FOUNDSOURCES_OBFU) says we support it, then talks RC4 end to end.
+     */
+    @Test fun amuleDownloadsFromUsObfuscated() = runBlocking {
+        val ours = File(root, "nos-telechargements").apply { mkdirs() }
+        val random = ByteArray(4_000_000).also { java.util.Random(44).nextBytes(it) }
+        File(ours, "chiffre.bin").writeBytes(random)
+        val port = freePort()
+        val e = Ed2kEngine(
+            dataDir = File(root, "ed2k"),
+            downloadDir = ours,
+            serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+            security = { SecurityConfig(obfuscation = 3) },
+        )
+        engine = e
+        e.start()
+        val until0 = System.currentTimeMillis() + 60_000
+        while (e.shared.files.value.isEmpty() && System.currentTimeMillis() < until0) Thread.sleep(200)
+        val k = e.shared.files.value.single().known
+        val lan = lanAddress()
+        assumeTrue("aucune adresse privée locale : test ignoré", lan != null)
+        val hash = e.userHashHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val fake = FakeEd2kServer("faux", sources = { listOf(lan!!.address to port) }, bind = lan!!, obfuscatedSourceHash = hash)
+        fakes += fake
+        val incoming = File(root, "amule-recus").apply { mkdirs() }
+        val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)), cryptRequired = true)
+        Thread.sleep(2_000)
+        amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
+        val until1 = System.currentTimeMillis() + 30_000
+        while (fake.logins.get() == 0 && System.currentTimeMillis() < until1) Thread.sleep(200)
+        assertTrue("aMule ne s'est pas connecté au faux serveur\n" + amuleLog(), fake.logins.get() > 0)
+        amulecmd(ec, "add ed2k://|file|chiffre.bin|${k.size}|${k.md4Hex}|/")
+        val until = System.currentTimeMillis() + 180_000
+        while (System.currentTimeMillis() < until && File(incoming, "chiffre.bin").length() != random.size.toLong()) Thread.sleep(1_000)
+        assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
+        assertArrayEquals("chiffre.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
+        // Every peer connection was obfuscated: the engine refuses plain ones in mode 3.
+        val until2 = System.currentTimeMillis() + 15_000
+        while (e.uploadState.value.sessionSent < random.size && System.currentTimeMillis() < until2) Thread.sleep(500)
+        assertTrue("octets envoyés : ${e.uploadState.value.sessionSent}", e.uploadState.value.sessionSent >= random.size)
     }
 
     /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */

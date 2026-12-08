@@ -494,6 +494,11 @@ public class Session extends Thread {
     /** Secure identification and other eMule extensions; null = none. */
     public volatile ClientExtension clientExtension = null;
 
+    /** Protocol obfuscation: 0 off, 1 supported, 2 requested, 3 required (refuse plain incoming). */
+    public volatile int obfuscationMode = 1;
+    /** Most random padding bytes in a handshake (eMule: 128). */
+    public volatile int obfuscationPadding = 128;
+
     /** IP filter and bans; null lets everyone through. */
     public volatile PeerFilter peerFilter = null;
 
@@ -547,8 +552,13 @@ public class Session extends Thread {
      * Must run on the session thread (from the upload handler).
      */
     public void connectForUpload(final Endpoint point) {
+        connectForUpload(point, null);
+    }
+
+    /** Same, obfuscated when [obfuscateHash] (the client's user hash) is given. */
+    public void connectForUpload(final Endpoint point, final byte[] obfuscateHash) {
         try {
-            openConnection(point);
+            openConnection(point, obfuscateHash);
         } catch(JED2KException e) {
             log.debug("upload connection to {} failed {}", point, e);
         }
@@ -611,10 +621,15 @@ public class Session extends Thread {
     }
 
     void openConnection(Endpoint point) throws JED2KException {
+        openConnection(point, null);
+    }
+
+    void openConnection(Endpoint point, byte[] obfuscateHash) throws JED2KException {
         if (blocked(point)) return;
         if (findPeerConnection(point) == null) {
             PeerConnection p = PeerConnection.make(Session.this, point, null, null);
             if (p != null) {
+                if (obfuscateHash != null) p.obfuscateTo(obfuscateHash);
                 connections.add(p);
                 p.connect();
             } else {

@@ -271,6 +271,7 @@ class Ed2kEngine(
         rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
         s.clientExtension = identity
+        s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.start()
         if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
@@ -544,6 +545,7 @@ class Ed2kEngine(
         ipFilter.enabled = c.ipFilter
         identity.enabled = c.secureIdent
         filterServers = c.filterServers
+        session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }
 
@@ -695,6 +697,9 @@ class Ed2kEngine(
     }
 
     // ---- persistence ----
+
+    /** Our eD2k user hash (hex), shown in the identity settings. */
+    val userHashHex: String get() = userHash().getValue().joinToString("") { "%02x".format(it) }
 
     private fun userHash(): Hash {
         runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()) }

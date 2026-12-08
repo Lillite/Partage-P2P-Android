@@ -246,9 +246,22 @@ public class Transfer {
         stat.add(s);
     }
 
+    final void addPeer(Endpoint endpoint, int sourceFlag, byte[] userHash, int cryptOptions) throws JED2KException {
+        if (session.blocked(endpoint)) return;
+        Peer p = new Peer(endpoint, true, sourceFlag);
+        p.userHash = userHash;
+        p.cryptOptions = cryptOptions;
+        policy.addPeer(p);
+    }
+
     final void addPeer(Endpoint endpoint, int sourceFlag) throws JED2KException {
         if (session.blocked(endpoint)) return;
         policy.addPeer(new Peer(endpoint, true, sourceFlag));
+    }
+
+    /** Obfuscation required and no key for this source: eMule does not even try. */
+    boolean canReach(Peer p) {
+        return session.obfuscationMode < 3 || ((p.cryptOptions & 0x01) != 0 && p.userHash != null);
     }
 
     final void removePeerConnection(PeerConnection c) {
@@ -262,6 +275,7 @@ public class Transfer {
         peerInfo.setLastConnected(Time.currentTime());
         peerInfo.setNextConnection(0);
         PeerConnection c = PeerConnection.make(session, peerInfo.getEndpoint(), this, peerInfo);
+        if ((peerInfo.cryptOptions & 0x01) != 0) c.obfuscateTo(peerInfo.userHash);
         session.connections.add(c);
         connections.add(c);
         policy.setConnection(peerInfo, c);

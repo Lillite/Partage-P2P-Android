@@ -19,6 +19,8 @@ class FakeEd2kServer(
     private val announce: ByteArray? = null,
     private val sources: (String) -> List<Pair<ByteArray, Int>> = { listOf(byteArrayOf(10, 1, 2, 3) to 4662) },
     bind: InetAddress = InetAddress.getLoopbackAddress(),
+    /** Announces obfuscation (TCP flag 0x400) and answers OP_GETSOURCES_OBFU with this user hash. */
+    private val obfuscatedSourceHash: ByteArray? = null,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 10, bind)
     val port get() = server.localPort
@@ -64,7 +66,7 @@ class FakeEd2kServer(
                 0x01 -> { // OP_LOGINREQUEST
                     logins.incrementAndGet()
                     send(out, 0x38) { val m = "Bienvenue sur $name".toByteArray(); putShort(m.size.toShort()).put(m) }
-                    send(out, 0x40) { putInt(0x0A0A0A0A).putInt(0).putInt(0) } // OP_IDCHANGE, high ID
+                    send(out, 0x40) { putInt(0x0A0A0A0A).putInt(if (obfuscatedSourceHash != null) 0x400 else 0).putInt(0) } // OP_IDCHANGE, high ID
                     send(out, 0x34) { putInt(1234).putInt(56789) } // OP_SERVERSTATUS
                     announce?.let { a -> send(out, 0x32) { put(1).put(a).putShort(4661) } } // OP_SERVERLIST
                 }
@@ -73,6 +75,20 @@ class FakeEd2kServer(
                     val hash = data.copyOfRange(1, 17)
                     sourceRequests += hash.joinToString("") { "%02x".format(it) }
                     send(out, 0x42) { put(hash).put(1).put(byteArrayOf(10, 1, 2, 3)).putShort(4662) }
+                }
+                0x23 -> { // OP_GETSOURCES_OBFU: hash + size (u32, or 0 + u64)
+                    val hash = data.copyOfRange(1, 17)
+                    sourceRequests += hash.joinToString("") { "%02x".format(it) }
+                    packets += "obfu"
+                    val list = sources(hash.joinToString("") { "%02x".format(it) })
+                    send(out, 0x44) { // OP_FOUNDSOURCES_OBFU
+                        put(hash).put(list.size.toByte())
+                        for ((ip, port) in list) {
+                            put(ip).putShort(port.toShort())
+                            val h = obfuscatedSourceHash
+                            if (h != null) put(0x83.toByte()).put(h) else put(0)
+                        }
+                    }
                 }
                 else -> Unit
             }

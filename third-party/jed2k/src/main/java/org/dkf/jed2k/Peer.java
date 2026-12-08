@@ -14,6 +14,10 @@ public class Peer implements Comparable<Peer> {
     private int     sourceFlag      = 0;
     private PeerConnection  connection = null;
     private final Endpoint        endpoint;
+    /** Known user hash (from obfuscated source lists), needed to open an obfuscated connection. */
+    public byte[] userHash = null;
+    /** eMule crypt options of the source: bit 0 supported, 1 requested, 2 required. */
+    public int cryptOptions = 0;
 
     public Peer(Endpoint ep) {
         assert ep != null;

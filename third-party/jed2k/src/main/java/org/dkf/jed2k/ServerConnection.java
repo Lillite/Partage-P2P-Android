@@ -103,6 +103,11 @@ public class ServerConnection extends Connection {
                 | LoginRequest.CAPABLE_UNICODE
                 | LoginRequest.CAPABLE_LARGEFILES
                 | LoginRequest.CAPABLE_ZLIB;
+        // protocol obfuscation (SRVCAP_SUPPORTCRYPT / REQUESTCRYPT / REQUIRECRYPT)
+        int crypt = session.obfuscationMode;
+        if (crypt >= 1) capability |= 0x200;
+        if (crypt >= 2) capability |= 0x400;
+        if (crypt >= 3) capability |= 0x800;
 
         int versionClient = (LoginRequest.JED2K_VERSION_MAJOR << 24) | (LoginRequest.JED2K_VERSION_MINOR << 17) | (LoginRequest.JED2K_VERSION_TINY << 10) | (1 << 7);
 
@@ -297,6 +302,23 @@ public class ServerConnection extends Connection {
     }
 
     @Override
+    public void onFoundFileSourcesObfu(FoundFileSourcesObfu value) throws JED2KException {
+        Transfer transfer = session.transfers.get(value.hash);
+        if (transfer == null) return;
+        for (FoundFileSourcesObfu.Source src : value.sources) {
+            Endpoint endpoint = src.endpoint;
+            if (Utils.isLowId(endpoint.getIP())) {
+                if (!Utils.isLowId(clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
+                    sendCallbackRequest(endpoint.getIP());
+                    session.callbacks.put(endpoint.getIP(), value.hash);
+                }
+            } else {
+                transfer.addPeer(endpoint, PeerInfo.SERVER, src.userHash, src.cryptOptions);
+            }
+        }
+    }
+
+    @Override
     public void onFoundFileSources(FoundFileSources value)
             throws JED2KException {
         Transfer transfer = session.transfers.get(value.hash);
@@ -384,7 +406,12 @@ public class ServerConnection extends Connection {
     void sendFileSourcesRequest(final Hash h, final long size) {
         long hi = size >>> 32;
         long lo = size & 0xFFFFFFFF;
-        write(new GetFileSources(h, (int)hi, (int)lo));
+        // Servers with the obfuscation flag answer this one with crypt options and user hashes.
+        if ((tcpFlags & SRV_TCPFLG_TCPOBFUSCATION) != 0 && session.obfuscationMode > 0) {
+            write(new GetFileSourcesObfu(h, (int)hi, (int)lo));
+        } else {
+            write(new GetFileSources(h, (int)hi, (int)lo));
+        }
     }
 
     void sendCallbackRequest(final int clientId) {
@@ -405,6 +432,7 @@ public class ServerConnection extends Connection {
 
     static final int SRV_TCPFLG_COMPRESSION = 0x01;
     static final int SRV_TCPFLG_LARGEFILES = 0x100;
+    static final int SRV_TCPFLG_TCPOBFUSCATION = 0x400;
 
     /**
      * Publishes our files on this server (OP_OFFERFILES), as eMule does: servers that

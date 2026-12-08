@@ -45,6 +45,9 @@ public interface Dispatcher {
     default void onRequestParts64(RequestParts64 value) throws JED2KException {}
     default void onCancelTransfer(CancelTransfer value) throws JED2KException {}
     default void onEndDownload(EndDownload value) throws JED2KException {}
+    /** OP_FOUNDSOURCES_OBFU: sources with their obfuscation options and user hashes. */
+    default void onFoundFileSourcesObfu(org.dkf.jed2k.protocol.server.FoundFileSourcesObfu value) throws JED2KException {}
+
     /** A packet jed2k does not parse itself. */
     default void onUnknownPacket(UnknownPacket value) throws JED2KException {}
 }

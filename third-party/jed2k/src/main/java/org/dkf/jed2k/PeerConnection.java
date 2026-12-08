@@ -348,6 +348,16 @@ public class PeerConnection extends Connection {
             value |= 1 << MULTIP_OFFSET;
         }
 
+        /** Protocol obfuscation: supported (bit 7), requested (bit 8), required (bit 9). */
+        public void setCrypt(int mode) {
+            if (mode >= 1) value |= 1 << 7;
+            if (mode >= 2) value |= 1 << 8;
+            if (mode >= 3) value |= 1 << 9;
+        }
+
+        public boolean supportsCrypt() { return ((value >> 7) & 1) == 1; }
+        public boolean requiresCrypt() { return ((value >> 9) & 1) == 1; }
+
         public void setLargeFiles() {
             value |= 1 << LARGE_FILE_OFFSET;
         }
@@ -368,8 +378,20 @@ public class PeerConnection extends Connection {
         public int modNumber = 0;
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
+        public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
+    }
+
+    /**
+     * Obfuscates this outgoing connection (call before connect): needs the client's user
+     * hash, which keys the RC4 streams. Clients announce support in their Hello, servers
+     * in source lists.
+     */
+    public void obfuscateTo(byte[] userHash) {
+        if (userHash != null && userHash.length == 16 && session.obfuscationMode > 0) {
+            obfuscation = org.dkf.jed2k.crypt.Obfuscation.outgoing(userHash, session.obfuscationPadding);
+        }
     }
 
     /** State the client extension keeps on this connection (secure identification…). */
@@ -411,6 +433,7 @@ public class PeerConnection extends Connection {
         mo2.setCaptcha();
         mo2.setLargeFiles();
         mo2.setSourceExt2();
+        mo2.setCrypt(session.obfuscationMode);
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_VERSION, null, (int)Utils.makeFullED2KVersion(ClientSoftware.SO_AMULE.value,
                 session.getModMajorVersion(),
@@ -569,6 +592,12 @@ public class PeerConnection extends Connection {
 
     /** True (and the connection closed) when the client is banned or its address filtered. */
     private boolean banned() {
+        // Obfuscation required: never talk in the clear (eMule's "require" setting).
+        if (session.obfuscationMode >= 3 && !isObfuscated()) {
+            log.debug("{} plain connection refused: obfuscation required", this);
+            close(ErrorCode.OBFUSCATION_REQUIRED);
+            return true;
+        }
         PeerFilter f = session.peerFilter;
         if (f == null) return false;
         java.net.InetSocketAddress a = socketAddress();
@@ -972,7 +1001,7 @@ public class PeerConnection extends Connection {
             buffer.clear();
             buffer.limit((int)recvReq.length - recvPos);
 
-            int n = socket.read(buffer);
+            int n = readDecrypt(buffer);
             if (n == -1) throw new JED2KException(ErrorCode.END_OF_STREAM);
             recvPos += n;
             log.trace("{} recvpos {} recvlen {}", getEndpoint(), recvPos, recvReq);
@@ -1040,7 +1069,7 @@ public class PeerConnection extends Connection {
         }
 
         try {
-            int n = socket.read(pb.buffer);
+            int n = readDecrypt(pb.buffer);
             if (n == -1) throw new JED2KException(ErrorCode.END_OF_STREAM);
             assert n != -1;
 
