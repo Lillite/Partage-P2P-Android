@@ -293,6 +293,117 @@ class TorrentEngine(
         for (i in 0 until seeds.size) h.swig().add_url_seed(seeds.get(i))
     }
 
+    // ---- Detail screen ----
+
+    /** Files, peers, trackers and the pieces map of one torrent; null if it is gone. */
+    fun detail(id: String): BtDetail? = synchronized(sessionLock) {
+        if (!session.isRunning) return null
+        val h = handle(id) ?: return null
+        val st = h.status(TorrentHandle.QUERY_PIECES.or_(TorrentHandle.QUERY_DISTRIBUTED_COPIES).or_(TorrentHandle.QUERY_LAST_SEEN_COMPLETE))
+        val ti = h.torrentFile()
+        val hashes = h.swig().info_hashes()
+        val nPieces = ti?.numPieces() ?: 0
+        val cells = minOf(BtDetail.MAP_CELLS, nPieces)
+        val map = FloatArray(cells)
+        val avail = IntArray(cells) { Int.MAX_VALUE }
+        if (cells > 0) {
+            val have = st.pieces()
+            val availability = runCatching { h.pieceAvailability() }.getOrDefault(IntArray(0))
+            val counts = IntArray(cells)
+            for (p in 0 until nPieces) {
+                val c = (p.toLong() * cells / nPieces).toInt()
+                counts[c]++
+                if (p < have.size() && have.getBit(p)) map[c] += 1f
+                if (p < availability.size) avail[c] = minOf(avail[c], availability[p])
+            }
+            for (c in 0 until cells) {
+                map[c] = if (counts[c] == 0) 0f else map[c] / counts[c]
+                if (avail[c] == Int.MAX_VALUE) avail[c] = 0
+            }
+        }
+        val files = if (ti != null) {
+            val fs = ti.files()
+            val progress = runCatching { h.fileProgress(TorrentHandle.PIECE_GRANULARITY) }.getOrDefault(LongArray(0))
+            val prios = runCatching { h.filePriorities() }.getOrDefault(emptyArray())
+            (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { i ->
+                FileRow(i, fs.filePath(i), fs.fileSize(i), progress.getOrElse(i) { 0L }, prios.getOrNull(i)?.let { FilePriority.of(it.swig().toInt()) } ?: FilePriority.NORMAL)
+            }
+        } else emptyList()
+        val peers = runCatching { h.peerInfo() }.getOrDefault(emptyList()).map { p ->
+            val src = p.source().toInt() and 0xff
+            PeerRow(
+                address = p.ip(),
+                client = p.client().ifBlank { "?" },
+                flags = PeerFlags.of(p.flags(), src),
+                source = PeerFlags.source(src),
+                connection = when (p.connectionType()) {
+                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> "web seed"
+                    else -> if (p.flags() and 131072 != 0) "µTP" else "TCP"
+                },
+                progress = p.progress(),
+                downRate = p.downSpeed(),
+                upRate = p.upSpeed(),
+                downloaded = p.totalDownload(),
+                uploaded = p.totalUpload(),
+            )
+        }.sortedByDescending { it.downRate + it.upRate }
+        val now = System.currentTimeMillis() / 1000
+        val trackers = runCatching { h.trackers() }.getOrDefault(emptyList()).map { t ->
+            val ihs = t.endpoints().flatMap { e -> listOfNotNull(runCatching { e.infohashV1() }.getOrNull(), runCatching { e.infohashV2() }.getOrNull()) }
+            val next = ihs.mapNotNull { runCatching { it.swig().get_next_announce() }.getOrNull() }.filter { it > 0 }.minOrNull()
+            TrackerRow(
+                url = t.url(),
+                tier = t.tier(),
+                working = ihs.any { it.isWorking },
+                updating = ihs.any { it.updating() },
+                message = ihs.map { it.message() }.firstOrNull { it.isNotBlank() }.orEmpty(),
+                fails = ihs.maxOfOrNull { it.fails().toInt() } ?: 0,
+                nextAnnounceIn = next?.let { (it - now).coerceAtLeast(0) },
+            )
+        }
+        val seeds = runCatching { h.swig().get_url_seeds() }.getOrNull()?.let { v -> (0 until v.size).map { v.get(it) } }.orEmpty()
+        BtDetail(
+            id = id,
+            v1Hash = if (hashes.has_v1()) hashes.getV1().to_hex() else null,
+            v2Hash = if (hashes.has_v2()) hashes.getV2().to_hex() else null,
+            pieceLength = ti?.pieceLength() ?: 0,
+            pieces = nPieces,
+            piecesHave = st.pieces().count(),
+            pieceMap = map,
+            availabilityMap = avail,
+            distributedCopies = st.distributedCopies(),
+            connectCandidates = st.connectCandidates(),
+            lastSeenComplete = st.lastSeenComplete(),
+            files = files,
+            peers = peers,
+            trackers = trackers,
+            webSeeds = seeds,
+            magnet = runCatching { h.makeMagnetUri() }.getOrNull(),
+        )
+    }
+
+    fun addTracker(id: String, url: String, tier: Int = 0): Boolean {
+        if (!Trackers.valid(url)) return false
+        val h = handle(id) ?: return false
+        h.addTracker(AnnounceEntry(url).also { it.tier(tier.toShort()) })
+        return true
+    }
+
+    fun removeTracker(id: String, url: String) {
+        val h = handle(id) ?: return
+        h.replaceTrackers(h.trackers().filter { it.url() != url })
+    }
+
+    fun editTracker(id: String, old: String, new: String): Boolean {
+        if (!Trackers.valid(new)) return false
+        val h = handle(id) ?: return false
+        h.replaceTrackers(h.trackers().map { if (it.url() == old) AnnounceEntry(new).also { e -> e.tier(it.tier().toShort()) } else it })
+        return true
+    }
+
+    fun addWebSeed(id: String, url: String) { if (url.startsWith("https://") || url.startsWith("http://")) handle(id)?.swig()?.add_url_seed(url) }
+    fun removeWebSeed(id: String, url: String) { handle(id)?.removeUrlSeed(url) }
+
     // ---- Actions on one torrent ----
 
     fun queueUp(id: String) = handle(id)?.swig()?.queue_position_up()

@@ -58,6 +58,18 @@ class ActionsTest {
             assertTrue(t.trackerHosts.contains("tracker.example.org"))
             assertTrue(t.addedAt > 0)
 
+            val d = leecher.detail(id)!!
+            assertEquals(2, d.files.size)
+            assertEquals(FilePriority.SKIP, d.files.single { it.path.endsWith("b.bin") }.priority)
+            assertEquals(1f, d.files.single { it.path.endsWith("a.bin") }.progress, 0f)
+            assertTrue(d.trackers.any { it.url == "udp://tracker.example.org:1337/announce" })
+            assertTrue(d.pieceMap.isNotEmpty() && d.pieces > 0 && d.v1Hash != null && d.v2Hash != null)
+            assertTrue(leecher.addTracker(id, "udp://autre.example.org:6969/announce"))
+            assertFalse(leecher.addTracker(id, "javascript:alert(1)"))
+            leecher.removeTracker(id, "udp://tracker.example.org:1337/announce")
+            val urls = leecher.detail(id)!!.trackers.map { it.url }
+            assertTrue("udp://autre.example.org:6969/announce" in urls && "udp://tracker.example.org:1337/announce" !in urls)
+
             // Adding again merges trackers instead of duplicating.
             val again = leecher.addTorrentBytesEx(torrent)
             assertTrue(again.duplicate)
