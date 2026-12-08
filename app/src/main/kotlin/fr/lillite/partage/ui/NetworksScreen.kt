@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +79,15 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
 
         Section("Sources de recherche")
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
+        val publics = vm.engines.publicSources().map { it.name }
+        Toggle("Toutes les sources publiques (${publics.count { it !in settings.disabledSources }}/${publics.size})", publics.none { it in settings.disabledSources }) { v ->
+            vm.update { it.copy(disabledSources = if (v) it.disabledSources - publics.toSet() else it.disabledSources + publics) }
+        }
+        Text(
+            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty) trouvent aussi ce qu'aucun site ne publie. " +
+                "Les sites sans interface officielle sont lus comme des pages : si l'un change, il peut échouer sans gêner les autres.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         vm.engines.publicSources().forEach { src ->
             Toggle(src.name, src.name !in settings.disabledSources) { v ->
                 vm.update { it.copy(disabledSources = if (v) it.disabledSources - src.name else it.disabledSources + src.name) }
@@ -85,36 +95,39 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         }
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(idx.name + if (idx.kind == "rss") " (RSS)" else "", Modifier.weight(1f))
+                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; else -> "" }, Modifier.weight(1f))
                 Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
                 IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
             }
         }
-        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…) ou un flux RSS") }
+        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS ou un site") }
     }
 
     if (addIndexer) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
-        var rss by remember { mutableStateOf(false) }
-        val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")) && (!rss || url.contains("{q}"))
+        var kind by remember { mutableStateOf("torznab") }
+        val templated = kind != "torznab"
+        val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")) && (!templated || url.contains("{q}"))
         AlertDialog(
             onDismissRequest = { addIndexer = false },
-            title = { Text("Indexeur Torznab") },
+            title = { Text("Nouvelle source") },
             text = {
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Flux RSS de recherche", Modifier.weight(1f))
-                        Switch(rss, { rss = it })
+                    listOf("torznab" to "API Torznab", "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet").forEach { (k, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(kind == k, { kind = k })
+                            Text(label)
+                        }
                     }
                     OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text(if (rss) "Adresse avec {q} à la place des mots" else "Adresse de l'API Torznab (https://…)") }, singleLine = true)
-                    if (!rss) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(url, { url = it.trim() }, label = { Text(if (templated) "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "") else "Adresse de l'API Torznab (https://…)") }, singleLine = true)
+                    if (!templated) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 }
             },
             confirmButton = {
-                TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = if (rss) "rss" else "torznab")) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
+                TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = kind)) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
             },
             dismissButton = { TextButton({ addIndexer = false }) { Text("Annuler") } },
         )

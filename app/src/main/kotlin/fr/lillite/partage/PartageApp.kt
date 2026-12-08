@@ -15,12 +15,15 @@ class PartageApp : Application() {
         private set
     lateinit var engines: Engines
         private set
+    lateinit var crashes: CrashReports
+        private set
 
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
     override fun onCreate() {
         super.onCreate()
+        crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
         engines = Engines(this, prefs)
         watchNetwork()

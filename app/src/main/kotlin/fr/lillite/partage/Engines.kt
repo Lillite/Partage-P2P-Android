@@ -69,7 +69,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var started = false
         private set
 
-    fun start() {
+    /** Starts the networks; heavy (native session, resume data), so never call it on the main thread. */
+    @Synchronized fun start() {
         if (started) return
         started = true
         val s = prefs.settings.value
@@ -78,7 +79,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyWebUi()
     }
 
-    fun stop() {
+    private suspend fun ensureStarted() { if (!started) kotlinx.coroutines.withContext(Dispatchers.IO) { start() } }
+
+    @Synchronized fun stop() {
         if (!started) return
         started = false
         runCatching { webUi?.close() }; webUi = null
@@ -141,7 +144,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
         if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
         s.indexers.filter { it.enabled }.forEach {
-            list += if (it.kind == "rss") RssSearchSource(it.name, it.url) else TorznabSource(it.name, it.url, it.apiKey)
+            list += when (it.kind) {
+                "rss" -> RssSearchSource(it.name, it.url)
+                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                else -> TorznabSource(it.name, it.url, it.apiKey)
+            }
         }
         return list
     }
@@ -162,7 +169,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 startPaused = m.rule.startPaused, tags = setOf("rss"),
             )
             runCatching {
-                if (!started) start()
+                ensureStarted()
                 if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
                 else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
                 added += m.item.title
@@ -171,23 +178,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return added
     }
 
-    /** Public catalogues with a JSON or RSS interface, all queried at once. */
-    fun publicSources(): List<SearchSource> = listOf(
-        KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource(), RssSearchSource.nyaa(),
-    )
+    /**
+     * Every public source, all queried at once: JSON APIs first, then official RSS search
+     * feeds, then DHT search engines and trackers read from their result pages.
+     */
+    fun publicSources(): List<SearchSource> = publicList
+
+    private val publicList: List<SearchSource> by lazy {
+        listOf(KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource()) +
+            fr.lillite.partage.search.RssSources.all() + fr.lillite.partage.search.MagnetPageSource.all()
+    }
 
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         val engine = engines.firstOrNull { it.accepts(link) } ?: error("Aucun réseau actif pour ce lien")
-        if (!started) start()
+        ensureStarted()
         return engine.add(link)
     }
 
     fun engineFor(info: TransferInfo): TransferEngine = engines.first { it.network == info.network }
 
     suspend fun addTorrentFile(bytes: ByteArray): String {
-        if (!started) start()
+        ensureStarted()
         return torrent.addTorrentBytes(bytes)
     }
 

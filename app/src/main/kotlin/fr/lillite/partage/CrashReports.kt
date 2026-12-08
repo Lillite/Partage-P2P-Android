@@ -1,0 +1,94 @@
+package fr.lillite.partage
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Crash reports kept on the phone, to be shared from Settings. Java/Kotlin crashes are
+ * written as they happen; native crashes (libtorrent) and freezes (ANR) are read back from
+ * Android's exit records at the next start.
+ */
+class CrashReports(private val context: Context) {
+    private val dir = File(context.filesDir, "plantages").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences("plantages", Context.MODE_PRIVATE)
+
+    fun install() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { write("java", "Fil : ${t.name}\n\n" + e.stackTraceToString()) }
+            previous?.uncaughtException(t, e)
+        }
+        runCatching { collectExitReasons() }
+    }
+
+    fun list(): List<File> = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+    fun clear() { dir.listFiles()?.forEach { it.delete() } }
+
+    /** Reports added since the user last looked; shown once on the main screen. */
+    fun unseen(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) }
+    fun markSeen() = prefs.edit().putLong("vu", System.currentTimeMillis()).apply()
+
+    private fun header(kind: String) = buildString {
+        appendLine("Partage P2P ${versionName()} · rapport « $kind »")
+        appendLine("Date : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date()))
+        appendLine("Appareil : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("ABI : ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine()
+    }
+
+    private fun write(kind: String, body: String) {
+        val name = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + "-$kind.txt"
+        File(dir, name).writeText(header(kind) + body)
+        // Keep the last 30.
+        list().drop(30).forEach { it.delete() }
+    }
+
+    private fun collectExitReasons() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val am = context.getSystemService(ActivityManager::class.java)
+        val last = prefs.getLong("derniereSortie", 0)
+        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
+        for (i in infos.sortedBy { it.timestamp }) {
+            val kind = when (i.reason) {
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
+                ApplicationExitInfo.REASON_ANR -> "blocage"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
+                else -> null
+            } ?: continue
+            val trace = runCatching { i.traceInputStream?.use { it.readNBytes(512 * 1024) } }.getOrNull()
+            val text = when {
+                trace == null -> "(pas de trace fournie par Android)"
+                i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
+                else -> trace.toString(Charsets.UTF_8)
+            }
+            write(kind, "Raison : ${i.description ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+                "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
+        }
+        infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }
+    }
+
+    /** Runs of printable characters, at least 4 long: frames, library names and messages from a binary tombstone. */
+    private fun printable(b: ByteArray): String {
+        val out = StringBuilder()
+        val run = StringBuilder()
+        for (x in b) {
+            val c = x.toInt() and 0xFF
+            if (c in 0x20..0x7E) run.append(c.toChar())
+            else { if (run.length >= 4) out.appendLine(run); run.clear() }
+        }
+        if (run.length >= 4) out.appendLine(run)
+        return out.toString()
+    }
+
+    private fun versionName(): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull() ?: "?"
+}

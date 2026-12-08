@@ -287,7 +287,7 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
             }
         }
         if (d.peers.isEmpty()) item { Text("Aucun pair connecté.", Modifier.padding(16.dp)) }
-        items(d.peers, key = { it.address }) { p ->
+        items(d.peers.distinctBy { it.address }, key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
@@ -342,7 +342,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                 TextButton({ seedAdding = true }) { Text("Ajouter un web seed") }
             }
         }
-        items(d.trackers, key = { it.url }) { tr ->
+        items(d.trackers.distinctBy { it.url }, key = { it.url }) { tr ->
             Column(Modifier.fillMaxWidth().clickable { editing = tr.url }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(tr.url, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 val state = when {
@@ -362,7 +362,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
         }
         if (d.webSeeds.isNotEmpty()) {
             item { Text("Web seeds", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
-            items(d.webSeeds, key = { "ws:$it" }) { ws ->
+            items(d.webSeeds.distinct(), key = { "ws:$it" }) { ws ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(ws, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton({ vm.bt.removeWebSeed(id, ws) }) { Text("Retirer") }

@@ -78,7 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         metadataJob?.cancel()
         metadataJob = viewModelScope.launch {
             val result = runCatching {
-                if (!engines.started) engines.start()
+                if (!engines.started) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.start() }
                 if (magnet != null) engines.torrent.fetchMetadata(magnet, timeoutSeconds = 90)
                 else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     engines.torrent.preview(engines.torrent.fetchTorrent((parsed as fr.lillite.partage.core.ParsedLink.TorrentUrl).url))
@@ -112,7 +112,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _addRequest.value = null
         viewModelScope.launch {
             _message.value = runCatching {
-                if (!engines.started) engines.start()
+                if (!engines.started) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.start() }
                 when {
                     r.magnet != null -> engines.torrent.addMagnet(r.magnet, opts)
                     r.preview != null -> engines.torrent.addTorrentBytesEx(r.preview.torrentBytes, opts)
@@ -181,6 +181,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
     fun messageShown() { _message.value = null }
+
+    val crashes get() = app.crashes
+
+    init {
+        val n = runCatching { app.crashes.unseen() }.getOrDefault(0)
+        if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Rapports de plantage"
+    }
 
     // ---- Tools ----
 

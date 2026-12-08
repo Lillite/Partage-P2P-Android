@@ -24,8 +24,12 @@ object Http {
 
     const val MAX_BODY = 8L * 1024 * 1024
 
-    suspend fun get(client: OkHttpClient, url: String): String =
-        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").build())
+    /** Sites that only answer browsers (HTML pages behind a CDN) get a browser identity. */
+    const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+    suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P"): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
+            .header("Accept-Language", "fr,en;q=0.8").build())
 
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
