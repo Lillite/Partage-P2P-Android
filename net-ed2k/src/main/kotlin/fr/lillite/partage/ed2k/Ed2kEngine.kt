@@ -671,6 +671,28 @@ class Ed2kEngine(
         return if (ok) h.file else null
     }
 
+    /**
+     * ED-32: rebuilds a ZIP from the checked parts of an unfinished download, next to the
+     * download folder as "<name> (récupéré).zip". Null when the file is not a running ZIP.
+     */
+    fun recoverArchive(id: String): RecoveryResult? {
+        val h = handle(id) ?: return null
+        val name = metas[id]?.name ?: h.file.name
+        if (!name.lowercase().endsWith(".zip")) return null
+        val (states, size) = h.with { t -> t.partStates() to t.size() } ?: return null
+        val piece = org.dkf.jed2k.Constants.PIECE_SIZE
+        val have = { from: Long, to: Long ->
+            var i = (from / piece).toInt(); val last = ((to - 1) / piece).toInt()
+            var ok = to <= size
+            while (ok && i <= last) { ok = i < states.size && states[i].toInt() == 2; i++ }
+            ok
+        }
+        val out = uniqueFile(name.removeSuffix(".zip").removeSuffix(".ZIP") + " (récupéré).zip", downloadDir)
+        val r = ArchiveRecovery.recoverZip(h.file, size, have, out)
+        if (r.output == null) out.delete()
+        return r
+    }
+
     /** Détails › Infos and Liens. */
     fun fileInfo(id: String): Ed2kFileInfo? {
         val m = metas[id]

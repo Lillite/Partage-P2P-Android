@@ -11,7 +11,7 @@ import org.dkf.jed2k.protocol.Endpoint
 /** Source settings (Réglages › eMule › Sources), applied live. */
 data class SourceConfig(
     /** Sources kept per file, and for every file together (0: no global limit). */
-    val maxPerFile: Int = 400,
+    val maxPerFile: Int = 600,
     val maxTotal: Int = 5_000,
     /** Lowers the per file limit so that every download gets its share of the global one. */
     val autoHardLimit: Boolean = true,
@@ -21,14 +21,14 @@ data class SourceConfig(
     /** LAN addresses from exchanges (only useful on a home network with other clients). */
     val lanSources: Boolean = false,
     /** Dropping of useless sources: minutes without a needed part (0: never), full queue, rank. */
-    val dropNoNeededMinutes: Int = 30,
+    val dropNoNeededMinutes: Int = 40,
     val dropFullQueue: Boolean = true,
-    val dropRankAbove: Int = 0,
+    val dropRankAbove: Int = 3_000,
     /** Minutes a dropped source is not taken back. */
     val droppedMemoryMinutes: Int = 45,
     /** Source saver: sources kept between two runs, how many per file and for how long. */
     val saveSources: Boolean = true,
-    val savedPerFile: Int = 100,
+    val savedPerFile: Int = 30,
     val savedMaxAgeHours: Int = 72,
 ) {
     fun applyTo(s: Settings) {
