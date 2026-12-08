@@ -104,9 +104,9 @@ public class DhtTracker extends Thread {
             }
         } catch (IOException e) {
             log.error("[tracker] I/O exception on DHT starting {}", e);
-        } catch (Exception e) {
-            log.error("[tracker] unexpected error {}", e);
-            e.printStackTrace();
+        } catch (Throwable e) {
+            // an Error (assertion, stack overflow…) must not end Kad silently
+            log.error("[tracker] unexpected error", e);
         }
         finally {
             log.debug("[tracker] stopping");
@@ -124,6 +124,7 @@ public class DhtTracker extends Thread {
             }
 
             node.abort();
+            probes.shutdownNow();
 
             log.debug("[tracker] tracker finished");
         }
@@ -187,6 +188,7 @@ public class DhtTracker extends Thread {
             log.debug("[tracker] packet {}: {}", s.bytesCount(), s);
 
             if (s instanceof KadDispatchable) {
+                node.getFirewall().request(Endpoint.fromInet(address).getIP());
                 ((KadDispatchable)s).dispatch(node, address);
             } else {
                 node.response(s, address);
@@ -263,6 +265,7 @@ public class DhtTracker extends Thread {
             return false;
         }
 
+        if (ep.getAddress() != null) node.getFirewall().wrote(Endpoint.fromInet(ep).getIP());
         boolean wasInProgress = !outgoingOrder.isEmpty();
         log.debug("[tracker] write was in progress {}", wasInProgress);
         outgoingOrder.add(packet);
@@ -348,11 +351,137 @@ public class DhtTracker extends Thread {
         write(new Kad2BootstrapReq(), ep);
     }
 
+    /** Kad keyword hash as eMule computes it: MD4 of the lower-cased keyword in UTF-8. */
+    public static KadId keywordId(final String key) {
+        MD4 md4 = new MD4();
+        md4.update(key.toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return KadId.fromBytes(md4.digest());
+    }
+
     public synchronized void searchKeywords(final String key, final Listener l) throws JED2KException {
         log.debug("[tracker] search keyword {}", key);
-        MD4 md4 = new MD4();
-        md4.update(key.getBytes());
-        node.searchKeywords(KadId.fromBytes(md4.digest()), l);
+        node.searchKeywords(keywordId(key), l);
+    }
+
+    public synchronized void searchNotes(final Hash hash, final long fileSize, final Listener l) throws JED2KException {
+        if (aborted) l.process(new LinkedList<KadSearchEntry>());
+        else node.searchNotes(new KadId(hash), fileSize, l);
+    }
+
+    /** Publishes up to 50 files under one keyword (KADEMLIA2_PUBLISH_KEY_REQ). */
+    public synchronized void publishKeyword(final String keyword, final List<KadSearchEntry> files, final PublishListener l) throws JED2KException {
+        KadId id = keywordId(keyword);
+        org.dkf.jed2k.protocol.kad.Kad2PublishKeysReq req = new org.dkf.jed2k.protocol.kad.Kad2PublishKeysReq();
+        req.setKeywordId(id);
+        for (KadSearchEntry e : files) req.getSources().add(e);
+        node.publish(id, req, l);
+    }
+
+    /** Publishes us as a source of a file (KADEMLIA2_PUBLISH_SOURCE_REQ); the entry's ID is our client hash. */
+    public synchronized void publishSource(final Hash file, final KadSearchEntry source, final PublishListener l) throws JED2KException {
+        org.dkf.jed2k.protocol.kad.Kad2PublishSourcesReq req = new org.dkf.jed2k.protocol.kad.Kad2PublishSourcesReq();
+        KadId id = new KadId(file);
+        req.setFileId(id);
+        req.setSource(source);
+        node.publish(id, req, l);
+    }
+
+    /** Publishes our rating and comment of a file (KADEMLIA2_PUBLISH_NOTES_REQ); the entry's ID is our Kad ID. */
+    public synchronized void publishNotes(final Hash file, final KadSearchEntry note, final PublishListener l) throws JED2KException {
+        org.dkf.jed2k.protocol.kad.Kad2PublishNotesReq req = new org.dkf.jed2k.protocol.kad.Kad2PublishNotesReq();
+        KadId id = new KadId(file);
+        req.setFileId(id);
+        req.setNote(note);
+        node.publish(id, req, l);
+    }
+
+    public KadId getSelf() {
+        return node.getSelf();
+    }
+
+    /**
+     * Joins Kad through one node: a hello (each side adds the other) then a bootstrap
+     * request for its contacts. Runs on the tracker thread.
+     */
+    public void bootstrapFrom(final Endpoint ep) {
+        commands.add(() -> {
+            try {
+                // its ID is unknown until it answers: any non-zero placeholder
+                node.addNode(ep, new KadId(Hash.random(false)));
+                node.bootstrap(java.util.Collections.singletonList(ep));
+            } catch (JED2KException e) {
+                log.warn("[tracker] bootstrap from {} failed {}", ep, e);
+            }
+        });
+    }
+
+    // ---- firewall checks ----
+
+    private final java.util.concurrent.ExecutorService probes = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "kad-tcp-probe");
+        t.setDaemon(true);
+        return t;
+    });
+    private final java.util.Map<InetAddress, Long> lastProbe = new java.util.HashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger pendingProbes = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Someone asked us to test its TCP port: connect (no data is needed to prove it is open),
+     * then acknowledge to its Kad address. At most one test per address every 10 minutes.
+     */
+    void probeTcp(final InetSocketAddress kadAddress, final int tcpPort) {
+        final InetAddress ip = kadAddress.getAddress();
+        if (ip == null || tcpPort <= 0) return;
+        long now = Time.currentTime();
+        Long last = lastProbe.get(ip);
+        if (last != null && now - last < 600_000) return;
+        if (pendingProbes.get() >= 8) return;
+        if (lastProbe.size() > 4096) lastProbe.clear();
+        lastProbe.put(ip, now);
+        pendingProbes.incrementAndGet();
+        final InetAddress bind = bindAddress;
+        probes.execute(() -> {
+            boolean ok = false;
+            try (java.net.Socket sock = new java.net.Socket()) {
+                if (bind != null) sock.bind(new InetSocketAddress(bind, 0));
+                sock.connect(new InetSocketAddress(ip, tcpPort), 10_000);
+                ok = true;
+            } catch (IOException e) {
+                log.debug("[tracker] tcp probe {}:{} failed {}", ip, tcpPort, e.getMessage());
+            } finally {
+                pendingProbes.decrementAndGet();
+            }
+            if (ok) commands.add(() -> write(new org.dkf.jed2k.protocol.kad.Kad2FirewalledAck(), kadAddress));
+        });
+    }
+
+    /** Our eD2k user hash and connect options: enables the periodic firewall check. */
+    public synchronized void setClientInfo(final Hash clientHash, byte connectOptions, int tcpPort) {
+        node.setClientInfo(clientHash, connectOptions, tcpPort);
+    }
+
+    /** Starts a firewall check now (the next one comes an hour later). */
+    public void checkFirewall() {
+        commands.add(node::startFirewallCheck);
+    }
+
+    /** null while unknown, else whether our TCP port is closed to Kad nodes. */
+    public synchronized Boolean getTcpFirewalled() {
+        return node.getFirewall().getTcpFirewalled();
+    }
+
+    public synchronized boolean isUdpOpen() {
+        return node.getFirewall().isUdpOpen();
+    }
+
+    public synchronized boolean isFirewallCheckRunning() {
+        return node.getFirewall().running();
+    }
+
+    /** Our address as Kad nodes see it, or null. */
+    public synchronized String getExternalAddress() {
+        int ip = node.getFirewall().getExternalIp();
+        return ip == 0 ? null : Utils.ip2String(ip);
     }
 
     /**

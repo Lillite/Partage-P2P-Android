@@ -28,12 +28,19 @@ public class KadSearchEntry implements Serializable, SearchEntry {
 
     @Override
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
+        kadForm();
         return info.put(kid.put(dst));
     }
 
     @Override
     public int bytesCount() {
+        kadForm();
         return kid.bytesCount() + info.bytesCount();
+    }
+
+    /** Kad peers read only long-form tags (aMule's ReadTag): whatever built them, they go out that way. */
+    private void kadForm() {
+        for (final Tag t : info) t.kadForm();
     }
 
     @Override

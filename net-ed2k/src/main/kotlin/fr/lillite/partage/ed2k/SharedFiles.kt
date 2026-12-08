@@ -161,6 +161,16 @@ class SharedFiles(
         publish()
     }
 
+    /** Our rating (0-5) and comment, published on Kad as the file's notes. */
+    fun setNote(md4Hex: String, rating: Int, comment: String) {
+        val e = byHash[md4Hex] ?: return
+        e.known = e.known.copy(rating = rating.coerceIn(0, 5), comment = comment.take(MAX_COMMENT))
+        cache[e.source.path] = e.snapshot()
+        dirty = true
+        publish()
+        onChange()
+    }
+
     /** Writes known.met (every few minutes and on stop). */
     fun save(force: Boolean = false) {
         byHash.values.forEach { cache[it.source.path] = it.snapshot() }
@@ -225,5 +235,9 @@ class SharedFiles(
         if (front) queue.addFirst(src) else queue.add(src)
     }
 
-    companion object { private const val TAG = "eMule" }
+    companion object {
+        private const val TAG = "eMule"
+        /** eMule's MAXFILECOMMENTLEN. */
+        const val MAX_COMMENT = 128
+    }
 }

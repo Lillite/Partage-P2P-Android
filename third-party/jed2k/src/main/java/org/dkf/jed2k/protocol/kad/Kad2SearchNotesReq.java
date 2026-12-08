@@ -39,6 +39,10 @@ public class Kad2SearchNotesReq implements Serializable, KadDispatchable {
         return this.kid;
     }
 
+    public void setKid(KadId kid) {
+        this.kid = kid;
+    }
+
     public UInt64 getFileSize() {
         return this.fileSize;
     }

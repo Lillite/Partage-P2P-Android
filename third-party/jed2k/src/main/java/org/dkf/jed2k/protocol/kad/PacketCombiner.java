@@ -139,6 +139,8 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
         addKadHandler(KadUdp.KADEMLIA2_PUBLISH_KEY_REQ.value, Kad2PublishKeysReq.class);
         addKadHandler(KadUdp.KADEMLIA2_PUBLISH_SOURCE_REQ.value, Kad2PublishSourcesReq.class);
         addKadHandler(KadUdp.KADEMLIA2_PUBLISH_RES.value, Kad2PublishRes.class);
+        addKadHandler(KadUdp.KADEMLIA2_PUBLISH_NOTES_REQ.value, Kad2PublishNotesReq.class);
+        addKadHandler(KadUdp.KADEMLIA_FIREWALLED_ACK_RES.value, Kad2FirewalledAck.class);
     }
 
     @Override

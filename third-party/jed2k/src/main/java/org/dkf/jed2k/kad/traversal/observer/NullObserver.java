@@ -29,6 +29,7 @@ public class NullObserver extends Observer {
 
     @Override
     public boolean isExpectedTransaction(final Serializable s) {
-        return true;
+        // only used for hellos: anything else from that node belongs to another request
+        return s instanceof org.dkf.jed2k.protocol.kad.Kad2HelloRes;
     }
 }

@@ -164,7 +164,8 @@ public class Session extends Thread {
                         // process here only non-firewalled sources
                         if (ip != 0 && sourcePort != 0 && (sourceType == 1 || sourceType == 4)) {
                             try {
-                                transfer.addPeer(new Endpoint(ip, sourcePort), PeerInfo.DHT);
+                                // The entry ID is the source's user hash: needed to obfuscate to it.
+                                transfer.addPeer(new Endpoint(ip, sourcePort), PeerInfo.DHT, new Hash(target).getValue(), cryptOptions);
                             } catch(JED2KException e) {
                                 log.error("[session] unable to add peer {}:{} to transfer {} with error {}", ip, sourcePort, transfer, e);
                             }
@@ -502,6 +503,8 @@ public class Session extends Thread {
      * another interface, and stops if that address goes away. Null: any interface.
      */
     public volatile java.net.InetAddress bindAddress = null;
+    /** Our Kad UDP port, announced in hellos (CT_EMULE_UDPPORTS): Kad callbacks and firewall acks go there. 0 without Kad. */
+    public volatile int kadPort = 0;
     /** Most random padding bytes in a handshake (eMule: 128). */
     public volatile int obfuscationPadding = 128;
 

@@ -35,6 +35,9 @@ data class KnownFile(
     val transferred: Long = 0,
     /** Unix time (s) of the last request; 0 = never. */
     val lastRequest: Long = 0,
+    /** Our rating, 0 (none) to 5 (excellent), published on Kad with the comment. */
+    val rating: Int = 0,
+    val comment: String = "",
 ) {
     val md4Hex: String get() = md4.joinToString("") { "%02x".format(it) }
     val aichBase32: String? get() = aich?.let { Base32.encode(it) }
@@ -46,7 +49,8 @@ data class KnownFile(
 
     override fun equals(other: Any?) = other is KnownFile && other.path == path && other.md4.contentEquals(md4) && other.size == size &&
         other.modified == modified && other.priority == priority && other.requests == requests && other.accepts == accepts &&
-        other.transferred == transferred && other.lastRequest == lastRequest && other.name == name
+        other.transferred == transferred && other.lastRequest == lastRequest && other.name == name &&
+        other.rating == rating && other.comment == comment
     override fun hashCode() = path.hashCode() * 31 + md4.contentHashCode()
 }
 
@@ -70,6 +74,8 @@ object KnownMet {
     private const val NAME_PATH = "pp2p_path"
     private const val NAME_MTIME = "pp2p_mtime"
     private const val NAME_LASTREQ = "pp2p_lastreq"
+    private const val NAME_RATING = "pp2p_rating"
+    private const val NAME_COMMENT = "pp2p_comment"
 
     fun read(bytes: ByteArray): List<KnownFile> {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -105,6 +111,8 @@ object KnownMet {
                     accepts = num(FT_ATACCEPTED) ?: 0,
                     transferred = (num(FT_ATTRANSFERRED) ?: 0) or ((num(FT_ATTRANSFERREDHI) ?: 0) shl 32),
                     lastRequest = named(NAME_LASTREQ)?.long ?: 0,
+                    rating = (named(NAME_RATING)?.long ?: 0).toInt().coerceIn(0, 5),
+                    comment = named(NAME_COMMENT)?.string ?: "",
                 )
             }
         } catch (_: BufferUnderflowException) {
@@ -128,6 +136,8 @@ object KnownMet {
                 if (f.path.isNotEmpty()) add(Ed2kTag(null, NAME_PATH, TagValue.Str(f.path)))
                 add(Ed2kTag(null, NAME_MTIME, TagValue.U64(f.modified)))
                 if (f.lastRequest > 0) add(Ed2kTag(null, NAME_LASTREQ, TagValue.U32(f.lastRequest)))
+                if (f.rating > 0) add(Ed2kTag(null, NAME_RATING, TagValue.U8(f.rating)))
+                if (f.comment.isNotEmpty()) add(Ed2kTag(null, NAME_COMMENT, TagValue.Str(f.comment)))
             }
         }
         val size = 5 + entries.sumOf { (f, tags) -> 4 + 16 + 2 + 16 * f.parts.size + 4 + tags.sumOf { Ed2kTags.size(it) } }

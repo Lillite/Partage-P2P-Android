@@ -39,6 +39,8 @@ public class NodeImpl implements ReqDispatcher {
     private Set<Traversal> runningRequests = new HashSet<>();
     private final KadId self;
     private int port;
+    /** Our eD2k TCP port (Kad advertises it in hellos and firewall checks); the Kad UDP port until set. */
+    private volatile int tcpPort;
     private IndexedImpl index = new IndexedImpl();
     private int localAddress = 0;
     private boolean firewalled = true;
@@ -46,6 +48,10 @@ public class NodeImpl implements ReqDispatcher {
     private InetSocketAddress storagePoint;
     private Set<Endpoint> routerNodes = new TreeSet<>();
     boolean initialBootstrapRequired = true;
+    private final FirewallCheck firewall = new FirewallCheck();
+    /** Our eD2k user hash and connect options, sent in firewall checks; null disables them. */
+    private volatile Hash clientHash = null;
+    private volatile byte connectOptions = 0;
 
     public NodeImpl(final DhtTracker tracker
             , final KadId id
@@ -58,6 +64,7 @@ public class NodeImpl implements ReqDispatcher {
         this.self = id;
         this.table = new RoutingTable(id, BUCKET_SIZE);
         this.port = port;
+        this.tcpPort = port;
         this.storagePoint = storagePoint;
     }
 
@@ -69,7 +76,7 @@ public class NodeImpl implements ReqDispatcher {
         Kad2HelloReq hello = new Kad2HelloReq();
         hello.setKid(getSelf());
         hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
-        hello.getPortTcp().assign(port);
+        hello.getPortTcp().assign(tcpPort);
         invoke(hello, ep, new NullObserver(new Single(this, id), ep, id, 0, (byte)0));
     }
 
@@ -82,7 +89,7 @@ public class NodeImpl implements ReqDispatcher {
         Kad2HelloReq hello = new Kad2HelloReq();
         hello.setKid(getSelf());
         hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
-        hello.getPortTcp().assign(port);
+        hello.getPortTcp().assign(tcpPort);
         invoke(hello, entry.getKadEndpoint().getEndpoint()
                 , new NullObserver(new Single(this, entry.getKid())
                         , entry.getKadEndpoint().getEndpoint()
@@ -145,19 +152,10 @@ public class NodeImpl implements ReqDispatcher {
         }
 
 
-        // start firewalled check when we have at least 5 live nodes and last check was later than 1 hour ago
-        /*
-        disable firewalled checking due to algorithm is not ready
-        if (runningRequests.isEmpty() && table.getSize().getLeft().intValue() > 5 && ((lastFirewalledCheck + Time.hours(1) < Time.currentTime()) || lastFirewalledCheck == 0) ) {
-            log.debug("[node] start firewalled check");
-            lastFirewalledCheck = Time.currentTime();
-            try {
-                firewalled();
-            } catch(JED2KException e) {
-                log.error("[node] unable to start firewalled algorithm {}", e);
-            }
+        firewall.tick();
+        if (clientHash != null && firewall.due() && table.getSize().left >= 1) {
+            startFirewallCheck();
         }
-        */
     }
 
     public void searchSources(final KadId id, long size, final Listener l) throws JED2KException {
@@ -172,9 +170,21 @@ public class NodeImpl implements ReqDispatcher {
         ta.start();
     }
 
-    // not available now
-    public void searchNotes(final KadId id) {
+    public void searchNotes(final KadId id, long size, final Listener l) throws JED2KException {
         log.debug("[node] search notes {}", id);
+        Traversal ta = new FindNotes(this, id, size, l);
+        ta.start();
+    }
+
+    /**
+     * Stores a publish request (keywords, source or notes) on the closest nodes of the target.
+     * @param target keyword hash or file hash
+     * @param request Kad2PublishKeysReq, Kad2PublishSourcesReq or Kad2PublishNotesReq
+     */
+    public void publish(final KadId target, final Serializable request, final PublishListener l) throws JED2KException {
+        log.debug("[node] publish {} {}", target, request.getClass().getSimpleName());
+        Traversal ta = new FindPublish(this, target, request, l);
+        ta.start();
     }
 
     public void refresh(final KadId id) throws JED2KException {
@@ -185,9 +195,42 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     public void firewalled() throws JED2KException {
-        log.debug("[node] start firewalled check");
-        Traversal t = new Firewalled(this, self, null, port);
-        t.start();
+        startFirewallCheck();
+    }
+
+    public void setClientInfo(final Hash hash, byte options, int tcpPort) {
+        this.clientHash = hash;
+        this.connectOptions = options;
+        if (tcpPort > 0) this.tcpPort = tcpPort;
+    }
+
+    public FirewallCheck getFirewall() {
+        return firewall;
+    }
+
+    /** Asks a few random live contacts to connect to our TCP port (KADEMLIA_FIREWALLED2_REQ). */
+    void startFirewallCheck() {
+        final Hash h = clientHash;
+        if (h == null || tracker == null) return;
+        List<NodeEntry> nodes = table.forEach(new Filter<NodeEntry>() {
+            @Override
+            public boolean allow(NodeEntry e) { return true; }
+        }, null);
+        Collections.shuffle(nodes);
+        firewall.begin();
+        for (NodeEntry e : nodes) {
+            if (firewall.askedCount() >= FirewallCheck.NODES) break;
+            Kad2FirewalledReq req = new Kad2FirewalledReq();
+            req.getPortTcp().assign(tcpPort);
+            req.setId(new KadId(h));
+            req.setOptions(connectOptions);
+            try {
+                if (tracker.write(req, e.getEndpoint().toInetSocketAddress())) firewall.asked(e.getEndpoint());
+            } catch (JED2KException ex) {
+                log.debug("[node] firewall check request to {} failed {}", e.getEndpoint(), ex);
+            }
+        }
+        log.debug("[node] firewall check asked {} nodes", firewall.askedCount());
     }
 
     public void abort() {
@@ -219,6 +262,29 @@ public class NodeImpl implements ReqDispatcher {
     public void response(final Serializable s, final InetSocketAddress address) {
         final Endpoint ep = Endpoint.fromInet(address);
         log.trace("[node] << {}: {}", address, s);
+
+        if (s instanceof Kad2FirewalledRes) {
+            // already in Endpoint order (the packet class swaps eMule's host order)
+            if (!firewall.response(ep, ((Kad2FirewalledRes) s).getIp())) {
+                log.debug("[node] unrequested firewalled response from {}", ep);
+            }
+            return;
+        }
+
+        if (s instanceof KadFirewalledReq) {
+            // Kad 1 form (eMule and aMule still send it): same answer as KADEMLIA_FIREWALLED2_REQ
+            firewall.request(ep.getIP());
+            Kad2FirewalledRes kfr = new Kad2FirewalledRes();
+            kfr.setIp(ep.getIP());
+            tracker.write(kfr, address);
+            tracker.probeTcp(address, ((KadFirewalledReq) s).getPortTcp());
+            return;
+        }
+
+        if (s instanceof Kad2FirewalledAck) {
+            if (!firewall.ack(ep)) log.debug("[node] unrequested firewalled ack from {}", ep);
+            return;
+        }
 
         Observer o = rpc.incoming(s, ep);
 
@@ -350,8 +416,10 @@ public class NodeImpl implements ReqDispatcher {
         log.debug("[node] firewalled {} matches {}", firewalled?"TRUE":"FALSE", matches);
     }
 
+    /** TCP firewalled for Kad; true until a check says otherwise. */
     public boolean isFirewalled() {
-        return firewalled;
+        Boolean fw = firewall.getTcpFirewalled();
+        return fw == null || fw;
     }
 
     @Override
@@ -359,7 +427,8 @@ public class NodeImpl implements ReqDispatcher {
         assert tracker != null;
         final Endpoint ep = Endpoint.fromInet(address);
         Kad2Pong pong = new Kad2Pong();
-        pong.getPortUdp().assign(port);
+        // the UDP port we see the sender on (lets it learn its external port)
+        pong.getPortUdp().assign(address.getPort());
         tracker.write(pong, address);
         log.debug("[node] >> {}: {}", ep, pong);
     }
@@ -370,7 +439,7 @@ public class NodeImpl implements ReqDispatcher {
         final Endpoint ep = Endpoint.fromInet(address);
         Kad2HelloRes hello = new Kad2HelloRes();
         hello.setKid(getSelf());
-        hello.getPortTcp().assign(getPort());
+        hello.getPortTcp().assign(tcpPort);
         hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
         tracker.write(hello, address);
         log.debug("[node] >> {}: {}", ep, hello);
@@ -428,7 +497,7 @@ public class NodeImpl implements ReqDispatcher {
             Kad2BootstrapRes kbr = new Kad2BootstrapRes();
             kbr.setKid(getSelf());
             kbr.setVersion(Unsigned.uint8(PacketCombiner.KADEMLIA_VERSION));
-            kbr.setPortTcp(Unsigned.uint16(getPort()));
+            kbr.setPortTcp(Unsigned.uint16(tcpPort));
 
             for (NodeEntry ne : entries) {
                 kbr.getContacts().add(new KadEntry(ne.getId()
@@ -521,8 +590,11 @@ public class NodeImpl implements ReqDispatcher {
         final Endpoint ep = Endpoint.fromInet(address);
         log.debug("[node] firewalled request received {}", address);
         Kad2FirewalledRes kfr = new Kad2FirewalledRes();
+        // the packet class writes it in host order, as eMule does
         kfr.setIp(ep.getIP());
         tracker.write(kfr, address);
+        // then try their TCP port; a success is acknowledged over UDP
+        tracker.probeTcp(address, p.getPortTcp().intValue());
     }
 
     @Override

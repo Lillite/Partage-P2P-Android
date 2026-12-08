@@ -421,7 +421,8 @@ public class PeerConnection extends Connection {
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
         hello.properties.add(Tag.tag(Tag.CT_VERSION, null, session.getAppVersion()));
-        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, 0));
+        // high 16 bits: Kad port; low: eD2k client UDP port (0: we do not answer UDP reasks, peers use TCP)
+        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, (session.kadPort & 0xFFFF) << 16));
 
         MiscOptions mo = new MiscOptions();
         mo.unicodeSupport = 1;

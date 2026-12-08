@@ -149,6 +149,9 @@ class Ed2kEngine(
     @Volatile var boundTo: String? = null
         private set
 
+    /** Publishes our shared files on Kad (keywords, sources, notes). */
+    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe)
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
@@ -325,6 +328,7 @@ class Ed2kEngine(
         drain(s)
         if (pendingResume.isNotEmpty()) Journal.w(TAG, "Reprise non sauvegardée pour ${pendingResume.size} fichier(s)")
         pendingResume.clear()
+        kadPublisher.save()
         kad?.let { t ->
             runCatching { saveKad(t) }
             t.abort()
@@ -404,6 +408,8 @@ class Ed2kEngine(
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
+                if (tick % 5 == 4) kadPublisher.tick()
+                if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); offerIfDue(s) }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
@@ -564,6 +570,7 @@ class Ed2kEngine(
         aich.enabled = c.aich
         aich.corruptBanHours = c.corruptBanHours
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
+        kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }
 
@@ -591,6 +598,8 @@ class Ed2kEngine(
             File(dataDir, "cryptkey.dat").writeBytes(raw)
         }
         hashFile.writeText(hash.uppercase())
+        cachedHash = null
+        kadPublisher.reset()
         Journal.i(TAG, "Identité eMule importée (effective au prochain démarrage)")
     }
 
@@ -690,6 +699,32 @@ class Ed2kEngine(
 
     // ---- Kad ----
 
+    /** eMule's GetMyConnectOptions(true, true): crypt supported / requested / required, direct UDP callback. */
+    private fun connectOptions(): Int {
+        val o = security().obfuscation.coerceIn(0, 3)
+        var b = 0
+        if (o >= 1) b = b or 0x01
+        if (o >= 2) b = b or 0x02
+        if (o >= 3) b = b or 0x04
+        if (kadReach() == KadReach.DirectCallback) b = b or 0x08
+        return b
+    }
+
+    /** How Kad users can reach us: open TCP (Kad test or server high ID), UDP callback, buddy, or not at all. */
+    private fun kadReach(): KadReach {
+        val s = session ?: return KadReach.Unreachable
+        val serverHigh = Ed2kState.isHighId(s.clientId)
+        val t = kad ?: return KadReach.Unreachable
+        val tcpOpen = serverHigh || runCatching { t.tcpFirewalled == false }.getOrDefault(false)
+        // Callbacks (buddy, direct UDP) are not answered yet: a firewalled client publishes no source, as eMule without a buddy.
+        return if (tcpOpen) KadReach.Open else KadReach.Unreachable
+    }
+
+    private fun kadMe(): KadMe? {
+        if (session == null) return null
+        return KadMe(userHash(), options.tcpPort, options.kadPort, connectOptions(), kadReach())
+    }
+
     private fun startKad(s: Session) {
         val saved = runCatching {
             if (!kadFile.isFile) null else DhtInitialData().apply { get(ByteBuffer.wrap(kadFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN)) }
@@ -698,12 +733,43 @@ class Ed2kEngine(
         kadId = id
         val t = DhtTracker(options.kadPort, id, null)
         t.bindAddress = s.bindAddress
+        t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         t.start()
         s.dhtTracker = t
+        s.kadPort = options.kadPort
         kad = t
         saved?.entries?.list?.let { if (it.isNotEmpty()) t.addEntries(it) }
         if (saved?.entries?.list.isNullOrEmpty()) bundledNodes()?.let { addNodesDat(t, it) }
     }
+
+    /**
+     * Joins Kad through one known node (IP:port): a hello puts each of us in the other's
+     * table, then a bootstrap request brings its contacts.
+     */
+    fun kadBootstrap(host: String, port: Int): Boolean {
+        val t = kad ?: return false
+        return runCatching {
+            val ep = Endpoint.fromString(java.net.InetAddress.getByName(host).hostAddress, port)
+            t.bootstrapFrom(ep)
+        }.onFailure { Journal.w(TAG, "Démarrage Kad par $host:$port impossible : ${it.message}") }.isSuccess
+    }
+
+    /** Adds the contacts of an eMule nodes.dat (file picked by the user or downloaded from a nodeslist link). */
+    fun kadImportNodes(bytes: ByteArray): Int {
+        val t = kad ?: return 0
+        return runCatching {
+            val nodes = KadNodesDat()
+            nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+            val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+            t.addKadEntries(all)
+            all.size
+        }.getOrDefault(0)
+    }
+
+    /** Our Kad state for tests and the Kad screen: TCP firewalled (null unknown), UDP open, address seen. */
+    val kadTcpFirewalled: Boolean? get() = kad?.let { runCatching { it.tcpFirewalled }.getOrNull() }
+    val kadUdpOpen: Boolean get() = kad?.let { runCatching { it.isUdpOpen }.getOrDefault(false) } ?: false
+    val kadExternalAddress: String? get() = kad?.let { runCatching { it.externalAddress }.getOrNull() }
 
     private fun maintainKad(t: DhtTracker) {
         if (!runCatching { t.needBootstrap() }.getOrDefault(false)) return
@@ -752,8 +818,11 @@ class Ed2kEngine(
     /** Our eD2k user hash (hex), shown in the identity settings. */
     val userHashHex: String get() = userHash().getValue().joinToString("") { "%02x".format(it) }
 
+    @Volatile private var cachedHash: Hash? = null
+
     private fun userHash(): Hash {
-        runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()) }
+        cachedHash?.let { return it }
+        runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()).also { cachedHash = it } }
         val h = Hash.random(true)
         hashFile.writeText(h.toString())
         return h
