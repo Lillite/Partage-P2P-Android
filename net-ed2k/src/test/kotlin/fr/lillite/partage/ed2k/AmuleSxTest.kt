@@ -213,6 +213,7 @@ class AmuleSxTest {
      * (it writes 001.part.met), and C imports 001.part + 001.part.met, then finishes from B.
      */
     @Test fun importsAnAmulePartFile() {
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val shareB = File(root, "b-partage").apply { mkdirs() }
         val data = ByteArray(25_000_000).also { java.util.Random(31).nextBytes(it) }
         File(shareB, "reprise.bin").writeBytes(data)
@@ -231,7 +232,7 @@ class AmuleSxTest {
         waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > 0 }
         amulecmd(ec, "add ed2k://|file|reprise.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/")
         // a bit more than one part (9.28 MB): one complete part and a partial one
-        waitFor("aMule a reçu plus d'une partie", 120_000, { amuleLog() }) { b.uploadState.value.sessionSent > 13_000_000 }
+        waitFor("aMule a reçu plus d'une partie", 120_000, { amuleLog() + "\n--- journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(120).joinToString("\n") }) { b.uploadState.value.sessionSent > 13_000_000 }
         amule!!.destroy()
         assertTrue("aMule ne s'arrête pas", amule!!.waitFor(30, TimeUnit.SECONDS))
         val tmp = File(root, "amule-tmp")

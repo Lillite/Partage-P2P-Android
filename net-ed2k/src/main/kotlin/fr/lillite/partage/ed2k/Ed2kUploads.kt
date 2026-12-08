@@ -339,6 +339,7 @@ class Ed2kUploads(
         }
         slot.conn = c
         slot.lastData = now()
+        Journal.debug(TAG) { "Demande de ${slot.name} : " + begin.indices.joinToString { "${begin[it]}-${end[it]}" } + " · en cours " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } + " · budget $budget" }
         for (i in begin.indices) {
             val b = begin[i]; val e = end[i]
             if (e <= b || e > slot.file.size || e - b > MAX_REQUEST) continue
