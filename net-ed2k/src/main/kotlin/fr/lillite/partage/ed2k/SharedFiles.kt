@@ -114,6 +114,9 @@ class SharedFiles(
 
     fun get(md4Hex: String): SharedEntry? = byHash[md4Hex]
 
+    /** AICH block hashes of the shared files (eMule's known2_64.met). */
+    val aichStore = AichStore(File(dataDir, "aich"))
+
     fun start() {
         if (running) return
         running = true
@@ -168,6 +171,7 @@ class SharedFiles(
             tmp.writeBytes(KnownMet.write(cache.values.toList()))
             if (!tmp.renameTo(knownFile)) { knownFile.delete(); tmp.renameTo(knownFile) }
             dirty = false
+            aichStore.retain(cache.values.map { it.md4Hex }.toSet())
         }.onFailure { Journal.w(TAG, "known.met non sauvegardé : ${it.message}") }
     }
 
@@ -200,6 +204,7 @@ class SharedFiles(
                 if (src.size != size || src.modified != modified) { requeue(src); continue }
                 val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0)
                 cache[src.path] = k
+                if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
                 byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
                 dirty = true
                 Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")

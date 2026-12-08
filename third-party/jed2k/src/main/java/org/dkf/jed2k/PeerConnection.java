@@ -381,6 +381,8 @@ public class PeerConnection extends Connection {
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
+        /** AICH support announced by the client (eMule: bit 0). */
+        public boolean supportsAich() { return (misc1.aichVersion & 0x01) != 0; }
     }
 
     /**
@@ -428,6 +430,7 @@ public class PeerConnection extends Connection {
         mo.sourceExchange1Ver = 0; //SOURCE_EXCHG_LEVEL - important value
         ClientExtension ext = session.clientExtension;
         mo.supportSecIdent = ext != null ? ext.secureIdentLevel() & 0x07 : 0;
+        mo.aichVersion = ext != null ? ext.aichVersion() & 0x07 : 0;
 
         MiscOptions2 mo2 = new MiscOptions2();
         mo2.setCaptcha();
@@ -644,6 +647,9 @@ public class PeerConnection extends Connection {
     public boolean isClosed() { return isDisconnecting(); }
 
     /** Data compression announced by the client (eMule's zlib parts). */
+    /** The transfer this connection downloads for (null for upload-only connections). */
+    public Transfer downloadTransfer() { return transfer; }
+
     public boolean supportsCompression() { return remotePeerInfo.misc1.dataCompVer > 0; }
 
     public boolean supportsLargeFiles() { return remotePeerInfo.misc2.supportLargeFiles(); }
@@ -1097,7 +1103,7 @@ public class PeerConnection extends Connection {
                     //assert(pb.buffer.remaining() == pb.dataSize);
 
                     boolean wasFinished = transfer.getPicker().isPieceFinished(recvReq.piece);
-                    boolean wasDownloading = transfer.getPicker().markAsWriting(pb.block);
+                    boolean wasDownloading = transfer.getPicker().markAsWriting(pb.block, getEndpoint());
                     downloadQueue.remove(pb);
 
                     // was downloading means block was in downdloading or none state

@@ -89,14 +89,26 @@ public class PiecePicker extends BlocksEnumerator {
     }
 
     public boolean markAsWriting(PieceBlock b) {
+        return markAsWriting(b, null);
+    }
+
+    public boolean markAsWriting(PieceBlock b, org.dkf.jed2k.protocol.Endpoint writer) {
         assert(b.pieceBlock < blocksInPiece(b.pieceIndex));
         DownloadingPiece dp = getDownloadingPiece(b.pieceIndex);
 
         if (dp != null) {
-            return dp.writeBlock(b.pieceBlock);
+            return dp.writeBlock(b.pieceBlock, writer);
         }
 
         return false;
+    }
+
+    /** Sender of each block of a downloading piece (null where unknown). */
+    public org.dkf.jed2k.protocol.Endpoint[] blockWriters(int pieceIndex) {
+        DownloadingPiece dp = getDownloadingPiece(pieceIndex);
+        org.dkf.jed2k.protocol.Endpoint[] res = new org.dkf.jed2k.protocol.Endpoint[blocksInPiece(pieceIndex)];
+        if (dp != null) for (int i = 0; i < res.length && i < dp.blocks.length; ++i) res[i] = dp.blocks[i].writer;
+        return res;
     }
 
     public void abortDownload(PieceBlock b, Peer peer) {

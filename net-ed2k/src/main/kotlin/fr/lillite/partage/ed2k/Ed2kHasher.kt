@@ -14,6 +14,8 @@ class FileHashes(
     val parts: List<ByteArray>,
     /** AICH root (SHA-1 tree over 180 KiB blocks), 20 bytes. */
     val aich: ByteArray,
+    /** SHA-1 of every 180 KiB block (the AICH leaves), kept apart in [AichStore]. */
+    val blocks: List<ByteArray> = emptyList(),
 ) {
     val md4Hex: String get() = md4.joinToString("") { "%02x".format(it) }
     val aichBase32: String get() = Base32.encode(aich)
@@ -66,7 +68,7 @@ object Ed2kHasher {
         val root = if (partHashes.size == 1) partHashes[0] else MD4().run { partHashes.forEach { update(it) }; digest() }
         val parts = if (partHashes.size == 1) emptyList() else partHashes
         val aich = if (size == 0L) sha1(ByteArray(0)) else aichRoot(size, blockHashes)
-        return FileHashes(size, root, parts, aich)
+        return FileHashes(size, root, parts, aich, blockHashes)
     }
 
     /** AICH root from the block hashes, following eMule's tree layout. */

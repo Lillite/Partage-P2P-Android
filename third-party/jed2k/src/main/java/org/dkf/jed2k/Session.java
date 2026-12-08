@@ -612,6 +612,16 @@ public class Session extends Thread {
     }
 
     /** Runs a task on the session thread. */
+    /** Closes the peer connections the filter now refuses (after a new ban). Session thread. */
+    public void disconnectBlocked() {
+        PeerFilter f = peerFilter;
+        if (f == null) return;
+        for (PeerConnection c : new ArrayList<PeerConnection>(connections)) {
+            java.net.InetSocketAddress a = c.socketAddress();
+            if (a != null && a.getAddress() != null && f.blocked(a.getAddress())) c.close(ErrorCode.NO_ERROR);
+        }
+    }
+
     public void post(final Runnable r) {
         commands.add(r);
     }

@@ -101,4 +101,8 @@ data class SecurityConfig(
     val secureIdent: Boolean = true,
     /** Protocol obfuscation: 0 off, 1 supported, 2 requested (eMule's default), 3 required. */
     val obfuscation: Int = 2,
+    /** AICH: answer other clients and repair corrupt downloads block by block. */
+    val aich: Boolean = true,
+    /** Hours a client that sent corrupt data stays banned (0: never banned). */
+    val corruptBanHours: Int = 3,
 )

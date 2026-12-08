@@ -26,6 +26,7 @@ class AmuleInteropTest {
     private var amule: Process? = null
     private var engine: Ed2kEngine? = null
     private val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
+    private val fakeEngines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
@@ -38,6 +39,7 @@ class AmuleInteropTest {
 
     @After fun tearDown() {
         runCatching { engine?.close() }
+        fakeEngines.forEach { runCatching { it.close() } }
         fakes.forEach { runCatching { it.close() } }
         amule?.let { p ->
             p.destroy()
@@ -213,6 +215,63 @@ class AmuleInteropTest {
         assertTrue("sources chiffrées demandées : ${fake.packets}", "obfu" in fake.packets)
         assertEquals("Téléchargement non terminé : $last\n" + amuleLog(), TransferState.FINISHED, last?.state)
         assertArrayEquals(data, File(downloads, "secret.bin").readBytes())
+    }
+
+    /**
+     * AICH repair: a lying source (our second engine, sharing a corrupt copy under the real
+     * hashes) and an honest aMule. Parts that fail their MD4 are repaired with aMule's AICH
+     * recovery data: only the bad blocks are fetched again and the liar is banned.
+     */
+    @Test fun repairsCorruptPartsWithAmuleAich() = runBlocking {
+        val lan = lanAddress()
+        assumeTrue("aucune adresse privée locale : test ignoré", lan != null)
+        fr.lillite.partage.core.Journal.open(File(System.getProperty("java.io.tmpdir"), "journal-interop"))
+        val size = 2 * Ed2kHasher.PART_SIZE + 1_000_000
+        val data = ByteArray(size.toInt()).also { java.util.Random(46).nextBytes(it) }
+        val shared = File(root, "partage").apply { mkdirs() }
+        File(shared, "aich.bin").writeBytes(data)
+        val genuine = java.io.RandomAccessFile(File(shared, "aich.bin"), "r").use { Ed2kHasher.hash(it.channel, size) }
+        val (amulePort, ec) = startAmule(shared)
+        assertEquals(genuine.md4Hex, sharedHash(ec, "aich.bin"))
+
+        // The liar: one byte changed in every 180 KiB block, announced with the real hashes.
+        val liarDir = File(root, "menteur").apply { mkdirs() }
+        val bad = data.clone()
+        var o = 1000L
+        while (o < size) { bad[o.toInt()] = (bad[o.toInt()].toInt() xor 0x5A).toByte(); o += Ed2kHasher.EMBLOCK_SIZE }
+        val badFile = File(liarDir, "aich.bin").apply { writeBytes(bad) }
+        val liarData = File(root, "ed2k-menteur").apply { mkdirs() }
+        File(liarData, "known.met").writeBytes(KnownMet.write(listOf(
+            KnownFile(badFile.absolutePath, "aich.bin", size, badFile.lastModified(), genuine.md4, genuine.parts, genuine.aich),
+        )))
+        val liarPort = freePort()
+        val liar = Ed2kEngine(liarData, liarDir, ServerList(File(liarData, "server.met"), { emptyList() }), { null },
+            Ed2kOptions(tcpPort = liarPort, kad = false, portMapping = false))
+        fakeEngines += liar
+        liar.start()
+        val until0 = System.currentTimeMillis() + 30_000
+        while (liar.shared.files.value.isEmpty() && System.currentTimeMillis() < until0) Thread.sleep(200)
+        assertEquals("le menteur partage le faux fichier", genuine.md4Hex, liar.shared.files.value.single().known.md4Hex)
+
+        val downloads = File(root, "telechargements")
+        val e = Ed2kEngine(File(root, "ed2k"), downloads, ServerList(File(root, "ed2k/server.met"), { emptyList() }), { null },
+            Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false))
+        engine = e
+        e.start()
+        // The liar answers on 127.0.0.1, aMule on the LAN address: banning one leaves the other.
+        e.add(Links.parse("ed2k://|file|aich.bin|$size|${genuine.md4Hex}|h=${genuine.aichBase32}|/|sources,127.0.0.1:$liarPort,${lan!!.hostAddress}:$amulePort|/")!!)
+        val until = System.currentTimeMillis() + 300_000
+        var last = e.transfers.value.firstOrNull()
+        while (System.currentTimeMillis() < until && last?.state != TransferState.FINISHED) {
+            Thread.sleep(500)
+            last = e.transfers.value.firstOrNull()
+        }
+        val st = e.aich.stats()
+        assertEquals("Téléchargement non terminé : $last, AICH $st\n" + amuleLog(), TransferState.FINISHED, last?.state)
+        assertArrayEquals("fichier réparé", data, File(downloads, "aich.bin").readBytes())
+        assertTrue("aucune partie corrompue reçue : $st", st.corruptParts > 0)
+        assertTrue("aucune partie réparée par AICH : $st", st.repairedParts > 0)
+        assertTrue("le menteur n'est pas banni : ${e.bans.list()}", e.bans.list().any { it.address == "127.0.0.1" })
     }
 
     private fun amulecmd(ec: Int, cmd: String): String {

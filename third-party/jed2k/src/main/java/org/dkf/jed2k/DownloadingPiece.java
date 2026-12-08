@@ -23,6 +23,8 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
         private BlockState   state  = BlockState.STATE_NONE;
         private short downloadersCount = 0;
         private Peer lastDownloader = null;
+        /** Who sent the data written for this block (for AICH: ban the sender of corrupt data). */
+        public org.dkf.jed2k.protocol.Endpoint writer = null;
         private PeerConnection.PeerSpeed speed = PeerConnection.PeerSpeed.SLOW;
 
         public final boolean isRequested() {    return state == BlockState.STATE_REQUESTED; }
@@ -147,9 +149,14 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
     }
 
     public boolean writeBlock(int blockIndex) {
+        return writeBlock(blockIndex, null);
+    }
+
+    public boolean writeBlock(int blockIndex, org.dkf.jed2k.protocol.Endpoint writer) {
         assert(blockIndex < blocksCount);
         if (blocks[blockIndex].isFree() || blocks[blockIndex].isRequested()) {
             blocks[blockIndex].write();
+            blocks[blockIndex].writer = writer;
             return true;
         }
 

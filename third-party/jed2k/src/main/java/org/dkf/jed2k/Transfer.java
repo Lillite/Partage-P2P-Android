@@ -259,6 +259,9 @@ public class Transfer {
         policy.addPeer(new Peer(endpoint, true, sourceFlag));
     }
 
+    /** Banned or filtered since it was added. */
+    boolean isBlocked(Peer p) { return session.blocked(p.getEndpoint()); }
+
     /** Obfuscation required and no key for this source: eMule does not even try. */
     boolean canReach(Peer p) {
         return session.obfuscationMode < 3 || ((p.cryptOptions & 0x01) != 0 && p.userHash != null);
@@ -403,6 +406,43 @@ public class Transfer {
         }
     }
 
+    /** Corrupt pieces waiting for AICH recovery data (kept as they are meanwhile). */
+    private final java.util.Set<Integer> aichPending = new java.util.HashSet<>();
+
+    public boolean isAichPending(int pieceIndex) { return aichPending.contains(pieceIndex); }
+
+    /** AICH gave up (no data, timeout…): download the whole piece again. Session thread. */
+    public void restorePieceFully(int pieceIndex) {
+        if (!aichPending.remove(pieceIndex)) return;
+        picker.restorePiece(pieceIndex);
+        needSaveResumeData = true;
+    }
+
+    /**
+     * AICH found the corrupt part of a piece: blocks marked good are read back from disk,
+     * the others are downloaded again; the piece hash is then checked as usual. Session thread.
+     * @return number of blocks to download again
+     */
+    public int repairPiece(int pieceIndex, boolean[] goodBlocks) {
+        if (!aichPending.remove(pieceIndex)) return -1;
+        picker.restorePiece(pieceIndex);
+        int bad = 0;
+        for (boolean g : goodBlocks) if (!g) bad++;
+        if (bad == 0 || isPaused() || isAborted()) { needSaveResumeData = true; return goodBlocks.length; }
+        picker.downloadPiece(pieceIndex);
+        for (int i = 0; i < goodBlocks.length; ++i) {
+            if (!goodBlocks[i]) continue;
+            PieceBlock b = new PieceBlock(pieceIndex, i);
+            ByteBuffer buffer = null;
+            try { buffer = session.allocatePoolBuffer(); } catch (JED2KException e) { /* download it again */ }
+            if (buffer == null) { bad++; continue; }
+            picker.markAsWriting(b);
+            asyncRestoreBlock(b, buffer);
+        }
+        needSaveResumeData = true;
+        return bad;
+    }
+
     void piecePassed(int pieceIndex) {
         boolean was_finished = (numPieces == numHave());
         log.debug("piece passed, was finished: {}", was_finished?"true":"false");
@@ -462,7 +502,18 @@ public class Transfer {
                     , pieceIndex
                     , hashSet.get(pieceIndex)
                     , hash);
-            picker.restorePiece(pieceIndex);
+            ClientExtension ext = session.clientExtension;
+            org.dkf.jed2k.protocol.Endpoint[] writers = picker.blockWriters(pieceIndex);
+            boolean handled = false;
+            if (ext != null) {
+                try { handled = ext.onPieceCorrupted(this, pieceIndex, writers); }
+                catch (RuntimeException e) { log.error("piece corrupted hook {}", e.toString()); }
+            }
+            if (handled) {
+                aichPending.add(pieceIndex); // data stays on disk until repairPiece / restorePieceFully
+            } else {
+                picker.restorePiece(pieceIndex);
+            }
         }
         else {
             piecePassed(pieceIndex);
@@ -504,6 +555,7 @@ public class Transfer {
 
             List<DownloadingPiece> downloadingQueue = picker.getDownloadingQueue();
             for(final DownloadingPiece dp: downloadingQueue) {
+                if (aichPending.contains(dp.pieceIndex)) continue; // corrupt: download again after a restart
                 for(int j = 0; j < dp.getBlocksCount(); ++j) {
                     if (dp.isFinished(j)) trd.downloadedBlocks.add(new PieceBlock(dp.pieceIndex, j));
                 }

@@ -143,6 +143,8 @@ class Ed2kEngine(
     val identity = Ed2kIdentity({ rsaKey }, credits, { session?.clientId ?: 0 })
     /** Banned clients (by user hash and address). */
     val bans = Bans(dataDir)
+    /** AICH: answers for our files, repair of corrupt downloads. */
+    val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
     private val peerFilter = object : org.dkf.jed2k.PeerFilter {
         override fun blocked(address: java.net.InetAddress): Boolean =
@@ -270,7 +272,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = identity
+        s.clientExtension = ClientExtensions(listOf(identity, aich))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.start()
         if (options.portMapping) mapPorts()
@@ -361,6 +363,7 @@ class Ed2kEngine(
         s.addTransfer(hash, f.size, file)
         Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
         addLinkSources(s, hash, f.sources)
+        aich.trustLink(f.hash.hex, f.aichRoot)
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.
         writeParams(f.hash.hex, AddTransferParams(hash, System.currentTimeMillis(), f.size, file, false))
@@ -374,6 +377,7 @@ class Ed2kEngine(
         val s = session ?: return
         s.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
         File(resumeDir, "$id.atp").delete()
+        aich.forget(id)
         errors.remove(id)
     }
 
@@ -388,6 +392,7 @@ class Ed2kEngine(
                 drain(s)
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
+                if (tick % 5 == 2) aich.tick()
                 if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); offerIfDue(s) }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
@@ -545,6 +550,8 @@ class Ed2kEngine(
         ipFilter.enabled = c.ipFilter
         identity.enabled = c.secureIdent
         filterServers = c.filterServers
+        aich.enabled = c.aich
+        aich.corruptBanHours = c.corruptBanHours
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }

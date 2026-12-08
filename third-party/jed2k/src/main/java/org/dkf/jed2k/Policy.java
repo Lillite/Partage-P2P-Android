@@ -28,7 +28,7 @@ public class Policy extends AbstractCollection<Peer> {
         assert(pe != null);
         // TODO - use fail count parameter here
         return !(pe.hasConnection() || !pe.isConnectable() || pe.getFailCount() > 10)
-                && (transfer == null || transfer.canReach(pe));
+                && (transfer == null || (transfer.canReach(pe) && !transfer.isBlocked(pe)));
     }
 
     public boolean isEraseCandidate(Peer pe) {
