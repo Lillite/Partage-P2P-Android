@@ -41,6 +41,8 @@ public class Session extends Thread {
     Selector selector = null;
     protected ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<Runnable>();
     ServerConnection serverConection = null;
+    /** Upload side, set by the application before start(); null = download only. */
+    public volatile UploadHandler uploadHandler = null;
     /** Extra servers logged in at the same time, asked for sources too (see ServerConnection.primary). */
     final ArrayList<ServerConnection> secondaryServers = new ArrayList<ServerConnection>();
     private ServerSocketChannel ssc = null;
@@ -339,6 +341,15 @@ public class Session extends Thread {
             sc.secondTick(tickIntervalMS);
         }
 
+        final UploadHandler uh = uploadHandler;
+        if (uh != null) {
+            try {
+                uh.secondTick(this, Time.currentTime());
+            } catch(RuntimeException e) {
+                log.error("upload handler tick {}", e.toString());
+            }
+        }
+
         // second tick on server connection or re-connect to server
         if (serverConection != null) {
             serverConection.secondTick(tickIntervalMS);
@@ -503,6 +514,70 @@ public class Session extends Thread {
         catch (JED2KException e) {
             log.error("Peer connection creation failed {}", e);
         }
+    }
+
+    /**
+     * Connects to a client to send it data (a queued client whose slot came up).
+     * Must run on the session thread (from the upload handler).
+     */
+    public void connectForUpload(final Endpoint point) {
+        try {
+            openConnection(point);
+        } catch(JED2KException e) {
+            log.debug("upload connection to {} failed {}", point, e);
+        }
+    }
+
+    /**
+     * What we can share of a file being downloaded: its size, part hashes and the parts
+     * already verified. Null if no such transfer, or before the part hashes are known
+     * (nobody could check what we send). Session thread only.
+     */
+    public PartialShare partialShare(final Hash h) {
+        final Transfer t = transfers.get(h);
+        if (t == null || t.isAborted() || !t.hasPicker()) return null;
+        final int n = t.getPicker().getPieceCount();
+        if (t.size() >= Constants.PIECE_SIZE && t.hashSet.size() < n) return null;
+        final boolean[] have = new boolean[n];
+        for (int i = 0; i < n; i++) have[i] = t.getPicker().havePiece(i);
+        return new PartialShare(t.size(), new ArrayList<Hash>(t.hashSet), have, t.getFile());
+    }
+
+    /** Hashes of every transfer, finished or not (session thread only). */
+    public List<Hash> transferHashes() {
+        return new ArrayList<Hash>(transfers.keySet());
+    }
+
+    public static final class PartialShare {
+        public final long size;
+        public final List<Hash> parts;
+        public final boolean[] have;
+        public final java.io.File file;
+
+        PartialShare(long size, List<Hash> parts, boolean[] have, java.io.File file) {
+            this.size = size;
+            this.parts = parts;
+            this.have = have;
+            this.file = file;
+        }
+    }
+
+    /** Publishes [files] on every server we are logged on to. */
+    public void offerFiles(final List<OfferedFile> files) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                if (serverReady()) serverConection.offerFiles(files);
+                for (final ServerConnection sc: secondaryServers) {
+                    if (sc.isHandshakeCompleted()) sc.offerFiles(files);
+                }
+            }
+        });
+    }
+
+    /** Runs a task on the session thread. */
+    public void post(final Runnable r) {
+        commands.add(r);
     }
 
     void closeConnection(PeerConnection p) {

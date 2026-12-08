@@ -1,0 +1,562 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.dkf.jed2k.PeerConnection
+import org.dkf.jed2k.Session
+import org.dkf.jed2k.UploadHandler
+import org.dkf.jed2k.protocol.Endpoint
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.RawPacket
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.util.zip.Deflater
+
+/** Upload settings (Réglages › eMule › Partage et envoi). */
+data class UploadConfig(
+    /** False: we answer requests and keep the queue, but send no data (e.g. on mobile data). */
+    val enabled: Boolean = true,
+    /** Bytes per second, 0 = no limit. */
+    val maxRate: Long = 0,
+    /** Upload slots, 0 = automatic from the rate. */
+    val slots: Int = 0,
+    /** Rate each slot should get before another one opens (eMule-like, automatic slots). */
+    val slotRate: Long = 10 * 1024,
+    val maxQueue: Int = 5_000,
+    val compression: Boolean = true,
+    /** Official credit system; off only in expert mode. */
+    val credits: Boolean = true,
+    /** Share the verified parts of files still downloading. */
+    val shareIncomplete: Boolean = true,
+)
+
+/** One upload in progress, for the Envois screen. */
+data class UploadInfo(
+    val client: String,
+    val software: String,
+    val file: String,
+    val rate: Long,
+    val sent: Long,
+    val since: Long,
+    val credit: Double,
+)
+
+/** One client waiting in our queue. */
+data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean)
+
+data class UploadState(
+    val uploads: List<UploadInfo> = emptyList(),
+    val queue: List<WaitingInfo> = emptyList(),
+    val slots: Int = 0,
+    val rate: Long = 0,
+    val sessionSent: Long = 0,
+)
+
+/**
+ * The upload side of eMule: file answers, the waiting queue with eMule's score
+ * (waiting time × credits × file priority), upload slots with session rotation, data
+ * sent within the rate limit (zlib-compressed when it helps). Runs on the session thread.
+ */
+class Ed2kUploads(
+    private val shared: SharedFiles,
+    private val credits: Credits,
+    @Volatile var config: UploadConfig = UploadConfig(),
+    private val now: () -> Long = System::currentTimeMillis,
+) : UploadHandler {
+    /** The file being served, complete or still downloading. */
+    private class Served(
+        val hash: Hash,
+        val hex: String,
+        val name: String,
+        val size: Long,
+        val parts: List<ByteArray>,
+        /** Null for complete files; otherwise the verified parts. */
+        val have: BooleanArray?,
+        val entry: SharedEntry?,
+        val open: () -> FileChannel,
+    )
+
+    private class Waiting(
+        val user: String,
+        var file: String,
+        var since: Long,
+        var lastSeen: Long,
+        var point: Endpoint,
+        var conn: PeerConnection?,
+        var name: String,
+        var software: String,
+        /** No new slot try before this time (unreachable client). */
+        var retryAt: Long = 0,
+    )
+
+    private class Slot(
+        val user: String,
+        var conn: PeerConnection?,
+        val file: Served,
+        val waitingSince: Long,
+        val name: String,
+        val software: String,
+        val point: Endpoint,
+        val granted: Long,
+        var lastData: Long,
+        var channel: FileChannel? = null,
+        var sent: Long = 0,
+        var acceptSent: Boolean = false,
+        var rateWindow: Long = 0,
+        var rate: Long = 0,
+    ) {
+        val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
+        /** Ranges already sent: eMule asks again for its pending blocks with every request. */
+        val sentRanges = ArrayDeque<LongArray>()
+    }
+
+    private fun done(slot: Slot) {
+        val r = slot.ranges.removeFirst()
+        slot.sentRanges.addLast(longArrayOf(r[0], r[1]))
+        while (slot.sentRanges.size > DONE_MEMORY) slot.sentRanges.removeFirst()
+    }
+
+    /** Per connection: the file it asked about last (old clients' StartUpload carries no hash). */
+    private class Tag(var lastFile: String? = null, var countedDown: Long = 0)
+
+    private val queue = LinkedHashMap<String, Waiting>()
+    private val slots = LinkedHashMap<String, Slot>()
+    private var lastTick = 0L
+    private var lastSlotChange = 0L
+    private var autoSlots = 3
+    private var sessionSent = 0L
+    private var rate = 0L
+    private var rateWindowBytes = 0L
+    private var rateWindowStart = 0L
+    private val deflater = Deflater(6)
+
+    private val _state = MutableStateFlow(UploadState())
+    val state: StateFlow<UploadState> = _state.asStateFlow()
+
+    // ---- what we serve ----
+
+    private fun served(s: Session, hash: Hash): Served? {
+        // Not toString(): packet subclasses of Hash (FileRequest…) prefix their name.
+        val hex = hexOf(hash)
+        shared.get(hex)?.let { e ->
+            val k = e.known
+            return Served(hash, hex, k.name, k.size, k.parts, null, e) { e.source.open() }
+        }
+        if (!config.shareIncomplete) return null
+        val p = s.partialShare(hash) ?: return null
+        if (p.have.none { it }) return null
+        val file = p.file ?: return null
+        return Served(hash, hex, file.name, p.size, p.parts.map { it.getValue() }, p.have, null) { RandomAccessFile(file, "r").channel }
+    }
+
+    private fun tag(c: PeerConnection): Tag = (c.uploadTag as? Tag) ?: Tag().also { c.uploadTag = it }
+
+    private fun user(c: PeerConnection): String = hexOf(c.remote().userHash)
+
+    override fun onHandshake(c: PeerConnection) {
+        val u = user(c)
+        credits.seen(u)
+        queue[u]?.let { it.lastSeen = now(); it.conn = c; it.point = Endpoint().assign(c.remotePoint()) }
+        val slot = slots[u] ?: return
+        if (slot.conn == null || slot.conn!!.isClosed) {
+            // We called this client back because its slot came up.
+            slot.conn = c
+            tag(c).lastFile = slot.file.hex
+            c.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
+            slot.acceptSent = true
+            slot.lastData = now()
+        }
+    }
+
+    override fun onFileRequest(c: PeerConnection, hash: Hash): Boolean {
+        val s = sessionOf(c) ?: return false
+        val f = served(s, hash) ?: return false
+        tag(c).lastFile = f.hex
+        f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
+        val name = f.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
+        c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, buf(16 + 2 + name.size) { put(hashBytes(f)).putShort(name.size.toShort()).put(name) }))
+        return true
+    }
+
+    override fun onFileStatusRequest(c: PeerConnection, hash: Hash): Boolean {
+        val s = sessionOf(c) ?: return false
+        val f = served(s, hash) ?: return false
+        tag(c).lastFile = f.hex
+        val have = f.have
+        val body = if (have == null || have.all { it }) {
+            buf(18) { put(hashBytes(f)).putShort(0) }
+        } else {
+            val bits = ByteArray((have.size + 7) / 8)
+            have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
+            buf(18 + bits.size) { put(hashBytes(f)).putShort(have.size.toShort()).put(bits) }
+        }
+        c.send(packet(EDONKEY, OP_FILESTATUS, body))
+        return true
+    }
+
+    override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
+        val s = sessionOf(c) ?: return false
+        val f = served(s, hash) ?: return false
+        if (f.parts.isEmpty()) return false
+        c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
+        return true
+    }
+
+    override fun onStartUpload(c: PeerConnection, hash: Hash?) {
+        val s = sessionOf(c) ?: return
+        val hex = hash?.let { hexOf(it) } ?: tag(c).lastFile ?: return
+        val f = served(s, hash ?: Hash.fromString(hex.uppercase())) ?: run {
+            c.send(org.dkf.jed2k.protocol.RawPacket(EDONKEY, OP_FILEREQANSNOFIL, Hash.fromString(hex.uppercase()).getValue()))
+            return
+        }
+        tag(c).lastFile = f.hex
+        val u = user(c)
+        val t = now()
+        slots[u]?.let { slot ->
+            // Already uploading to this client (it reconnected or asks again).
+            slot.conn = c
+            c.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
+            slot.acceptSent = true
+            slot.lastData = t
+            return
+        }
+        val w = queue[u]
+        if (w == null) {
+            if (queue.size >= config.maxQueue) return // eMule: no answer when the queue is full
+            queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c))
+        } else {
+            w.file = f.hex; w.lastSeen = t; w.conn = c
+        }
+        if (slots.size < wantedSlots() && best(t)?.user == u) {
+            grant(s, queue.remove(u)!!, t)
+        } else {
+            sendRank(c, u, t)
+        }
+    }
+
+    override fun onRequestParts(c: PeerConnection, hash: Hash, begin: LongArray, end: LongArray) {
+        val slot = slots[user(c)] ?: return // no slot: eMule ignores such requests
+        if (slot.file.hash != hash) return
+        slot.conn = c
+        slot.lastData = now()
+        for (i in begin.indices) {
+            val b = begin[i]; val e = end[i]
+            if (e <= b || e > slot.file.size || e - b > MAX_REQUEST) continue
+            if (!rangeAvailable(slot.file, b, e)) continue
+            if (slot.ranges.any { it[0] == b && it[1] == e }) continue
+            if (slot.sentRanges.any { it[0] == b && it[1] == e }) continue
+            slot.ranges.addLast(longArrayOf(b, e, b))
+        }
+    }
+
+    override fun onCancel(c: PeerConnection) {
+        val u = user(c)
+        slots.remove(u)?.let { endSlot(it, requeue = false) }
+        queue.remove(u)
+    }
+
+    override fun onDisconnect(c: PeerConnection) {
+        val u = c.remote().userHash.takeIf { c.remote().handshake }?.let { hexOf(it) } ?: return
+        // Credits for what this client sent us on this connection.
+        val tg = c.uploadTag as? Tag
+        val got = c.statistics().totalPayloadDownload() - (tg?.countedDown ?: 0)
+        if (got > 0) { credits.addDownloaded(u, got); tg?.countedDown = c.statistics().totalPayloadDownload() }
+        queue[u]?.let { if (it.conn === c) it.conn = null }
+        val slot = slots[u] ?: return
+        if (slot.conn === c) {
+            slot.conn = null
+            // The client keeps its turn: back in the queue with its waiting time.
+            slots.remove(u)
+            endSlot(slot, requeue = true)
+        }
+    }
+
+    // ---- once a second ----
+
+    override fun secondTick(s: Session, now: Long) {
+        val elapsed = if (lastTick == 0L) 1000 else (now - lastTick).coerceIn(1, 5000)
+        lastTick = now
+        // Queue upkeep: clients that did not ask again within an hour leave (eMule's rule).
+        queue.values.removeIf { now - it.lastSeen > QUEUE_PURGE }
+        // Slots: session over (one part or an hour), unused grants, idle uploads.
+        for (slot in slots.values.toList()) {
+            val idle = now - slot.lastData
+            val over = slot.sent >= SESSION_BYTES || now - slot.granted > SESSION_TIME
+            val stale = (!slot.acceptSent && now - slot.granted > GRANT_TIMEOUT) || idle > IDLE_TIMEOUT
+            if (over || stale) {
+                slots.remove(slot.user)
+                if (over) slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
+                endSlot(slot, requeue = over)
+            }
+        }
+        // New slots for the best waiting clients.
+        val wanted = wantedSlots()
+        var guard = 0
+        while (slots.size < wanted && guard++ < 10) {
+            val w = best(now) ?: break
+            queue.remove(w.user)
+            if (!grant(s, w, now)) { w.retryAt = now + 5 * 60_000L; queue[w.user] = w }
+        }
+        budget = if (config.maxRate > 0) minOf(budget.coerceAtLeast(0) + config.maxRate * elapsed / 1000, config.maxRate) else Long.MAX_VALUE
+        if (config.enabled) send()
+        // Upload rate over the last seconds, and automatic slots.
+        if (now - rateWindowStart >= 5_000) {
+            rate = rateWindowBytes * 1000 / maxOf(1, now - rateWindowStart)
+            rateWindowBytes = 0; rateWindowStart = now
+            slots.values.forEach { it.rate = it.rateWindow / 5; it.rateWindow = 0 }
+            adaptSlots(now)
+        }
+        countQueuedPerFile()
+        publish(now)
+    }
+
+    private fun wantedSlots(): Int {
+        val c = config
+        if (!c.enabled) return 0
+        if (c.slots > 0) return c.slots
+        if (c.maxRate > 0) return (c.maxRate / c.slotRate).toInt().coerceIn(MIN_SLOTS, MAX_SLOTS)
+        return autoSlots
+    }
+
+    /** No limit: open a slot while every slot runs at a good rate, close one when they crawl. */
+    private fun adaptSlots(now: Long) {
+        if (config.maxRate > 0 || config.slots > 0 || now - lastSlotChange < 30_000) return
+        val active = slots.values.count { it.conn != null && it.acceptSent }
+        if (active == 0) return
+        val perSlot = rate / active
+        if (active >= autoSlots && perSlot >= config.slotRate && autoSlots < MAX_SLOTS) { autoSlots++; lastSlotChange = now }
+        else if (perSlot < MIN_SLOT_RATE && autoSlots > MIN_SLOTS) { autoSlots--; lastSlotChange = now }
+    }
+
+    private fun score(w: Waiting, now: Long): Long {
+        val waited = (now - w.since) / 1000.0
+        val credit = if (config.credits) credits.factor(w.user) else 1.0
+        val e = shared.get(w.file)
+        val prio = when (val p = e?.known?.priority ?: SharePriority.AUTO) {
+            SharePriority.AUTO -> when { (e?.queued ?: 0) > 20 -> SharePriority.LOW; (e?.queued ?: 0) > 1 -> SharePriority.NORMAL; else -> SharePriority.HIGH }
+            else -> p
+        }
+        return (waited * credit * prio.factor / 10.0).toLong()
+    }
+
+    private fun best(now: Long): Waiting? = queue.values.filter { it.retryAt <= now }.maxByOrNull { score(it, now) }
+
+    private fun rank(u: String, now: Long): Int {
+        val mine = queue[u]?.let { score(it, now) } ?: return 0
+        return 1 + queue.values.count { it.user != u && score(it, now) > mine }
+    }
+
+    private fun sendRank(c: PeerConnection, u: String, now: Long) {
+        val r = rank(u, now).coerceIn(1, 0xFFFF)
+        c.send(packet(EMULE, OP_QUEUERANKING, buf(12) { putShort(r.toShort()).put(ByteArray(10)) }))
+    }
+
+    /** Gives [w] a slot: accept now if connected, else call it back (high ID only). */
+    private fun grant(s: Session, w: Waiting, now: Long): Boolean {
+        val f = served(s, Hash.fromString(w.file.uppercase())) ?: return true // file gone: drop the client
+        val conn = w.conn?.takeIf { !it.isClosed }
+        val highId = Ed2kState.isHighId(w.point.ip) && w.point.port != 0
+        if (conn == null && !highId) return false
+        val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now)
+        slots[w.user] = slot
+        f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
+        if (conn != null) {
+            conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
+            slot.acceptSent = true
+        } else {
+            s.connectForUpload(Endpoint().assign(w.point))
+        }
+        Journal.debug(TAG) { "Slot d'envoi pour ${w.name} (${f.name})" }
+        return true
+    }
+
+    private fun endSlot(slot: Slot, requeue: Boolean) {
+        runCatching { slot.channel?.close() }
+        slot.channel = null
+        if (slot.sent > 0) credits.addUploaded(slot.user, slot.sent)
+        if (requeue && queue.size < config.maxQueue && slot.sent < SESSION_BYTES) {
+            // Interrupted: back with its old waiting time. A finished session starts over.
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, slot.waitingSince, now(), slot.point, null, slot.name, slot.software)
+        } else if (requeue) {
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, null, slot.name, slot.software)
+        }
+    }
+
+    /** Bytes we may still send before the next tick (the rate limit; unlimited = Long.MAX_VALUE). */
+    private var budget = Long.MAX_VALUE
+
+    /** Once a second: every active slot gets its share of the budget. */
+    private fun send() {
+        val active = slots.values.filter { it.conn != null && it.acceptSent && it.ranges.isNotEmpty() && !it.conn!!.isClosed }
+        if (active.isEmpty()) return
+        val share = if (budget == Long.MAX_VALUE) Long.MAX_VALUE else budget / active.size + 1
+        for (slot in active) pump(slot, share)
+    }
+
+    /** The socket of [c] emptied: keep its slot busy without waiting for the next tick. */
+    override fun onDrained(c: PeerConnection) {
+        if (!config.enabled) return
+        val slot = slots.values.firstOrNull { it.conn === c } ?: return
+        if (slot.acceptSent && slot.ranges.isNotEmpty()) pump(slot, budget)
+    }
+
+    private fun pump(slot: Slot, allowance: Long) {
+        val c = slot.conn ?: return
+        var mine = minOf(allowance, budget)
+        while (mine > 0 && slot.ranges.isNotEmpty() && c.pendingBytes() < MAX_PENDING) {
+            val sent = runCatching { sendSome(slot, c, mine) }.getOrElse { e ->
+                Journal.w(TAG, "Lecture impossible de ${slot.file.name} : ${e.message}")
+                slots.remove(slot.user); endSlot(slot, requeue = false); c.closeUpload(); 0L
+            }
+            if (sent <= 0) break
+            mine -= sent
+            if (budget != Long.MAX_VALUE) budget -= sent
+        }
+    }
+
+    /** Sends the next piece of the first requested range; returns the payload bytes queued. */
+    private fun sendSome(slot: Slot, c: PeerConnection, allowance: Long): Long {
+        val r = slot.ranges.first()
+        val ch = slot.channel ?: slot.file.open().also { slot.channel = it }
+        val begin = r[0]; val end = r[1]
+        // Whole range at once when compressing: the client inflates one stream per range.
+        if (r[2] == begin && config.compression && c.supportsCompression() && compressible(slot.file.name)) {
+            val data = read(ch, begin, (end - begin).toInt())
+            deflater.reset(); deflater.setInput(data); deflater.finish()
+            val out = ByteArray(data.size + 64)
+            val n = deflater.deflate(out)
+            if (deflater.finished() && n < data.size * 9 / 10) {
+                var off = 0
+                while (off < n) {
+                    val len = minOf(PACKET_DATA, n - off)
+                    val large = end > 0xFFFFFFFFL
+                    val head = if (large) 16 + 8 + 4 else 16 + 4 + 4
+                    c.send(packet(EMULE, if (large) OP_COMPRESSEDPART_I64 else OP_COMPRESSEDPART, buf(head + len) {
+                        put(hashBytes(slot.file))
+                        if (large) putLong(begin) else putInt(begin.toInt())
+                        putInt(n).put(out, off, len)
+                    }))
+                    off += len
+                }
+                done(slot)
+                count(slot, data.size.toLong())
+                return n.toLong()
+            }
+        }
+        val from = r[2]
+        val len = minOf(PACKET_DATA.toLong(), end - from, maxOf(allowance, 1)).toInt()
+        val data = read(ch, from, len)
+        val large = end > 0xFFFFFFFFL
+        c.send(if (large) {
+            packet(EMULE, OP_SENDINGPART_I64, buf(16 + 16 + len) { put(hashBytes(slot.file)).putLong(from).putLong(from + len).put(data) })
+        } else {
+            packet(EDONKEY, OP_SENDINGPART, buf(16 + 8 + len) { put(hashBytes(slot.file)).putInt(from.toInt()).putInt((from + len).toInt()).put(data) })
+        })
+        r[2] = from + len
+        if (r[2] >= end) done(slot)
+        count(slot, len.toLong())
+        return len.toLong()
+    }
+
+    private fun count(slot: Slot, bytes: Long) {
+        slot.sent += bytes; slot.rateWindow += bytes; slot.lastData = now()
+        sessionSent += bytes; rateWindowBytes += bytes
+        slot.file.entry?.let { it.transferred.addAndGet(bytes); it.sessionTransferred.addAndGet(bytes) }
+        shared.markDirty()
+    }
+
+    private fun read(ch: FileChannel, pos: Long, len: Int): ByteArray {
+        val b = ByteBuffer.allocate(len)
+        while (b.hasRemaining()) {
+            val n = ch.read(b, pos + b.position())
+            if (n < 0) throw java.io.EOFException("fin de fichier")
+        }
+        return b.array()
+    }
+
+    private fun rangeAvailable(f: Served, b: Long, e: Long): Boolean {
+        val have = f.have ?: return true
+        val first = (b / Ed2kHasher.PART_SIZE).toInt()
+        val last = ((e - 1) / Ed2kHasher.PART_SIZE).toInt()
+        return (first..last).all { it < have.size && have[it] }
+    }
+
+    private fun countQueuedPerFile() {
+        val counts = queue.values.groupingBy { it.file }.eachCount()
+        shared.files.value.forEach { it.queued = counts[it.known.md4Hex] ?: 0 }
+    }
+
+    private fun publish(now: Long) {
+        val names = { hex: String -> shared.get(hex)?.known?.name ?: hex }
+        val waiting = queue.values.map { it to score(it, now) }.sortedByDescending { it.second }
+        _state.value = UploadState(
+            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, credits.factor(it.user)) },
+            queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip))
+            },
+            slots = wantedSlots(),
+            rate = rate,
+            sessionSent = sessionSent,
+        )
+    }
+
+    private fun sessionOf(c: PeerConnection): Session? = sessionRef
+
+    /** Set by the engine: the session whose connections call this handler. */
+    @Volatile var sessionRef: Session? = null
+
+    private fun software(c: PeerConnection): String = c.remoteName()?.takeIf { it.isNotBlank() } ?: "client eD2k"
+
+    private fun hashBytes(f: Served): ByteArray = f.hash.getValue()
+
+    private fun hexOf(h: Hash): String = h.getValue().joinToString("") { "%02x".format(it) }
+
+    companion object {
+        private const val TAG = "eMule"
+        const val EDONKEY = 0xE3.toByte()
+        const val EMULE = 0xC5.toByte()
+        const val OP_SENDINGPART = 0x46.toByte()
+        const val OP_FILEREQANSNOFIL = 0x48.toByte()
+        const val OP_FILESTATUS = 0x50.toByte()
+        const val OP_HASHSETANSWER = 0x52.toByte()
+        const val OP_ACCEPTUPLOADREQ = 0x55.toByte()
+        const val OP_OUTOFPARTREQS = 0x57.toByte()
+        const val OP_REQFILENAMEANSWER = 0x59.toByte()
+        const val OP_COMPRESSEDPART = 0x40.toByte()
+        const val OP_QUEUERANKING = 0x60.toByte()
+        const val OP_COMPRESSEDPART_I64 = 0xA1.toByte()
+        const val OP_SENDINGPART_I64 = 0xA2.toByte()
+        /** eMule sends file data in 10 KiB packets. */
+        const val PACKET_DATA = 10_240
+        /** A request covers at most one 180 KiB block; a little slack for odd clients. */
+        const val MAX_REQUEST = 3 * Ed2kHasher.EMBLOCK_SIZE
+        const val SESSION_BYTES = Ed2kHasher.PART_SIZE
+        const val SESSION_TIME = 3_600_000L
+        const val QUEUE_PURGE = 3_600_000L
+        const val GRANT_TIMEOUT = 60_000L
+        const val IDLE_TIMEOUT = 90_000L
+        const val MIN_SLOTS = 2
+        const val MAX_SLOTS = 40
+        const val MIN_SLOT_RATE = 3 * 1024L
+        const val MAX_PENDING = 256 * 1024
+        const val DONE_MEMORY = 32
+        const val MAX_SHOWN = 500
+        private val INCOMPRESSIBLE = setOf(
+            "zip", "rar", "7z", "gz", "bz2", "xz", "zst", "cab", "jar", "apk",
+            "mp3", "ogg", "opus", "flac", "aac", "m4a", "wma",
+            "avi", "mkv", "mp4", "m4v", "mov", "wmv", "webm", "mpg", "mpeg", "ts", "flv", "rm", "rmvb", "ogm",
+            "jpg", "jpeg", "png", "gif", "webp", "heic", "avif", "pdf", "epub", "iso.gz",
+        )
+
+        fun compressible(name: String) = name.substringAfterLast('.', "").lowercase() !in INCOMPRESSIBLE
+
+        private fun buf(size: Int, f: ByteBuffer.() -> Unit): ByteArray =
+            ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(f).array()
+
+        private fun packet(proto: Byte, op: Byte, body: ByteArray) = RawPacket(proto, op, body)
+    }
+}

@@ -49,6 +49,7 @@ public class ServerConnection extends Connection {
      */
     private final boolean primary;
     private int clientId = 0;
+    private int tcpFlags = 0;
 
     private ServerConnection(String identifier
             , InetSocketAddress address
@@ -136,6 +137,7 @@ public class ServerConnection extends Connection {
     public void onServerIdChange(IdChange value) throws JED2KException {
         log.debug("server id changed to {}", value);
         clientId = value.clientId;
+        tcpFlags = value.tcpFlags;
         if (primary) {
             session.clientId = value.clientId;
             session.tcpFlags = value.tcpFlags;
@@ -400,6 +402,55 @@ public class ServerConnection extends Connection {
     public boolean isHandshakeCompleted() { return handshakeCompleted; }
 
     public boolean isPrimary() { return primary; }
+
+    static final int SRV_TCPFLG_COMPRESSION = 0x01;
+    static final int SRV_TCPFLG_LARGEFILES = 0x100;
+
+    /**
+     * Publishes our files on this server (OP_OFFERFILES), as eMule does: servers that
+     * know the markers get FB (complete) / FC (incomplete) instead of our address.
+     */
+    void offerFiles(final java.util.List<OfferedFile> files) {
+        if (!handshakeCompleted) return;
+        final boolean markers = (tcpFlags & SRV_TCPFLG_COMPRESSION) != 0;
+        final boolean large = (tcpFlags & SRV_TCPFLG_LARGEFILES) != 0;
+        final boolean reachable = !Utils.isLowId(clientId);
+        final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int count = 0;
+        final ByteBuffer b = ByteBuffer.allocate(64 * 1024).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (final OfferedFile f: files) {
+            if (f.size > 0xFFFFFFFFL && !large) continue;
+            b.clear();
+            final byte[] name = f.name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            final byte[] type = f.type.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (name.length > 1024) continue;
+            try {
+                b.put(f.hash.getValue());
+                if (markers) {
+                    b.putInt(f.complete ? 0xFBFBFBFB : 0xFCFCFCFC).putShort((short) (f.complete ? 0xFBFB : 0xFCFC));
+                } else if (reachable) {
+                    b.putInt(clientId).putShort((short) session.getListenPort());
+                } else {
+                    b.putInt(0).putShort((short) 0);
+                }
+                int tags = 2 + (f.size > 0xFFFFFFFFL ? 1 : 0) + (type.length > 0 ? 1 : 0);
+                b.putInt(tags);
+                b.put((byte) 0x02).putShort((short) 1).put((byte) 0x01).putShort((short) name.length).put(name);   // FT_FILENAME
+                b.put((byte) 0x03).putShort((short) 1).put((byte) 0x02).putInt((int) f.size);                      // FT_FILESIZE
+                if (f.size > 0xFFFFFFFFL) b.put((byte) 0x03).putShort((short) 1).put((byte) 0x3A).putInt((int) (f.size >>> 32));
+                if (type.length > 0) b.put((byte) 0x02).putShort((short) 1).put((byte) 0x03).putShort((short) type.length).put(type);
+            } catch (java.nio.BufferOverflowException e) {
+                continue;
+            }
+            out.write(b.array(), 0, b.position());
+            count++;
+        }
+        final byte[] body = out.toByteArray();
+        final ByteBuffer packet = ByteBuffer.allocate(4 + body.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        packet.putInt(count).put(body);
+        write(new org.dkf.jed2k.protocol.RawPacket((byte) 0xE3, (byte) 0x15, packet.array()));
+        log.debug("offered {} files to {}", count, identifier);
+    }
 
     public int getClientId() { return clientId; }
 }

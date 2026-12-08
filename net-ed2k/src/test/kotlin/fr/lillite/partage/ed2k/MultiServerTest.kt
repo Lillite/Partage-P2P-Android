@@ -26,63 +26,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class MultiServerTest {
     private val root: File = Files.createTempDirectory("multi").toFile()
-    private val fakes = CopyOnWriteArrayList<FakeServer>()
+    private val fakes = CopyOnWriteArrayList<FakeEd2kServer>()
     private var engine: Ed2kEngine? = null
-
-    class FakeServer(val name: String, private val announce: ByteArray? = null) : AutoCloseable {
-        private val server = ServerSocket(0, 10, InetAddress.getLoopbackAddress())
-        val port get() = server.localPort
-        val logins = java.util.concurrent.atomic.AtomicInteger()
-        val sourceRequests = ConcurrentHashMap.newKeySet<String>()
-        private val clients = CopyOnWriteArrayList<Socket>()
-        @Volatile private var closed = false
-
-        init {
-            Thread({
-                while (!closed) {
-                    val c = runCatching { server.accept() }.getOrNull() ?: break
-                    clients += c
-                    Thread({ serve(c) }, "fake-$name").apply { isDaemon = true; start() }
-                }
-            }, "fake-$name-accept").apply { isDaemon = true; start() }
-        }
-
-        private fun send(out: OutputStream, opcode: Int, body: ByteBuffer.() -> Unit) {
-            val b = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
-            b.put(0xE3.toByte()).putInt(0).put(opcode.toByte()); b.body()
-            b.putInt(1, b.position() - 5)
-            out.write(b.array(), 0, b.position()); out.flush()
-        }
-
-        private fun serve(c: Socket) = runCatching {
-            val input = DataInputStream(c.getInputStream())
-            val out = c.getOutputStream()
-            while (true) {
-                if (input.readUnsignedByte() != 0xE3) return@runCatching
-                val len = Integer.reverseBytes(input.readInt())
-                val data = ByteArray(len).also { input.readFully(it) }
-                when (data[0].toInt() and 0xFF) {
-                    0x01 -> { // OP_LOGINREQUEST
-                        logins.incrementAndGet()
-                        send(out, 0x38) { val m = "Bienvenue sur $name".toByteArray(); putShort(m.size.toShort()).put(m) }
-                        send(out, 0x40) { putInt(0x0A0A0A0A).putInt(0).putInt(0) } // OP_IDCHANGE, high ID
-                        send(out, 0x34) { putInt(1234).putInt(56789) } // OP_SERVERSTATUS
-                        announce?.let { a -> send(out, 0x32) { put(1).put(a).putShort(4661) } } // OP_SERVERLIST
-                    }
-                    0x19 -> { // OP_GETSOURCES
-                        val hash = data.copyOfRange(1, 17)
-                        sourceRequests += hash.joinToString("") { "%02x".format(it) }
-                        send(out, 0x42) { put(hash).put(1).put(byteArrayOf(10, 1, 2, 3)).putShort(4662) }
-                    }
-                    else -> Unit
-                }
-            }
-        }
-
-        fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }
-
-        override fun close() { closed = true; runCatching { server.close() }; dropClients() }
-    }
 
     @After fun tearDown() {
         engine?.close()
@@ -99,8 +44,8 @@ class MultiServerTest {
     }
 
     @Test fun primaryAndSecondaryServers() {
-        val a = FakeServer("A").also { fakes += it }
-        val b = FakeServer("B", announce = byteArrayOf(8, 8, 4, 4)).also { fakes += it }
+        val a = FakeEd2kServer("A").also { fakes += it }
+        val b = FakeEd2kServer("B", announce = byteArrayOf(8, 8, 4, 4)).also { fakes += it }
         val list = ServerList(File(root, "data/server.met"), { emptyList() })
         list.load()
         list.add(ServerEntry("Serveur A", "127.0.0.1", a.port, priority = ServerPriority.HIGH))

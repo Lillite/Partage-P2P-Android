@@ -194,6 +194,7 @@ public abstract class Connection implements Dispatcher {
             Serializable packet = packetCombainer.unpack(header, bufferIncoming);
             bufferIncoming.clear();
             if (packet != null && (packet instanceof Dispatchable)) {
+                if (log.isTraceEnabled()) log.trace("{} << {}", this, packet.getClass().getSimpleName());
                 ((Dispatchable)packet).dispatch(this);
             } else {
                 log.warn("last packet null or is not Dispatchable!");
@@ -227,6 +228,15 @@ public abstract class Connection implements Dispatcher {
 
     void onWriteable() {
         try {
+            // A previous write may have been partial: finish it before packing anything else,
+            // otherwise the rest of a packet would be lost and the stream corrupted.
+            if (bufferOutgoing.position() != 0 || bufferOutgoing.limit() != bufferOutgoing.capacity()) {
+                if (bufferOutgoing.hasRemaining()) {
+                    int n = socket.write(bufferOutgoing);
+                    stat.sendBytes(n, 0);
+                    if (bufferOutgoing.hasRemaining()) return; // still busy: wait for writeable again
+                }
+            }
             bufferOutgoing.clear();
             /**
              * previous buffer was completely sent to socket
@@ -237,7 +247,14 @@ public abstract class Connection implements Dispatcher {
             while(itr.hasNext()) {
             	// try to serialize packet into buffer
                 Serializable s = itr.next();
-                if (!packetCombainer.pack(s, bufferOutgoing)) break;
+                if (!packetCombainer.pack(s, bufferOutgoing)) {
+                    if (bufferOutgoing.position() != 0) break;
+                    // the packet is larger than the whole buffer (long file name, file data):
+                    // grow the buffer once to fit it, instead of waiting forever
+                    bufferOutgoing = ByteBuffer.allocate(PacketHeader.SIZE + s.bytesCount() + 16);
+                    bufferOutgoing.order(ByteOrder.LITTLE_ENDIAN);
+                    if (!packetCombainer.pack(s, bufferOutgoing)) throw new JED2KException(ErrorCode.PACKET_SIZE_OVERFLOW);
+                }
                 log.trace("{} >> {}", s.toString(), getEndpoint());
                 itr.remove();
             }
@@ -251,11 +268,12 @@ public abstract class Connection implements Dispatcher {
              */
             if (writeInProgress) {
                 bufferOutgoing.flip();
-                stat.sendBytes(bufferOutgoing.remaining(), 0);
-                socket.write(bufferOutgoing);
+                int n = socket.write(bufferOutgoing);
+                stat.sendBytes(n, 0);
             } else {
                 // write not in progress - wait for data from remote peer
                 key.interestOps(SelectionKey.OP_READ);
+                onOutgoingDrained();
             }
         }
         catch(JED2KException e) {
@@ -296,7 +314,7 @@ public abstract class Connection implements Dispatcher {
     }
 
     void close(BaseErrorCode ec) {
-        log.debug("{} close connection {}", getEndpoint(), ec);
+        log.debug("{} close connection {} (unsent {} bytes, {} packets, interest {})", getEndpoint(), ec, pendingOutgoingBytes(), outgoingOrder.size(), key != null && key.isValid() ? key.interestOps() : -1);
         try {
             socket.close();
         }
@@ -313,12 +331,25 @@ public abstract class Connection implements Dispatcher {
         }
     }
 
+    /** Called when every queued packet reached the socket (an uploader can queue more). */
+    protected void onOutgoingDrained() {}
+
     protected void write(Serializable packet) {
+        if (disconnecting) return;
+        if (log.isTraceEnabled()) log.trace("{} >> {}", this, packet instanceof org.dkf.jed2k.protocol.RawPacket ? packet : packet.getClass().getSimpleName());
         outgoingOrder.add(packet);
         if (!writeInProgress) {
-            key.interestOps(SelectionKey.OP_WRITE);
+            // keep reading while writing: an uploading client sends its next requests meanwhile
+            key.interestOps(SelectionKey.OP_WRITE | SelectionKey.OP_READ);
             onWriteable();
         }
+    }
+
+    /** Bytes waiting to be sent: packets not yet packed, plus the unsent part of the buffer. */
+    int pendingOutgoingBytes() {
+        int n = bufferOutgoing.position() == 0 && bufferOutgoing.limit() == bufferOutgoing.capacity() ? 0 : bufferOutgoing.remaining();
+        for (final Serializable s: outgoingOrder) n += s.bytesCount() + PacketHeader.SIZE;
+        return n;
     }
 
     void secondTick(long currentSessionTime) {

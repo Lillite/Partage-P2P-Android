@@ -132,7 +132,7 @@ public abstract class PacketCombiner {
      * @throws JED2KException
      */
     public boolean pack(Serializable object, ByteBuffer dst) throws JED2KException {
-        PacketKey key = classToKey(object.getClass());
+        PacketKey key = object instanceof RawPacket ? ((RawPacket) object).key : classToKey(object.getClass());
         assert(key != null);
         // use appropriate header here
         PacketHeader outgoingHeader = getHeader();

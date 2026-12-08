@@ -38,4 +38,11 @@ public interface Dispatcher {
     public void onClientSendingPart64(SendingPart64 value) throws JED2KException;
     public void onClientCompressedPart32(CompressedPart32 value) throws JED2KException;
     public void onClientCompressedPart64(CompressedPart64 value) throws JED2KException;
+
+    // upload side (a remote client downloads from us); ignored by default
+    default void onStartUpload(StartUpload value) throws JED2KException {}
+    default void onRequestParts32(RequestParts32 value) throws JED2KException {}
+    default void onRequestParts64(RequestParts64 value) throws JED2KException {}
+    default void onCancelTransfer(CancelTransfer value) throws JED2KException {}
+    default void onEndDownload(EndDownload value) throws JED2KException {}
 }

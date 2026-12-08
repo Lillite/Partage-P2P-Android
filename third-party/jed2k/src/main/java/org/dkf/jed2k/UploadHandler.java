@@ -1,0 +1,30 @@
+package org.dkf.jed2k;
+
+import org.dkf.jed2k.protocol.Hash;
+
+/**
+ * The upload side of the client: what we share, the waiting queue, the slots and the
+ * data we send. jed2k only downloads; the application plugs this in (Session.uploadHandler).
+ * Every call happens on the session thread.
+ */
+public interface UploadHandler {
+    /** OP_REQUESTFILENAME: answer with the name if we share it; false = not shared. */
+    boolean onFileRequest(PeerConnection c, Hash hash);
+    /** OP_SETREQFILEID: answer with the parts we have; false = not shared. */
+    boolean onFileStatusRequest(PeerConnection c, Hash hash);
+    /** OP_HASHSETREQUEST: answer with the part hashes; false = unknown. */
+    boolean onHashSetRequest(PeerConnection c, Hash hash);
+    /** OP_STARTUPLOADREQ: queue the client or give it a slot. [hash] may be null (old clients). */
+    void onStartUpload(PeerConnection c, Hash hash);
+    /** OP_REQUESTPARTS: up to three ranges [begin, end) of the file. */
+    void onRequestParts(PeerConnection c, Hash hash, long[] begin, long[] end);
+    /** OP_CANCELTRANSFER or OP_END_OF_DOWNLOAD: the client stops downloading from us. */
+    void onCancel(PeerConnection c);
+    /** Hello exchange finished (either direction): the remote user hash is known. */
+    void onHandshake(PeerConnection c);
+    void onDisconnect(PeerConnection c);
+    /** Everything queued on [c] went out to the socket: room to send more data now. */
+    default void onDrained(PeerConnection c) {}
+    /** About once a second: slots, queue upkeep, sending within the rate limit. */
+    void secondTick(Session s, long now);
+}

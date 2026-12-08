@@ -6,6 +6,11 @@ import org.dkf.jed2k.protocol.Dispatcher;
 import org.dkf.jed2k.protocol.Hash;
 
 public class FileRequest extends Hash implements Dispatchable {
+    /** For PacketCombiner, which builds incoming packets by reflection. */
+    public FileRequest() {
+        super();
+    }
+
     public FileRequest(Hash h) {
         super(h);
     }

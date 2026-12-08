@@ -76,6 +76,8 @@ internal class Ed2kServers(
     private val searchListeners = CopyOnWriteArrayList<(String, List<SearchEntry>) -> Unit>()
     /** Secondary links closed on purpose while the same server becomes primary. */
     private val closing = ConcurrentHashMap.newKeySet<String>()
+    /** Called after each server login (primary or secondary): our files are offered to it. */
+    @Volatile var onLogin: () -> Unit = {}
     /** Off after the user disconnects by hand, until they pick a server again. */
     @Volatile private var userStopped = false
 
@@ -160,6 +162,7 @@ internal class Ed2kServers(
                 val slot = slots[a.identifier] ?: return true
                 slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
                 list.onConnected(slot.entry.id)
+                runCatching { onLogin() }
                 val kind = if (slot.primary) "principal" else "secondaire"
                 Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
                     (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")

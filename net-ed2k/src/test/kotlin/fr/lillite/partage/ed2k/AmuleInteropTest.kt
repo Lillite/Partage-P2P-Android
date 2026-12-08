@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,6 +25,7 @@ class AmuleInteropTest {
     private lateinit var root: File
     private var amule: Process? = null
     private var engine: Ed2kEngine? = null
+    private val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
@@ -36,6 +38,7 @@ class AmuleInteropTest {
 
     @After fun tearDown() {
         runCatching { engine?.close() }
+        fakes.forEach { runCatching { it.close() } }
         amule?.let { p ->
             p.destroy()
             if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
@@ -44,8 +47,9 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File): Pair<Int, Int> {
+    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList()): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
+        if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
         val tcp = freePort()
         val ec = freePort()
@@ -59,7 +63,7 @@ class AmuleInteropTest {
             UDPEnable=1
             Autoconnect=0
             Reconnect=0
-            ConnectToED2K=0
+            ConnectToED2K=1
             ConnectToKad=0
             TempDir=${tmp.absolutePath}
             IncomingDir=${shared.absolutePath}
@@ -109,6 +113,29 @@ class AmuleInteropTest {
     /** aMule's own log (its config folder), the place where it says why it refused a client. */
     private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
 
+    /** Our MD4 and AICH match aMule's on the sizes where the tree layout matters. */
+    @Test fun hashesMatchAmule() {
+        val shared = File(root, "partage-hash").apply { mkdirs() }
+        val sizes = listOf(1_000L, 184_320L, 3 * 184_320L + 5, 9_728_000L, 2 * 9_728_000L + 12_345L, 3 * 9_728_000L)
+        val rnd = java.util.Random(7)
+        sizes.forEachIndexed { i, n -> File(shared, "f$i.bin").writeBytes(ByteArray(n.toInt()).also { rnd.nextBytes(it) }) }
+        val (_, ec) = startAmule(shared)
+        sizes.indices.forEach { sharedHash(ec, "f$it.bin", 120_000) }
+        // aMule writes known.met as it goes and on exit.
+        amule!!.destroy()
+        amule!!.waitFor(20, TimeUnit.SECONDS)
+        val known = KnownMet.read(File(root, "amule/known.met").readBytes()).associateBy { it.name }
+        sizes.forEachIndexed { i, n ->
+            val f = File(shared, "f$i.bin")
+            val ours = java.io.RandomAccessFile(f, "r").use { Ed2kHasher.hash(it.channel, n) }
+            val theirs = known["f$i.bin"] ?: error("f$i.bin absent de known.met")
+            assertEquals("MD4 de f$i ($n octets)", theirs.md4Hex, ours.md4Hex)
+            assertEquals("parties de f$i", theirs.parts.map { it.toList() }, ours.parts.map { it.toList() })
+            if (theirs.aich != null) assertEquals("AICH de f$i ($n octets)", Base32.encode(theirs.aich!!), ours.aichBase32)
+        }
+        assertTrue("aMule n'a écrit aucun AICH", known.values.any { it.aich != null })
+    }
+
     @Test fun downloadsAMultiPartFileFromAmule() = runBlocking {
         val shared = File(root, "partage").apply { mkdirs() }
         // 12 MB: two eD2k parts of 9.28 MB, so the hash set exchange is exercised too.
@@ -142,6 +169,74 @@ class AmuleInteropTest {
         )
         assertArrayEquals(data, File(downloads, "interop.bin").readBytes())
     }
+
+    private fun amulecmd(ec: Int, cmd: String): String {
+        val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
+            .redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(20, TimeUnit.SECONDS)
+        return out
+    }
+
+    /** aMule downloads from us: our answers, queue, slot and data (plain and zlib) are right. */
+    @Test fun amuleDownloadsFromUs() = runBlocking {
+        val ours = File(root, "nos-telechargements").apply { mkdirs() }
+        val random = ByteArray(12_000_000).also { java.util.Random(43).nextBytes(it) }
+        File(ours, "envoi.bin").writeBytes(random)
+        // Compressible: exercises OP_COMPRESSEDPART.
+        val text = buildString { var i = 0; while (length < 3_000_000) append("ligne ${i++} : partage pair à pair\n") }.toByteArray()
+        File(ours, "notes.txt").writeBytes(text)
+        val port = freePort()
+        val e = Ed2kEngine(
+            dataDir = File(root, "ed2k"),
+            downloadDir = ours,
+            serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+        )
+        engine = e
+        e.start()
+        val until0 = System.currentTimeMillis() + 60_000
+        while (e.shared.files.value.size < 2 && System.currentTimeMillis() < until0) Thread.sleep(200)
+        val files = e.shared.files.value.associateBy { it.known.name }
+        assertEquals("fichiers partagés", setOf("envoi.bin", "notes.txt"), files.keys)
+
+        // aMule only contacts sources while connected to a network: a fake server gives it
+        // a login and points every file to us.
+        // aMule refuses reserved addresses (127/8, 192.0.2/24…) for servers and sources:
+        // use a private (LAN) address of this machine.
+        val lan = lanAddress()
+        assumeTrue("aucune adresse privée locale : test ignoré", lan != null)
+        val fake = FakeEd2kServer("faux", sources = { listOf(lan!!.address to port) }, bind = lan!!)
+        fakes += fake
+        val incoming = File(root, "amule-recus").apply { mkdirs() }
+        val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
+        Thread.sleep(2_000)
+        val c = amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
+        val until1 = System.currentTimeMillis() + 30_000
+        while (fake.logins.get() == 0 && System.currentTimeMillis() < until1) Thread.sleep(200)
+        assertTrue("aMule ne s'est pas connecté au faux serveur : $c\n" + amuleLog(), fake.logins.get() > 0)
+        for (name in listOf("envoi.bin", "notes.txt")) {
+            val k = files.getValue(name).known
+            val out = amulecmd(ec, "add ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/")
+            assertTrue("aMule a refusé le lien : $out", !out.contains("Invalid", ignoreCase = true))
+        }
+        val until = System.currentTimeMillis() + 180_000
+        while (System.currentTimeMillis() < until &&
+            !(File(incoming, "envoi.bin").length() == random.size.toLong() && File(incoming, "notes.txt").length() == text.size.toLong())
+        ) { Thread.sleep(3_000); System.err.println("DBG aMule " + amulecmd(ec, "show dl").lines().filter { it.contains("%") }.joinToString(" | ")) }
+        assertArrayEquals("envoi.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
+        assertArrayEquals("notes.txt reçu par aMule", text, File(incoming, "notes.txt").readBytes())
+        val up = e.uploadState.value
+        assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)
+        assertTrue("demandes comptées", files.getValue("envoi.bin").requests.get() >= 1)
+    }
+
+    /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */
+    private fun lanAddress(): java.net.Inet4Address? =
+        java.net.NetworkInterface.networkInterfaces().toList().filter { it.isUp }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
+            .firstOrNull { it.isSiteLocalAddress }
 
     private companion object {
         const val EC_PASSWORD = "interop"

@@ -102,6 +102,16 @@ class Ed2kEngine(
     private val localNetworkAllowed: () -> Boolean = { true },
     /** How servers are used (secondary logins, UDP, favourites); read live. */
     serverPolicy: () -> ServerPolicy = { ServerPolicy() },
+    /** Files to share besides finished downloads (folders the user picked); read at each scan. */
+    private val extraShares: () -> List<ShareSource> = { emptyList() },
+    /** Exclusion patterns for shared folders. */
+    private val shareExclude: () -> List<String> = { ShareScan.DEFAULT_EXCLUDE },
+    /** False pauses hashing (the app says so off the charger when the user wants it). */
+    hashAllowed: () -> Boolean = { true },
+    /** Upload settings; read every few seconds (Wi-Fi / mobile data). */
+    private val uploadConfig: () -> UploadConfig = { UploadConfig() },
+    /** Most files offered to each server (servers refuse long lists). */
+    private val maxOffered: () -> Int = { 2_000 },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -119,6 +129,16 @@ class Ed2kEngine(
     private val errors = ConcurrentHashMap<String, String>()
 
     private val srv = Ed2kServers(serverList, serverPolicy)
+    private val credits = Credits(File(dataDir, "clients.met"))
+    /** Files we share, hashed once and kept in known.met. */
+    val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
+    private val uploads = Ed2kUploads(shared, credits)
+    /** Uploads and the waiting queue, for the Envois screen. */
+    val uploadState: StateFlow<UploadState> get() = uploads.state
+    @Volatile private var offerWanted = true
+    @Volatile private var lastOffer = 0L
+    /** Paths of downloads in progress: never shared as if complete. */
+    @Volatile private var activePaths: Set<String> = emptySet()
     @Volatile private var lastNodesFetch = 0L
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
@@ -235,6 +255,14 @@ class Ed2kEngine(
         if (options.kad) startKad(s)
         restoreTransfers(s)
         serverList.ensureLoaded()
+        credits.load()
+        uploads.sessionRef = s
+        uploads.config = uploadConfig()
+        s.uploadHandler = uploads
+        activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
+        shared.onChange = { offerWanted = true }
+        srv.onLogin = { offerWanted = true; lastOffer = 0 }
+        shared.start()
         srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
@@ -265,6 +293,10 @@ class Ed2kEngine(
         mappingJob?.cancel()
         unmapPorts()
         srv.stop()
+        s.uploadHandler = null
+        uploads.sessionRef = null
+        shared.stop()
+        credits.save()
         s.abort()
         runCatching { s.join(5_000) }
         session = null
@@ -325,6 +357,9 @@ class Ed2kEngine(
                 drain(s)
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
+                if (tick % 25 == 3) { uploads.config = uploadConfig(); offerIfDue(s) }
+                if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
+                if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % 1500 == 1499) s.saveResumeData()
@@ -378,7 +413,15 @@ class Ed2kEngine(
             )
             return
         }
-        _transfers.value = s.transfers.filter { it.isValid }.map { h ->
+        val handles = s.transfers.filter { it.isValid }
+        val nowActive = handles.filter { !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet()
+        if (nowActive != activePaths) {
+            val finished = activePaths - nowActive
+            activePaths = nowActive
+            // A download just finished: share it at once.
+            if (finished.isNotEmpty()) scope.launch(Dispatchers.IO) { shared.rescan() }
+        }
+        _transfers.value = handles.map { h ->
             val st = h.status
             val id = h.hash.toString().lowercase()
             val state = when {
@@ -429,6 +472,46 @@ class Ed2kEngine(
             details = listOf(st.kadLine(), "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
         )
     }
+
+    // ---- sharing ----
+
+    /** Finished downloads plus the user's shared folders, minus downloads in progress. */
+    private fun shareSources(): List<ShareSource> {
+        val skip = activePaths
+        val own = ShareScan.files(listOf(downloadDir), recursive = true, exclude = shareExclude(), skip = skip)
+        val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
+        return (own + extra).distinctBy { it.path }
+    }
+
+    /** Publishes our files on the servers: at login, and at most once a minute after a change. */
+    private fun offerIfDue(s: Session) {
+        val t = System.currentTimeMillis()
+        if (!offerWanted || t - lastOffer < 60_000) return
+        if (srv.primary?.loggedIn != true && srv.secondaries.none { it.loggedIn }) return
+        offerWanted = false
+        lastOffer = t
+        val max = maxOffered().coerceAtLeast(0)
+        val complete = shared.files.value.map { e ->
+            val k = e.known
+            org.dkf.jed2k.OfferedFile(Hash.fromString(k.md4Hex.uppercase()), k.size, k.name, fileType(k.name), true)
+        }
+        val partial = if (!uploads.config.shareIncomplete) emptyList() else runCatching {
+            s.transfers.filter { it.isValid && !it.isFinished && it.status.totalDone > 0 }.map {
+                org.dkf.jed2k.OfferedFile(it.hash, it.size, it.file?.name ?: it.hash.toString(), fileType(it.file?.name ?: ""), false)
+            }
+        }.getOrDefault(emptyList())
+        // Most requested first when the list is too long for the server.
+        val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
+        s.offerFiles(ordered.take(max))
+        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+    }
+
+    fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)
+
+    fun rescanShared() { scope.launch(Dispatchers.IO) { shared.rescan() } }
+
+    /** Credits of every known client (Clients screen, step 8). */
+    fun creditCount(): Int = credits.size
 
     private fun link(p: ServerSlot) = ServerLink(
         p.entry.toServer(), p.clientId,
@@ -619,6 +702,18 @@ class Ed2kEngine(
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
         const val GLOBAL_SEARCH_WAIT = 20_000L
+
+        /** eD2k file type from the extension, as eMule publishes it. */
+        fun fileType(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+            "avi", "mkv", "mp4", "m4v", "mov", "wmv", "webm", "mpg", "mpeg", "ts", "flv", "rm", "rmvb", "ogm", "divx", "vob" -> "Video"
+            "mp3", "ogg", "opus", "flac", "aac", "m4a", "wma", "wav", "ape" -> "Audio"
+            "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic" -> "Image"
+            "exe", "msi", "apk", "dmg", "deb", "rpm", "appimage" -> "Pro"
+            "pdf", "doc", "docx", "odt", "txt", "epub", "mobi", "rtf", "xls", "xlsx", "ppt", "pptx", "cbr", "cbz" -> "Doc"
+            "zip", "rar", "7z", "gz", "bz2", "xz", "tar", "ace", "arj" -> "Arc"
+            "iso", "bin", "cue", "nrg", "img", "mdf", "mds" -> "Iso"
+            else -> ""
+        }
 
         fun ed2kType(c: Category) = when (c) {
             Category.ALL -> ""

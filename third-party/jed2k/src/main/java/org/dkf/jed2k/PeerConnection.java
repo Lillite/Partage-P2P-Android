@@ -359,6 +359,9 @@ public class PeerConnection extends Connection {
 
     public class RemotePeerInfo {
         public Endpoint point = new Endpoint();
+        /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
+        public final Hash userHash = new Hash();
+        public boolean handshake = false;
         public String modName;
         public int version = 0;
         public String modVersion;
@@ -415,7 +418,8 @@ public class PeerConnection extends Connection {
     }
 
     private void assignRemotePeerInformation(HelloAnswer value) throws JED2KException {
-        //remotePeerInfo.point
+        remotePeerInfo.userHash.assign(value.hash);
+        remotePeerInfo.point.assign(value.point);
         Iterator<Tag> itr = value.properties.iterator();
         while(itr.hasNext()) {
             Tag tag = itr.next();
@@ -535,6 +539,7 @@ public class PeerConnection extends Connection {
         }
 
         write(prepareHello(new HelloAnswer()));
+        handshakeDone();
 
         // attach incoming peer to transfer
         // will throw exception and close socket if transfer not in appropriate state
@@ -548,9 +553,94 @@ public class PeerConnection extends Connection {
     public void onClientHelloAnswer(HelloAnswer value)
             throws JED2KException {
         assignRemotePeerInformation(value);
+        handshakeDone();
         if (transfer != null) {
             write(new FileRequest(transfer.getHash()));
         }
+    }
+
+    private void handshakeDone() {
+        remotePeerInfo.handshake = true;
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onHandshake(this);
+    }
+
+    // ---- upload side: everything is delegated to the session's UploadHandler ----
+
+    /** Extra state the upload handler keeps on this connection. */
+    public Object uploadTag = null;
+    long lastSend = Time.currentTime();
+
+    public RemotePeerInfo remote() { return remotePeerInfo; }
+
+    /** Queues a packet built by the upload handler. */
+    public void send(org.dkf.jed2k.protocol.RawPacket p) {
+        lastSend = Time.currentTime();
+        write(p);
+    }
+
+    /** Bytes still waiting to go out on this connection (for pacing the upload). */
+    public int pendingBytes() { return pendingOutgoingBytes(); }
+
+    public void closeUpload() { if (!isDisconnecting()) close(ErrorCode.NO_ERROR); }
+
+    public boolean isClosed() { return isDisconnecting(); }
+
+    /** Data compression announced by the client (eMule's zlib parts). */
+    public boolean supportsCompression() { return remotePeerInfo.misc1.dataCompVer > 0; }
+
+    public boolean supportsLargeFiles() { return remotePeerInfo.misc2.supportLargeFiles(); }
+
+    public String remoteName() { return remotePeerInfo.modName; }
+
+    /** Where the client listens: its IP (high ID) and TCP port, from its Hello. */
+    public Endpoint remotePoint() { return remotePeerInfo.point; }
+
+    /** Address the connection really comes from. */
+    public java.net.InetSocketAddress socketAddress() {
+        try { return (java.net.InetSocketAddress) socket.getRemoteAddress(); } catch (Exception e) { return null; }
+    }
+
+    @Override
+    public void onStartUpload(StartUpload value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onStartUpload(this, value.equals(Hash.INVALID) ? null : value);
+    }
+
+    @Override
+    public void onRequestParts32(RequestParts32 value) throws JED2KException { requestParts(value); }
+
+    @Override
+    public void onRequestParts64(RequestParts64 value) throws JED2KException { requestParts(value); }
+
+    private void requestParts(RequestParts<?> value) {
+        UploadHandler u = session.uploadHandler;
+        if (u == null) return;
+        long[] b = new long[Constants.PARTS_IN_REQUEST];
+        long[] e = new long[Constants.PARTS_IN_REQUEST];
+        for (int i = 0; i < Constants.PARTS_IN_REQUEST; i++) {
+            b[i] = value.getBeginOffset(i).longValue();
+            e[i] = value.getEndOffset(i).longValue();
+        }
+        u.onRequestParts(this, value.getHash(), b, e);
+    }
+
+    @Override
+    public void onCancelTransfer(CancelTransfer value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onCancel(this);
+    }
+
+    @Override
+    protected void onOutgoingDrained() {
+        UploadHandler u = session.uploadHandler;
+        if (u != null && uploadTag != null && !isDisconnecting()) u.onDrained(this);
+    }
+
+    @Override
+    public void onEndDownload(EndDownload value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onCancel(this);
     }
 
     @Override
@@ -584,6 +674,10 @@ public class PeerConnection extends Connection {
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
         if (ec != ErrorCode.NO_ERROR) failed = true;
+        UploadHandler u = session.uploadHandler;
+        if (u != null) {
+            try { u.onDisconnect(this); } catch (RuntimeException e) { log.error("upload handler on disconnect {}", e.toString()); }
+        }
 
         if (transfer != null) {
             transfer.addStats(statistics());
@@ -607,8 +701,10 @@ public class PeerConnection extends Connection {
         // calculate statistics
         super.secondTick(tickIntervalMS);
 
-        // check timeout on connection
-        if (Time.currentTime() - lastReceive > session.settings.peerConnectionTimeout*1000) {
+        // check timeout on connection; an upload in progress counts as activity, and a
+        // queued client waits for our answer, so the upload handler's own timers rule then
+        long lastActivity = Math.max(lastReceive, uploadTag != null ? lastSend : 0);
+        if (Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
     }
@@ -616,7 +712,10 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientFileRequest(FileRequest value)
             throws JED2KException {
-        close(ErrorCode.NO_ERROR);
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onFileRequest(this, value)) return;
+        // not shared: eMule's answer, the connection stays usable for our own requests
+        write(new NoFileStatus(value));
     }
 
     @Override
@@ -637,7 +736,9 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientFileStatusRequest(FileStatusRequest value)
             throws JED2KException {
-        write(new NoFileStatus());
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onFileStatusRequest(this, value)) return;
+        write(new NoFileStatus(value));
     }
 
     @Override
@@ -671,6 +772,8 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientHashSetRequest(HashSetRequest value)
             throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onHashSetRequest(this, value)) return;
         close(ErrorCode.NO_ERROR);
     }
 

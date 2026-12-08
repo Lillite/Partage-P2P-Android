@@ -1,0 +1,224 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.atomic.AtomicLong
+
+/** A file that can be shared: a plain file, or a document the user granted (content://). */
+interface ShareSource {
+    /** Stable address: file path or content URI. */
+    val path: String
+    val name: String
+    val size: Long
+    val modified: Long
+    /** Opens the data for reading; the caller closes it. */
+    fun open(): FileChannel
+}
+
+class FileShareSource(val file: File) : ShareSource {
+    override val path: String get() = file.absolutePath
+    override val name: String get() = file.name
+    override val size: Long get() = file.length()
+    override val modified: Long get() = file.lastModified()
+    override fun open(): FileChannel = RandomAccessFile(file, "r").channel
+}
+
+/** Shared folders and the rules for picking files in them. */
+object ShareScan {
+    /** Files of [dirs] (and their sub-folders if [recursive]); hidden files and [exclude] patterns are left out. */
+    fun files(dirs: List<File>, recursive: Boolean, exclude: List<String>, skip: Set<String> = emptySet()): List<ShareSource> {
+        val patterns = exclude.map { it.trim() }.filter { it.isNotEmpty() }.map { glob(it) }
+        val out = ArrayList<ShareSource>()
+        val seen = HashSet<String>()
+        fun walk(d: File, depth: Int) {
+            val list = d.listFiles() ?: return
+            for (f in list) {
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory) { if (recursive && depth < 32) walk(f, depth + 1); continue }
+                if (!f.isFile || f.length() <= 0) continue
+                val path = f.absolutePath
+                if (path in skip || !seen.add(f.canonicalPath)) continue
+                if (patterns.any { it.matches(f.name) }) continue
+                out += FileShareSource(f)
+            }
+        }
+        dirs.forEach { if (it.isDirectory) walk(it, 0) }
+        return out
+    }
+
+    /** "*.part", "Thumbs.db", "*sample*": * is any text, ? one character, case ignored. */
+    fun glob(p: String): Regex = Regex(
+        "^" + p.map { c -> when (c) { '*' -> ".*"; '?' -> "."; else -> Regex.escape(c.toString()) } }.joinToString("") + "$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Partial and system files no client should get. */
+    val DEFAULT_EXCLUDE = listOf("*.part", "*.part.met", "*.tmp", "*.crdownload", "*.!qB", "Thumbs.db", "desktop.ini", ".nomedia")
+}
+
+/** Hashing in progress, for the Shared screen. */
+data class HashingState(val name: String, val done: Long, val size: Long, val waiting: Int, val paused: Boolean)
+
+/** A shared file with its live upload figures (whole life and this session). */
+class SharedEntry(@Volatile var known: KnownFile, val source: ShareSource) {
+    val requests = AtomicLong(known.requests)
+    val accepts = AtomicLong(known.accepts)
+    val transferred = AtomicLong(known.transferred)
+    val sessionRequests = AtomicLong()
+    val sessionAccepts = AtomicLong()
+    val sessionTransferred = AtomicLong()
+    @Volatile var lastRequest = known.lastRequest
+    /** Clients waiting for this file (filled by the upload queue), for the auto priority. */
+    @Volatile var queued = 0
+
+    fun snapshot() = known.copy(
+        requests = requests.get(), accepts = accepts.get(), transferred = transferred.get(), lastRequest = lastRequest,
+    )
+}
+
+/**
+ * The files we share: found by [scanner], hashed once in the background (MD4 + AICH,
+ * remembered in known.met), then offered to servers and served to clients.
+ */
+class SharedFiles(
+    private val dataDir: File,
+    private val scanner: () -> List<ShareSource>,
+    /** False pauses hashing (for instance off the charger). */
+    private val hashAllowed: () -> Boolean = { true },
+    private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+) {
+    private val knownFile = File(dataDir, "known.met")
+    /** Every hash we know, by path, even of files no longer shared (cheap re-share). */
+    private val cache = ConcurrentHashMap<String, KnownFile>()
+    private val byHash = ConcurrentHashMap<String, SharedEntry>()
+    private val queue = LinkedBlockingDeque<ShareSource>()
+    private val queuedPaths = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var running = false
+    @Volatile private var dirty = false
+    private var worker: Thread? = null
+
+    private val _files = MutableStateFlow<List<SharedEntry>>(emptyList())
+    /** Shared files, ready to serve (hashed). */
+    val files: StateFlow<List<SharedEntry>> = _files.asStateFlow()
+    private val _hashing = MutableStateFlow<HashingState?>(null)
+    val hashing: StateFlow<HashingState?> = _hashing.asStateFlow()
+    /** Called when the shared list changes (to offer it again to the servers). */
+    @Volatile var onChange: () -> Unit = {}
+
+    fun get(md4Hex: String): SharedEntry? = byHash[md4Hex]
+
+    fun start() {
+        if (running) return
+        running = true
+        runCatching { if (knownFile.isFile) KnownMet.read(knownFile.readBytes()).filter { it.path.isNotEmpty() }.forEach { cache[it.path] = it } }
+            .onFailure { Journal.w(TAG, "known.met illisible, tout sera haché de nouveau : ${it.message}") }
+        worker = Thread({ hashLoop() }, "ed2k-hash").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+        rescan()
+    }
+
+    fun stop() {
+        running = false
+        worker?.interrupt()
+        worker = null
+        save(force = true)
+    }
+
+    /** Lists the shared folders again: new files are hashed, gone ones leave the list. */
+    fun rescan() {
+        val sources = runCatching { scanner() }.onFailure { Journal.w(TAG, "Lecture des dossiers partagés impossible : ${it.message}") }.getOrNull() ?: return
+        val live = HashMap<String, SharedEntry>()
+        for (src in sources) {
+            val k = cache[src.path]?.takeIf { it.size == src.size && it.modified == src.modified }
+            if (k == null) {
+                if (queuedPaths.add(src.path)) queue.add(src)
+                continue
+            }
+            val existing = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
+            live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src)
+        }
+        val changed = live.keys != byHash.keys
+        byHash.keys.retainAll(live.keys)
+        byHash.putAll(live)
+        publish()
+        if (changed) onChange()
+    }
+
+    fun setPriority(md4Hex: String, p: SharePriority) {
+        val e = byHash[md4Hex] ?: return
+        e.known = e.known.copy(priority = p)
+        cache[e.source.path] = e.snapshot()
+        dirty = true
+        publish()
+    }
+
+    /** Writes known.met (every few minutes and on stop). */
+    fun save(force: Boolean = false) {
+        byHash.values.forEach { cache[it.source.path] = it.snapshot() }
+        if (!dirty && !force) return
+        runCatching {
+            dataDir.mkdirs()
+            val tmp = File(knownFile.path + ".tmp")
+            tmp.writeBytes(KnownMet.write(cache.values.toList()))
+            if (!tmp.renameTo(knownFile)) { knownFile.delete(); tmp.renameTo(knownFile) }
+            dirty = false
+        }.onFailure { Journal.w(TAG, "known.met non sauvegardé : ${it.message}") }
+    }
+
+    fun markDirty() { dirty = true }
+
+    private fun publish() {
+        _files.value = byHash.values.sortedBy { it.known.name.lowercase() }
+    }
+
+    private fun hashLoop() {
+        while (running) {
+            val src = try { queue.take() } catch (_: InterruptedException) { return }
+            if (!hashAllowed()) {
+                queue.addFirst(src)
+                _hashing.value = HashingState(src.name, 0, src.size, queue.size, paused = true)
+                try { Thread.sleep(30_000) } catch (_: InterruptedException) { return }
+                continue
+            }
+            val t0 = System.currentTimeMillis()
+            try {
+                val size = src.size
+                val modified = src.modified
+                val h = src.open().use { ch ->
+                    Ed2kHasher.hash(ch, size, cancelled = { !running || !hashAllowed() }) { done ->
+                        _hashing.value = HashingState(src.name, done, size, queue.size, paused = false)
+                    }
+                }
+                queuedPaths.remove(src.path)
+                // Changed while we read it: hash again later.
+                if (src.size != size || src.modified != modified) { requeue(src); continue }
+                val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0)
+                cache[src.path] = k
+                byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
+                dirty = true
+                Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
+                publish()
+                onChange()
+            } catch (_: HashCancelledException) {
+                requeue(src, front = true)
+            } catch (e: Exception) {
+                queuedPaths.remove(src.path)
+                Journal.w(TAG, "Hachage impossible de ${src.name} : ${e.message}")
+            }
+            if (queue.isEmpty()) { _hashing.value = null; save() }
+        }
+    }
+
+    private fun requeue(src: ShareSource, front: Boolean = false) {
+        queuedPaths.add(src.path)
+        if (front) queue.addFirst(src) else queue.add(src)
+    }
+
+    companion object { private const val TAG = "eMule" }
+}
