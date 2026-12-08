@@ -152,7 +152,7 @@ class TorrentEngine(
         }
     }
 
-    override fun start() = synchronized(sessionLock) {
+    override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
@@ -188,7 +188,7 @@ class TorrentEngine(
     @Volatile private var closing = false
     private val pendingResume = java.util.concurrent.atomic.AtomicInteger(0)
 
-    override fun stop() = synchronized(sessionLock) {
+    override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
         ticker?.cancel()
@@ -370,7 +370,7 @@ class TorrentEngine(
             false
         }
 
-        override fun want(id: String, first: Int, count: Int) = synchronized(sessionLock) {
+        override fun want(id: String, first: Int, count: Int): Unit = synchronized(sessionLock) {
             val h = handle(id) ?: return
             if (h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) resume(id)
             val total = h.torrentFile()?.numPieces() ?: return

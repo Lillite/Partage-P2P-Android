@@ -3,13 +3,12 @@
 // to build) and wraps the newer libtorrent branch (WebTorrent, BEP 51 sampling, pread disk I/O).
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "fr.lillite.partage.bittorrent"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
