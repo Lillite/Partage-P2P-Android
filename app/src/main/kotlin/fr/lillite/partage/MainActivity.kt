@@ -13,7 +13,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import fr.lillite.partage.ui.AddTorrentScreen
-import fr.lillite.partage.ui.NetworksScreen
+import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.SearchScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
@@ -122,8 +122,8 @@ private fun Root(vm: MainViewModel) {
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Transferts") })
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("Réseaux") })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
             }
         },
     ) { padding ->
@@ -131,7 +131,7 @@ private fun Root(vm: MainViewModel) {
         when (tab) {
             0 -> SearchScreen(vm, m)
             1 -> TorrentsScreen(vm, m)
-            else -> NetworksScreen(vm, m)
+            else -> SettingsScreen(vm, m)
         }
     }
 }

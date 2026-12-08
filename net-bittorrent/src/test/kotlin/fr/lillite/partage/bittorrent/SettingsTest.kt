@@ -98,3 +98,37 @@ class MetaStoreTest {
         f.delete()
     }
 }
+
+class CatalogTest {
+    /** Every setting stored in BtSettings has a line in the settings screens (except internal ones). */
+    @org.junit.Test fun everyFieldIsInTheScreens() {
+        val fields = BtSettings.serializer().descriptor.let { d -> (0 until d.elementsCount).map { d.getElementName(it) } }.toSet()
+        val internal = setOf("profile", "rawOverrides", "shareRatioLimit", "seedingOutgoingConnections")
+        val covered = BtSettingsCatalog.items.map { it.key }.toSet() + setOf("seedingOutgoingConnections")
+        val missing = fields - internal - covered - setOf("shareRatioPercent")
+        org.junit.Assert.assertEquals("Réglages sans écran : $missing", emptySet<String>(), missing)
+        org.junit.Assert.assertEquals(BtSettingsCatalog.items.size, BtSettingsCatalog.items.map { it.key }.toSet().size)
+    }
+
+    /** Changing each setting through its screen line really changes the stored value, and Rétablir undoes it. */
+    @org.junit.Test fun everyItemChangesAndResets() {
+        val base = BtSettings()
+        for (item in BtSettingsCatalog.items) {
+            val changed = when (item) {
+                is SettingItem.Bool -> item.set(base, !item.get(base))
+                is SettingItem.Number -> item.set(base, if (item.get(base) == item.max) item.min else item.max)
+                is SettingItem.Choice -> item.set(base, (item.get(base) + 1) % item.options.size)
+                is SettingItem.Text -> item.set(base, "x:1")
+            }
+            org.junit.Assert.assertNotEquals(item.key, base, changed)
+            org.junit.Assert.assertFalse(item.key, item.isDefault(changed, base))
+            org.junit.Assert.assertTrue(item.key, item.isDefault(item.reset(changed, base), base))
+            changed.toSettingsPack() // every value must reach the engine without error
+        }
+    }
+
+    @org.junit.Test fun searchFindsScreenshotSettings() {
+        org.junit.Assert.assertTrue(BtSettingsCatalog.search("upnp").any { it.key == "upnp" })
+        org.junit.Assert.assertTrue(BtSettingsCatalog.search("certificat").any { it.key == "validateHttpsTrackers" })
+    }
+}

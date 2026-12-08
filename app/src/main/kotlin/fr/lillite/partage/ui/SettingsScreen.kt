@@ -1,0 +1,316 @@
+package fr.lillite.partage.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.bittorrent.BtProfile
+import fr.lillite.partage.bittorrent.BtSettings
+import fr.lillite.partage.bittorrent.BtSettingsCatalog
+import fr.lillite.partage.bittorrent.RawSettings
+import fr.lillite.partage.bittorrent.SettingItem
+import kotlinx.serialization.json.Json
+
+private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
+
+/** Settings: profile, search, one screen per section, raw libtorrent editor, export and import. */
+@Composable
+fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val prefs by vm.settings.collectAsState()
+    val bt = prefs.bt ?: vm.btSettings()
+    BackHandler(enabled = page != null) { page = null }
+
+    Column(modifier.fillMaxSize()) {
+        if (page != null) {
+            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ page = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        when (val p = page) {
+            null -> Home(vm, bt, query, { query = it }) { page = it }
+            "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "raw" -> RawEditor(vm, bt)
+            "backup" -> Backup(vm, bt)
+            else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
+                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
+            }
+        }
+    }
+}
+
+private fun pageTitle(p: String) = when (p) {
+    "networks" -> "Réseaux et sources"
+    "raw" -> "Éditeur brut libtorrent"
+    "backup" -> "Sauvegarde des réglages"
+    else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
+}
+
+@Composable
+private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
+    var profileDialog by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            OutlinedTextField(
+                query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
+                placeholder = { Text("Rechercher un réglage") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, "Effacer") } },
+            )
+        }
+        if (query.isNotBlank()) {
+            val found = BtSettingsCatalog.search(query)
+            if (found.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
+            return@LazyColumn
+        }
+        item {
+            Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
+            HorizontalDivider()
+        }
+        items(SettingItem.Section.entries, key = { it.name }) { s ->
+            Entry(s.title, s.summary) { open(s.name) }
+        }
+        item {
+            Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
+            Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
+            Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
+        }
+    }
+    if (profileDialog) {
+        AlertDialog(
+            onDismissRequest = { profileDialog = false },
+            title = { Text("Profil") },
+            text = {
+                Column {
+                    BtProfile.entries.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(p == bt.profile) { vm.updateBt { it.withProfile(p) }; profileDialog = false }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(p == bt.profile, null)
+                            Column {
+                                Text(p.label)
+                                val d = BtSettings.preset(p)
+                                Text("${d.connectionsLimit} connexions · ${d.activeDownloads} téléchargements actifs · cache ${d.maxQueuedDiskMiB} Mio", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ profileDialog = false }) { Text("Fermer") } },
+        )
+    }
+}
+
+@Composable
+private fun Entry(title: String, summary: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(list, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+    }
+}
+
+@Composable
+private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSection: Boolean) {
+    var editing by remember { mutableStateOf(false) }
+    val base = BtSettings.preset(bt.profile)
+    val changed = !item.isDefault(bt, base)
+    Row(
+        Modifier.fillMaxWidth().clickable {
+            if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
+        }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
+            if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
+        if (item is SettingItem.Bool) Switch(item.get(bt), { v -> vm.updateBt { item.set(it, v) } })
+    }
+    HorizontalDivider()
+    if (editing) EditDialog(vm, bt, item) { editing = false }
+}
+
+@Composable
+private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, close: () -> Unit) {
+    when (item) {
+        is SettingItem.Bool -> close()
+        is SettingItem.Choice -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text(item.label) },
+            text = {
+                Column {
+                    item.options.forEachIndexed { i, o ->
+                        Row(Modifier.fillMaxWidth().selectable(item.get(bt) == i) { vm.updateBt { item.set(it, i) }; close() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(item.get(bt) == i, null)
+                            Text(o)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(close) { Text("Fermer") } },
+        )
+        is SettingItem.Number -> {
+            var text by remember { mutableStateOf((item.get(bt) / item.scale).toString()) }
+            val v = text.toIntOrNull()
+            val ok = v != null && v * item.scale in item.min..item.max
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text(item.label) },
+                text = {
+                    Column {
+                        if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            text, { text = it.filter(Char::isDigit).take(9) }, singleLine = true,
+                            label = { Text(item.unit.ifBlank { "Valeur" }) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            supportingText = { Text("Entre ${item.min / item.scale} et ${item.max / item.scale}") },
+                            isError = !ok,
+                        )
+                    }
+                },
+                confirmButton = { TextButton({ vm.updateBt { item.set(it, v!! * item.scale) }; close() }, enabled = ok) { Text("OK") } },
+                dismissButton = { TextButton(close) { Text("Annuler") } },
+            )
+        }
+        is SettingItem.Text -> {
+            var text by remember { mutableStateOf(item.get(bt)) }
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text(item.label) },
+                text = {
+                    Column {
+                        if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(text, { text = it }, visualTransformation = if (item.secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+                    }
+                },
+                confirmButton = { TextButton({ vm.updateBt { item.set(it, text) }; close() }) { Text("OK") } },
+                dismissButton = { TextButton(close) { Text("Annuler") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RawEditor(vm: MainViewModel, bt: BtSettings) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf<RawSettings.Entry?>(null) }
+    val pack = remember(bt) { bt.toSettingsPack() }
+    val all = RawSettings.all
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                "Chaque ligne est un réglage libtorrent. Une valeur saisie ici passe avant tous les autres écrans. " +
+                    "${bt.rawOverrides.size} réglage(s) forcé(s).",
+                Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Filtrer (ex. dht, utp, cache)") })
+        }
+        items(all.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }, key = { it.name }) { e ->
+            val forced = bt.rawOverrides[e.name]
+            Row(Modifier.fillMaxWidth().clickable { editing = e }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(e.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = if (forced != null) FontWeight.Bold else FontWeight.Normal)
+                Text(forced ?: RawSettings.valueOf(pack, e), style = MaterialTheme.typography.bodySmall, color = if (forced != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    editing?.let { e ->
+        var text by remember { mutableStateOf(bt.rawOverrides[e.name] ?: RawSettings.valueOf(pack, e)) }
+        val valid = RawSettings.apply(fr.lillite.partage.bittorrent.BtSettings().toSettingsPack(), e.name, text)
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(e.name, fontFamily = FontFamily.Monospace) },
+            text = {
+                OutlinedTextField(text, { text = it }, label = { Text(when (e.kind) { RawSettings.Kind.BOOL -> "true / false"; RawSettings.Kind.INT -> "nombre entier"; else -> "texte" }) }, isError = !valid)
+            },
+            confirmButton = { TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides + (e.name to text.trim())) }; editing = null }, enabled = valid) { Text("Forcer") } },
+            dismissButton = {
+                Row {
+                    if (bt.rawOverrides.containsKey(e.name)) TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides - e.name) }; editing = null }) { Text("Ne plus forcer") }
+                    TextButton({ editing = null }) { Text("Annuler") }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Backup(vm: MainViewModel, bt: BtSettings) {
+    val ctx = LocalContext.current
+    var importing by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("Les réglages BitTorrent sont exportés en JSON (le mot de passe du proxy est exclu).", style = MaterialTheme.typography.bodyMedium)
+        TextButton({
+            val text = json.encodeToString(BtSettings.serializer(), bt.copy(proxyPassword = ""))
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_TEXT, text), "Exporter les réglages"))
+        }) { Text("Exporter…") }
+        TextButton({ importing = true }) { Text("Importer…") }
+        TextButton({ vm.updateBt { BtSettings.preset(it.profile) } }) { Text("Tout rétablir (valeurs du profil ${bt.profile.label})") }
+    }
+    if (importing) {
+        var text by remember { mutableStateOf("") }
+        val parsed = runCatching { json.decodeFromString(BtSettings.serializer(), text) }.getOrNull()
+        AlertDialog(
+            onDismissRequest = { importing = false },
+            title = { Text("Importer des réglages") },
+            text = { OutlinedTextField(text, { text = it }, label = { Text("Colle ici le JSON exporté") }, minLines = 6, isError = text.isNotBlank() && parsed == null) },
+            confirmButton = { TextButton({ parsed?.let { p -> vm.updateBt { p.copy(proxyPassword = it.proxyPassword) } }; importing = false }, enabled = parsed != null) { Text("Importer") } },
+            dismissButton = { TextButton({ importing = false }) { Text("Annuler") } },
+        )
+    }
+}

@@ -414,6 +414,15 @@ object RawSettings {
 
     private val byName by lazy { all.associateBy { it.name } }
 
+    /** Value of a setting in [p], as text. */
+    fun valueOf(p: SettingsPack, e: Entry): String = runCatching {
+        when (e.kind) {
+            Kind.STRING -> p.swig().get_str(e.key)
+            Kind.INT -> p.swig().get_int(e.key).toString()
+            Kind.BOOL -> p.swig().get_bool(e.key).toString()
+        }
+    }.getOrDefault("?")
+
     /** Returns false when the name is unknown or the value has the wrong type. */
     fun apply(p: SettingsPack, name: String, value: String): Boolean {
         val e = byName[name.trim()] ?: return false
