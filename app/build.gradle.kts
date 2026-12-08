@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "fr.lillite.partage"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 100
         versionName = "1.0.0-alpha1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

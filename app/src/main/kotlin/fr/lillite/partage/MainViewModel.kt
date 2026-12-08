@@ -185,6 +185,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun messageShown() { _message.value = null }
 
+    private val _localNetwork = MutableStateFlow(LocalNetwork.granted(app))
+    /** False on Android 17+ when the user refused access to the home network. */
+    val localNetwork: StateFlow<Boolean> = _localNetwork.asStateFlow()
+
+    fun refreshLocalNetwork() { _localNetwork.value = LocalNetwork.granted(app) }
+
+    /** Sockets opened before the grant stay blocked: reopen them so UPnP and local peers start working. */
+    fun onLocalNetworkGranted() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.reopenNetwork() } }
+    }
+
     val crashes get() = app.crashes
 
     init {

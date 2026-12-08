@@ -236,6 +236,9 @@ class TorrentEngine(
     }
 
     /** Pauses every torrent at once without touching their own states (quick settings tile, widget). */
+    /** Closes and reopens the listen sockets (after a network permission is granted, for instance). */
+    fun reopenNetwork() { synchronized(sessionLock) { if (session.isRunning) { Journal.i(TAG, "Réouverture des sockets réseau"); session.reopenNetworkSockets() } } }
+
     fun pauseAll() = synchronized(sessionLock) { if (session.isRunning) session.pause() }
     fun resumeAll() = synchronized(sessionLock) { if (session.isRunning) session.resume() }
     val isAllPaused: Boolean get() = runCatching { session.isRunning && session.isPaused }.getOrDefault(false)

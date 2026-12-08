@@ -52,6 +52,28 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
             fr.lillite.partage.Link.NONE -> "aucune"
         }, style = MaterialTheme.typography.bodyMedium)
 
+        val localOk by vm.localNetwork.collectAsState()
+        if (!localOk) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Accès au réseau local refusé", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        "Sans lui, Android 17 bloque l'ouverture automatique du port sur ta box (UPnP, NAT-PMP), les pairs sur le même Wi-Fi, " +
+                            "la découverte locale et l'interface web. Internet fonctionne quand même, mais avec moins de pairs.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row {
+                        TextButton({ (ctx as? fr.lillite.partage.MainActivity)?.askLocalNetwork() }) { Text("Autoriser") }
+                        TextButton({
+                            runCatching {
+                                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName)))
+                            }
+                        }) { Text("Réglages de l'appli") }
+                    }
+                }
+            }
+        }
         StatusCard("BitTorrent", bt)
         StatusCard("eMule (eD2k + Kad)", ed2k)
         OutlinedButton({ servers = true }, Modifier.padding(vertical = 4.dp)) { Text("Choisir un serveur eD2k") }

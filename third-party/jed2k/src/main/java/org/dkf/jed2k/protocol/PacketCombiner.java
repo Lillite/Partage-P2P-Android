@@ -96,7 +96,7 @@ public abstract class PacketCombiner {
 
         if (clazz != null) {
             try {
-                ph = clazz.newInstance();
+                ph = clazz.getDeclaredConstructor().newInstance();
             } catch(InstantiationException e) {
                 throw new JED2KException(e, ErrorCode.GENERIC_INSTANTIATION_ERROR);
             } catch (IllegalAccessException e) {
