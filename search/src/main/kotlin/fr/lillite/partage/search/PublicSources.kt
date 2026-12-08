@@ -255,7 +255,9 @@ object RssParser {
                 magnet = magnet,
                 torrentUrl = torrent,
                 infoHash = hash,
-                size = tag("nyaa:size", "torrent:contentLength", "contentLength", "size")?.let { s -> s.toLongOrNull() ?: PublicSources.parseSize(s) } ?: 0,
+                size = tag("nyaa:size", "torrent:contentLength", "contentLength", "size")?.let { s -> s.toLongOrNull() ?: PublicSources.parseSize(s) }
+                    ?: item.getElementsByTag("enclosure").firstOrNull()?.attr("length")?.toLongOrNull()?.takeIf { it > 0 }
+                    ?: tag("description")?.let { MagnetPageSource.sizeIn(Jsoup.parse(it).text()) } ?: 0,
                 seeders = tag("nyaa:seeders", "torrent:seeds", "seeders", "seeds")?.toIntOrNull() ?: 0,
                 leechers = tag("nyaa:leechers", "torrent:peers", "leechers", "peers")?.toIntOrNull() ?: 0,
                 page = tag("comments") ?: links.firstOrNull { it.startsWith("http") && it != torrent },

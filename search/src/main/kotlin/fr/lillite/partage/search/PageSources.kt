@@ -1,0 +1,145 @@
+package fr.lillite.partage.search
+
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.SearchSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import okhttp3.OkHttpClient
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * A site whose result pages carry magnet links but which offers no API: DHT search engines
+ * (BTDigg, TorrentKitty…) and public trackers. Every magnet link of the page becomes a hit.
+ * The name comes from the magnet's `dn`, else from the row's title link; the size and the
+ * seeders come from the row around the link. Site layouts change, so nothing here depends on
+ * a site's classes: a source whose page changes still finds its magnets, at worst without
+ * seeders. Several pages are fetched at once when a site shows few results per page.
+ *
+ * `{q}` in the address is the search text, `{p}` the page number counted from [firstPage].
+ */
+class MagnetPageSource(
+    override val name: String,
+    private val urlTemplate: String,
+    private val pages: Int = 1,
+    private val firstPage: Int = 1,
+    private val client: OkHttpClient = Http.client,
+) : SearchSource {
+    override val network = NetworkId.BITTORRENT
+
+    fun url(text: String, page: Int): String {
+        val q = URLEncoder.encode(text, "UTF-8")
+        return urlTemplate.replace("{q}", q).replace("{p}", page.toString())
+    }
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+        val bodies = coroutineScope {
+            (0 until pages).map { i ->
+                async { runCatching { Http.get(client, url(query.text, firstPage + i), Http.BROWSER_UA) } }
+            }.map { it.await() }
+        }
+        // The first page decides: if it failed, say why instead of showing "0 results".
+        bodies.first().getOrThrow()
+        val seen = HashSet<String>()
+        for (b in bodies) {
+            val body = b.getOrNull() ?: continue
+            for (h in parse(body)) if (seen.add((h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex ?: h.link)) emit(h)
+        }
+    }
+
+    fun parse(html: String): List<SearchHit> {
+        val doc = Jsoup.parse(html)
+        return doc.select("a[href^=magnet:]").mapNotNull { a ->
+            val link = a.attr("href").trim()
+            val magnet = Links.parseMagnet(link) ?: return@mapNotNull null
+            val hash = magnet.infoHash ?: return@mapNotNull null
+            val row = rowOf(a)
+            val title = dn(link) ?: titleIn(row, a) ?: return@mapNotNull null
+            val text = row?.text().orEmpty()
+            val (seeders, leechers) = peersIn(row, text)
+            SearchHit(
+                title = title, size = sizeIn(text), link = link, network = NetworkId.BITTORRENT, origin = name,
+                id = hash, sources = seeders + leechers, completeSources = seeders,
+                pageUrl = row?.select("a[href]")?.firstOrNull { !it.attr("href").startsWith("magnet:") && it.text().isNotBlank() }
+                    ?.absUrl("href")?.takeIf { it.startsWith("http") },
+            )
+        }
+    }
+
+    companion object {
+        private val SIZE = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([KMGT]i?B|[KMGT]o|bytes)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+        private val SEEDS = Regex("(?:seed(?:er)?s?|sources?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
+        private val LEECH = Regex("(?:leech(?:er)?s?|peers?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
+
+        fun dn(link: String): String? = link.substringAfter('?', "").split('&')
+            .firstOrNull { it.startsWith("dn=") }?.removePrefix("dn=")
+            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
+        /** The smallest ancestor that holds this magnet link and no other one: the result's row or card. */
+        fun rowOf(a: Element): Element? {
+            var cur: Element? = a.parent()
+            var best: Element? = null
+            while (cur != null && cur.tagName() != "body") {
+                if (cur.select("a[href^=magnet:]").size > 1) break
+                best = cur
+                if (cur.tagName() == "tr" || cur.tagName() == "li" || cur.tagName() == "article") break
+                cur = cur.parent()
+            }
+            return best
+        }
+
+        private fun titleIn(row: Element?, a: Element): String? {
+            val candidates = row?.select("a[href]")?.filter { !it.attr("href").startsWith("magnet:") } ?: emptyList()
+            return (candidates.map { it.attr("title").ifBlank { it.text() } } + a.attr("title") + a.text())
+                .map { it.trim() }.filter { it.length > 3 }.maxByOrNull { it.length }
+        }
+
+        fun sizeIn(text: String): Long = SIZE.find(text)?.value?.let { PublicSources.parseSize(it) } ?: 0
+
+        private fun num(s: String) = s.replace(",", "").toIntOrNull() ?: 0
+
+        /** Labelled counts ("Seeders: 12") first, else the classes that most sites use on table cells. */
+        private fun peersIn(row: Element?, text: String): Pair<Int, Int> {
+            val s = SEEDS.find(text)?.groupValues?.get(1)?.let(::num)
+            val l = LEECH.find(text)?.groupValues?.get(1)?.let(::num)
+            if (s != null) return s to (l ?: 0)
+            val cs = row?.selectFirst("[class~=(?i)^(seeds?|seeders?|s|sn)$], td.green, font[color=green], span.text-success")?.text()?.let(::num)
+            val cl = row?.selectFirst("[class~=(?i)^(leech(es|ers)?|peers?|l|ln)$], td.red, font[color='#ff0000'], span.text-danger")?.text()?.let(::num)
+            return (cs ?: 0) to (cl ?: 0)
+        }
+
+        // ---- Known sites. Addresses can be changed by adding the site again as a custom source. ----
+
+        /** BTDigg: full-text search over what its crawler saw on the DHT; 10 results per page. */
+        fun btdigg() = MagnetPageSource("BTDigg (DHT)", "https://btdig.com/search?q={q}&p={p}&order=0", pages = 3, firstPage = 0)
+
+        /** TorrentKitty: another DHT crawler. */
+        fun torrentKitty() = MagnetPageSource("TorrentKitty (DHT)", "https://www.torrentkitty.tv/search/{q}/{p}", pages = 2)
+
+        /** Bitsearch (formerly SolidTorrents): DHT and trackers, with seeders. */
+        fun bitsearch() = MagnetPageSource("Bitsearch (DHT)", "https://bitsearch.to/search?q={q}&page={p}&sort=seeders", pages = 3)
+
+        /** TorrentGalaxy: a public tracker whose list shows magnets. */
+        fun torrentGalaxy() = MagnetPageSource("TorrentGalaxy", "https://torrentgalaxy.one/torrents.php?search={q}&sort=seeders&order=desc&page={p}", pages = 2, firstPage = 0)
+
+        fun all(): List<SearchSource> = listOf(btdigg(), bitsearch(), torrentKitty(), torrentGalaxy())
+    }
+}
+
+/** RSS search feeds of public sites (official interfaces, more stable than pages). */
+object RssSources {
+    /** BT4G: DHT search engine; its search has an RSS form whose items link to the magnet. */
+    fun bt4g() = RssSearchSource("BT4G (DHT)", "https://bt4gprx.com/search?q={q}&page=rss")
+    fun limeTorrents() = RssSearchSource("LimeTorrents", "https://www.limetorrents.lol/searchrss/{q}/")
+    fun torrentDownloads() = RssSearchSource("TorrentDownloads", "https://www.torrentdownloads.pro/rss.xml?type=search&search={q}")
+    fun animeTosho() = RssSearchSource("AnimeTosho (anime)", "https://feed.animetosho.org/rss2?q={q}")
+    fun all(): List<SearchSource> = listOf(bt4g(), limeTorrents(), torrentDownloads(), animeTosho(), RssSearchSource.nyaa())
+}

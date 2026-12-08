@@ -144,7 +144,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
         if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
         s.indexers.filter { it.enabled }.forEach {
-            list += if (it.kind == "rss") RssSearchSource(it.name, it.url) else TorznabSource(it.name, it.url, it.apiKey)
+            list += when (it.kind) {
+                "rss" -> RssSearchSource(it.name, it.url)
+                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                else -> TorznabSource(it.name, it.url, it.apiKey)
+            }
         }
         return list
     }
@@ -174,10 +178,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return added
     }
 
-    /** Public catalogues with a JSON or RSS interface, all queried at once. */
-    fun publicSources(): List<SearchSource> = listOf(
-        KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource(), RssSearchSource.nyaa(),
-    )
+    /**
+     * Every public source, all queried at once: JSON APIs first, then official RSS search
+     * feeds, then DHT search engines and trackers read from their result pages.
+     */
+    fun publicSources(): List<SearchSource> = publicList
+
+    private val publicList: List<SearchSource> by lazy {
+        listOf(KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource()) +
+            fr.lillite.partage.search.RssSources.all() + fr.lillite.partage.search.MagnetPageSource.all()
+    }
 
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
