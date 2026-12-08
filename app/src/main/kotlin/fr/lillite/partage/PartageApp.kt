@@ -4,7 +4,15 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -23,9 +31,18 @@ class PartageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Journal.open(java.io.File(filesDir, "journal"))
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
+        Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
+        Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+            prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
+                Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
+            }.launchIn(scope)
+        }
         engines = Engines(this, prefs)
+        engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         watchNetwork()
     }
 
@@ -37,12 +54,14 @@ class PartageApp : Application() {
                 val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 val l = if (unmetered) Link.WIFI else Link.MOBILE
                 if (_link.value != l) {
+                    Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l
                     engines.applyLink(l)
                 }
             }
 
             override fun onLost(network: Network) {
+                Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
             }
         })

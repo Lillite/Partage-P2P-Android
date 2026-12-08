@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +82,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
             "crashes" -> CrashScreen(vm)
+            "journal" -> JournalScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
@@ -92,6 +94,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 
 private fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
+    "journal" -> "Journal et diagnostic"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -140,6 +143,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
+            Entry("Journal et diagnostic", "Tout ce que fait l'appli, à m'envoyer en un fichier quand quelque chose ne va pas") { open("journal") }
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
@@ -450,7 +454,7 @@ private fun CrashScreen(vm: MainViewModel) {
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
             )
             if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp)) {
-                TextButton({ share(ctx, files.joinToString("\n\n==========\n\n") { it.readText() }) }) { Text("Tout partager") }
+                TextButton({ share(ctx, files.joinToString("\n\n==========\n\n") { it.readText() }, "rapports-plantage.txt") }) { Text("Tout partager") }
                 TextButton({ vm.crashes.clear(); files = vm.crashes.list() }) { Text("Effacer") }
             }
         }
@@ -463,13 +467,68 @@ private fun CrashScreen(vm: MainViewModel) {
             onDismissRequest = { open = null },
             title = { Text(f.name) },
             text = { Text(f.readText().take(20_000), Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { TextButton({ share(ctx, f.readText()) }) { Text("Partager") } },
+            confirmButton = { TextButton({ share(ctx, f.readText(), f.name) }) { Text("Partager") } },
             dismissButton = { TextButton({ open = null }) { Text("Fermer") } },
         )
     }
 }
 
-private fun share(ctx: android.content.Context, text: String) {
-    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Rapport de plantage Partage P2P").putExtra(Intent.EXTRA_TEXT, text.take(500_000))
-    runCatching { ctx.startActivity(Intent.createChooser(i, "Envoyer le rapport")) }
+private fun share(ctx: android.content.Context, text: String, name: String) {
+    runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, name, "Rapport de plantage Partage P2P") }
+}
+
+@Composable
+private fun JournalScreen(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val settings by vm.settings.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var lines by remember { mutableStateOf(fr.lillite.partage.core.Journal.recent().asReversed()) }
+    var busy by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(2000); lines = fr.lillite.partage.core.Journal.recent().asReversed() }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "L'appli note tout ce qu'elle fait : démarrage des réseaux, connexions, recherches source par source, " +
+                        "ajouts et changements d'état des transferts, réglages modifiés, erreurs et plantages. " +
+                        "Les mots de passe et clés sont masqués. Le fichier de diagnostic réunit le journal, l'état des réseaux, " +
+                        "les réglages, les rapports de plantage et le journal Android de l'appli.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Journal détaillé")
+                        Text("Ajoute chaque alerte libtorrent et eMule et chaque requête des moteurs de recherche", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(settings.detailedLog, { v -> vm.update { it.copy(detailedLog = v) } })
+                }
+                Row {
+                    androidx.compose.material3.Button({
+                        busy = true
+                        scope.launch {
+                            runCatching { fr.lillite.partage.Diagnostic.share(ctx, vm.diagnostic(), "Diagnostic Partage P2P") }
+                                .onFailure { vm.copyMessage("Export impossible : ${it.message}") }
+                            busy = false
+                        }
+                    }, enabled = !busy) { Text(if (busy) "Préparation…" else "Envoyer le diagnostic") }
+                    TextButton({ fr.lillite.partage.core.Journal.clear(); lines = emptyList() }) { Text("Effacer") }
+                }
+            }
+            HorizontalDivider()
+        }
+        items(lines.size) { i ->
+            val l = lines[i]
+            Text(
+                l, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                color = when (l.getOrNull(19)) {
+                    'E' -> MaterialTheme.colorScheme.error
+                    'W' -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+    }
 }

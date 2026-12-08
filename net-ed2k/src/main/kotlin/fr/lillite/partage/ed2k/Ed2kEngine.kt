@@ -4,6 +4,7 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -161,6 +162,8 @@ class Ed2kEngine(
 
     override fun start() {
         if (session != null) return
+        val t0 = System.currentTimeMillis()
+        Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val st = Settings().apply {
             userAgent = userHash()
@@ -185,10 +188,12 @@ class Ed2kEngine(
         restoreTransfers(s)
         pump = scope.launch { loop(s) }
         connectNext()
+        Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
     }
 
     override fun stop() {
         val s = session ?: return
+        Journal.i(TAG, "Arrêt demandé")
         pump?.cancel()
         s.saveResumeData()
         // Let the session thread emit the resume alerts before shutting down.
@@ -211,6 +216,7 @@ class Ed2kEngine(
         val s = session ?: return
         connecting = server
         connectStarted = System.currentTimeMillis()
+        Journal.i(TAG, "Connexion au serveur ${server.name} (${server.host}:${server.port})")
         s.connectoTo(server.id, server.host, server.port)
     }
 
@@ -223,6 +229,7 @@ class Ed2kEngine(
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
         val file = uniqueFile(f.name)
         s.addTransfer(hash, f.size, file)
+        Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.
         writeParams(f.hash.hex, AddTransferParams(hash, System.currentTimeMillis(), f.size, file, false))
@@ -245,11 +252,18 @@ class Ed2kEngine(
     private suspend fun loop(s: Session) {
         var tick = 0
         while (scope.isActive) {
-            drain(s)
-            if (tick % 5 == 0) refresh(s)
-            if (tick % 50 == 0) checkServer()
-            if (tick % 300 == 0) kad?.let { maintainKad(it) }
-            if (tick % 1500 == 1499) s.saveResumeData()
+            // One failing step must not end the loop: the status would freeze on "stopped".
+            try {
+                drain(s)
+                if (tick % 5 == 0) refresh(s)
+                if (tick % 50 == 0) checkServer()
+                if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                if (tick % 1500 == 1499) s.saveResumeData()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (tick % 50 == 0) Journal.e(TAG, "Erreur dans la boucle eMule", e)
+            }
             tick++
             delay(200)
         }
@@ -264,24 +278,30 @@ class Ed2kEngine(
     }
 
     private fun handleAlert(a: Alert) {
+        if (a !is SearchResultAlert) Journal.debug("jed2k") { a.javaClass.simpleName + " · " + a }
         when (a) {
             is SearchResultAlert -> results.tryEmit(a)
             is ServerConnectionAlert -> Unit
             is ServerIdAlert -> {
                 clientId = a.userId
+                Journal.i(TAG, "Connecté à ${connecting?.name} · ID ${a.userId} (" + (if (a.userId.toLong() and 0xFFFFFFFFL >= 16777216L) "ID haut" else "ID bas") + ")")
                 connected = connecting
                 connecting = null
             }
             is ServerStatusAlert -> { serverUsers = a.usersCount; serverFiles = a.filesCount }
             is ServerConectionClosed -> {
                 if (connected != null || connecting != null) {
+                    Journal.w(TAG, "Connexion au serveur ${(connected ?: connecting)?.name} fermée : ${a.code}")
                     connected = null
                     connecting = null
                     connectNext()
                 }
             }
             is TransferResumeDataAlert -> writeResume(a)
-            is TransferDiskIOErrorAlert -> errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
+            is TransferDiskIOErrorAlert -> {
+                errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
+                Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
+            }
             else -> Unit
         }
     }
@@ -289,6 +309,7 @@ class Ed2kEngine(
     /** Moves to the next server when the current attempt hangs. */
     private fun checkServer() {
         if (connected == null && connecting != null && System.currentTimeMillis() - connectStarted > 20_000) {
+            Journal.w(TAG, "Pas de réponse de ${connecting?.name} en 20 s, serveur suivant")
             session?.disconnectFrom()
             connecting = null
             connectNext()
@@ -483,3 +504,5 @@ class Ed2kEngine(
         }
     }
 }
+
+private const val TAG = "eMule"

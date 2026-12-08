@@ -72,6 +72,8 @@ class UnifiedSearch(
             }
         }
         var remaining = sources.size
+        Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources")
+        val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
             val end: SourceState = try {
@@ -89,6 +91,12 @@ class UnifiedSearch(
                 throw e
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
+            }
+            val ms = System.currentTimeMillis() - t0
+            when (end) {
+                is SourceState.Failed -> Journal.w("Recherche", "${source.name} : échec en $ms ms · ${end.message}")
+                SourceState.TimedOut -> Journal.w("Recherche", "${source.name} : délai dépassé ($count résultats reçus)")
+                else -> Journal.i("Recherche", "${source.name} : $count résultats en $ms ms")
             }
             lock.withLock {
                 states[source.name] = end

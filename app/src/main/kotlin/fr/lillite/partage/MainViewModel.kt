@@ -20,8 +20,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings get() = app.prefs.settings
     val link get() = app.link
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
-    val torrentStatus get() = app.engines.torrent.status
-    val ed2kStatus get() = app.engines.ed2k.status
+    val torrentStatus get() = app.engines.torrentStatus
+    val ed2kStatus get() = app.engines.ed2kStatus
+
+    /** Builds the full diagnostic file off the screen's thread. */
+    suspend fun diagnostic(): java.io.File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diagnostic.build(app) }
 
     private val _search = MutableStateFlow<SearchSnapshot?>(null)
     val search: StateFlow<SearchSnapshot?> = _search.asStateFlow()
@@ -185,6 +188,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val crashes get() = app.crashes
 
     init {
+        // Every message shown to the user goes to the log too (errors included).
+        viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
         val n = runCatching { app.crashes.unseen() }.getOrDefault(0)
         if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Rapports de plantage"
     }

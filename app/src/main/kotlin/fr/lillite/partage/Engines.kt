@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
@@ -69,29 +70,91 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var started = false
         private set
 
-    /** Starts the networks; heavy (native session, resume data), so never call it on the main thread. */
+    /** Called with a network's name and the error when it cannot start (written as a crash report). */
+    @Volatile var onStartFailure: (String, Throwable) -> Unit = { _, _ -> }
+
+    /** Why a network did not start, by network; shown on the Networks screen instead of "stopped". */
+    private val startErrors = kotlinx.coroutines.flow.MutableStateFlow<Map<fr.lillite.partage.core.NetworkId, String>>(emptyMap())
+
+    /** The thread running [start] right now, so a start that never ends can be reported with its stack. */
+    @Volatile var startingThread: Thread? = null
+        private set
+    @Volatile var startingSince = 0L
+        private set
+
+    /**
+     * Starts the networks; heavy (native session, resume data), so never call it on the main
+     * thread. Each network starts on its own: one that fails is reported and retried later,
+     * and never keeps the other from starting.
+     */
     @Synchronized fun start() {
         if (started) return
-        started = true
-        val s = prefs.settings.value
-        if (s.bittorrent) torrent.start()
-        if (s.ed2k) ed2k.start()
-        applyWebUi()
+        startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
+        try {
+            val s = prefs.settings.value
+            Journal.i("Réseaux", "Démarrage · BitTorrent ${s.bittorrent} · eD2k ${s.ed2k} · Kad ${s.kad} · lien $link")
+            if (s.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+            if (s.ed2k) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+            started = true
+            Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
+            runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
+        } finally {
+            startingThread = null
+        }
     }
+
+    private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
+        try {
+            block()
+            startErrors.value = startErrors.value - id
+        } catch (e: Throwable) {
+            if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+            startErrors.value = startErrors.value + (id to (e.message ?: e.javaClass.simpleName))
+            Journal.e("Réseaux", "$name n'a pas pu démarrer", e)
+            runCatching { onStartFailure(name, e) }
+        }
+    }
+
+    /** Retries the networks that failed to start (called every minute by the service). */
+    @Synchronized fun retryFailed() {
+        if (!started) return
+        val failed = startErrors.value.keys
+        if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+        if (fr.lillite.partage.core.NetworkId.ED2K in failed) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+    }
+
+    private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
+        errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
+            listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
+        !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
+        !st.running && started -> st
+        !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : démarrage en cours…")
+        else -> st
+    }
+
+    /** Engine states for the screens, with the reason when a network could not start. */
+    val torrentStatus: StateFlow<fr.lillite.partage.core.EngineStatus> =
+        combine(torrent.status, startErrors) { st, e -> withStartError(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent", { prefs.settings.value.bittorrent }, st, e) }
+            .stateIn(scope, SharingStarted.Eagerly, torrent.status.value)
+    val ed2kStatus: StateFlow<fr.lillite.partage.core.EngineStatus> =
+        combine(ed2k.status, startErrors) { st, e -> withStartError(fr.lillite.partage.core.NetworkId.ED2K, "eMule", { prefs.settings.value.ed2k }, st, e) }
+            .stateIn(scope, SharingStarted.Eagerly, ed2k.status.value)
 
     private suspend fun ensureStarted() { if (!started) kotlinx.coroutines.withContext(Dispatchers.IO) { start() } }
 
     @Synchronized fun stop() {
         if (!started) return
+        Journal.i("Réseaux", "Arrêt de tous les réseaux")
         started = false
         runCatching { webUi?.close() }; webUi = null
-        torrent.stop()
-        ed2k.stop()
+        runCatching { torrent.stop() }
+        runCatching { ed2k.stop() }
     }
 
     @Volatile private var link = Link.WIFI
 
     fun applyLink(l: Link) {
+        if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
         torrent.apply(torrentSettings(l))
     }
@@ -115,7 +178,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (want && webUi == null) {
             webUiError = null
             webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword) }
-                .onFailure { webUiError = it.message }.getOrNull()
+                .onFailure { webUiError = it.message; Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it) }.getOrNull()
         }
     }
 
@@ -192,6 +255,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
         val link = Links.parse(raw) ?: error("Lien non reconnu")
+        Journal.i("Réseaux", "Téléchargement demandé : ${link.javaClass.simpleName}")
         val engine = engines.firstOrNull { it.accepts(link) } ?: error("Aucun réseau actif pour ce lien")
         ensureStarted()
         return engine.add(link)

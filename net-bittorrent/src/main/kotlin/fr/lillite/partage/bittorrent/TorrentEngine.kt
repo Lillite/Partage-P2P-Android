@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TransferEngine
@@ -57,7 +58,7 @@ class TorrentEngine(
     private val session = SessionManager(false)
     /** A failure in background work is logged, never allowed to take the whole app down. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-        System.err.println("TorrentEngine: " + e.stackTraceToString())
+        Journal.e(TAG, "Erreur dans une tâche de fond", e)
     })
     private var ticker: Job? = null
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
@@ -111,6 +112,9 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
+            if (Journal.level == Journal.Level.DEBUG && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert) {
+                Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
+            }
             // Resume data must be written even while closing; nothing else may touch native objects then.
             if (alert is SaveResumeDataAlert) { if (idOf(alert.handle()) !in fetching) writeResume(alert); pendingResume.decrementAndGet(); return }
             if (alert is org.libtorrent4j.alerts.DhtSampleInfohashesAlert) { onSamples(alert); return }
@@ -118,7 +122,7 @@ class TorrentEngine(
             if (alert.type() == AlertType.SAVE_RESUME_DATA_FAILED) { pendingResume.decrementAndGet(); return }
             synchronized(alertLock) {
                 if (closing) return
-                runCatching { handleAlert(alert) }
+                runCatching { handleAlert(alert) }.onFailure { Journal.w(TAG, "Alerte ${alert.type()} non traitée", it) }
             }
         }
 
@@ -126,7 +130,7 @@ class TorrentEngine(
             when (alert) {
                 is AddTorrentAlert -> {
                     val err = alert.error()
-                    if (err.isError) return
+                    if (err.isError) { Journal.w(TAG, "Ajout refusé par libtorrent : ${err.message}"); return }
                     val h = alert.handle()
                     if (h.isValid && idOf(h) !in fetching) {
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
@@ -134,7 +138,10 @@ class TorrentEngine(
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
-                is TorrentErrorAlert -> errors[idOf(alert.handle())] = alert.error().message
+                is TorrentErrorAlert -> {
+                    errors[idOf(alert.handle())] = alert.error().message
+                    Journal.w(TAG, "Erreur du torrent ${idOf(alert.handle())} : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
+                }
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
@@ -147,6 +154,8 @@ class TorrentEngine(
 
     override fun start() = synchronized(sessionLock) {
         if (session.isRunning) return
+        val t0 = System.currentTimeMillis()
+        Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
@@ -154,13 +163,16 @@ class TorrentEngine(
             settings.randomPortOnStart || settings.listenPort == 0 -> (49152..65535).random()
             else -> settings.listenPort
         }
+        Journal.i(TAG, "État de session " + if (params != null) "restauré" else "neuf" + ", port $sessionPort")
         sp.settings = effectivePack()
         session.addListener(listener)
         session.start(sp)
+        Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms)")
         session.applySettings(effectivePack())
         statsBase = runCatching { statsJson.decodeFromString(BtStats.serializer(), statsFile.readText()) }.getOrDefault(BtStats())
         applyIpFilter()
         restoreTorrents()
+        Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         scope.launch(Dispatchers.IO) { fallback = Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl) }
         ticker = scope.launch { tick() }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
@@ -178,6 +190,7 @@ class TorrentEngine(
 
     override fun stop() = synchronized(sessionLock) {
         if (!session.isRunning) return
+        Journal.i(TAG, "Arrêt demandé")
         ticker?.cancel()
         ticker = null
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
@@ -193,6 +206,7 @@ class TorrentEngine(
         session.removeListener(listener)
         session.stop()
         closing = false
+        Journal.i(TAG, "Arrêté (${pendingResume.get()} données de reprise non reçues)")
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
 
@@ -426,7 +440,10 @@ class TorrentEngine(
 
     suspend fun addTorrentBytesEx(data: ByteArray, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
-        addParams(loadTorrent(data), opts).also { if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data) }
+        addParams(loadTorrent(data), opts).also {
+            Journal.i(TAG, "Fichier .torrent ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
+            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data)
+        }
     }
 
     /** Adds a magnet link with the add screen's choices. */
@@ -435,7 +452,7 @@ class TorrentEngine(
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
-        addParams(atp, opts)
+        addParams(atp, opts).also { Journal.i(TAG, "Magnet ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "") }
     }
 
     /** Reads a .torrent without adding it: name, size, files, hashes, for the add screen. */
@@ -474,6 +491,7 @@ class TorrentEngine(
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(magnet, ec)
         require(ec.value() == 0) { "Lien magnet invalide" }
+        Journal.debug(TAG) { "Métadonnées demandées pour ${atp.info_hashes.get_best().to_hex()}" }
         // Already in the list for real: show what it has, add nothing.
         val existing = handle(atp.info_hashes.get_best().to_hex())
         if (existing != null && idOf(existing) !in fetching) return@withContext existing.torrentFile()?.let { preview(torrentBytesOf(it)) }
@@ -844,6 +862,7 @@ class TorrentEngine(
 
     override fun remove(id: String, deleteFiles: Boolean) {
         val h = handle(id) ?: return
+        Journal.i(TAG, "Suppression de $id" + if (deleteFiles) " avec les fichiers" else "")
         if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
         File(resumeDir, "$id.resume").delete()
         File(torrentsDir, "$id.torrent").delete()
@@ -867,7 +886,10 @@ class TorrentEngine(
         while (scope.isActive) {
             synchronized(sessionLock) {
                 if (session.isRunning) {
-                    runCatching { refresh(boost = n % 30 == 0) }
+                    runCatching { refresh(boost = n % 30 == 0) }.onFailure {
+                        if (n % 60 == 0) Journal.e(TAG, "Actualisation impossible", it)
+                        runCatching { publishStatus() }
+                    }
                     if (n % 2 == 0) runCatching { session.postSessionStats() }
                     runCatching { updateStats() }
                     if (n % 30 == 0 && altNow() != altActive) runCatching { session.applySettings(effectivePack()) }
@@ -883,7 +905,13 @@ class TorrentEngine(
     private fun refresh(boost: Boolean) {
         val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
-        val list = handles.map { h ->
+        val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() }
+        _transfers.value = list
+        _torrents.value = detailed
+        publishStatus()
+    }
+
+    private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
             val s = h.status()
             val id = idOf(h)
             if (boost) boostIfStarving(id, h, s)
@@ -921,7 +949,7 @@ class TorrentEngine(
                 seedingSeconds = s.seedingDuration(),
                 error = errors[id],
             )
-            TransferInfo(
+            return TransferInfo(
                 id = id,
                 network = NetworkId.BITTORRENT,
                 name = s.name().ifBlank { id },
@@ -935,9 +963,9 @@ class TorrentEngine(
                 etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
                 error = errors[id],
             )
-        }
-        _transfers.value = list
-        _torrents.value = detailed
+    }
+
+    private fun publishStatus() {
         _status.value = EngineStatus(
             running = true,
             headline = "BitTorrent actif · ${session.dhtNodes()} nœuds DHT",
@@ -1021,13 +1049,16 @@ class TorrentEngine(
     }
 
     private fun restoreTorrents() {
-        resumeDir.listFiles { f -> f.name.endsWith(".resume") }?.forEach { f ->
+        val files = resumeDir.listFiles { f -> f.name.endsWith(".resume") } ?: emptyArray()
+        Journal.i(TAG, "Reprise de ${files.size} torrent(s)")
+        files.forEach { f ->
             val ec = error_code()
             val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
                 session.swig().async_add_torrent(atp)
             } else {
+                Journal.w(TAG, "Données de reprise illisibles, mises de côté : ${f.name} (${ec.message()})")
                 f.renameTo(File(f.path + ".bad"))
             }
         }
@@ -1066,3 +1097,5 @@ class TorrentEngine(
         error("Trop de redirections")
     }
 }
+
+private const val TAG = "BitTorrent"
