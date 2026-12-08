@@ -97,4 +97,6 @@ data class SecurityConfig(
     /** eMule's filter level: ranges whose level is below it are blocked. */
     val ipFilterLevel: Int = IpFilter.DEFAULT_LEVEL,
     val filterServers: Boolean = true,
+    /** eMule's secure identification (protects credits). */
+    val secureIdent: Boolean = true,
 )

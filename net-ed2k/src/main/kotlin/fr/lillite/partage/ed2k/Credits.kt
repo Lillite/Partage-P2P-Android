@@ -67,6 +67,19 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
         dirty = true
     }
 
+    /**
+     * Records the client's public key (secure identification). False when we already hold a
+     * different key for this user hash: someone is claiming another client's credits.
+     */
+    fun setKey(userHash: String, key: ByteArray): Boolean {
+        if (key.isEmpty() || key.size > KEY_MAX) return false
+        val old = map[userHash]?.publicKey
+        if (old != null && old.isNotEmpty()) return old.contentEquals(key)
+        map.merge(userHash, Credit(lastSeen = now(), publicKey = key)) { a, _ -> a.copy(publicKey = key) }
+        dirty = true
+        return true
+    }
+
     fun seen(userHash: String) {
         map.computeIfPresent(userHash) { _, a -> a.copy(lastSeen = now()) }
     }

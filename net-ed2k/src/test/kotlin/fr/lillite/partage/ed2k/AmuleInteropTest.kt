@@ -230,6 +230,8 @@ class AmuleInteropTest {
         val up = e.uploadState.value
         assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)
         assertTrue("demandes comptées", files.getValue("envoi.bin").requests.get() >= 1)
+        // aMule does secure identification: its signature checks out with our RSA code.
+        assertEquals("identification sécurisée d'aMule : ${e.identity.all()}", listOf(IdentState.VERIFIED), e.identity.all().values.distinct())
     }
 
     /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */

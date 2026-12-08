@@ -138,6 +138,9 @@ class Ed2kEngine(
     private val uploads = Ed2kUploads(shared, credits)
     /** ipfilter.dat, loaded at start, updated from the configured address. */
     val ipFilter = IpFilter(dataDir)
+    @Volatile private var rsaKey: RsaKey? = null
+    /** Secure identification: proves who is who before credits count. */
+    val identity = Ed2kIdentity({ rsaKey }, credits, { session?.clientId ?: 0 })
     /** Banned clients (by user hash and address). */
     val bans = Bans(dataDir)
     @Volatile private var filterServers = true
@@ -265,6 +268,9 @@ class Ed2kEngine(
         }
         val s = Session(st)
         session = s
+        rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
+            .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
+        s.clientExtension = identity
         s.start()
         if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
@@ -275,6 +281,7 @@ class Ed2kEngine(
         if (ipFilter.size == 0) ipFilter.load()
         bans.load()
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
+        uploads.creditGate = identity::creditsAllowed
         s.peerFilter = peerFilter
         uploads.sessionRef = s
         uploads.config = uploadConfig()
@@ -315,6 +322,7 @@ class Ed2kEngine(
         srv.stop()
         s.uploadHandler = null
         s.peerFilter = null
+        s.clientExtension = null
         bans.save()
         uploads.sessionRef = null
         shared.stop()
@@ -534,6 +542,7 @@ class Ed2kEngine(
     private fun applySecurity() {
         val c = security()
         ipFilter.enabled = c.ipFilter
+        identity.enabled = c.secureIdent
         filterServers = c.filterServers
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }

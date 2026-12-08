@@ -338,9 +338,15 @@ class Ed2kUploads(
         else if (perSlot < MIN_SLOT_RATE && autoSlots > MIN_SLOTS) { autoSlots--; lastSlotChange = now }
     }
 
+    /** False for clients whose identity failed (eMule then counts no credits). */
+    @Volatile var creditGate: (String) -> Boolean = { true }
+
+    private fun creditOf(user: String): Double =
+        if (config.credits && creditGate(user)) credits.factor(user) else 1.0
+
     private fun score(w: Waiting, now: Long): Long {
         val waited = (now - w.since) / 1000.0
-        val credit = if (config.credits) credits.factor(w.user) else 1.0
+        val credit = creditOf(w.user)
         val e = shared.get(w.file)
         val prio = when (val p = e?.known?.priority ?: SharePriority.AUTO) {
             SharePriority.AUTO -> when { (e?.queued ?: 0) > 20 -> SharePriority.LOW; (e?.queued ?: 0) > 1 -> SharePriority.NORMAL; else -> SharePriority.HIGH }
@@ -411,7 +417,19 @@ class Ed2kUploads(
         if (slot.acceptSent && slot.ranges.isNotEmpty()) pump(slot, budget)
     }
 
+    /**
+     * True while pump() runs: sending can drain the socket at once and call onDrained()
+     * from inside c.send(), which must not start a second pump on the same ranges.
+     */
+    private var pumping = false
+
     private fun pump(slot: Slot, allowance: Long) {
+        if (pumping) return
+        pumping = true
+        try { pumpOnce(slot, allowance) } finally { pumping = false }
+    }
+
+    private fun pumpOnce(slot: Slot, allowance: Long) {
         val c = slot.conn ?: return
         var mine = minOf(allowance, budget)
         while (mine > 0 && slot.ranges.isNotEmpty() && c.pendingBytes() < MAX_PENDING) {
@@ -437,6 +455,8 @@ class Ed2kUploads(
             val out = ByteArray(data.size + 64)
             val n = deflater.deflate(out)
             if (deflater.finished() && n < data.size * 9 / 10) {
+                done(slot)
+                count(slot, data.size.toLong())
                 var off = 0
                 while (off < n) {
                     val len = minOf(PACKET_DATA, n - off)
@@ -449,8 +469,6 @@ class Ed2kUploads(
                     }))
                     off += len
                 }
-                done(slot)
-                count(slot, data.size.toLong())
                 return n.toLong()
             }
         }
@@ -458,14 +476,15 @@ class Ed2kUploads(
         val len = minOf(PACKET_DATA.toLong(), end - from, maxOf(allowance, 1)).toInt()
         val data = read(ch, from, len)
         val large = end > 0xFFFFFFFFL
+        // Bookkeeping first: nothing below may see this range half-updated.
+        r[2] = from + len
+        if (r[2] >= end) done(slot)
+        count(slot, len.toLong())
         c.send(if (large) {
             packet(EMULE, OP_SENDINGPART_I64, buf(16 + 16 + len) { put(hashBytes(slot.file)).putLong(from).putLong(from + len).put(data) })
         } else {
             packet(EDONKEY, OP_SENDINGPART, buf(16 + 8 + len) { put(hashBytes(slot.file)).putInt(from.toInt()).putInt((from + len).toInt()).put(data) })
         })
-        r[2] = from + len
-        if (r[2] >= end) done(slot)
-        count(slot, len.toLong())
         return len.toLong()
     }
 
@@ -501,7 +520,7 @@ class Ed2kUploads(
         val names = { hex: String -> shared.get(hex)?.known?.name ?: hex }
         val waiting = queue.values.map { it to score(it, now) }.sortedByDescending { it.second }
         _state.value = UploadState(
-            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, credits.factor(it.user)) },
+            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user)) },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
                 WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip))
             },

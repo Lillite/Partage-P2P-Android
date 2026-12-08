@@ -368,7 +368,12 @@ public class PeerConnection extends Connection {
         public int modNumber = 0;
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
+        /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
+        public int secureIdent() { return misc1.supportSecIdent; }
     }
+
+    /** State the client extension keeps on this connection (secure identification…). */
+    public Object extTag = null;
 
     /**
      * temporary count all peer connections without endpoints(incoming) are different
@@ -393,13 +398,14 @@ public class PeerConnection extends Connection {
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
         hello.properties.add(Tag.tag(Tag.CT_VERSION, null, session.getAppVersion()));
         hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, 0));
-        // do not send CT_EM_VERSION since it will activate secure identification we are not support
 
         MiscOptions mo = new MiscOptions();
         mo.unicodeSupport = 1;
         mo.dataCompVer = session.getCompressionVersion();  // support data compression
         mo.noViewSharedFiles = 1; // temp value
         mo.sourceExchange1Ver = 0; //SOURCE_EXCHG_LEVEL - important value
+        ClientExtension ext = session.clientExtension;
+        mo.supportSecIdent = ext != null ? ext.secureIdentLevel() & 0x07 : 0;
 
         MiscOptions2 mo2 = new MiscOptions2();
         mo2.setCaptcha();
@@ -575,8 +581,16 @@ public class PeerConnection extends Connection {
 
     private void handshakeDone() {
         remotePeerInfo.handshake = true;
+        ClientExtension ext = session.clientExtension;
+        if (ext != null) ext.onHelloDone(this);
         UploadHandler u = session.uploadHandler;
         if (u != null) u.onHandshake(this);
+    }
+
+    @Override
+    public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
+        ClientExtension ext = session.clientExtension;
+        if (ext != null && value.payload != null) ext.onPacket(this, value.protocol, value.opcode, value.payload);
     }
 
     // ---- upload side: everything is delegated to the session's UploadHandler ----
@@ -691,6 +705,10 @@ public class PeerConnection extends Connection {
         UploadHandler u = session.uploadHandler;
         if (u != null) {
             try { u.onDisconnect(this); } catch (RuntimeException e) { log.error("upload handler on disconnect {}", e.toString()); }
+        }
+        ClientExtension ext = session.clientExtension;
+        if (ext != null) {
+            try { ext.onDisconnect(this); } catch (RuntimeException e) { log.error("client extension on disconnect {}", e.toString()); }
         }
 
         if (transfer != null) {

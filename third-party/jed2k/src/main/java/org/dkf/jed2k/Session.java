@@ -491,6 +491,9 @@ public class Session extends Thread {
     /**
      * create new peer connection for incoming connection
      */
+    /** Secure identification and other eMule extensions; null = none. */
+    public volatile ClientExtension clientExtension = null;
+
     /** IP filter and bans; null lets everyone through. */
     public volatile PeerFilter peerFilter = null;
 
