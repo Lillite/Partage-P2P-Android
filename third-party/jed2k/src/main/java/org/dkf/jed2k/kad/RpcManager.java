@@ -110,7 +110,7 @@ public class RpcManager {
         List<Observer> timeouts = new LinkedList<>();
 
         long now = Time.currentTime();
-        final Long[] last = {new Long(0)};
+        final Long[] last = {Long.valueOf(0)};
 
         for(final Observer o: transactions) {
             assert o.getSentTime() >= last[0];

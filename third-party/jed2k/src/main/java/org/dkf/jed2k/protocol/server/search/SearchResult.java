@@ -42,7 +42,8 @@ public class SearchResult extends SoftSerializable implements Dispatchable {
     public ByteBuffer get(ByteBuffer src, int limit) throws JED2KException {
         results.get(src);
         try {
-            if (limit - results.bytesCount() > 0) moreResults = src.get();
+            // le tampon ne contient que le corps du paquet (taille fausse après décompression)
+            if (src.hasRemaining()) moreResults = src.get();
         } catch(BufferUnderflowException e) {
             throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
         } catch(Exception e) {

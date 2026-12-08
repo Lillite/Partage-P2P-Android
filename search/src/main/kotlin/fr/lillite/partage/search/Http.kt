@@ -1,6 +1,8 @@
 package fr.lillite.partage.search
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -42,16 +44,17 @@ object Http {
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
-                override fun onResponse(call: Call, response: Response) = cont.resume(response)
+                override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
             })
         }
-        return response.use { r ->
+        // Reading the body is network I/O: never on the caller's thread (it may be the main thread).
+        return withContext(Dispatchers.IO) { response.use { r ->
             fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${request.url.encodedPath} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")
             val body = r.body.source()
             body.request(MAX_BODY + 1)
             if (body.buffer.size > MAX_BODY) throw IOException("Réponse trop volumineuse")
             body.buffer.readUtf8()
-        }
+        } }
     }
 }

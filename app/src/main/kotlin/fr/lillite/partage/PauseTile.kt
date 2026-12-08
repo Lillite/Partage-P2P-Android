@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import kotlinx.coroutines.launch
 
 /** Quick settings tile: pause or resume every transfer from the notification shade. */
 class PauseTile : TileService() {
@@ -10,8 +11,11 @@ class PauseTile : TileService() {
     override fun onClick() {
         val e = (application as PartageApp).engines
         if (!e.started) TransferService.start(this)
-        if (e.torrent.isAllPaused) e.torrent.resumeAll() else e.torrent.pauseAll()
-        render()
+        val app = application as PartageApp
+        app.io.launch {
+            runCatching { if (e.torrent.isAllPaused) e.torrent.resumeAll() else e.torrent.pauseAll() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { runCatching { render() } }
+        }
     }
 
     private fun render() {

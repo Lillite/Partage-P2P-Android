@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -96,6 +97,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openAddUri(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { app.contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) } }
+                    .onFailure { fr.lillite.partage.core.Journal.w("Ajout", "Fichier illisible : ${it.message}") }.getOrNull()
+            }
+            if (bytes != null) openAddFile(bytes) else _message.value = "Impossible de lire ce fichier"
+        }
+    }
+
     fun openAddFile(bytes: ByteArray) {
         ensureRunning()
         _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
@@ -111,11 +122,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmAdd(opts: fr.lillite.partage.bittorrent.AddOptions) {
         val r = _addRequest.value ?: return
-        metadataJob?.cancel()
+        val pendingMeta = metadataJob
         _addRequest.value = null
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // The file list may still be loading: its temporary torrent must be gone before the real add,
+            // or the add is taken for a duplicate and then removed with it.
+            pendingMeta?.cancelAndJoin()
             _message.value = runCatching {
-                if (!engines.started) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.start() }
+                if (!engines.started) engines.start()
                 when {
                     r.magnet != null -> engines.torrent.addMagnet(r.magnet, opts)
                     r.preview != null -> engines.torrent.addTorrentBytesEx(r.preview.torrentBytes, opts)
@@ -145,7 +159,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            engines.search().run(SearchQuery(text.trim(), category)).collect { _search.value = it }
+            // Building the sources can load the DHT index from disk: off the main thread.
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search() }
+            s.run(SearchQuery(text.trim(), category)).collect { _search.value = it }
         }
     }
 
@@ -155,7 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun download(link: String, label: String? = null) {
         ensureRunning()
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.download(link) }
                 .fold({ "Ajouté : " + (label ?: "téléchargement") }, { "Échec : " + (it.message ?: "erreur") })
         }
@@ -163,19 +179,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addTorrentFile(bytes: ByteArray) {
         ensureRunning()
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.addTorrentFile(bytes) }
                 .fold({ "Torrent ajouté" }, { "Échec : " + (it.message ?: "erreur") })
         }
     }
 
-    fun pause(t: TransferInfo) = engines.engineFor(t).pause(t.id)
-    fun resume(t: TransferInfo) = engines.engineFor(t).resume(t.id)
-    fun remove(t: TransferInfo, deleteFiles: Boolean) = engines.engineFor(t).remove(t.id, deleteFiles)
+    // Engine actions wait on the session lock (held while starting or stopping): never on the main thread.
+    fun pause(t: TransferInfo) { background { engines.engineFor(t).pause(t.id) } }
+    fun resume(t: TransferInfo) { background { engines.engineFor(t).resume(t.id) } }
+    fun remove(t: TransferInfo, deleteFiles: Boolean) { background { engines.engineFor(t).remove(t.id, deleteFiles) } }
+
+    /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
+    fun background(action: () -> Unit) {
+        app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }
+    }
 
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)
-        engines.applySettings()
+        app.io.launch { runCatching { engines.applySettings() }.onFailure { fr.lillite.partage.core.Journal.e("Réglages", "Application des réglages", it) } }
     }
 
     fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
@@ -184,6 +206,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
     fun messageShown() { _message.value = null }
+
+    private val _localNetwork = MutableStateFlow(LocalNetwork.granted(app))
+    /** False on Android 17+ when the user refused access to the home network. */
+    val localNetwork: StateFlow<Boolean> = _localNetwork.asStateFlow()
+
+    fun refreshLocalNetwork() { _localNetwork.value = LocalNetwork.granted(app) }
+
+    /** Sockets opened before the grant stay blocked: reopen them so UPnP and local peers start working. */
+    fun onLocalNetworkGranted() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.reopenNetwork() } }
+    }
 
     val crashes get() = app.crashes
 
@@ -210,7 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Peer addresses come as "ip:port" or "[ipv6]:port". */
     fun ban(address: String) {
         val ip = if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
-        _message.value = if (bt.banPeer(ip)) "Banni : $ip" else "Adresse non reconnue"
+        background { _message.value = if (bt.banPeer(ip)) "Banni : $ip" else "Adresse non reconnue" }
     }
 
     val stats get() = bt.stats
@@ -241,7 +274,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshRss() {
         ensureRunning()
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.checkRss(force = true) }
                 .fold({ if (it.isEmpty()) "Flux à jour" else "Ajoutés par les règles : " + it.joinToString(", ") }, { "Échec : " + (it.message ?: "erreur") })
         }

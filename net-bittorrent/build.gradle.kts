@@ -3,13 +3,12 @@
 // to build) and wraps the newer libtorrent branch (WebTorrent, BEP 51 sampling, pread disk I/O).
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "fr.lillite.partage.bittorrent"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,6 +32,13 @@ android.testOptions.unitTests.all {
     it.systemProperty("libtorrent4j.jni.path", layout.buildDirectory.file("desktop-native/lib/x86_64/libtorrent4j.so").get().asFile.absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
+    // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler
+    // that does not chain: a fault it does not own resets the default action and kills the
+    // process. The JVM uses SIGSEGV itself (null checks, safepoints), which made the test JVM
+    // die at random with exit code 139 and no crash report. libjsig keeps the JVM's handler first
+    // and chains to libtorrent's. On Android, ART's sigchain does the same for the app.
+    val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
+    if (jsig.isFile) it.environment("LD_PRELOAD", jsig.absolutePath)
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 

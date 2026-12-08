@@ -114,7 +114,7 @@ public class Container<N extends UNumber, E extends Serializable> extends Abstra
 
         try {
             for (int i = 0; i < n.intValue(); ++i) {
-                E e = clazz.newInstance();
+                E e = clazz.getDeclaredConstructor().newInstance();
                 e.get(src);
                 holder().add(e);
             }
@@ -122,6 +122,8 @@ public class Container<N extends UNumber, E extends Serializable> extends Abstra
             throw new JED2KException(ErrorCode.GENERIC_INSTANTIATION_ERROR);
         } catch (IllegalAccessException e1) {
             throw new JED2KException(ErrorCode.GENERIC_ILLEGAL_ACCESS);
+        } catch (ReflectiveOperationException e2) {
+            throw new JED2KException(ErrorCode.GENERIC_INSTANTIATION_ERROR);
         }
 
         return src;

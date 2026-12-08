@@ -26,6 +26,7 @@ package org.bitlet.weupnp;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
+import org.xml.sax.ext.DefaultHandler2;
 
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParser;
@@ -130,13 +131,11 @@ public class GatewayDevice {
      */
     public void loadDescription() throws SAXException, IOException, ParserConfigurationException {
 
-        URLConnection urlConn = new URL(getLocation()).openConnection();
+        URLConnection urlConn = new URL(requireHttp(getLocation())).openConnection();
+        urlConn.setConnectTimeout(httpReadTimeout);
         urlConn.setReadTimeout(httpReadTimeout);
 
-        SAXParserFactory saxParserFactory = SAXParserFactory.newInstance();
-        saxParserFactory.setNamespaceAware(true);
-        SAXParser newSAXParser = saxParserFactory.newSAXParser();
-        XMLReader parser = newSAXParser.getXMLReader();
+        XMLReader parser = newSafeReader();
         parser.setContentHandler(new GatewayDeviceHandler(this));
         parser.parse(new InputSource(urlConn.getInputStream()));
 
@@ -198,7 +197,7 @@ public class GatewayDevice {
         soapBody.append("</m:").append(action).append(">");
         soapBody.append("</SOAP-ENV:Body></SOAP-ENV:Envelope>");
 
-        URL postUrl = new URL(url);
+        URL postUrl = new URL(requireHttp(url));
         HttpURLConnection conn = (HttpURLConnection) postUrl.openConnection();
 
         conn.setRequestMethod("POST");
@@ -217,10 +216,7 @@ public class GatewayDevice {
         conn.getOutputStream().write(soapBodyBytes);
 
         Map<String, String> nameValue = new HashMap<String, String>();
-        SAXParserFactory saxParserFactory = SAXParserFactory.newInstance();
-        saxParserFactory.setNamespaceAware(true);
-        SAXParser newSAXParser = saxParserFactory.newSAXParser();
-        XMLReader parser = newSAXParser.getXMLReader();
+        XMLReader parser = newSafeReader();
         parser.setContentHandler(new NameValueHandler(nameValue));
         if (conn.getResponseCode() == HttpURLConnection.HTTP_INTERNAL_ERROR) {
             try {
@@ -657,6 +653,45 @@ public class GatewayDevice {
     }
 
     // private methods
+    // seules les URL http:// du réseau local sont suivies
+    private static String requireHttp(String url) throws IOException {
+        if (url == null || !url.regionMatches(true, 0, "http://", 0, 7)) {
+            throw new IOException("unsupported UPnP url " + url);
+        }
+        return url;
+    }
+
+    // analyseur SAX sans DTD ni entités externes (XXE, billion laughs)
+    private static XMLReader newSafeReader() throws SAXException, ParserConfigurationException {
+        SAXParserFactory saxParserFactory = SAXParserFactory.newInstance();
+        saxParserFactory.setNamespaceAware(true);
+        trySetFeature(saxParserFactory, "http://apache.org/xml/features/disallow-doctype-decl", true);
+        trySetFeature(saxParserFactory, "http://xml.org/sax/features/external-general-entities", false);
+        trySetFeature(saxParserFactory, "http://xml.org/sax/features/external-parameter-entities", false);
+        SAXParser newSAXParser = saxParserFactory.newSAXParser();
+        XMLReader parser = newSAXParser.getXMLReader();
+        try {
+            // secours si la fonctionnalité n'existe pas (Android) : refuser toute DTD
+            parser.setProperty("http://xml.org/sax/properties/lexical-handler", new DefaultHandler2() {
+                @Override
+                public void startDTD(String name, String publicId, String systemId) throws SAXException {
+                    throw new SAXException("DOCTYPE not allowed");
+                }
+            });
+        } catch (SAXException e) {
+            // propriété non prise en charge
+        }
+        return parser;
+    }
+
+    private static void trySetFeature(SAXParserFactory f, String name, boolean value) {
+        try {
+            f.setFeature(name, value);
+        } catch (Exception e) {
+            // fonctionnalité non prise en charge par cet analyseur
+        }
+    }
+
     private String copyOrCatUrl(String dst, String src) {
         if (src != null) {
             if (src.startsWith("http://")) {

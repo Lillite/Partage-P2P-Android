@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package fr.lillite.partage.ui
 
 import android.content.ClipData
@@ -30,7 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -97,9 +99,9 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                     Text(t?.name ?: "Torrent", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     if (t != null) {
                         if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
-                            IconButton({ vm.bt.resume(id) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+                            IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
                         } else {
-                            IconButton({ vm.bt.pause(id) }) { Icon(Icons.Default.Pause, "Pause") }
+                            IconButton({ vm.background { vm.bt.pause(id) } }) { Icon(Icons.Default.Pause, "Pause") }
                         }
                     }
                     IconButton({ onClose(); onDelete() }) { Icon(Icons.Default.Delete, "Supprimer") }
@@ -107,12 +109,12 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
                         DropdownMenu(menu, { menu = false }) {
                             fun item(label: String, action: () -> Unit) = @Composable { DropdownMenuItem({ Text(label) }, { action(); menu = false }) }
-                            item("Forcer le démarrage") { vm.bt.forceStart(id) }()
-                            item(if (t?.sequential == true) "Désactiver le séquentiel" else "Téléchargement séquentiel") { vm.bt.setSequential(id, t?.sequential != true) }()
-                            item("Revérifier les fichiers") { vm.bt.recheck(id) }()
-                            item("Réannoncer") { vm.bt.reannounce(id) }()
-                            item("Haut de la file") { vm.bt.queueTop(id) }()
-                            item("Bas de la file") { vm.bt.queueBottom(id) }()
+                            item("Forcer le démarrage") { vm.background { vm.bt.forceStart(id) } }()
+                            item(if (t?.sequential == true) "Désactiver le séquentiel" else "Téléchargement séquentiel") { val s = t?.sequential != true; vm.background { vm.bt.setSequential(id, s) } }()
+                            item("Revérifier les fichiers") { vm.background { vm.bt.recheck(id) } }()
+                            item("Réannoncer") { vm.background { vm.bt.reannounce(id) } }()
+                            item("Haut de la file") { vm.background { vm.bt.queueTop(id) } }()
+                            item("Bas de la file") { vm.background { vm.bt.queueBottom(id) } }()
                             item("Limites de débit…") { dialog = "limits" }()
                             item("Déplacer les fichiers…") { dialog = "move" }()
                             item("Catégorie et étiquettes…") { onClose(); onCategory() }()
@@ -125,7 +127,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                         }
                     }
                 }
-                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+                PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                     tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
                 }
                 val d = detail
@@ -159,7 +161,8 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 },
                 confirmButton = {
                     TextButton({
-                        vm.bt.setLimits(id, (down.toIntOrNull() ?: 0) * 1024, (up.toIntOrNull() ?: 0) * 1024, conns.toIntOrNull())
+                        val d = (down.toIntOrNull() ?: 0) * 1024; val u = (up.toIntOrNull() ?: 0) * 1024; val c = conns.toIntOrNull()
+                        vm.background { vm.bt.setLimits(id, d, u, c) }
                         dialog = null
                     }) { Text("Appliquer") }
                 },
@@ -172,7 +175,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 onDismissRequest = { dialog = null },
                 title = { Text("Déplacer les fichiers") },
                 text = { OutlinedTextField(path, { path = it }, label = { Text("Nouveau dossier") }) },
-                confirmButton = { TextButton({ vm.bt.move(id, path.trim()); dialog = null }, enabled = path.isNotBlank()) { Text("Déplacer") } },
+                confirmButton = { TextButton({ val p = path.trim(); vm.background { vm.bt.move(id, p) }; dialog = null }, enabled = path.isNotBlank()) { Text("Déplacer") } },
                 dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
             )
         }
@@ -245,8 +248,11 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
                         DropdownMenu(open, { open = false }) {
                             FilePriority.entries.forEach { p ->
                                 DropdownMenuItem({ Text(p.label) }, {
-                                    val all = vm.bt.filePriorities(id).toMutableList()
-                                    if (f.index < all.size) { all[f.index] = p; vm.bt.setFilePriorities(id, all) }
+                                    val i = f.index
+                                    vm.background {
+                                        val all = vm.bt.filePriorities(id).toMutableList()
+                                        if (i < all.size) { all[i] = p; vm.bt.setFilePriorities(id, all) }
+                                    }
                                     open = false
                                 })
                             }
@@ -269,7 +275,7 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
             onDismissRequest = { renaming = null },
             title = { Text("Renommer le fichier") },
             text = { OutlinedTextField(name, { name = it }, label = { Text("Chemin dans le torrent") }) },
-            confirmButton = { TextButton({ vm.bt.renameFile(id, idx, name.trim()); renaming = null }, enabled = name.isNotBlank() && !name.contains("..")) { Text("Renommer") } },
+            confirmButton = { TextButton({ val n = name.trim(); vm.background { vm.bt.renameFile(id, idx, n) }; renaming = null }, enabled = name.isNotBlank() && !name.contains("..")) { Text("Renommer") } },
             dismissButton = { TextButton({ renaming = null }) { Text("Annuler") } },
         )
     }
@@ -313,7 +319,7 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
             confirmButton = {
                 TextButton({
                     val host = addr.substringBeforeLast(':').trim('[', ']')
-                    addr.substringAfterLast(':').toIntOrNull()?.let { vm.bt.connectPeer(id, host, it) }
+                    addr.substringAfterLast(':').toIntOrNull()?.let { p -> vm.background { vm.bt.connectPeer(id, host, p) } }
                     adding = false
                 }, enabled = addr.substringAfterLast(':', "").toIntOrNull() != null) { Text("Connecter") }
             },
@@ -365,7 +371,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
             items(d.webSeeds.distinct(), key = { "ws:$it" }) { ws ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(ws, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton({ vm.bt.removeWebSeed(id, ws) }) { Text("Retirer") }
+                    TextButton({ vm.background { vm.bt.removeWebSeed(id, ws) } }) { Text("Retirer") }
                 }
             }
         }
@@ -384,8 +390,8 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
             text = { OutlinedTextField(text, { text = it }, label = { Text("Une adresse par ligne (udp://, https://)") }, minLines = 4) },
             confirmButton = {
                 TextButton({
-                    val n = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.count { vm.bt.addTracker(id, it) }
-                    vm.copyMessage("$n tracker(s) ajouté(s)")
+                    val urls = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    vm.background { vm.copyMessage("${urls.count { vm.bt.addTracker(id, it) }} tracker(s) ajouté(s)") }
                     adding = false
                 }) { Text("Ajouter") }
             },
@@ -398,10 +404,10 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
             onDismissRequest = { editing = null },
             title = { Text("Tracker") },
             text = { OutlinedTextField(text, { text = it.trim() }, label = { Text("Adresse") }) },
-            confirmButton = { TextButton({ vm.bt.editTracker(id, url, text); editing = null }) { Text("Modifier") } },
+            confirmButton = { TextButton({ val u = url; val tx = text; vm.background { vm.bt.editTracker(id, u, tx) }; editing = null }) { Text("Modifier") } },
             dismissButton = {
                 Row {
-                    TextButton({ vm.bt.removeTracker(id, url); editing = null }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ val u = url; vm.background { vm.bt.removeTracker(id, u) }; editing = null }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
                     TextButton({ editing = null }) { Text("Annuler") }
                 }
             },
@@ -413,7 +419,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
             onDismissRequest = { seedAdding = false },
             title = { Text("Ajouter un web seed") },
             text = { OutlinedTextField(text, { text = it.trim() }, label = { Text("https://…") }, singleLine = true) },
-            confirmButton = { TextButton({ vm.bt.addWebSeed(id, text); seedAdding = false }, enabled = text.startsWith("http")) { Text("Ajouter") } },
+            confirmButton = { TextButton({ val tx = text; vm.background { vm.bt.addWebSeed(id, tx) }; seedAdding = false }, enabled = text.startsWith("http")) { Text("Ajouter") } },
             dismissButton = { TextButton({ seedAdding = false }) { Text("Annuler") } },
         )
     }

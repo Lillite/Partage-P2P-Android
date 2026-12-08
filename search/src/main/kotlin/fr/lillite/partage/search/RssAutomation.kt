@@ -76,41 +76,58 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         for (feed in state.feeds.filter { it.enabled }) {
             val last = state.lastRefresh[feed.url] ?: 0
             if (!force && now - last < feed.refreshMinutes * 60_000L) continue
-            val list = runCatching { RssParser.parse(Http.get(client, feed.url)) }.getOrNull() ?: continue
+            val list = runCatching { RssParser.parse(Http.get(client, feed.url)) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${it.message}") }
+                .getOrNull() ?: continue
             items[feed.url] = list
             out += process(feed, list, now)
         }
         return out
     }
 
+    /**
+     * Matching items are not remembered here: the caller calls [markDone] once the torrent is
+     * really added, so a failed add (tracker down, timeout) is retried at the next refresh.
+     */
     @Synchronized
     fun process(feed: RssFeed, list: List<RssItem>, now: Long = System.currentTimeMillis()): List<RssMatch> {
         val firstTime = feed.url !in state.seen
         val seen = state.seen[feed.url].orEmpty().toMutableList()
-        val episodes = state.episodes.mapValues { it.value.toMutableList() }.toMutableMap()
         val out = mutableListOf<RssMatch>()
+        val batch = HashMap<String, MutableSet<String>>() // episodes already picked in this batch, per rule
         for (item in list.reversed()) { // oldest first, so the first release of an episode wins
             if (item.guid in seen) continue
-            seen += item.guid
-            if (firstTime) continue
-            val rule = state.rules.firstOrNull { it.enabled && (it.feeds.isEmpty() || feed.url in it.feeds) && matches(it, item.title) } ?: continue
+            val rule = if (firstTime) null
+                else state.rules.firstOrNull { it.enabled && (it.feeds.isEmpty() || feed.url in it.feeds) && matches(it, item.title) }
+            if (rule == null) { seen += item.guid; continue }
             if (rule.smartEpisodes) {
                 val ep = episodeOf(item.title)
                 if (ep != null) {
-                    val taken = episodes.getOrPut(rule.name) { mutableListOf() }
-                    if (ep in taken) continue
-                    taken += ep
+                    if (ep in state.episodes[rule.name].orEmpty()) { seen += item.guid; continue }
+                    if (!batch.getOrPut(rule.name) { mutableSetOf() }.add(ep)) continue // another release, kept for a retry
                 }
             }
             out += RssMatch(feed, item, rule)
         }
         state = state.copy(
             seen = state.seen + (feed.url to seen.takeLast(2000)),
-            episodes = episodes.mapValues { it.value.takeLast(2000) },
             lastRefresh = state.lastRefresh + (feed.url to now),
         )
         save()
         return out
+    }
+
+    /** Remembers an added item (and its episode for smart rules) so it is never downloaded again. */
+    @Synchronized
+    fun markDone(m: RssMatch) {
+        val seen = state.seen[m.feed.url].orEmpty().let { if (m.item.guid in it) it else it + m.item.guid }
+        var episodes = state.episodes
+        if (m.rule.smartEpisodes) episodeOf(m.item.title)?.let { ep ->
+            val taken = episodes[m.rule.name].orEmpty()
+            if (ep !in taken) episodes = episodes + (m.rule.name to (taken + ep).takeLast(2000))
+        }
+        state = state.copy(seen = state.seen + (m.feed.url to seen.takeLast(2000)), episodes = episodes)
+        save()
     }
 
     private fun load(): RssState = runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrDefault(RssState())

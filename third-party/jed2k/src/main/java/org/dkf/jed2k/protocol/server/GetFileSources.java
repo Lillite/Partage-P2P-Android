@@ -69,7 +69,8 @@ public class GetFileSources implements Serializable {
 
     @Override
     public int bytesCount() {
-        return hash.bytesCount() + sizeof(lowPart) + ((hiPart != 0)?sizeof(hiPart):0);
+        // comme put() : marqueur 0 + partie haute si fichier > 4 Gio
+        return hash.bytesCount() + sizeof(lowPart) + ((hiPart != 0)?(sizeof(hiPart) * 2):0);
     }
 
 }

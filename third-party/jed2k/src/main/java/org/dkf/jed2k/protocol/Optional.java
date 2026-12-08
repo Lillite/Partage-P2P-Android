@@ -48,12 +48,14 @@ public class Optional<Data extends Serializable> implements Serializable {
 
         if (flag == (byte)1) {
             try {
-                data = clazz.newInstance();
+                data = clazz.getDeclaredConstructor().newInstance();
                 data.get(src);
             } catch (InstantiationException e) {
                 throw new JED2KException(ErrorCode.GENERIC_INSTANTIATION_ERROR);
             } catch (IllegalAccessException e1) {
                 throw new JED2KException(ErrorCode.GENERIC_ILLEGAL_ACCESS);
+            } catch (ReflectiveOperationException e2) {
+                throw new JED2KException(ErrorCode.GENERIC_INSTANTIATION_ERROR);
             }
         } else {
             data = null;

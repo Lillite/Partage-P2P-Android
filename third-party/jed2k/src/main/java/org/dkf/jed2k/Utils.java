@@ -204,6 +204,15 @@ public final class Utils {
         return (a + b - 1)/b;
     }
 
+    /**
+     * blocs de la dernière pièce ; taille multiple exacte de PIECE_SIZE : pièce pleine
+     */
+    public static int blocksInLastPiece(long size) {
+        long rem = size % Constants.PIECE_SIZE;
+        if (rem == 0) return Constants.BLOCKS_PER_PIECE;
+        return divCeil(rem, Constants.BLOCK_SIZE).intValue();
+    }
+
     public static <T extends Number> Long divCeil(T a, T b) {
         return (a.longValue() + b.longValue() - 1)/b.longValue();
     }

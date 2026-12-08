@@ -49,6 +49,12 @@ class WebUiTest {
                 }
                 assertTrue(raw, raw.startsWith("HTTP/1.1 403"))
                 assertEquals(200, req(base, "/api/action", "POST", "id=$hash&do=pause", cookie).responseCode)
+                // DNS rebinding: a page on another name that resolves to us is refused.
+                val rebound = java.net.Socket("127.0.0.1", srv.port).use { s ->
+                    s.getOutputStream().write("GET /api/torrents HTTP/1.1\r\nHost: evil.example:${srv.port}\r\nCookie: $cookie\r\n\r\n".toByteArray())
+                    s.getInputStream().readBytes().decodeToString()
+                }
+                assertTrue(rebound, rebound.startsWith("HTTP/1.1 421"))
                 assertEquals(404, req(base, "/api/action", "POST", "id=0000&do=pause", cookie).responseCode)
                 repeat(5) { req(base, "/login", "POST", "password=faux").responseCode }
                 assertEquals(429, req(base, "/login", "POST", "password=motdepasse").responseCode)

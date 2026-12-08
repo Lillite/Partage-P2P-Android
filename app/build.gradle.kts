@@ -1,18 +1,17 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "fr.lillite.partage"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "fr.lillite.partage"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 100
         versionName = "1.0.0-alpha1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

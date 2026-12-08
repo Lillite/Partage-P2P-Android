@@ -114,6 +114,10 @@ public abstract class Connection implements Dispatcher {
         } catch(JED2KException e) {
             log.error("[connection on connectable] {} jed2k error {}", getEndpoint(), e);
             close(e.getErrorCode());
+        } catch(RuntimeException e) {
+            // ne pas laisser une erreur d'exécution tuer le thread Session
+            log.error("[connection on connectable] {} runtime error {}", getEndpoint(), e.toString());
+            close(ErrorCode.INTERNAL_ERROR);
         } catch(Exception e) {
             log.error("[connection on connectable] {} error {}", getEndpoint(), e);
             close(ErrorCode.NOT_CONNECTED);
@@ -214,6 +218,10 @@ public abstract class Connection implements Dispatcher {
         } catch(JED2KException e) {
             log.error(e.toString());
             close(e.getErrorCode());
+        } catch(RuntimeException e) {
+            // paquet malformé : on ferme la connexion plutôt que le thread Session
+            log.error("[connection on readable] {} runtime error {}", getEndpoint(), e.toString());
+            close(ErrorCode.INTERNAL_ERROR);
         }
     }
 
@@ -261,6 +269,10 @@ public abstract class Connection implements Dispatcher {
         catch (IOException e) {
             log.error("[on writeable] i/o error {}", e);
             close(ErrorCode.IO_EXCEPTION);
+        }
+        catch (RuntimeException e) {
+            log.error("[on writeable] {} runtime error {}", getEndpoint(), e.toString());
+            close(ErrorCode.INTERNAL_ERROR);
         }
     }
 

@@ -6152,7 +6152,7 @@ public class ArrayUtils {
         final int n = array.length;
         for(int i = 1; i < n; i++) {
             final int current = array[i];
-            if(new Integer(previous).compareTo(current) > 0) {
+            if(Integer.valueOf(previous).compareTo(current) > 0) {
                 return false;
             }
 
@@ -6177,7 +6177,7 @@ public class ArrayUtils {
         final int n = array.length;
         for(int i = 1; i < n; i++) {
             final long current = array[i];
-            if(new Long(previous).compareTo(current) > 0) {
+            if(Long.valueOf(previous).compareTo(current) > 0) {
                 return false;
             }
 
@@ -6202,7 +6202,7 @@ public class ArrayUtils {
         final int n = array.length;
         for(int i = 1; i < n; i++) {
             final short current = array[i];
-            if(new Short(previous).compareTo(current) > 0) {
+            if(Short.valueOf(previous).compareTo(current) > 0) {
                 return false;
             }
 
@@ -6277,7 +6277,7 @@ public class ArrayUtils {
         final int n = array.length;
         for(int i = 1; i < n; i++) {
             final byte current = array[i];
-            if(new Byte(previous).compareTo(current) > 0) {
+            if(Byte.valueOf(previous).compareTo(current) > 0) {
                 return false;
             }
 

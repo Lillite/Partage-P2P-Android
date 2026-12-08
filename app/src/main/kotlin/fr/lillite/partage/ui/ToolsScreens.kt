@@ -215,8 +215,9 @@ fun IpFilterScreen(vm: MainViewModel) {
     var bans by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) {
         while (true) {
-            size = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.bt.ipFilterSize() }
-            bans = vm.bt.bannedPeers()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { vm.bt.ipFilterSize() to vm.bt.bannedPeers() }.getOrNull()
+            }?.let { (s, b) -> size = s; bans = b }
             delay(2000)
         }
     }
@@ -243,7 +244,7 @@ fun IpFilterScreen(vm: MainViewModel) {
         bans.forEach { ip ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ip, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
-                TextButton({ vm.bt.unbanPeer(ip); bans = vm.bt.bannedPeers() }) { Text("Débannir") }
+                TextButton({ vm.background { vm.bt.unbanPeer(ip) } }) { Text("Débannir") }
             }
         }
     }

@@ -122,8 +122,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) } }.getOrNull()
-            ?.let { vm.openAddFile(it) }
+        vm.openAddUri(uri)
     }
 
     val shown = torrents
@@ -142,18 +141,18 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Annuler la sélection") }
                     Text("${ids.size} sélectionné(s)", Modifier.weight(1f))
-                    IconButton({ ids.forEach { vm.bt.resume(it) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
-                    IconButton({ ids.forEach { vm.bt.pause(it) } }) { Icon(Icons.Default.Pause, "Pause") }
+                    IconButton({ vm.background { ids.forEach { vm.bt.resume(it) } } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+                    IconButton({ vm.background { ids.forEach { vm.bt.pause(it) } } }) { Icon(Icons.Default.Pause, "Pause") }
                     IconButton({ deleting = ids }) { Icon(Icons.Default.Delete, "Supprimer") }
                     Box {
                         IconButton({ moreMenu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
                         DropdownMenu(moreMenu, { moreMenu = false }) {
                             DropdownMenuItem({ Text("Tout sélectionner") }, { selected = shown.map { it.id }.toSet(); moreMenu = false })
-                            DropdownMenuItem({ Text("Forcer le démarrage") }, { ids.forEach { vm.bt.forceStart(it) }; moreMenu = false })
-                            DropdownMenuItem({ Text("Revérifier") }, { ids.forEach { vm.bt.recheck(it) }; moreMenu = false })
-                            DropdownMenuItem({ Text("Réannoncer") }, { ids.forEach { vm.bt.reannounce(it) }; moreMenu = false })
-                            DropdownMenuItem({ Text("Haut de la file") }, { ids.forEach { vm.bt.queueTop(it) }; moreMenu = false })
-                            DropdownMenuItem({ Text("Bas de la file") }, { ids.forEach { vm.bt.queueBottom(it) }; moreMenu = false })
+                            DropdownMenuItem({ Text("Forcer le démarrage") }, { vm.background { ids.forEach { vm.bt.forceStart(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text("Revérifier") }, { vm.background { ids.forEach { vm.bt.recheck(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text("Réannoncer") }, { vm.background { ids.forEach { vm.bt.reannounce(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text("Haut de la file") }, { vm.background { ids.forEach { vm.bt.queueTop(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text("Bas de la file") }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
                         }
                     }
@@ -282,7 +281,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 }
             },
             confirmButton = {
-                TextButton({ deleting.forEach { vm.bt.remove(it, files) }; selected = selected - deleting; deleting = emptySet() }) { Text("Supprimer") }
+                TextButton({ val d = deleting; vm.background { d.forEach { vm.bt.remove(it, files) } }; selected = selected - deleting; deleting = emptySet() }) { Text("Supprimer") }
             },
             dismissButton = { TextButton({ deleting = emptySet() }) { Text("Annuler") } },
         )
@@ -307,7 +306,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             confirmButton = {
                 TextButton({
                     val tags = tagText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                    categoryFor.forEach { vm.bt.setCategory(it, cat); vm.bt.setTags(it, tags) }
+                    val targets = categoryFor; val c = cat; val tg = tags; vm.background { targets.forEach { vm.bt.setCategory(it, c); vm.bt.setTags(it, tg) } }
                     categoryFor = emptySet()
                 }) { Text("Enregistrer") }
             },
@@ -322,9 +321,9 @@ private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
-                IconButton({ vm.bt.resume(t.id) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+                IconButton({ vm.background { vm.bt.resume(t.id) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
             } else {
-                IconButton({ vm.bt.pause(t.id) }) { Icon(Icons.Default.Pause, "Pause") }
+                IconButton({ vm.background { vm.bt.pause(t.id) } }) { Icon(Icons.Default.Pause, "Pause") }
             }
         }
         Text(

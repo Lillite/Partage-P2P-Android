@@ -24,8 +24,13 @@ public class SharedFileEntry extends UsualPacket implements SearchEntry {
 
     @Override
     public final long getFileSize() {
+        long res = 0;
         Tag t = Tag.getTagById(Tag.FT_FILESIZE, properties);
-        return (t != null)?t.asLongValue():0;
+        if (t != null) res = t.asLongValue();
+        // fichiers > 4 Gio : partie haute séparée
+        Tag th = Tag.getTagById(Tag.FT_FILESIZE_HI, properties);
+        if (th != null) res += th.asLongValue() << 32;
+        return res;
     }
 
     @Override

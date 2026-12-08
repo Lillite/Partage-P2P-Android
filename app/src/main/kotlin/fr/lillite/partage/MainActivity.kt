@@ -45,21 +45,41 @@ import fr.lillite.partage.ui.TorrentsScreen
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        result.forEach { (p, ok) -> fr.lillite.partage.core.Journal.i("Permissions", "${p.substringAfterLast('.')} : " + if (ok) "accordée" else "refusée") }
+        if (result[LocalNetwork.PERMISSION] == true) vm.onLocalNetworkGranted()
+        vm.refreshLocalNetwork()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        handle(intent)
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (LocalNetwork.required()) add(LocalNetwork.PERMISSION)
+        }.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        // After a rotation or a theme change: no second permission prompt, and the same link is not handled twice.
+        if (savedInstanceState == null) {
+            if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
+            handle(intent)
+        }
         setContent {
             val prefs by vm.settings.collectAsState()
             Theme(prefs.theme, prefs.dynamicColor) { Root(vm) }
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        vm.refreshLocalNetwork() // the user may have changed it in the system settings
+    }
+
+    /** Asked again from the Networks screen after a refusal. */
+    fun askLocalNetwork() = permissions.launch(arrayOf(LocalNetwork.PERMISSION))
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handle(intent)
     }
 
@@ -81,9 +101,8 @@ class MainActivity : ComponentActivity() {
                 } ?: return
                 vm.propose(MainViewModel.Pending.Link(uri.toString(), label))
             }
-            "content" -> runCatching {
-                contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) }
-            }.getOrNull()?.let { vm.openAddFile(it) }
+            // A cloud provider (Drive…) downloads the file while it is read: never on the main thread.
+            "content" -> vm.openAddUri(uri)
         }
     }
 }

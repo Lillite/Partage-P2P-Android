@@ -112,7 +112,9 @@ public class GatewayDiscover {
                 ssdp.setSoTimeout(GatewayDiscover.this.timeout);
 
                 boolean waitingPacket = true;
-                while (waitingPacket) {
+                // borne la durée même si des réponses arrivent sans cesse
+                long deadline = System.currentTimeMillis() + 3L * GatewayDiscover.this.timeout;
+                while (waitingPacket && System.currentTimeMillis() < deadline) {
                     DatagramPacket receivePacket = new DatagramPacket(new byte[1536], 1536);
                     try {
                         ssdp.receive(receivePacket);
@@ -123,7 +125,12 @@ public class GatewayDiscover {
                         GatewayDevice gatewayDevice = parseMSearchReply(receivedData);
 
                         gatewayDevice.setLocalAddress(ip);
-                        gatewayDevice.loadDescription();
+                        try {
+                            gatewayDevice.loadDescription();
+                        } catch (Exception e) {
+                            // réponse invalide : attendre la suivante
+                            continue;
+                        }
 
                         // verify that the search type is among the requested ones
                         if (Arrays.asList(searchTypes).contains(gatewayDevice.getSt())) {
@@ -230,9 +237,12 @@ public class GatewayDiscover {
             }
 
             // wait for all search threads to finish
+            // attente bornée : un appareil lent ne bloque pas la découverte
+            long joinDeadline = System.currentTimeMillis() + 3L * timeout + 10000L;
             for (SendDiscoveryThread thread : threads)
                 try {
-                    thread.join();
+                    long left = joinDeadline - System.currentTimeMillis();
+                    if (left > 0) thread.join(left);
                 } catch (InterruptedException e) {
                     // continue with next thread
                 }
@@ -268,6 +278,10 @@ public class GatewayDiscover {
             if (line.startsWith("HTTP/1.") || line.startsWith("NOTIFY *"))
                 continue;
 
+            // ligne sans ':' : ignorée
+            if (line.indexOf(':') < 0)
+                continue;
+
             String key = line.substring(0, line.indexOf(':'));
             String value = line.length() > key.length() + 1 ? line.substring(key.length() + 1) : null;
 
@@ -277,7 +291,10 @@ public class GatewayDiscover {
             }
 
             if (key.compareToIgnoreCase("location") == 0) {
-                device.setLocation(value);
+                // seulement http:// (pas de file:, https:, etc.)
+                if (value != null && value.regionMatches(true, 0, "http://", 0, 7)) {
+                    device.setLocation(value);
+                }
 
             } else if (key.compareToIgnoreCase("st") == 0) {    // Search Target
                 device.setSt(value);

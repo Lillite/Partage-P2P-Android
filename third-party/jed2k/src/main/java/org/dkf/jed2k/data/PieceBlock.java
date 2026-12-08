@@ -33,7 +33,7 @@ public class PieceBlock implements Comparable<PieceBlock>, Serializable {
      * @return offset of current block in blocks
      */
     public Long blocksOffset() {
-        return new Long((long) pieceIndex *Constants.BLOCKS_PER_PIECE + (long) pieceBlock);
+        return Long.valueOf((long) pieceIndex *Constants.BLOCKS_PER_PIECE + (long) pieceBlock);
     }
 
     public static PieceBlock mkBlock(final PeerRequest r) {
