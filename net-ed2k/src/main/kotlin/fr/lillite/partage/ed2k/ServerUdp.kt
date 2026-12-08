@@ -1,0 +1,255 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import org.dkf.jed2k.protocol.SearchEntry
+import org.dkf.jed2k.protocol.server.SharedFileEntry
+import org.dkf.jed2k.protocol.server.search.SearchRequest
+import java.io.Closeable
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.SocketException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+
+/** What a server's UDP status answer says (OP_GLOBSERVSTATRES). */
+data class ServerUdpStatus(
+    val users: Long,
+    val files: Long,
+    val maxUsers: Long = 0,
+    val softFiles: Long = 0,
+    val hardFiles: Long = 0,
+    val udpFlags: Long = 0,
+    val lowIdUsers: Long = 0,
+    val udpObfuscationPort: Int = 0,
+    val tcpObfuscationPort: Int = 0,
+    val udpKey: Long = 0,
+    val pingMs: Long = 0,
+)
+
+/** Events of the server UDP channel; called on its receiving thread. */
+interface ServerUdpListener {
+    fun onStatus(serverId: String, status: ServerUdpStatus) {}
+    fun onDescription(serverId: String, name: String?, description: String?, version: String?) {}
+    fun onSearchResults(serverId: String, entries: List<SearchEntry>) {}
+    fun onSources(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {}
+}
+
+/**
+ * The UDP side of eD2k servers (eMule's "global" requests): status and description
+ * of every server in the list, search on all of them at once, and sources asked of
+ * all of them, not only the connected one. A server listens on its TCP port + 4.
+ *
+ * Plain (not obfuscated) packets: obfuscated server UDP comes with the identity step.
+ */
+class ServerUdp(
+    port: Int,
+    private val listener: ServerUdpListener,
+    private val now: () -> Long = System::currentTimeMillis,
+) : Closeable {
+    private val socket: DatagramSocket = runCatching { DatagramSocket(port) }.getOrElse {
+        Journal.w(TAG, "Port UDP $port occupé, port libre choisi pour les serveurs")
+        DatagramSocket(0)
+    }
+    private val random = SecureRandom()
+    /** "ip:udpPort" of each known server → its id (host:tcpPort). */
+    private val byAddress = ConcurrentHashMap<String, String>()
+    /** Challenge of the last status request → server id and time sent. */
+    private val pings = ConcurrentHashMap<Long, Pair<String, Long>>()
+    private val descs = ConcurrentHashMap<Long, String>()
+    @Volatile private var closed = false
+
+    val localPort: Int get() = socket.localPort
+
+    private val receiver = Thread({ receive() }, "ed2k-server-udp").apply { isDaemon = true; start() }
+
+    /** Sends a status request (ping); the answer feeds [ServerUdpListener.onStatus]. */
+    fun ping(s: ServerEntry) {
+        val challenge = 0x55AA0000L or random.nextInt(0x10000).toLong()
+        pings[challenge] = s.id to now()
+        send(s, OP_GLOBSERVSTATREQ, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(challenge.toInt()).array())
+        // Forget old challenges so a server that never answers cannot grow the map.
+        if (pings.size > 2_000) pings.entries.removeIf { now() - it.value.second > 120_000 }
+    }
+
+    /** Asks for name, description and version (OP_SERVER_DESC_REQ). */
+    fun describe(s: ServerEntry) {
+        val challenge = (random.nextInt(0x10000).toLong() shl 16) or 0xF0FFL
+        descs[challenge] = s.id
+        send(s, OP_SERVER_DESC_REQ, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(challenge.toInt()).array())
+        if (descs.size > 2_000) descs.clear()
+    }
+
+    /** Global search on one server, with the newest packet it understands. */
+    fun search(s: ServerEntry, request: SearchRequest) {
+        val body = ByteBuffer.allocate(request.bytesCount()).order(ByteOrder.LITTLE_ENDIAN).also { request.put(it) }.array()
+        when {
+            s.udpFlags and ServerEntry.UDP_FLAG_EXT_GETFILES != 0L && s.udpFlags and ServerEntry.UDP_FLAG_LARGEFILES != 0L -> {
+                // OP_GLOBSEARCHREQ3: a tag list first, telling the server we read 64-bit sizes.
+                val tag = Ed2kTag(CT_SERVER_UDPSEARCH_FLAGS, null, TagValue.U32(SRVCAP_UDP_NEWTAGS_LARGEFILES))
+                val b = ByteBuffer.allocate(4 + Ed2kTags.size(tag) + body.size).order(ByteOrder.LITTLE_ENDIAN)
+                b.putInt(1); Ed2kTags.write(b, tag); b.put(body)
+                send(s, OP_GLOBSEARCHREQ3, b.array())
+            }
+            s.udpFlags and ServerEntry.UDP_FLAG_EXT_GETFILES != 0L -> send(s, OP_GLOBSEARCHREQ2, body)
+            else -> send(s, OP_GLOBSEARCHREQ, body)
+        }
+    }
+
+    /**
+     * Asks one server for sources of several files in as few packets as it allows.
+     * [files] holds the 16-byte MD4 hash and the size of each file.
+     */
+    fun getSources(s: ServerEntry, files: List<Pair<ByteArray, Long>>) {
+        if (files.isEmpty()) return
+        if (s.udpFlags and ServerEntry.UDP_FLAG_EXT_GETSOURCES2 != 0L) {
+            // OP_GLOBGETSOURCES2: hash + size (0 then a 64-bit size above 4 GiB).
+            files.chunked(MAX_FILES_PER_PACKET).forEach { chunk ->
+                val b = ByteBuffer.allocate(chunk.sumOf { 16 + if (it.second > 0xFFFFFFFFL) 12 else 4 }).order(ByteOrder.LITTLE_ENDIAN)
+                for ((hash, size) in chunk) {
+                    b.put(hash)
+                    if (size > 0xFFFFFFFFL) b.putInt(0).putLong(size) else b.putInt(size.toInt())
+                }
+                send(s, OP_GLOBGETSOURCES2, b.array())
+            }
+        } else {
+            // Old servers: hashes only, so no file above 4 GiB (they would not know it anyway).
+            val small = files.filter { it.second <= 0xFFFFFFFFL }
+            val perPacket = if (s.udpFlags and ServerEntry.UDP_FLAG_EXT_GETSOURCES != 0L) MAX_FILES_PER_PACKET else 1
+            small.chunked(perPacket).forEach { chunk ->
+                val b = ByteBuffer.allocate(16 * chunk.size)
+                chunk.forEach { b.put(it.first) }
+                send(s, OP_GLOBGETSOURCES, b.array())
+            }
+        }
+    }
+
+    private fun send(s: ServerEntry, opcode: Int, payload: ByteArray) {
+        if (closed) return
+        val address = runCatching { InetAddress.getByName(s.host) }.getOrNull() ?: return
+        val udpPort = s.port + 4
+        if (udpPort > 65535) return
+        byAddress["${address.hostAddress}:$udpPort"] = s.id
+        val data = ByteArray(2 + payload.size)
+        data[0] = OP_EDONKEYPROT.toByte(); data[1] = opcode.toByte()
+        payload.copyInto(data, 2)
+        try {
+            socket.send(DatagramPacket(data, data.size, address, udpPort))
+        } catch (e: Exception) {
+            Journal.debug(TAG) { "Envoi UDP vers ${s.id} impossible : ${e.message}" }
+        }
+    }
+
+    private fun receive() {
+        val buf = ByteArray(MAX_PACKET)
+        while (!closed) {
+            val p = DatagramPacket(buf, buf.size)
+            try {
+                socket.receive(p)
+            } catch (e: SocketException) {
+                if (closed) return else continue
+            } catch (_: Exception) {
+                continue
+            }
+            val from = "${p.address.hostAddress}:${p.port}"
+            val id = byAddress[from] ?: continue // only servers we wrote to
+            try {
+                handle(id, ByteBuffer.wrap(p.data, p.offset, p.length).order(ByteOrder.LITTLE_ENDIAN))
+            } catch (e: Exception) {
+                Journal.debug(TAG) { "Paquet UDP illisible de $id : ${e.message}" }
+            }
+        }
+    }
+
+    internal fun handle(id: String, b: ByteBuffer) {
+        // A datagram may carry several packets, each with its own two-byte header.
+        while (b.remaining() >= 2) {
+            val proto = b.get().toInt() and 0xFF
+            if (proto != OP_EDONKEYPROT) return
+            when (b.get().toInt() and 0xFF) {
+                OP_GLOBSERVSTATRES -> { readStatus(id, b); return }
+                OP_SERVER_DESC_RES -> { readDescription(id, b); return }
+                OP_GLOBSEARCHRES -> {
+                    val e = SharedFileEntry()
+                    e.get(b)
+                    listener.onSearchResults(id, listOf(e))
+                }
+                OP_GLOBFOUNDSOURCES -> {
+                    val hash = ByteArray(16).also { b.get(it) }
+                    val n = b.get().toInt() and 0xFF
+                    val out = ArrayList<InetSocketAddress>(n)
+                    repeat(n) {
+                        val ip = ByteArray(4).also { b.get(it) }
+                        val port = b.short.toInt() and 0xFFFF
+                        // ID basse (last byte 0 in this order): reachable only by a TCP callback.
+                        if (ip[3].toInt() != 0 && port != 0) out += InetSocketAddress(InetAddress.getByAddress(ip), port)
+                    }
+                    listener.onSources(id, hash, out)
+                }
+                else -> return
+            }
+        }
+    }
+
+    private fun readStatus(id: String, b: ByteBuffer) {
+        val challenge = b.int.toLong() and 0xFFFFFFFFL
+        val (expected, sent) = pings.remove(challenge) ?: return
+        if (expected != id) return
+        fun u32() = if (b.remaining() >= 4) b.int.toLong() and 0xFFFFFFFFL else 0L
+        fun u16() = if (b.remaining() >= 2) b.short.toInt() and 0xFFFF else 0
+        val users = u32(); val files = u32()
+        val st = ServerUdpStatus(
+            users = users, files = files, maxUsers = u32(), softFiles = u32(), hardFiles = u32(),
+            udpFlags = u32(), lowIdUsers = u32(), udpObfuscationPort = u16(), tcpObfuscationPort = u16(), udpKey = u32(),
+            pingMs = (now() - sent).coerceAtLeast(1),
+        )
+        listener.onStatus(id, st)
+    }
+
+    private fun readDescription(id: String, b: ByteBuffer) {
+        val start = b.position()
+        val first = if (b.remaining() >= 4) b.int.toLong() and 0xFFFFFFFFL else -1
+        if (first != -1L && descs.remove(first) == id) {
+            // New layout: challenge, then a tag list.
+            val n = b.int.toLong() and 0xFFFFFFFFL
+            val tags = (0 until minOf(n, 100L)).map { Ed2kTags.read(b) }
+            fun str(t: Int) = tags.firstOrNull { it.id == t }?.string
+            val version = tags.firstOrNull { it.id == ServerMet.ST_VERSION }?.let { t -> t.string ?: t.long?.let { "${it shr 16}.${it and 0xFFFF}" } }
+            listener.onDescription(id, str(ServerMet.ST_SERVERNAME), str(ServerMet.ST_DESCRIPTION), version)
+        } else {
+            // Old layout: two strings.
+            b.position(start)
+            fun s(): String { val n = b.short.toInt() and 0xFFFF; return String(ByteArray(n).also { b.get(it) }, Charsets.UTF_8) }
+            listener.onDescription(id, s(), s(), null)
+        }
+    }
+
+    override fun close() {
+        closed = true
+        socket.close()
+    }
+
+    companion object {
+        const val OP_EDONKEYPROT = 0xE3
+        const val OP_GLOBSEARCHREQ3 = 0x90
+        const val OP_GLOBSEARCHREQ2 = 0x92
+        const val OP_GLOBGETSOURCES2 = 0x94
+        const val OP_GLOBSERVSTATREQ = 0x96
+        const val OP_GLOBSERVSTATRES = 0x97
+        const val OP_GLOBSEARCHREQ = 0x98
+        const val OP_GLOBSEARCHRES = 0x99
+        const val OP_GLOBGETSOURCES = 0x9A
+        const val OP_GLOBFOUNDSOURCES = 0x9B
+        const val OP_SERVER_DESC_REQ = 0xA2
+        const val OP_SERVER_DESC_RES = 0xA3
+        const val CT_SERVER_UDPSEARCH_FLAGS = 0x0E
+        const val SRVCAP_UDP_NEWTAGS_LARGEFILES = 0x01L
+        /** eMule packs at most this many files into one source request. */
+        const val MAX_FILES_PER_PACKET = 30
+        const val MAX_PACKET = 8192
+        private const val TAG = "eMule"
+    }
+}

@@ -75,6 +75,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         when (val p = page) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "emule" -> EmuleSettingsScreen(vm)
             "app" -> AppSettings(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
@@ -98,6 +99,7 @@ private fun pageTitle(p: String) = when (p) {
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
+    "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
     "rss" -> "Flux RSS et téléchargement automatique"
@@ -142,6 +144,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
+            Entry("eMule", "Données mobiles, serveurs secondaires, recherche et sources sur tous les serveurs, liste de serveurs") { open("emule") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Journal et diagnostic", "Tout ce que fait l'appli, à m'envoyer en un fichier quand quelque chose ne va pas") { open("journal") }
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }

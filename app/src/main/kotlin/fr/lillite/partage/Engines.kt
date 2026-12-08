@@ -13,7 +13,6 @@ import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.ed2k.Ed2kEngine
-import fr.lillite.partage.ed2k.Ed2kServer
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
 import fr.lillite.partage.search.KnabenSource
@@ -24,16 +23,11 @@ import fr.lillite.partage.search.TorznabSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /** Owns every network engine. One instance for the whole process. */
@@ -44,7 +38,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val downloadRoot: File =
         (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir, "telechargements")).apply { mkdirs() }
 
-    val ed2kServers: List<Ed2kServer> by lazy { loadServers() }
+    /** The eMule server list, kept in server.met; the app's own list fills it on first start. */
+    val ed2kServers = fr.lillite.partage.ed2k.ServerList(File(context.filesDir, "ed2k/server.met"), ::bundledServers)
+        .also { l -> scope.launch(Dispatchers.IO) { l.ensureLoaded() } }
 
     val btDownloadDir = File(downloadRoot, "BitTorrent")
 
@@ -57,7 +53,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val ed2k = Ed2kEngine(
         dataDir = File(context.filesDir, "ed2k"),
         downloadDir = File(downloadRoot, "eMule"),
-        servers = { ed2kServers },
+        serverList = ed2kServers,
+        serverPolicy = ::serverPolicy,
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
@@ -107,7 +104,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val s = prefs.settings.value
             Journal.i("Réseaux", "Démarrage · BitTorrent ${s.bittorrent} · eD2k ${s.ed2k} · Kad ${s.kad} · lien $link")
             if (s.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-            if (s.ed2k) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+            applyServerRules()
+            if (ed2kAllowed()) {
+                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                updateServerList()
+            } else if (s.ed2k) {
+                Journal.i("Réseaux", "eMule non démarré : données mobiles (Réglages › eMule pour l'autoriser)")
+            }
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
@@ -133,7 +136,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         val failed = startErrors.value.keys
         if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-        if (fr.lillite.partage.core.NetworkId.ED2K in failed) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+        if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
@@ -170,11 +173,35 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
         torrent.apply(torrentSettings(l))
+        applyEd2kLink()
+    }
+
+    /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
+    private fun applyEd2kLink() {
+        if (!started) return
+        val run = ed2kAllowed()
+        val running = ed2k.status.value.running
+        if (run == running) return
+        scope.launch(Dispatchers.IO) {
+            synchronized(this@Engines) {
+                if (!started) return@synchronized
+                if (run) {
+                    Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                } else {
+                    Journal.i("Réseaux", "eMule arrêté : données mobiles")
+                    runCatching { ed2k.stop() }
+                }
+                Unit
+            }
+        }
     }
 
     /** Applies settings changed by the user. */
     fun applySettings() {
         torrent.apply(torrentSettings(link))
+        applyServerRules()
+        applyEd2kLink()
         applyWebUi()
     }
 
@@ -215,6 +242,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         val list = mutableListOf<SearchSource>()
         if (s.ed2k) list += ed2k.serverSearch
+        if (s.ed2k && s.emule.globalSearch) list += ed2k.globalSearch
         if (s.ed2k && s.kad) list += ed2k.kadSearch
         if (s.internetArchive) list += InternetArchiveSource()
         if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
@@ -276,6 +304,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
     suspend fun download(raw: String): String {
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         Journal.i("Réseaux", "Téléchargement demandé : ${link.javaClass.simpleName}")
+        // Server links feed the eMule server list (eMule does the same), whether eMule runs or not.
+        when (link) {
+            is fr.lillite.partage.core.ParsedLink.Ed2kServer -> return kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val e = fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port)
+                val added = ed2kServers.merge(listOf(e), fr.lillite.partage.ed2k.ServerOrigin.LINK) > 0
+                ed2kServers.save()
+                if (added || ed2kServers.get(e.id) != null) "serveur ${e.id}" else error("Serveur refusé (adresse locale, bloquée ou invalide)")
+            }
+            is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> return kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val n = ed2kServers.updateFrom(link.url)
+                ed2kServers.save()
+                "liste de serveurs ($n nouveau(x))"
+            }
+            else -> Unit
+        }
         val engine = engines.firstOrNull { it.accepts(link) } ?: error("Aucun réseau actif pour ce lien")
         ensureStarted()
         return engine.add(link)
@@ -305,16 +348,58 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return if (indexerAllowed) chosen else chosen.copy(dhtIndexer = false)
     }
 
-    private fun loadServers(): List<Ed2kServer> = runCatching {
-        val text = context.assets.open("serveurs-ed2k.json").use { it.readBytes().toString(Charsets.UTF_8) }
-        Json.parseToJsonElement(text).jsonObject["serveurs"]!!.jsonArray.map {
-            val o = it.jsonObject
-            Ed2kServer(
-                name = o["nom"]!!.jsonPrimitive.content,
-                host = o["hote"]!!.jsonPrimitive.content,
-                port = o["port"]!!.jsonPrimitive.int,
-                checked = o["verifie"]!!.jsonPrimitive.boolean,
+    private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {
+        fr.lillite.partage.ed2k.ServerMet.read(context.assets.open("server.met").use { it.readBytes() }, fr.lillite.partage.ed2k.ServerOrigin.BUNDLED)
+    }.getOrDefault(emptyList())
+
+    /** Server use for the current network, from the eMule settings. */
+    private fun serverPolicy(): fr.lillite.partage.ed2k.ServerPolicy {
+        val e = prefs.settings.value.emule
+        val mobile = link == Link.MOBILE
+        return fr.lillite.partage.ed2k.ServerPolicy(
+            connect = e.servers,
+            autoConnect = e.autoConnect,
+            favoritesOnly = e.favoritesOnly,
+            secondary = if (mobile || prefs.settings.value.poorLink) e.secondaryMobile else e.secondaryWifi,
+            globalSearch = e.globalSearch,
+            udpSources = e.udpSources,
+            preferred = if (mobile) e.mobileFavorites else e.wifiFavorites,
+        )
+    }
+
+    /** List rules and the user's block list, applied to the server list. */
+    private fun applyServerRules() {
+        val e = prefs.settings.value.emule
+        ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers)
+        val patterns = e.blockedServers.map { it.trim() }.filter { it.isNotEmpty() }.map { p ->
+            Regex("^" + p.split('*').joinToString(".*") { Regex.escape(it) } + "$", RegexOption.IGNORE_CASE)
+        }
+        ed2kServers.blocked = { s -> patterns.any { it.matches(s.name) || it.matches(s.host) || it.matches(s.id) } }
+    }
+
+    /** eMule stays off on mobile data unless the user allows it. */
+    private fun ed2kAllowed(): Boolean {
+        val s = prefs.settings.value
+        return s.ed2k && (link != Link.MOBILE || s.emule.onMobile)
+    }
+
+    /** Updates the server list from the directories (at most every 6 h), off the caller's thread. */
+    fun updateServerList(force: Boolean = false, done: (String) -> Unit = {}) {
+        val e = prefs.settings.value.emule
+        if (!force && (!e.updateListOnStart || System.currentTimeMillis() - e.lastListUpdate < 6 * 3600_000L)) return
+        scope.launch(Dispatchers.IO) {
+            var added = 0
+            val failures = mutableListOf<String>()
+            for (url in e.listUrls) {
+                runCatching { added += ed2kServers.updateFrom(url) }
+                    .onFailure { failures += url.substringAfter("://").substringBefore('/'); Journal.w("eMule", "Liste de serveurs non lue depuis $url : ${it.message}") }
+            }
+            ed2kServers.save()
+            if (failures.size < e.listUrls.size) prefs.update { it.copy(emule = it.emule.copy(lastListUpdate = System.currentTimeMillis())) }
+            done(
+                if (failures.size == e.listUrls.size) "Liste non mise à jour : aucun annuaire n'a répondu"
+                else "$added nouveau(x) serveur(s)" + if (failures.isEmpty()) "" else " · sans réponse : ${failures.joinToString()}",
             )
         }
-    }.getOrDefault(emptyList())
+    }
 }

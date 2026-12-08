@@ -23,6 +23,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.dkf.jed2k.exception.ErrorCode.INTERNAL_ERROR;
@@ -41,27 +42,44 @@ public class ServerConnection extends Connection {
 
     private final InetSocketAddress address;
 
+    /**
+     * The primary connection gives the session its client ID and serves searches.
+     * Secondary ones (several servers at once) only log in, ask for sources and
+     * relay callbacks; their ID is kept here and never replaces the session's.
+     */
+    private final boolean primary;
+    private int clientId = 0;
+
     private ServerConnection(String identifier
             , InetSocketAddress address
             , ByteBuffer incomingBuffer
             , ByteBuffer outgoingBuffer
             , PacketCombiner packetCombiner
-            , Session session) throws IOException {
+            , Session session
+            , boolean primary) throws IOException {
         super(incomingBuffer, outgoingBuffer, packetCombiner, session);
         this.identifier = identifier;
         this.address = address;
+        this.primary = primary;
     }
 
     public static ServerConnection makeConnection(String identifier
             , InetSocketAddress address
             , Session ses) throws JED2KException {
+        return makeConnection(identifier, address, ses, true);
+    }
+
+    public static ServerConnection makeConnection(String identifier
+            , InetSocketAddress address
+            , Session ses
+            , boolean primary) throws JED2KException {
         // avoid npe when null address(???) passed to connection
         if (address == null) throw new JED2KException(INTERNAL_ERROR);
 
         try {
             ByteBuffer ibuff = ByteBuffer.allocate(1024);
             ByteBuffer obuff = ByteBuffer.allocate(1048);
-            return  new ServerConnection(identifier, address, ibuff, obuff, new PacketCombiner(), ses);
+            return  new ServerConnection(identifier, address, ibuff, obuff, new PacketCombiner(), ses, primary);
         } catch(ClosedChannelException e) {
             throw new JED2KException(ErrorCode.CHANNEL_CLOSED);
         } catch(IOException e) {
@@ -117,11 +135,18 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerIdChange(IdChange value) throws JED2KException {
         log.debug("server id changed to {}", value);
-        session.clientId = value.clientId;
-        session.tcpFlags = value.tcpFlags;
-        session.auxPort = value.auxPort;
+        clientId = value.clientId;
+        if (primary) {
+            session.clientId = value.clientId;
+            session.tcpFlags = value.tcpFlags;
+            session.auxPort = value.auxPort;
+        }
+        boolean first = !handshakeCompleted;
         handshakeCompleted = true;
         session.pushAlert(new ServerIdAlert(identifier, value.clientId));
+        if (first) {
+            for(final Transfer t: session.transfers.values()) t.requestSourcesFrom(this);
+        }
     }
 
     @Override
@@ -133,6 +158,9 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerList(ServerList value) throws JED2KException {
         log.debug("server list {}", value);
+        if (value.getList() != null && !value.getList().isEmpty()) {
+            session.pushAlert(new ServerListAlert(identifier, new ArrayList<Endpoint>(value.getList())));
+        }
     }
 
     @Override
@@ -189,11 +217,16 @@ public class ServerConnection extends Connection {
 
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
+        handshakeCompleted = false;
+        if (!primary) {
+            session.onSecondaryServerClosed(this);
+            session.pushAlert(new ServerConectionClosed(identifier, ec));
+            return;
+        }
         // remove server connection from session
         session.clientId = 0;
         session.tcpFlags = 0;
         session.auxPort = 0;
-        handshakeCompleted = false;
         session.onServerConnectionClosed(this, ec);
         session.pushAlert(new ServerConectionClosed(identifier, ec));
     }
@@ -271,7 +304,8 @@ public class ServerConnection extends Connection {
             for(final Endpoint endpoint: value.sources) {
                 if (Utils.isLowId(endpoint.getIP())) {
                     log.debug("Low ID endpoint detected {}", endpoint);
-                    if (!Utils.isLowId(session.clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
+                    // a callback goes through the server that knows the low ID client: this one
+                    if (!Utils.isLowId(clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
                         log.debug("send callback request to {} for hash {}", endpoint, value.hash);
                         sendCallbackRequest(endpoint.getIP());
                         session.callbacks.put(endpoint.getIP(), value.hash);
@@ -364,4 +398,8 @@ public class ServerConnection extends Connection {
     }
 
     public boolean isHandshakeCompleted() { return handshakeCompleted; }
+
+    public boolean isPrimary() { return primary; }
+
+    public int getClientId() { return clientId; }
 }

@@ -18,6 +18,34 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
+@Serializable
+data class EmuleSettings(
+    /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
+    val onMobile: Boolean = false,
+    /** Servers at all; off = Kad only. */
+    val servers: Boolean = true,
+    val autoConnect: Boolean = true,
+    val favoritesOnly: Boolean = false,
+    val secondaryWifi: Int = 3,
+    val secondaryMobile: Int = 0,
+    val globalSearch: Boolean = true,
+    val udpSources: Boolean = true,
+    val updateListOnStart: Boolean = true,
+    val listUrls: List<String> = fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS,
+    /** Unix time (ms) of the last list update, shown on the Servers screen. */
+    val lastListUpdate: Long = 0,
+    val addAnnouncedServers: Boolean = true,
+    /** Dead servers are removed after this many failures in a row (0 = never). */
+    val maxServerFails: Int = 5,
+    /** Server names or addresses the user blocks (a "*" matches anything). */
+    val blockedServers: List<String> = emptyList(),
+    val showServerMessages: Boolean = true,
+    /** Servers tried first on Wi-Fi and on mobile data (by host:port). */
+    val wifiFavorites: Set<String> = emptySet(),
+    val mobileFavorites: Set<String> = emptySet(),
+)
+
 @Serializable
 data class UserSettings(
     val wifiOnly: Boolean = false,
@@ -41,6 +69,7 @@ data class UserSettings(
     val bittorrent: Boolean = true,
     val ed2k: Boolean = true,
     val kad: Boolean = true,
+    val emule: EmuleSettings = EmuleSettings(),
     val internetArchive: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */

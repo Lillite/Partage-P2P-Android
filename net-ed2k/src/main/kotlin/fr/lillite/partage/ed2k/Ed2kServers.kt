@@ -1,0 +1,374 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import org.dkf.jed2k.PeerInfo
+import org.dkf.jed2k.Session
+import org.dkf.jed2k.alert.Alert
+import org.dkf.jed2k.alert.ServerConectionClosed
+import org.dkf.jed2k.alert.ServerIdAlert
+import org.dkf.jed2k.alert.ServerInfoAlert
+import org.dkf.jed2k.alert.ServerListAlert
+import org.dkf.jed2k.alert.ServerMessageAlert
+import org.dkf.jed2k.alert.ServerStatusAlert
+import org.dkf.jed2k.protocol.Endpoint
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.SearchEntry
+import org.dkf.jed2k.protocol.server.search.SearchRequest
+import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** How servers are used; read live, so Wi-Fi / mobile data changes apply at once. */
+data class ServerPolicy(
+    /** False: no server at all, Kad only. */
+    val connect: Boolean = true,
+    /** Connect on start and reconnect after a drop. */
+    val autoConnect: Boolean = true,
+    /** Only static (favourite) servers for the TCP logins. */
+    val favoritesOnly: Boolean = false,
+    /** Secondary logins kept beside the primary one (0 to 10). */
+    val secondary: Int = 3,
+    /** Search sent by UDP to every server of the list. */
+    val globalSearch: Boolean = true,
+    /** Sources asked by UDP of every server of the list; also enables the status pings. */
+    val udpSources: Boolean = true,
+    /** Servers tried first on the current network (favourites for Wi-Fi or for mobile data). */
+    val preferred: Set<String> = emptySet(),
+)
+
+/** One TCP server link: the primary one or a secondary one. */
+data class ServerSlot(
+    val entry: ServerEntry,
+    val primary: Boolean,
+    val since: Long,
+    val clientId: Int = 0,
+    val users: Long = 0,
+    val files: Long = 0,
+    val loggedIn: Boolean = false,
+)
+
+/**
+ * Everything about servers while eMule runs: the primary login (ID, search), the
+ * secondary logins (sources and callbacks from several servers at once), and the UDP
+ * side with every server of the list (status, sources, global search).
+ *
+ * Called from the engine loop only (one thread), except the UDP listener.
+ */
+internal class Ed2kServers(
+    val list: ServerList,
+    private val policy: () -> ServerPolicy,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private var session: Session? = null
+    private var udp: ServerUdp? = null
+    private val slots = ConcurrentHashMap<String, ServerSlot>()
+    /** Servers the user picked: tried first, in this order. */
+    @Volatile private var preferred: ServerEntry? = null
+    private val lastPing = HashMap<String, Long>()
+    private val described = HashSet<String>()
+    private var pingQueue = ArrayDeque<ServerEntry>()
+    private var udpSourcesQueue = ArrayDeque<String>()
+    private var lastUdpSources = 0L
+    @Volatile private var lastAnswer = 0L
+    private var lastPrune = 0L
+    private var lastSave = 0L
+    private val messages = CopyOnWriteArrayList<String>()
+    private val searchListeners = CopyOnWriteArrayList<(String, List<SearchEntry>) -> Unit>()
+    /** Secondary links closed on purpose while the same server becomes primary. */
+    private val closing = ConcurrentHashMap.newKeySet<String>()
+    /** Off after the user disconnects by hand, until they pick a server again. */
+    @Volatile private var userStopped = false
+
+    val primary: ServerSlot? get() = slots.values.firstOrNull { it.primary }
+    val secondaries: List<ServerSlot> get() = slots.values.filter { !it.primary }.sortedBy { it.entry.name.lowercase() }
+    /** Last messages of the servers (MOTD, warnings), newest last. */
+    val serverMessages: List<String> get() = messages.toList()
+
+    fun start(s: Session, udpPort: Int) {
+        session = s
+        slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
+        pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
+        udp = runCatching { ServerUdp(udpPort, listener) }
+            .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
+            .getOrNull()
+        connectNext()
+    }
+
+    fun stop() {
+        udp?.close(); udp = null
+        session = null
+        slots.clear()
+        list.save()
+    }
+
+    // ---- TCP logins ----
+
+    /** The user picked a server: it becomes the primary one. */
+    fun connect(e: ServerEntry) {
+        preferred = e
+        userStopped = false
+        slots.remove(e.id)?.takeIf { !it.primary }?.let { closing += it.entry.id; session?.disconnectSecondary(it.entry.id) }
+        openPrimary(e)
+    }
+
+    /** The user wants no server at all (Kad only). */
+    fun disconnect() {
+        userStopped = true
+        val s = session ?: return
+        s.disconnectFrom()
+        slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
+        slots.clear()
+    }
+
+    private fun openPrimary(e: ServerEntry) {
+        val s = session ?: return
+        slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id) }
+        slots[e.id] = ServerSlot(e, primary = true, since = now())
+        Journal.i(TAG, "Connexion au serveur ${e.name} (${e.id})")
+        s.connectoTo(e.id, e.host, e.port)
+    }
+
+    private val autoConnect: Boolean get() = !userStopped && policy().let { it.connect && it.autoConnect }
+
+    /** Servers allowed for TCP logins, best first; the network's favourites lead. */
+    private fun tcpCandidates(): List<ServerEntry> {
+        val p = policy()
+        val all = list.candidates().let { l -> if (p.favoritesOnly) l.filter { it.static } else l }
+        if (p.preferred.isEmpty()) return all
+        val (fav, rest) = all.partition { it.id in p.preferred }
+        return fav + rest
+    }
+
+    private fun connectNext() {
+        if (!autoConnect || session == null) return
+        val busy = slots.keys
+        val c = tcpCandidates()
+        val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
+            ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
+            ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
+            ?: return
+        openPrimary(next)
+    }
+
+    /** "Smart reconnect": a server that just dropped us is not tried again for 2 minutes. */
+    private val failedAt = ConcurrentHashMap<String, Long>()
+    private fun recentlyFailed(id: String) = (failedAt[id] ?: 0) > now() - RETRY_DELAY
+
+    fun onAlert(a: Alert): Boolean {
+        when (a) {
+            is ServerIdAlert -> {
+                val slot = slots[a.identifier] ?: return true
+                slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
+                list.onConnected(slot.entry.id)
+                val kind = if (slot.primary) "principal" else "secondaire"
+                Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
+                    (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
+            }
+            is ServerStatusAlert -> slots[a.identifier]?.let {
+                slots[a.identifier] = it.copy(users = a.usersCount.toLong() and 0xFFFFFFFFL, files = a.filesCount.toLong() and 0xFFFFFFFFL)
+                list.onConnected(it.entry.id, it.users, it.files)
+            }
+            is ServerInfoAlert -> Unit
+            is ServerMessageAlert -> slots[a.identifier]?.let { slot ->
+                val text = a.msg.trim().take(500)
+                if (text.isNotEmpty()) {
+                    messages += "${slot.entry.name} : $text"
+                    while (messages.size > 50) messages.removeAt(0)
+                }
+            }
+            is ServerListAlert -> if (list.rules.addFromServers) {
+                val found = a.servers.mapNotNull { ep ->
+                    runCatching { ep.toInetSocketAddress() }.getOrNull()?.let { ServerEntry(it.address.hostAddress, it.address.hostAddress, it.port) }
+                }
+                list.merge(found, ServerOrigin.SERVER)
+                // New servers get a status request soon, which fills their name and figures.
+            }
+            is ServerConectionClosed -> {
+                if (closing.remove(a.identifier)) return true
+                val slot = slots.remove(a.identifier) ?: return true
+                failedAt[slot.entry.id] = now()
+                if (!slot.loggedIn) list.onFailure(slot.entry.id)
+                Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
+                if (slot.primary) {
+                    if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
+                    promoteOrReconnect()
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    /** The primary link closed: a logged-in secondary takes its place at once, as eMule would reconnect. */
+    private fun promoteOrReconnect() {
+        if (!autoConnect) return
+        val sec = slots.values.filter { !it.primary && it.loggedIn }.maxByOrNull { it.users }
+        if (sec != null) {
+            // The primary gives the session its ID: reconnect that server as primary.
+            // Its secondary link closes first (the session runs commands in order): that
+            // close must not be taken for the new primary link of the same server.
+            closing += sec.entry.id
+            session?.disconnectSecondary(sec.entry.id)
+            slots.remove(sec.entry.id)
+            openPrimary(sec.entry)
+        } else {
+            connectNext()
+        }
+    }
+
+    // ---- periodic work, about once a second ----
+
+    fun tick() {
+        val s = session ?: return
+        val t = now()
+        val p = policy()
+        if (!p.connect && slots.isNotEmpty()) {
+            // Servers switched off in the settings: leave them all, Kad goes on.
+            s.disconnectFrom()
+            slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
+            slots.clear()
+        }
+        // Primary login that hangs: next server.
+        primary?.let { p ->
+            if (!p.loggedIn && t - p.since > LOGIN_TIMEOUT) {
+                Journal.w(TAG, "Pas de réponse de ${p.entry.name} en ${LOGIN_TIMEOUT / 1000} s, serveur suivant")
+                slots.remove(p.entry.id)
+                failedAt[p.entry.id] = t
+                list.onFailure(p.entry.id)
+                s.disconnectFrom()
+                connectNext()
+            }
+        } ?: connectNext()
+        manageSecondaries(s, t)
+        if (p.udpSources) {
+            pingServers(t)
+            udpSources(s, t)
+        }
+        if (t - lastPrune > PRUNE_EVERY) {
+            lastPrune = t
+            // Only when the network itself works: otherwise every server would look dead.
+            if (t - lastAnswer < 10 * 60_000L || primary?.loggedIn == true) list.pruneDead()
+        }
+        if (t - lastSave > 60_000) { lastSave = t; list.save() }
+    }
+
+    private fun manageSecondaries(s: Session, t: Long) {
+        val wanted = if (primary?.loggedIn == true && autoConnect) policy().secondary.coerceIn(0, MAX_SECONDARY) else 0
+        val current = slots.values.filter { !it.primary }
+        // Logins that hang.
+        current.filter { !it.loggedIn && t - it.since > LOGIN_TIMEOUT }.forEach {
+            slots.remove(it.entry.id); list.onFailure(it.entry.id); s.disconnectSecondary(it.entry.id)
+        }
+        val live = slots.values.filter { !it.primary }
+        if (live.size > wanted) {
+            live.sortedBy { it.users }.take(live.size - wanted).forEach { slots.remove(it.entry.id); s.disconnectSecondary(it.entry.id) }
+        } else if (live.size < wanted) {
+            // One new login at a time, among servers that answered lately.
+            val c = tcpCandidates().filter { it.id !in slots.keys && !recentlyFailed(it.id) }
+            val next = c.firstOrNull { it.fails == 0 && it.lastSeen > 0 } ?: c.firstOrNull { it.fails < BACKOFF_FAILS } ?: return
+            slots[next.id] = ServerSlot(next, primary = false, since = t)
+            Journal.i(TAG, "Connexion secondaire à ${next.name} (${next.id})")
+            s.connectSecondary(next.id, next.host, next.port)
+        }
+    }
+
+    /** Status of every server about every 30 min, a few per second; unanswered pings count as failures. */
+    private fun pingServers(t: Long) {
+        val u = udp ?: return
+        // Pings left unanswered for a minute.
+        val overdue = lastPing.filterValues { it in 1 until t - 60_000 }.keys
+        for (id in overdue) {
+            lastPing[id] = -t // marks "failed at t", so it is not counted twice
+            if (t - lastAnswer < 5 * 60_000L && id !in slots.keys) list.onFailure(id)
+        }
+        if (pingQueue.isEmpty()) {
+            pingQueue = ArrayDeque(list.servers.value.filter { val last = lastPing[it.id] ?: 0; kotlin.math.abs(last) < t - PING_EVERY })
+        }
+        repeat(PINGS_PER_TICK) {
+            val e = pingQueue.removeFirstOrNull() ?: return
+            lastPing[e.id] = t
+            u.ping(e)
+            if (e.id !in described && (e.description.isEmpty() || e.name == e.host)) { described += e.id; u.describe(e) }
+        }
+    }
+
+    /**
+     * Sources asked of every server by UDP, not only the ones we are logged on to;
+     * each server is asked again after 20 min at the earliest (eMule's pace).
+     */
+    private fun udpSources(s: Session, t: Long) {
+        val u = udp ?: return
+        val spacing = (UDP_SOURCES_EVERY / maxOf(1, list.servers.value.size)).coerceAtLeast(5_000L)
+        if (t - lastUdpSources < spacing) return
+        if (udpSourcesQueue.isEmpty()) {
+            udpSourcesQueue = ArrayDeque(
+                list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }.map { it.id },
+            )
+        }
+        val id = udpSourcesQueue.removeFirstOrNull() ?: return
+        val e = list.get(id) ?: return
+        val files = runCatching {
+            s.transfers.filter { it.isValid && !it.isPaused && !it.isFinished }.map { hashBytes(it.hash) to it.size }
+        }.getOrDefault(emptyList())
+        lastUdpSources = t
+        if (files.isNotEmpty()) u.getSources(e, files)
+    }
+
+    /** Global search: the request goes to every server of the list; results arrive as they come. */
+    fun globalSearch(request: SearchRequest, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
+        if (!policy().globalSearch) error("Recherche globale désactivée dans les réglages")
+        val u = udp ?: error("Canal UDP des serveurs indisponible")
+        searchListeners += onResults
+        val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
+        Thread({
+            for (e in targets) {
+                if (udp == null) break
+                u.search(e, request)
+                Thread.sleep(40) // about 25 servers a second: no burst on the phone's link
+            }
+        }, "ed2k-global-search").apply { isDaemon = true; start() }
+        return AutoCloseable { searchListeners -= onResults }
+    }
+
+    val globalSearchTargets: Int get() = list.servers.value.count { it.fails < BACKOFF_FAILS }
+
+    private val listener = object : ServerUdpListener {
+        override fun onStatus(serverId: String, status: ServerUdpStatus) {
+            lastAnswer = now()
+            list.onStatus(serverId, status)
+        }
+
+        override fun onDescription(serverId: String, name: String?, description: String?, version: String?) {
+            list.onDescription(serverId, name, description, version)
+        }
+
+        override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
+            searchListeners.forEach { it(serverId, entries) }
+        }
+
+        override fun onSources(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {
+            if (sources.isEmpty()) return
+            val h = Hash.fromBytes(hash)
+            session?.addPeers(h, sources.map { Endpoint(it) }, PeerInfo.SERVER)
+            Journal.debug(TAG) { "${sources.size} source(s) UDP de $serverId pour $h" }
+        }
+    }
+
+    companion object {
+        private const val TAG = "eMule"
+        const val MAX_SECONDARY = 10
+        const val LOGIN_TIMEOUT = 20_000L
+        /** Servers that failed this often are tried last. */
+        const val BACKOFF_FAILS = 2
+        const val PING_EVERY = 30 * 60_000L
+        const val PINGS_PER_TICK = 3
+        const val UDP_SOURCES_EVERY = 20 * 60_000L
+        const val PRUNE_EVERY = 60 * 60_000L
+        const val RETRY_DELAY = 2 * 60_000L
+
+        fun hashBytes(h: Hash): ByteArray {
+            val hex = h.toString()
+            return ByteArray(16) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        }
+    }
+}

@@ -41,6 +41,8 @@ public class Session extends Thread {
     Selector selector = null;
     protected ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<Runnable>();
     ServerConnection serverConection = null;
+    /** Extra servers logged in at the same time, asked for sources too (see ServerConnection.primary). */
+    final ArrayList<ServerConnection> secondaryServers = new ArrayList<ServerConnection>();
     private ServerSocketChannel ssc = null;
 
     Map<Hash, Transfer> transfers = new HashMap<Hash, Transfer>();
@@ -333,6 +335,10 @@ public class Session extends Thread {
             itr.next().getValue().secondTick(accumulator, tickIntervalMS);
         }
 
+        for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+            sc.secondTick(tickIntervalMS);
+        }
+
         // second tick on server connection or re-connect to server
         if (serverConection != null) {
             serverConection.secondTick(tickIntervalMS);
@@ -420,6 +426,9 @@ public class Session extends Thread {
 
             // stop server connection
             if (serverConection != null) serverConection.close(ErrorCode.SESSION_STOPPING);
+            for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+                sc.close(ErrorCode.SESSION_STOPPING);
+            }
 
             // traverse on local copy of transfers to avoid ConcurrentModificationException
             List<Transfer> transfersCopy = new LinkedList<>();
@@ -563,6 +572,62 @@ public class Session extends Thread {
                 }
             }
         });
+    }
+
+    /**
+     * Logs in to one more server, used for sources and callbacks only. Does nothing
+     * if that server is already the primary or a secondary one.
+     */
+    public void connectSecondary(final String identifier, final String host, final int port) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                if (serverConection != null && identifier.equals(serverConection.getIdentifier())) return;
+                for(final ServerConnection sc: secondaryServers) {
+                    if (identifier.equals(sc.getIdentifier())) return;
+                }
+                try {
+                    final InetSocketAddress address = new InetSocketAddress(host, port);
+                    if (address.isUnresolved()) {
+                        log.warn("secondary server {} unresolved", host);
+                        pushAlert(new ServerConectionClosed(identifier, ErrorCode.INTERNAL_ERROR));
+                        return;
+                    }
+                    final ServerConnection sc = ServerConnection.makeConnection(identifier, address, Session.this, false);
+                    secondaryServers.add(sc);
+                    sc.connect();
+                    pushAlert(new ServerConnectionAlert(identifier));
+                } catch(Exception e) {
+                    log.error("secondary server connection failed {}", e);
+                    pushAlert(new ServerConectionClosed(identifier, ErrorCode.INTERNAL_ERROR));
+                }
+            }
+        });
+    }
+
+    /** Closes a secondary server connection. */
+    public void disconnectSecondary(final String identifier) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+                    if (identifier.equals(sc.getIdentifier())) sc.close(ErrorCode.NO_ERROR);
+                }
+            }
+        });
+    }
+
+    /** Identifiers of the secondary servers whose login is complete. */
+    public synchronized List<String> getSecondaryServerIds() {
+        final List<String> res = new ArrayList<String>();
+        for(final ServerConnection sc: secondaryServers) {
+            if (sc.isHandshakeCompleted()) res.add(sc.getIdentifier());
+        }
+        return res;
+    }
+
+    void onSecondaryServerClosed(final ServerConnection sc) {
+        secondaryServers.remove(sc);
     }
 
     /**
@@ -784,6 +849,9 @@ public class Session extends Thread {
 
     void sendSourcesRequest(final Hash h, final long size) {
         if (serverReady()) serverConection.sendFileSourcesRequest(h, size);
+        for(final ServerConnection sc: secondaryServers) {
+            if (sc.isHandshakeCompleted()) sc.sendFileSourcesRequest(h, size);
+        }
     }
 
     void sendDhtSourcesRequest(final Hash h, final long size, final Transfer t) {

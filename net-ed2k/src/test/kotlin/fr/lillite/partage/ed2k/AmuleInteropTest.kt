@@ -121,7 +121,7 @@ class AmuleInteropTest {
         val e = Ed2kEngine(
             dataDir = File(root, "ed2k"),
             downloadDir = downloads,
-            servers = { emptyList() },
+            serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
             bundledNodes = { null },
             options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
         )

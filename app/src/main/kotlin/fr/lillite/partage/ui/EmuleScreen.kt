@@ -55,11 +55,13 @@ private val SUB_TABS = listOf("Transferts", "Partagés", "Envois", "Serveurs", "
 fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     val state by vm.ed2kState.collectAsState()
     val settings by vm.settings.collectAsState()
+    val link by vm.link.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var diagnostic by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        StatusBanner(state, enabled = settings.ed2k) { diagnostic = true }
+        val mobileOff = settings.ed2k && !settings.emule.onMobile && link == fr.lillite.partage.Link.MOBILE
+        StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff) { diagnostic = true }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
@@ -76,7 +78,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
                     "Envois en cours, file d'attente avec score et rang, crédits de chaque client, slots automatiques.",
                     "étape 3",
                 )
-                3 -> ServersTab(vm, state)
+                3 -> EmuleServersTab(vm, state)
                 4 -> KadTab(state)
                 5 -> Upcoming(
                     "Clients",
@@ -92,9 +94,10 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun StatusBanner(state: Ed2kState, enabled: Boolean, onClick: () -> Unit) {
+private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, onClick: () -> Unit) {
     val (bg, title) = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Réseaux et sources)"
+        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause sur données mobiles (Réglages › eMule)"
         else -> when (state.reachability) {
             Reachability.STOPPED -> MaterialTheme.colorScheme.surfaceVariant to "eMule arrêté"
             Reachability.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant to "Connexion en cours…"
@@ -210,47 +213,6 @@ private fun Ed2kTransfers(vm: MainViewModel) {
             confirmButton = { TextButton({ vm.remove(t, files); deleting = null }) { Text("Retirer") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Annuler") } },
         )
-    }
-}
-
-@Composable
-private fun ServersTab(vm: MainViewModel, state: Ed2kState) {
-    val servers = vm.engines.ed2kServers
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Card(Modifier.fillMaxWidth().padding(16.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Serveur principal", style = MaterialTheme.typography.labelMedium)
-                    val s = state.server
-                    if (s == null) {
-                        Text(state.connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur connecté")
-                    } else {
-                        Text("${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"}", fontWeight = FontWeight.SemiBold)
-                        Text("${s.server.host}:${s.server.port}", style = MaterialTheme.typography.bodySmall)
-                        Text("${s.users} utilisateurs · ${s.files} fichiers", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        item {
-            Text(
-                "${servers.size} serveurs connus (liste vérifiée le 8 déc. 2026). Serveurs secondaires, recherche et sources sur tous les serveurs, mise à jour automatique : étape 2.",
-                Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        items(servers, key = { it.id }) { srv ->
-            val current = state.server?.server?.id == srv.id
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${srv.host}:${srv.port}" + if (srv.checked) "" else " · non vérifié", style = MaterialTheme.typography.bodySmall)
-                }
-                if (current) Text("connecté", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                else OutlinedButton({ vm.connectEd2k(srv) }) { Text("Connecter") }
-            }
-            HorizontalDivider()
-        }
     }
 }
 

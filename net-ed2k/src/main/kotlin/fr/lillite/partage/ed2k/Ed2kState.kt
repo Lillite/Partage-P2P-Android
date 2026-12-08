@@ -32,6 +32,12 @@ data class Ed2kState(
     /** Public address reported by the router, when it gave one. */
     val externalAddress: String? = null,
     val transfers: Int = 0,
+    /** Secondary servers logged on to: they give sources and callbacks too. */
+    val secondary: List<ServerLink> = emptyList(),
+    /** Servers in the list. */
+    val knownServers: Int = 0,
+    /** Messages of the servers (welcome text, warnings), newest last. */
+    val messages: List<String> = emptyList(),
 ) {
     /** What the user can expect: reachable on both networks, on one, or on none. */
     val reachability: Reachability
@@ -44,7 +50,8 @@ data class Ed2kState(
         }
 
     fun serverLine(): String = server?.let { s ->
-        "${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"} · ${s.users} utilisateurs"
+        "${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"} · ${s.users} utilisateurs" +
+            if (secondary.isEmpty()) "" else " · +${secondary.size} serveur(s)"
     } ?: connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur"
 
     fun kadLine(): String = kad?.let { "Kad : ${it.contacts} contacts · " + if (it.firewalled) "pare-feu" else "ouvert" } ?: "Kad désactivé"

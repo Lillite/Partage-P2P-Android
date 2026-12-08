@@ -233,6 +233,11 @@ public class Transfer {
         return abort;
     }
 
+    /** Asks a server that just logged in for sources, whatever the timer says. */
+    void requestSourcesFrom(final ServerConnection sc) {
+        if (!isPaused() && !isAborted() && !isFinished()) sc.sendFileSourcesRequest(hash, size);
+    }
+
     final boolean wantMorePeers() {
         return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
     }
@@ -296,13 +301,17 @@ public class Transfer {
 
 	void secondTick(final Statistics accumulator, long tickIntervalMS) {
 
-        if (!isPaused() && !isAborted() && !isFinished() && connections.isEmpty()) {
-
+        if (!isPaused() && !isAborted() && !isFinished()) {
+            // eMule's pace (SERVERREASKTIME): a server is asked again for a file every 15 min,
+            // every 5 min while nobody is connected; faster looks like flooding and gets banned.
             if (nextTimeForSourcesRequest < Time.currentTime()) {
                 log.debug("[transfer] request peers on server {}", hash);
                 session.sendSourcesRequest(hash, size);
-                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(1);
+                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(connections.isEmpty() ? 5 : 15);
             }
+        }
+
+        if (!isPaused() && !isAborted() && !isFinished() && connections.isEmpty()) {
 
             if (nextTimeForDhtSourcesRequest < Time.currentTime()) {
                 log.debug("[transfer] request peers on KAD {}", hash);

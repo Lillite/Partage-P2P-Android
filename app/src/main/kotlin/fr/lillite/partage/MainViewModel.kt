@@ -27,9 +27,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val ed2kState get() = app.engines.ed2k.state
 
     /** Connects to the server the user picked (the engine queues it, so this returns at once). */
-    fun connectEd2k(server: fr.lillite.partage.ed2k.Ed2kServer) {
+    fun connectEd2k(server: fr.lillite.partage.ed2k.ServerEntry) {
         ensureRunning()
         background { engines.ed2k.connect(server) }
+    }
+
+    // ---- eMule servers ----
+
+    /** The server list (server.met), live. */
+    val ed2kServers get() = app.engines.ed2kServers.servers
+
+    fun disconnectEd2kServers() { background { engines.ed2k.disconnectServers() } }
+    fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
+    fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
+    fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
+
+    /** Favourite on Wi-Fi or on mobile data: tried first on that network. */
+    fun setNetworkFavorite(id: String, mobile: Boolean, on: Boolean) = updateEmule {
+        if (mobile) it.copy(mobileFavorites = if (on) it.mobileFavorites + id else it.mobileFavorites - id)
+        else it.copy(wifiFavorites = if (on) it.wifiFavorites + id else it.wifiFavorites - id)
+    }
+
+    fun blockServer(s: fr.lillite.partage.ed2k.ServerEntry) = updateEmule { it.copy(blockedServers = (it.blockedServers + s.host).distinct()) }
+
+    /** Adds a server typed by the user (address and port, or an ed2k://|server| link). */
+    fun addServer(text: String) {
+        val t = text.trim()
+        val raw = if (t.startsWith("ed2k://", true)) t else {
+            val host = t.substringBeforeLast(':').trim(); val port = t.substringAfterLast(':', "").trim()
+            "ed2k://|server|$host|$port|/"
+        }
+        val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
+        if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
+        background {
+            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port))
+            engines.ed2kServers.save()
+            _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
+        }
+    }
+
+    fun updateServerList() {
+        _message.value = "Mise à jour de la liste de serveurs…"
+        engines.updateServerList(force = true) { _message.value = it }
+    }
+
+    fun importServerMet(bytes: ByteArray) {
+        background {
+            _message.value = runCatching { engines.ed2kServers.import(bytes).also { engines.ed2kServers.save() } }
+                .fold({ "server.met importé : $it nouveau(x) serveur(s)" }, { "Fichier server.met illisible : ${it.message}" })
+        }
+    }
+
+    fun exportServerMet(): ByteArray = engines.ed2kServers.export()
+
+    fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
+        app.prefs.update { it.copy(emule = change(it.emule)) }
+        background { engines.applySettings() }
     }
 
     /** Builds the full diagnostic file off the screen's thread. */

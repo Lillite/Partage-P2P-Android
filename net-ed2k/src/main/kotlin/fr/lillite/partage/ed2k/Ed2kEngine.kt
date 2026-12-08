@@ -20,7 +20,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,10 +50,8 @@ import org.dkf.jed2k.TransferHandle
 import org.dkf.jed2k.alert.Alert
 import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.alert.SearchResultAlert
-import org.dkf.jed2k.alert.ServerConectionClosed
+import org.dkf.jed2k.alert.ServerAlert
 import org.dkf.jed2k.alert.ServerConnectionAlert
-import org.dkf.jed2k.alert.ServerIdAlert
-import org.dkf.jed2k.alert.ServerStatusAlert
 import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
 import org.dkf.jed2k.alert.TransferResumeDataAlert
 import org.dkf.jed2k.kad.DhtTracker
@@ -91,7 +91,8 @@ data class Ed2kOptions(
 class Ed2kEngine(
     private val dataDir: File,
     private val downloadDir: File,
-    private val servers: () -> List<Ed2kServer>,
+    /** The user's server list (server.met), shared with the eMule tab. */
+    val serverList: ServerList,
     /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
     private val bundledNodes: () -> ByteArray?,
     private val options: Ed2kOptions = Ed2kOptions(),
@@ -99,6 +100,8 @@ class Ed2kEngine(
     private val gateway: () -> InetAddress? = PortMapper::defaultGateway,
     /** False while Android 17+ forbids talking to the home network: no port mapping then. */
     private val localNetworkAllowed: () -> Boolean = { true },
+    /** How servers are used (secondary logins, UDP, favourites); read live. */
+    serverPolicy: () -> ServerPolicy = { ServerPolicy() },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -115,13 +118,7 @@ class Ed2kEngine(
     private val kadSearchLock = Mutex()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private var serverIndex = 0
-    @Volatile private var connected: Ed2kServer? = null
-    @Volatile private var connecting: Ed2kServer? = null
-    @Volatile private var connectStarted = 0L
-    @Volatile private var clientId = 0
-    @Volatile private var serverUsers = 0
-    @Volatile private var serverFiles = 0
+    private val srv = Ed2kServers(serverList, serverPolicy)
     @Volatile private var lastNodesFetch = 0L
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
@@ -145,7 +142,7 @@ class Ed2kEngine(
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             val s = session ?: error("eMule n'est pas démarré")
-            if (connected == null) error("Aucun serveur eD2k connecté")
+            if (srv.primary?.loggedIn != true) error("Aucun serveur eD2k connecté")
             serverSearchLock.withLock {
                 val request = SearchRequest.makeRequest(
                     query.minSize ?: 0, query.maxSize ?: 0, 0, 0,
@@ -163,6 +160,31 @@ class Ed2kEngine(
                     if (!alert.isHasMoreResults) break
                 }
             }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    /**
+     * eMule's "global" search: the request goes by UDP to every server of the list at
+     * once, not only the connected one. Same hash from several servers: shown once.
+     */
+    val globalSearch: SearchSource = object : SearchSource {
+        override val name = "Tous les serveurs eD2k"
+        override val network = NetworkId.ED2K
+        override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
+            if (session == null) error("eMule n'est pas démarré")
+            val request = SearchRequest.makeRequest(
+                query.minSize ?: 0, query.maxSize ?: 0, 0, 0,
+                ed2kType(query.category), query.extension ?: "", "", 0, 0, query.text,
+            )
+            val seen = ConcurrentHashMap.newKeySet<String>()
+            val handle = srv.globalSearch(request) { _, entries ->
+                entries.forEach { e ->
+                    if (seen.add(e.hash.toString())) trySend(hit(e, NetworkId.ED2K, name))
+                }
+            }
+            // Answers come within seconds; 20 s covers slow servers far away.
+            launch { delay(GLOBAL_SEARCH_WAIT); channel.close() }
+            awaitClose { handle.close() }
         }.flowOn(Dispatchers.IO)
     }
 
@@ -212,8 +234,9 @@ class Ed2kEngine(
         if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
         restoreTransfers(s)
+        serverList.ensureLoaded()
+        srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
-        connectNext()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
     }
 
@@ -241,10 +264,10 @@ class Ed2kEngine(
         kad = null
         mappingJob?.cancel()
         unmapPorts()
+        srv.stop()
         s.abort()
         runCatching { s.join(5_000) }
         session = null
-        connected = null
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
         _state.value = Ed2kState(ports = ports())
@@ -252,14 +275,17 @@ class Ed2kEngine(
 
     fun close() { stop(); scope.cancel() }
 
-    /** Connects to a specific server, e.g. one picked by the user. */
-    fun connect(server: Ed2kServer) {
-        val s = session ?: return
-        connecting = server
-        connectStarted = System.currentTimeMillis()
-        Journal.i(TAG, "Connexion au serveur ${server.name} (${server.host}:${server.port})")
-        s.connectoTo(server.id, server.host, server.port)
+    /** Connects to a specific server, picked by the user: it becomes the primary one. */
+    fun connect(server: ServerEntry) {
+        if (session == null) return
+        srv.connect(server)
     }
+
+    /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
+    fun disconnectServers() = srv.disconnect()
+
+    /** Last messages of the servers (welcome text, warnings). */
+    val serverMessages: List<String> get() = srv.serverMessages
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Ed2kFile
 
@@ -298,7 +324,7 @@ class Ed2kEngine(
             try {
                 drain(s)
                 if (tick % 5 == 0) refresh(s)
-                if (tick % 50 == 0) checkServer()
+                if (tick % 5 == 0) srv.tick()
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % 1500 == 1499) s.saveResumeData()
@@ -325,21 +351,7 @@ class Ed2kEngine(
         when (a) {
             is SearchResultAlert -> results.tryEmit(a)
             is ServerConnectionAlert -> Unit
-            is ServerIdAlert -> {
-                clientId = a.userId
-                Journal.i(TAG, "Connecté à ${connecting?.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" + (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
-                connected = connecting
-                connecting = null
-            }
-            is ServerStatusAlert -> { serverUsers = a.usersCount; serverFiles = a.filesCount }
-            is ServerConectionClosed -> {
-                if (connected != null || connecting != null) {
-                    Journal.w(TAG, "Connexion au serveur ${(connected ?: connecting)?.name} fermée : ${a.code}")
-                    connected = null
-                    connecting = null
-                    connectNext()
-                }
-            }
+            is ServerAlert -> srv.onAlert(a)
             is TransferResumeDataAlert -> {
                 writeResume(a)
                 pendingResume.remove(a.hash.toString().lowercase())
@@ -350,26 +362,6 @@ class Ed2kEngine(
             }
             else -> Unit
         }
-    }
-
-    /** Moves to the next server when the current attempt hangs. */
-    private fun checkServer() {
-        if (connected == null && connecting != null && System.currentTimeMillis() - connectStarted > 20_000) {
-            Journal.w(TAG, "Pas de réponse de ${connecting?.name} en 20 s, serveur suivant")
-            session?.disconnectFrom()
-            connecting = null
-            connectNext()
-        } else if (connected == null && connecting == null) {
-            connectNext()
-        }
-    }
-
-    private fun connectNext() {
-        val list = servers()
-        if (list.isEmpty()) return
-        val server = list[serverIndex % list.size]
-        serverIndex++
-        connect(server)
     }
 
     private fun refresh(s: Session) {
@@ -414,8 +406,11 @@ class Ed2kEngine(
         val rates = s.downloadUploadRate
         val st = Ed2kState(
             running = true,
-            server = connected?.let { ServerLink(it, clientId, serverUsers, serverFiles) },
-            connecting = if (connected == null) connecting else null,
+            server = srv.primary?.takeIf { it.loggedIn }?.let { link(it) },
+            connecting = srv.primary?.takeIf { !it.loggedIn }?.entry?.toServer(),
+            secondary = srv.secondaries.filter { it.loggedIn }.map { link(it) },
+            knownServers = serverList.servers.value.size,
+            messages = srv.serverMessages,
             kad = kad?.let { t ->
                 val size = runCatching { t.routingTableSize }.getOrNull()
                 KadInfo(contacts = size?.let { it.left + it.right } ?: 0, firewalled = runCatching { t.isFirewalled }.getOrDefault(true))
@@ -434,6 +429,11 @@ class Ed2kEngine(
             details = listOf(st.kadLine(), "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
         )
     }
+
+    private fun link(p: ServerSlot) = ServerLink(
+        p.entry.toServer(), p.clientId,
+        (if (p.users > 0) p.users else p.entry.users).toInt(), (if (p.files > 0) p.files else p.entry.files).toInt(),
+    )
 
     // ---- sources and ports ----
 
@@ -618,6 +618,7 @@ class Ed2kEngine(
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        const val GLOBAL_SEARCH_WAIT = 20_000L
 
         fun ed2kType(c: Category) = when (c) {
             Category.ALL -> ""

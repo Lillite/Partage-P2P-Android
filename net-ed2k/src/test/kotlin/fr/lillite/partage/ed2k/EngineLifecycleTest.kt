@@ -14,7 +14,7 @@ class EngineLifecycleTest {
         val root = Files.createTempDirectory("ed2k").toFile()
         val nodes = File("../app/src/main/assets/nodes.dat").readBytes()
         fun engine() = Ed2kEngine(
-            File(root, "data"), File(root, "dl"), servers = { emptyList() }, bundledNodes = { nodes },
+            File(root, "data"), File(root, "dl"), serverList = ServerList(File(root, "data/server.met"), { emptyList() }), bundledNodes = { nodes },
             options = Ed2kOptions(tcpPort = 47201, kadPort = 47211, portMapping = false),
         )
         var e = engine()
