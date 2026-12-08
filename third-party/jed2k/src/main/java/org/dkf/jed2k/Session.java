@@ -1124,18 +1124,18 @@ public class Session extends Thread {
             Peer p = t.findSource(ep);
             if (p == null) continue;
             count++;
-            if (best == null || a4afBetter(t, p, best, best.findSource(ep), forced)) best = t;
+            if (best == null || a4afBetter(t, p, best, best.findSource(ep), forced, settings.a4afMode)) best = t;
         }
         return count > 1 ? best : null;
     }
 
-    private static boolean a4afBetter(Transfer a, Peer pa, Transfer b, Peer pb, Hash forced) {
+    private static boolean a4afBetter(Transfer a, Peer pa, Transfer b, Peer pb, Hash forced, int mode) {
         boolean ua = pa.noNeededSince == 0, ub = pb == null || pb.noNeededSince == 0;
         if (ua != ub) return ua;
         if (forced != null && (a.getHash().equals(forced) != b.getHash().equals(forced))) return a.getHash().equals(forced);
         if (a.a4afAuto != b.a4afAuto) return a.a4afAuto;
-        if (a.effectivePriority() != b.effectivePriority()) return a.effectivePriority() > b.effectivePriority();
-        if (a.numSources() != b.numSources()) return a.numSources() < b.numSources();
+        if (mode == 0 && a.effectivePriority() != b.effectivePriority()) return a.effectivePriority() > b.effectivePriority();
+        if (mode != 2 && a.numSources() != b.numSources()) return a.numSources() < b.numSources();
         return a.getHash().compareTo(b.getHash()) < 0;
     }
 

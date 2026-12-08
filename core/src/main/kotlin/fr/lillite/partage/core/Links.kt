@@ -20,6 +20,8 @@ sealed interface ParsedLink {
         val size: Long,
         val sources: List<Pair<String, Int>>,
         val aichRoot: String?,
+        /** p= : MD4 of every 9.28 MB part, so the download does not wait for a source's hash set. */
+        val partHashes: List<String> = emptyList(),
     ) : ParsedLink
 
     data class Ed2kServer(val host: String, val port: Int) : ParsedLink
@@ -110,7 +112,11 @@ object Links {
                     .flatMap { it.substringAfter(',').split(',') }
                     .mapNotNull { hostPort(it) }
                 val aich = rest.firstOrNull { it.startsWith("h=", true) }?.substring(2)
-                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich)
+                    ?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
+                val partHashes = rest.firstOrNull { it.startsWith("p=", true) }?.substring(2)
+                    ?.split(':')?.map { it.lowercase() }?.takeIf { l -> l.isNotEmpty() && l.all { ContentId.HEX32.matches(it) } }
+                    .orEmpty()
+                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich, partHashes)
             }
             "server" -> {
                 if (parts.size < 3) return null
@@ -127,6 +133,19 @@ object Links {
 
     fun ed2kLink(name: String, size: Long, hash: String): String =
         "ed2k://|file|${name.replace("|", "_")}|$size|${hash.lowercase()}|/"
+
+    /**
+     * eMule's full link: part hashes (p=), AICH root (h=) and sources ("ip:port", our own when
+     * we share the file), each only when given.
+     */
+    fun ed2kLink(name: String, size: Long, hash: String, aich: String?, parts: List<String>, sources: List<String>): String = buildString {
+        append("ed2k://|file|").append(java.net.URLEncoder.encode(name.replace("|", "_"), "UTF-8").replace("+", "%20"))
+        append('|').append(size).append('|').append(hash.lowercase()).append('|')
+        if (parts.size > 1) append("p=").append(parts.joinToString(":") { it.uppercase() }).append('|')
+        if (!aich.isNullOrBlank()) append("h=").append(aich.uppercase()).append('|')
+        append('/')
+        if (sources.isNotEmpty()) append("|sources,").append(sources.joinToString(",")).append("|/")
+    }
 
     /** A file name that cannot escape its download folder. */
     fun safeName(name: String): String {

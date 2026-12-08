@@ -126,6 +126,10 @@ class Ed2kEngine(
     private val kadConfig: () -> KadConfig = { KadConfig() },
     /** Source settings (limits, exchange, dropping, saver); read every few seconds. */
     private val sourceConfig: () -> SourceConfig = { SourceConfig() },
+    /** Download settings (queue, priorities, order); read every few seconds. */
+    private val downloadConfig: () -> DownloadConfig = { DownloadConfig() },
+    /** A download is complete and in its folder (the app copies it elsewhere, scans media…). */
+    private val onFinished: (File, Ed2kCategory?) -> Unit = { _, _ -> },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -361,6 +365,7 @@ class Ed2kEngine(
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
+        loadDownloadsState()
         restoreTransfers(s)
         serverList.ensureLoaded()
         credits.load()
@@ -440,14 +445,22 @@ class Ed2kEngine(
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Ed2kFile
 
-    override suspend fun add(link: ParsedLink): String = withContext(Dispatchers.IO) {
+    override suspend fun add(link: ParsedLink): String = add(link, AddOptions())
+
+    /** Adds a download with the add screen's choices (category, priority, paused, order). */
+    suspend fun add(link: ParsedLink, opts: AddOptions): String = withContext(Dispatchers.IO) {
         val s = session ?: error("eMule n'est pas démarré")
         val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
         val hash = Hash.fromString(f.hash.hex.uppercase())
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
         val file = uniqueFile(f.name)
-        s.addTransfer(hash, f.size, file)
+        val h = s.addTransfer(hash, f.size, file)
+        newMeta(f.hash.hex, f.name, f.size, opts, h)
         Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
+        if (f.partHashes.isNotEmpty()) {
+            val ok = h.with { t -> t.setPartHashes(f.partHashes.map { Hash.fromString(it.uppercase()) }) } == true
+            if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
+        }
         addLinkSources(s, hash, f.sources)
         aich.trustLink(f.hash.hex, f.aichRoot)
         // Record it now: jed2k only emits resume data once bytes have arrived,
@@ -456,10 +469,34 @@ class Ed2kEngine(
         f.hash.hex
     }
 
-    override fun pause(id: String) { handle(id)?.pause(); session?.saveResumeData() }
-    override fun resume(id: String) { handle(id)?.resume() }
+    override fun pause(id: String) {
+        updateMeta(id) { it.copy(status = DownloadStatus.PAUSED) }
+        handle(id)?.pause(); session?.saveResumeData()
+    }
+
+    override fun resume(id: String) {
+        updateMeta(id) { it.copy(status = DownloadStatus.ACTIVE, lastStarted = System.currentTimeMillis()) }
+        handle(id)?.resume()
+    }
+
+    /** eMule's stop: paused and its sources forgotten (searched again at the next start). */
+    fun stop(id: String) {
+        updateMeta(id) { it.copy(status = DownloadStatus.STOPPED) }
+        handle(id)?.with { t -> t.stopAndForgetSources() }
+        sourceSaver.delete(id)
+        session?.saveResumeData()
+    }
 
     override fun remove(id: String, deleteFiles: Boolean) {
+        metas.remove(id)?.let { m ->
+            store.delete(id)
+            // a finished file: only the list entry goes, unless the file is deleted too
+            if (m.finishedAt > 0) {
+                if (deleteFiles) m.path?.let { File(it).delete() }
+                publishDownloads()
+                return
+            }
+        }
         val s = session ?: return
         s.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
         File(resumeDir, "$id.atp").delete()
@@ -470,7 +507,319 @@ class Ed2kEngine(
 
     private fun applySources(s: Session) {
         val c = sourceConfig()
-        s.configure { c.applyTo(it) }
+        val d = downloadConfig()
+        s.configure { c.applyTo(it); it.a4afMode = d.a4af.ordinal }
+    }
+
+    // ---- downloads manager: priorities, categories, queue, completion, history ----
+
+    private val store = DownloadStore(dataDir)
+    private val metas = ConcurrentHashMap<String, DownloadMeta>()
+    /** Downloads whose last part arrived (time seen): moved to their folder a moment later. */
+    private val finishing = ConcurrentHashMap<String, Long>()
+    @Volatile private var lastFinishedCategory: Int? = null
+    private val _categories = MutableStateFlow<List<Ed2kCategory>>(listOf(Ed2kCategory(0, "Tous")))
+    val categories: StateFlow<List<Ed2kCategory>> = _categories.asStateFlow()
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    /** Finished downloads, most recent first. */
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+    private val _downloads = MutableStateFlow<List<Ed2kDownload>>(emptyList())
+    /** The eMule downloads with everything the eMule tab shows (part bar, sources, priority…). */
+    val downloads: StateFlow<List<Ed2kDownload>> = _downloads.asStateFlow()
+
+    private fun loadDownloadsState() {
+        _categories.value = store.categories()
+        _history.value = store.history().sortedByDescending { it.finished }
+        metas.clear()
+        store.all().forEach { metas[it.id] = it }
+    }
+
+    /** The category whose rules match [name] (first one), else 0. */
+    fun autoCategory(name: String): Int = _categories.value.firstOrNull { it.id != 0 && it.matches(name) }?.id ?: 0
+
+    private fun activeCount(): Int = metas.values.count { it.finishedAt == 0L && it.status == DownloadStatus.ACTIVE && handle(it.id)?.isFinished == false }
+
+    private fun newMeta(id: String, name: String, size: Long, opts: AddOptions, h: TransferHandle) {
+        val cfg = downloadConfig()
+        val cat = opts.category ?: autoCategory(name)
+        val catPrio = _categories.value.firstOrNull { it.id == cat }?.priority
+        val paused = opts.paused ?: cfg.addPaused
+        val queued = !paused && cfg.maxActive > 0 && activeCount() >= cfg.maxActive
+        val m = DownloadMeta(
+            id = id.lowercase(), name = Links.safeName(name), category = cat,
+            priority = opts.priority ?: catPrio ?: Ed2kPriority.NORMAL,
+            autoPriority = opts.priority == null && catPrio == null && cfg.autoPriority,
+            sequential = opts.sequential, firstLast = cfg.firstLastFirst,
+            status = when { paused -> DownloadStatus.PAUSED; queued -> DownloadStatus.QUEUED; else -> DownloadStatus.ACTIVE },
+            size = size, lastStarted = System.currentTimeMillis(),
+        )
+        metas[m.id] = m
+        store.save(m)
+        applyMeta(h, m)
+        if (m.status != DownloadStatus.ACTIVE) h.pause()
+    }
+
+    private fun restoreMeta(id: String, h: TransferHandle) {
+        val m = metas[id] ?: DownloadMeta(id, h.file?.name ?: id, size = h.size, status = if (h.isPaused) DownloadStatus.PAUSED else DownloadStatus.ACTIVE)
+            .also { metas[id] = it; store.save(it) }
+        applyMeta(h, m)
+        if (m.status != DownloadStatus.ACTIVE && !h.isPaused) h.pause()
+        if (m.status == DownloadStatus.ACTIVE && h.isPaused) h.resume()
+    }
+
+    private fun applyMeta(h: TransferHandle, m: DownloadMeta) {
+        h.with { t ->
+            t.priority = m.priority.value
+            t.autoPriority = m.autoPriority
+            t.a4afAuto = m.a4af
+            t.setOrder(m.sequential, m.firstLast)
+        }
+    }
+
+    private fun updateMeta(id: String, f: (DownloadMeta) -> DownloadMeta) {
+        val old = metas[id] ?: handle(id)?.let { h -> DownloadMeta(id, h.file?.name ?: id, size = h.size) } ?: return
+        val m = f(old)
+        metas[id] = m
+        store.save(m)
+        if (m.finishedAt == 0L) handle(id)?.let { applyMeta(it, m) }
+    }
+
+    fun setPriority(id: String, p: Ed2kPriority?, ) = updateMeta(id) { if (p == null) it.copy(autoPriority = true) else it.copy(priority = p, autoPriority = false) }
+    fun setCategory(id: String, category: Int) = updateMeta(id) { it.copy(category = category) }
+    fun setSequential(id: String, on: Boolean) = updateMeta(id) { it.copy(sequential = on) }
+    fun setFirstLast(id: String, on: Boolean) = updateMeta(id) { it.copy(firstLast = on) }
+
+    /** A4AF: sources shared with other downloads are asked for this one first ("auto" in eMule). */
+    fun setA4af(id: String, on: Boolean) = updateMeta(id) { it.copy(a4af = on) }
+
+    /** eMule's "swap every A4AF to this file now" (null: back to automatic). */
+    fun forceA4af(id: String?) { session?.forceA4af(id?.let { Hash.fromString(it.uppercase()) }) }
+
+    /** Renames a download (applied to the file once complete) or a finished file. */
+    fun rename(id: String, name: String) {
+        val safe = Links.safeName(name)
+        val m = metas[id] ?: return
+        if (m.finishedAt > 0 && m.path != null) {
+            val f = File(m.path)
+            val to = uniqueFile(safe, f.parentFile ?: downloadDir)
+            if (f.renameTo(to)) updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            scope.launch(Dispatchers.IO) { shared.rescan() }
+        } else {
+            updateMeta(id) { it.copy(name = safe) }
+        }
+    }
+
+    /** Mass rename: same rule for every chosen download, in the given order. */
+    fun renameMany(ids: List<String>, find: String, replace: String, prefix: String, suffix: String, numberFrom: Int?) {
+        val names = ids.map { metas[it]?.name ?: it }
+        MassRename.apply(names, find, replace, prefix, suffix, numberFrom).forEachIndexed { i, n -> rename(ids[i], n) }
+    }
+
+    /** Destination sub-folder (null: the category's); a finished file moves at once. */
+    fun setFolder(id: String, folder: String?) {
+        val clean = folder?.let { DownloadStore.safeFolder(it) }
+        val m = metas[id] ?: return
+        if (m.finishedAt > 0 && m.path != null) {
+            val f = File(m.path)
+            val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
+            dir.mkdirs()
+            val to = uniqueFile(f.name, dir)
+            if (f.renameTo(to)) updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+            scope.launch(Dispatchers.IO) { shared.rescan() }
+        } else {
+            updateMeta(id) { it.copy(folder = clean) }
+        }
+    }
+
+    fun saveCategory(c: Ed2kCategory): Ed2kCategory {
+        val list = _categories.value
+        val cat = if (c.id <= 0) c.copy(id = (list.maxOfOrNull { it.id } ?: 0) + 1) else c
+        val next = list.filter { it.id != cat.id } + cat
+        _categories.value = next.sortedBy { it.id }
+        store.saveCategories(_categories.value)
+        return cat
+    }
+
+    /** Removes a category; its downloads go back to "Tous". */
+    fun deleteCategory(id: Int) {
+        if (id == 0) return
+        _categories.value = _categories.value.filter { it.id != id }
+        store.saveCategories(_categories.value)
+        metas.values.filter { it.category == id }.forEach { m -> updateMeta(m.id) { it.copy(category = 0) } }
+    }
+
+    /** Takes finished downloads off the list (files stay). */
+    fun clearFinished() {
+        metas.values.filter { it.finishedAt > 0 }.forEach { metas.remove(it.id); store.delete(it.id) }
+        publishDownloads()
+    }
+
+    fun removeHistory(md4: String) {
+        _history.value = _history.value.filter { it.md4 != md4 }
+        store.rewriteHistory(_history.value.reversed())
+    }
+
+    fun clearHistory() {
+        _history.value = emptyList()
+        store.rewriteHistory(emptyList())
+    }
+
+    /** The partial file, once its first part is checked: a player can start reading it. */
+    fun previewFile(id: String): File? {
+        val h = handle(id) ?: return metas[id]?.path?.let { File(it) }?.takeIf { it.isFile }
+        val ok = h.with { t -> t.hasPrefix(minOf(t.size(), org.dkf.jed2k.Constants.PIECE_SIZE)) } == true
+        return if (ok) h.file else null
+    }
+
+    /** Détails › Infos and Liens. */
+    fun fileInfo(id: String): Ed2kFileInfo? {
+        val m = metas[id]
+        val h = handle(id)
+        val name = m?.name ?: h?.file?.name ?: return null
+        val size = h?.size ?: m?.size ?: 0
+        val parts = h?.with { t -> t.partHashes().map { it.toString().lowercase() } }.orEmpty()
+        val aichRoot = aich.trusted(id)?.let { Base32.encode(it) }
+        val me = session?.let { s -> if (!org.dkf.jed2k.Utils.isLowId(s.clientId)) Utils.int2Address(s.clientId).hostAddress + ":" + options.tcpPort else null }
+        return Ed2kFileInfo(
+            id = id, name = name, size = size, md4 = id, aich = aichRoot, partHashes = parts,
+            added = m?.added ?: 0, category = _categories.value.firstOrNull { it.id == (m?.category ?: 0) }?.name ?: "Tous",
+            path = m?.path ?: h?.file?.absolutePath,
+            link = Links.ed2kLink(name, size, id, aichRoot, parts, emptyList()),
+            linkWithSources = Links.ed2kLink(name, size, id, aichRoot, parts, listOfNotNull(me)),
+        )
+    }
+
+    /** Starts waiting downloads while fewer than the maximum run (same category first, then priority). */
+    private fun manageQueue() {
+        val cfg = downloadConfig()
+        val waiting = metas.values.filter { it.status == DownloadStatus.QUEUED && it.finishedAt == 0L }
+        if (waiting.isEmpty()) return
+        var free = if (cfg.maxActive <= 0) waiting.size else cfg.maxActive - activeCount()
+        if (free <= 0) return
+        val last = lastFinishedCategory
+        val order = waiting.sortedWith(
+            compareByDescending<DownloadMeta> { cfg.startNextInCategory && last != null && it.category == last }
+                .thenByDescending { it.priority.value }
+                .thenBy { it.added },
+        )
+        for (m in order) {
+            if (free-- <= 0) break
+            Journal.i(TAG, "Démarrage du suivant dans la file : ${m.name}")
+            resume(m.id)
+        }
+    }
+
+    /** Moves complete files to their folder (category or chosen), records them and drops the transfer. */
+    private fun completeFinished(s: Session) {
+        val now = System.currentTimeMillis()
+        // jed2k closes the file on its disk thread after the alert: wait a little
+        val ready = finishing.filterValues { now - it > 3_000 }.keys
+        for (id in ready) {
+            finishing.remove(id)
+            runCatching { complete(s, id) }.onFailure { Journal.e(TAG, "Fin du téléchargement $id", it) }
+        }
+    }
+
+    private fun complete(s: Session, id: String) {
+        val h = handle(id) ?: return
+        if (!h.isFinished) return
+        val src = h.file ?: return
+        val m = metas[id] ?: DownloadMeta(id, src.name, size = h.size)
+        val cat = _categories.value.firstOrNull { it.id == m.category && it.id != 0 }
+        val folder = m.folder ?: cat?.folder.orEmpty()
+        val dir = if (folder.isEmpty()) downloadDir else File(downloadDir, DownloadStore.safeFolder(folder))
+        dir.mkdirs()
+        var dest = if (src.parentFile?.canonicalPath == dir.canonicalPath && src.name == m.name) src else uniqueFile(m.name, dir)
+        if (dest != src && !src.renameTo(dest)) {
+            dest = runCatching { src.copyTo(dest); src.delete(); dest }.getOrElse {
+                Journal.w(TAG, "Déplacement impossible de ${src.name} vers ${dir.path}", it)
+                src
+            }
+        }
+        s.removeTransfer(Hash.fromString(id.uppercase()), false)
+        File(resumeDir, "$id.atp").delete()
+        sourceSaver.delete(id)
+        val now = System.currentTimeMillis()
+        val done = m.copy(finishedAt = now, path = dest.absolutePath, size = h.size, name = dest.name, status = DownloadStatus.ACTIVE)
+        metas[id] = done
+        store.save(done)
+        val e = HistoryEntry(id, dest.name, h.size, m.added, now, m.category, dest.absolutePath)
+        store.addHistory(e)
+        _history.value = listOf(e) + _history.value.filter { it.md4 != id }
+        lastFinishedCategory = m.category
+        Journal.i(TAG, "Téléchargement terminé : ${dest.name} → ${dir.path}")
+        runCatching { onFinished(dest, cat) }
+        scope.launch(Dispatchers.IO) { shared.rescan() }
+    }
+
+    /** Adds sources typed by the user ("ip:port" or "host:port"). */
+    fun addSources(id: String, sources: List<String>) {
+        val s = session ?: return
+        val list = sources.mapNotNull { e ->
+            val host = e.substringBeforeLast(':').trim()
+            val port = e.substringAfterLast(':').trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return@mapNotNull null
+            if (host.isEmpty()) null else host to port
+        }
+        addLinkSources(s, Hash.fromString(id.uppercase()), list)
+    }
+
+    /** Imports an eMule / aMule download in progress: [met] is NNN.part.met, [data] the NNN.part already copied here. */
+    suspend fun importPart(met: ByteArray, data: File, opts: AddOptions = AddOptions()): String = withContext(Dispatchers.IO) {
+        val s = session ?: error("eMule n'est pas démarré")
+        val pm = PartMet.parse(met)
+        val id = pm.hashHex
+        val hash = Hash.fromString(id.uppercase())
+        require(s.findTransfer(hash)?.isValid != true) { "Ce fichier est déjà en téléchargement" }
+        val (trd, complete) = pm.resumeData(data)
+        val target = uniqueFile(pm.name ?: "$id.bin")
+        if (data.canonicalPath != target.canonicalPath) {
+            if (!data.renameTo(target)) { data.copyTo(target); data.delete() }
+        }
+        val atp = AddTransferParams(hash, System.currentTimeMillis(), pm.size, target, false)
+        atp.resumeData.setData(trd)
+        writeParams(id, atp)
+        val h = s.addTransfer(atp)
+        newMeta(id, pm.name ?: target.name, pm.size, opts.copy(paused = opts.paused ?: pm.paused), h)
+        Journal.i(TAG, "Import de ${pm.name} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
+        id
+    }
+
+    private fun publishDownloads() {
+        val s = session
+        val handles = runCatching { s?.transfers?.filter { it.isValid }.orEmpty() }.getOrDefault(emptyList()).associateBy { it.hash.toString().lowercase() }
+        val list = ArrayList<Ed2kDownload>()
+        for ((id, h) in handles) {
+            val m = metas[id] ?: DownloadMeta(id, h.file?.name ?: id, size = h.size)
+            val st = h.status
+            val view = h.with { t ->
+                val src = t.sources()
+                Triple(t.partStates(), t.availability(), src) to t.effectivePriority()
+            } ?: continue
+            val (data, eff) = view
+            val (parts, avail, src) = data
+            list += Ed2kDownload(
+                id = id, name = m.name, size = h.size, done = st.totalDone, downRate = st.downloadPayloadRate.toLong(),
+                status = m.status, finished = h.isFinished, error = errors[id],
+                category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = Ed2kPriority.of(eff),
+                sequential = m.sequential, firstLast = m.firstLast, a4af = m.a4af,
+                sources = src.size, activeSources = src.count { it.connected && it.downloadRate > 0 },
+                queuedSources = src.count { it.queueRank > 0 },
+                bestRank = src.filter { it.queueRank > 0 }.minOfOrNull { it.queueRank } ?: 0,
+                parts = parts.toList(), availability = avail.toList(),
+                added = m.added, finishedAt = 0, etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
+                previewable = parts.isNotEmpty() && parts[0] == 2.toByte(), path = h.file?.absolutePath,
+            )
+        }
+        for (m in metas.values.filter { it.finishedAt > 0 }) {
+            list += Ed2kDownload(
+                id = m.id, name = m.name, size = m.size, done = m.size, downRate = 0, status = m.status, finished = true, error = null,
+                category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = m.priority,
+                sequential = m.sequential, firstLast = m.firstLast, a4af = false, sources = 0, activeSources = 0, queuedSources = 0, bestRank = 0,
+                parts = emptyList(), availability = emptyList(), added = m.added, finishedAt = m.finishedAt, etaSeconds = null,
+                previewable = m.path?.let { File(it).isFile } == true, path = m.path,
+            )
+        }
+        _downloads.value = list.sortedWith(compareBy<Ed2kDownload> { it.finished }.thenBy { it.added })
     }
 
     private fun saveSources(s: Session) {
@@ -537,6 +886,7 @@ class Ed2kEngine(
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); applySources(s); offerIfDue(s) }
                 if (tick % 1500 == 17) saveSources(s)
+                if (tick % 5 == 1) { completeFinished(s); manageQueue() }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
@@ -571,6 +921,7 @@ class Ed2kEngine(
                 writeResume(a)
                 pendingResume.remove(a.hash.toString().lowercase())
             }
+            is org.dkf.jed2k.alert.TransferFinishedAlert -> finishing.putIfAbsent(a.hash.toString().lowercase(), System.currentTimeMillis())
             is TransferDiskIOErrorAlert -> {
                 errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
                 Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
@@ -604,9 +955,11 @@ class Ed2kEngine(
         _transfers.value = handles.map { h ->
             val st = h.status
             val id = h.hash.toString().lowercase()
+            val status = metas[id]?.status
             val state = when {
                 errors.containsKey(id) -> TransferState.ERROR
                 h.isFinished -> TransferState.FINISHED
+                status == DownloadStatus.QUEUED -> TransferState.QUEUED
                 h.isPaused -> TransferState.PAUSED
                 st.downloadPayloadRate == 0 && st.numPeers == 0 -> TransferState.STALLED
                 else -> TransferState.DOWNLOADING
@@ -614,7 +967,7 @@ class Ed2kEngine(
             TransferInfo(
                 id = id,
                 network = NetworkId.ED2K,
-                name = h.file?.name ?: id,
+                name = metas[id]?.name ?: h.file?.name ?: id,
                 state = state,
                 totalBytes = h.size,
                 doneBytes = st.totalDone,
@@ -625,7 +978,10 @@ class Ed2kEngine(
                 etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
                 error = errors[id],
             )
+        } + metas.values.filter { it.finishedAt > 0 }.map { m ->
+            TransferInfo(m.id, NetworkId.ED2K, m.name, TransferState.FINISHED, m.size, m.size, 0, 0, 0, 0, null)
         }
+        runCatching { publishDownloads() }.onFailure { Journal.w(TAG, "Liste des téléchargements", it) }
         val rates = s.downloadUploadRate
         val st = Ed2kState(
             running = true,
@@ -1057,6 +1413,7 @@ class Ed2kEngine(
                 require(target.canonicalPath.startsWith(downloadDir.canonicalPath + File.separator)) { "Chemin hors du dossier" }
                 atp.setExternalFileHandler(DesktopFileHandler(target))
                 val h = s.addTransfer(atp)
+                restoreMeta(f.name.removeSuffix(".atp"), h)
                 val c = sourceConfig()
                 if (c.saveSources) {
                     val saved = sourceSaver.load(f.name.removeSuffix(".atp"), c.savedMaxAgeHours * 3_600_000L)
@@ -1066,14 +1423,14 @@ class Ed2kEngine(
         }
     }
 
-    private fun uniqueFile(name: String): File {
+    private fun uniqueFile(name: String, dir: File = downloadDir): File {
         val safe = Links.safeName(name)
-        var f = File(downloadDir, safe)
+        var f = File(dir, safe)
         var i = 1
         while (f.exists()) {
             val base = safe.substringBeforeLast('.', safe)
             val ext = safe.substringAfterLast('.', "").let { if (it.isEmpty() || it == safe) "" else ".$it" }
-            f = File(downloadDir, "$base ($i)$ext")
+            f = File(dir, "$base ($i)$ext")
             i++
         }
         return f

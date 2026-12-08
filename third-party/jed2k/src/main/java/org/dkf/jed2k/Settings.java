@@ -32,6 +32,8 @@ public class Settings {
     public int dropRankAbove = 0;
     /** Minutes a dropped source is not taken back from servers, Kad or exchanges. */
     public int droppedMemoryMinutes = 45;
+    /** A4AF: 0 automatic (priority, then the rarest file), 1 the rarest file, 2 manual only. */
+    public int a4afMode = 0;
     public int minPeerReconnectTime = 10;
     public int peerConnectionTimeout = 5;
     public int sessionConnectionsLimit = 20;

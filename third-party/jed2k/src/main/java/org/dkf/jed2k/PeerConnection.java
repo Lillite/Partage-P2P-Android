@@ -909,7 +909,10 @@ public class PeerConnection extends Connection {
             session.sourceExchange.maybeAsk(this, transfer);
         }
         if (transfer != null) {
-            if (transfer.size() >= Constants.PIECE_SIZE) {
+            if (transfer.size() >= Constants.PIECE_SIZE && transfer.hasHashSet()) {
+                // part hashes already known (an earlier source, or the link's p=)
+                startUploadOrRequest();
+            } else if (transfer.size() >= Constants.PIECE_SIZE) {
                 write(new HashSetRequest(transfer.getHash()));
             } else {
                 // file contains only one getHash, so set getHash set with that one getHash

@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -204,6 +205,55 @@ class AmuleSxTest {
             d.transfers.value.firstOrNull()?.state == TransferState.FINISHED
         }
         assertArrayEquals(data, File(root, "d/recus/echange.bin").readBytes())
+    }
+
+
+    /**
+     * A download started in aMule goes on here: aMule downloads part of a file from B, stops
+     * (it writes 001.part.met), and C imports 001.part + 001.part.met, then finishes from B.
+     */
+    @Test fun importsAnAmulePartFile() {
+        val shareB = File(root, "b-partage").apply { mkdirs() }
+        val data = ByteArray(25_000_000).also { java.util.Random(31).nextBytes(it) }
+        File(shareB, "reprise.bin").writeBytes(data)
+        var bRate = 400 * 1024L
+        val b = engine("b", B, shareB) { UploadConfig(maxRate = bRate) }
+        b.start()
+        waitFor("B a haché son fichier", 120_000) { b.shared.files.value.isNotEmpty() }
+        val k = b.shared.files.value.single().known
+        val bPort = b.state.value.ports.tcp
+
+        val fake = FakeEd2kServer("faux", sources = { emptyList() }, bind = InetAddress.getByName(AMULE))
+        fakes += fake
+        val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
+        Thread.sleep(2_000)
+        amulecmd(ec, "connect $AMULE:${fake.port}")
+        waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > 0 }
+        amulecmd(ec, "add ed2k://|file|reprise.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/")
+        // a bit more than one part (9.28 MB): one complete part and a partial one
+        waitFor("aMule a reçu plus d'une partie", 120_000, { amuleLog() }) { b.uploadState.value.sessionSent > 13_000_000 }
+        amule!!.destroy()
+        assertTrue("aMule ne s'arrête pas", amule!!.waitFor(30, TimeUnit.SECONDS))
+        val tmp = File(root, "amule-tmp")
+        val met = tmp.listFiles { f -> f.name.endsWith(".part.met") }!!.single()
+        val part = File(tmp, met.name.removeSuffix(".met"))
+        assertTrue("fichier .part absent", part.isFile)
+
+        val c = engine("c", C)
+        c.start()
+        val copy = File(root, "c/recus/import.part").also { part.copyTo(it) }
+        val id = kotlinx.coroutines.runBlocking { c.importPart(met.readBytes(), copy) }
+        assertEquals(k.md4Hex.lowercase(), id)
+        waitFor("parties importées visibles", 10_000, { c.downloads.value.toString() }) {
+            c.downloads.value.firstOrNull { it.id == id }?.parts?.count { it == 2.toByte() }?.let { it >= 1 } == true
+        }
+        assertEquals("reprise.bin", c.downloads.value.first { it.id == id }.name)
+        bRate = 0
+        c.addSources(id, listOf("$B:$bPort"))
+        waitFor("C termine le fichier", 120_000, { c.downloads.value.toString() }) {
+            c.downloads.value.any { it.id == id && it.finishedAt > 0 }
+        }
+        assertArrayEquals(data, File(root, "c/recus/reprise.bin").readBytes())
     }
 
     private companion object {

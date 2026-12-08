@@ -25,12 +25,27 @@ class LinksTest {
     }
 
     @Test fun ed2kFile() {
-        val l = Links.parse("ed2k://|file|Some%20File.mkv|734003200|0123456789ABCDEF0123456789ABCDEF|h=ABCDEF|sources,1.2.3.4:4662|/") as ParsedLink.Ed2kFile
+        val l = Links.parse("ed2k://|file|Some%20File.mkv|734003200|0123456789ABCDEF0123456789ABCDEF|h=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567|sources,1.2.3.4:4662|/") as ParsedLink.Ed2kFile
         assertEquals("Some File.mkv", l.name)
         assertEquals(734003200L, l.size)
         assertEquals("0123456789abcdef0123456789abcdef", l.hash.hex)
         assertEquals(listOf("1.2.3.4" to 4662), l.sources)
-        assertEquals("ABCDEF", l.aichRoot)
+        assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", l.aichRoot)
+    }
+
+    @Test fun ed2kFullLink() {
+        val p1 = "11111111111111111111111111111111"
+        val p2 = "22222222222222222222222222222222"
+        val text = Links.ed2kLink("Été 2026.mkv", 12_000_000, "0123456789ABCDEF0123456789ABCDEF", "abcdefghijklmnopqrstuvwxyz234567", listOf(p1, p2), listOf("81.2.3.4:4662"))
+        val l = Links.parse(text) as ParsedLink.Ed2kFile
+        assertEquals("Été 2026.mkv", l.name)
+        assertEquals(listOf(p1, p2), l.partHashes)
+        assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", l.aichRoot)
+        assertEquals(listOf("81.2.3.4" to 4662), l.sources)
+        // a bad AICH root or part hash is dropped, not the link
+        val bad = Links.parse("ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|p=zz|h=123|/") as ParsedLink.Ed2kFile
+        assertEquals(emptyList<String>(), bad.partHashes)
+        assertEquals(null, bad.aichRoot)
     }
 
     @Test fun ed2kNameCannotEscapeFolder() {

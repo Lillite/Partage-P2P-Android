@@ -478,6 +478,27 @@ public class Transfer {
         }
     }
 
+    /** True once the part hashes are known (from a source or from the link). */
+    boolean hasHashSet() { return !hashSet.isEmpty(); }
+
+    /**
+     * Part hashes given by an ed2k link (p=): checked against the file hash, then used at once,
+     * so sources are not asked for them. False when they do not match.
+     */
+    public boolean setPartHashes(List<Hash> parts) {
+        ArrayList<Hash> list = new ArrayList<Hash>(parts);
+        // a size that is an exact multiple of the part size: eMule adds the hash of an empty part
+        if (list.size() == numPieces + 1 && size % Constants.PIECE_SIZE == 0) {
+            if (!hash.equals(Hash.fromHashSet(list))) return false;
+            list.remove(list.size() - 1);
+        } else {
+            if (list.size() != numPieces) return false;
+            if (numPieces > 1 ? !hash.equals(Hash.fromHashSet(list)) : !hash.equals(list.get(0))) return false;
+        }
+        setHashSet(hash, list);
+        return true;
+    }
+
     /** Corrupt pieces waiting for AICH recovery data (kept as they are meanwhile). */
     private final java.util.Set<Integer> aichPending = new java.util.HashSet<>();
 
@@ -853,6 +874,49 @@ public class Transfer {
         boolean[] res = new boolean[numPieces];
         if (hasPicker()) for (int i = 0; i < numPieces; ++i) res[i] = picker.havePiece(i);
         return res;
+    }
+
+    /** Part states for the part bar: 0 missing, 1 downloading, 2 complete, 3 corrupt (AICH repair). */
+    public byte[] partStates() {
+        byte[] res = new byte[numPieces];
+        if (!hasPicker()) return res;
+        for (DownloadingPiece dp : picker.getDownloadingQueue()) res[dp.pieceIndex] = 1;
+        for (int i = 0; i < numPieces; ++i) {
+            if (picker.havePiece(i)) res[i] = 2;
+            else if (aichPending.contains(i)) res[i] = 3;
+        }
+        return res;
+    }
+
+    /** Sources having each part (connected ones). */
+    public int[] availability() {
+        return hasPicker() ? picker.availabilitySnapshot() : new int[numPieces];
+    }
+
+    /** Download order of this file. */
+    public void setOrder(boolean sequential, boolean firstLastFirst) {
+        if (!hasPicker()) return;
+        picker.sequential = sequential;
+        picker.firstLastFirst = firstLastFirst;
+    }
+
+    /** eMule's "stop": paused, and the source list is emptied (found again at the next start). */
+    public void stopAndForgetSources() {
+        pause();
+        List<Endpoint> all = new ArrayList<Endpoint>();
+        for (Peer p : policy) if (!p.hasConnection()) all.add(p.getEndpoint());
+        for (Endpoint e : all) policy.remove(e);
+    }
+
+    /** Part hashes (empty until known). */
+    public List<Hash> partHashes() { return new ArrayList<Hash>(hashSet); }
+
+    /** True once the first [n] bytes are on disk and checked (for a preview). */
+    public boolean hasPrefix(long n) {
+        if (!hasPicker()) return false;
+        int last = (int) Math.min(numPieces - 1, Math.max(0, (n - 1) / Constants.PIECE_SIZE));
+        for (int i = 0; i <= last; ++i) if (!picker.havePiece(i)) return false;
+        return true;
     }
 
     /** Pieces being downloaded now. */
