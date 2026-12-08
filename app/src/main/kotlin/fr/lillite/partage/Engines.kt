@@ -13,7 +13,12 @@ import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.ed2k.Ed2kServer
+import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
+import fr.lillite.partage.search.KnabenSource
+import fr.lillite.partage.search.RssSearchSource
+import fr.lillite.partage.search.TorrentsCsvSource
+import fr.lillite.partage.search.YtsSource
 import fr.lillite.partage.search.TorznabSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,11 +109,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (s.ed2k) list += ed2k.serverSearch
         if (s.ed2k && s.kad) list += ed2k.kadSearch
         if (s.internetArchive) list += InternetArchiveSource()
-        s.indexers.filter { it.enabled }.forEach { list += TorznabSource(it.name, it.url, it.apiKey) }
+        if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
+        s.indexers.filter { it.enabled }.forEach {
+            list += if (it.kind == "rss") RssSearchSource(it.name, it.url) else TorznabSource(it.name, it.url, it.apiKey)
+        }
         return list
     }
 
     fun search() = UnifiedSearch(searchSources())
+
+    /** Public catalogues with a JSON or RSS interface, all queried at once. */
+    fun publicSources(): List<SearchSource> = listOf(
+        KnabenSource(), ApiBaySource(), TorrentsCsvSource(), YtsSource(), RssSearchSource.nyaa(),
+    )
 
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {

@@ -4,7 +4,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -22,8 +24,14 @@ object Http {
 
     const val MAX_BODY = 8L * 1024 * 1024
 
-    suspend fun get(client: OkHttpClient, url: String): String {
-        val request = Request.Builder().url(url).header("User-Agent", "PartageP2P").build()
+    suspend fun get(client: OkHttpClient, url: String): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").build())
+
+    suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
+            .post(json.toRequestBody("application/json".toMediaType())).build())
+
+    private suspend fun execute(client: OkHttpClient, request: Request): String {
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }

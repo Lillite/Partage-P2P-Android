@@ -98,6 +98,7 @@ class TorrentEngine(
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),
             AlertType.SAVE_RESUME_DATA.swig(),
+            AlertType.SAVE_RESUME_DATA_FAILED.swig(),
             AlertType.TORRENT_ERROR.swig(),
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.METADATA_RECEIVED.swig(),
@@ -105,6 +106,16 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
+            // Resume data must be written even while closing; nothing else may touch native objects then.
+            if (alert is SaveResumeDataAlert) { writeResume(alert); pendingResume.decrementAndGet(); return }
+            if (alert.type() == AlertType.SAVE_RESUME_DATA_FAILED) { pendingResume.decrementAndGet(); return }
+            synchronized(alertLock) {
+                if (closing) return
+                runCatching { handleAlert(alert) }
+            }
+        }
+
+        private fun handleAlert(alert: Alert<*>) {
             when (alert) {
                 is AddTorrentAlert -> {
                     val err = alert.error()
@@ -116,7 +127,6 @@ class TorrentEngine(
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
-                is SaveResumeDataAlert -> writeResume(alert)
                 is TorrentErrorAlert -> errors[idOf(alert.handle())] = alert.error().message
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
@@ -151,15 +161,28 @@ class TorrentEngine(
     /** Serialises the once-a-second refresh with stop(): native calls on a stopped session crash the process. */
     private val sessionLock = Any()
 
+    /** Held by the alert callback; stop() takes it to be sure no callback is using a handle while the session closes. */
+    private val alertLock = Any()
+    @Volatile private var closing = false
+    private val pendingResume = java.util.concurrent.atomic.AtomicInteger(0)
+
     override fun stop() = synchronized(sessionLock) {
         if (!session.isRunning) return
         ticker?.cancel()
         ticker = null
-        saveAllResume()
+        // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
+        // ask every torrent for its resume data and wait for the answers before closing.
+        synchronized(alertLock) { closing = true }
+        runCatching { session.pause() }
+        pendingResume.set(0)
+        forEachHandle { if (it.needSaveResumeData()) { pendingResume.incrementAndGet(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+        val deadline = System.currentTimeMillis() + 10_000
+        while (pendingResume.get() > 0 && System.currentTimeMillis() < deadline) Thread.sleep(20)
         saveStats()
         runCatching { stateFile.writeBytes(session.saveState()) }
         session.removeListener(listener)
         session.stop()
+        closing = false
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
 

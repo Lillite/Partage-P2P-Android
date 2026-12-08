@@ -9,7 +9,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class Indexer(val name: String, val url: String, val apiKey: String, val enabled: Boolean = true)
+data class Indexer(
+    val name: String,
+    val url: String,
+    val apiKey: String,
+    val enabled: Boolean = true,
+    /** "torznab", or "rss" for a search feed whose address contains {q}. */
+    val kind: String = "torznab",
+)
 
 @Serializable
 data class UserSettings(
@@ -32,6 +39,8 @@ data class UserSettings(
     val kad: Boolean = true,
     val internetArchive: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
+    /** Built-in public catalogues the user switched off, by name. */
+    val disabledSources: Set<String> = emptySet(),
 )
 
 /** User settings, stored as one JSON document in private app storage. */
