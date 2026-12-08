@@ -251,6 +251,8 @@ class Ed2kUploads(
             if (slot.sentRanges.any { it[0] == b && it[1] == e }) continue
             slot.ranges.addLast(longArrayOf(b, e, b))
         }
+        // Answer right away rather than at the next tick.
+        if (config.enabled && slot.acceptSent) pump(slot, budget)
     }
 
     override fun onCancel(c: PeerConnection) {
@@ -285,12 +287,16 @@ class Ed2kUploads(
         // Slots: session over (one part or an hour), unused grants, idle uploads.
         for (slot in slots.values.toList()) {
             val idle = now - slot.lastData
-            val over = slot.sent >= SESSION_BYTES || now - slot.granted > SESSION_TIME
-            val stale = (!slot.acceptSent && now - slot.granted > GRANT_TIMEOUT) || idle > IDLE_TIMEOUT
-            if (over || stale) {
+            // eMule's rule: a session ends after one part or an hour, but only if someone waits.
+            val over = (slot.sent >= SESSION_BYTES || now - slot.granted > SESSION_TIME) && queue.values.any { it.retryAt <= now }
+            val unanswered = !slot.acceptSent && now - slot.granted > GRANT_TIMEOUT
+            val stale = idle > IDLE_TIMEOUT
+            if (over || unanswered || stale) {
                 slots.remove(slot.user)
                 if (over) slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
-                endSlot(slot, requeue = over)
+                endSlot(slot, requeue = over || unanswered)
+                // The callback failed: try again later, the client keeps its place.
+                if (unanswered) queue[slot.user]?.retryAt = now + 5 * 60_000L
             }
         }
         // New slots for the best waiting clients.
@@ -378,11 +384,12 @@ class Ed2kUploads(
         runCatching { slot.channel?.close() }
         slot.channel = null
         if (slot.sent > 0) credits.addUploaded(slot.user, slot.sent)
+        val live = slot.conn?.takeIf { !it.isClosed }
         if (requeue && queue.size < config.maxQueue && slot.sent < SESSION_BYTES) {
             // Interrupted: back with its old waiting time. A finished session starts over.
-            queue[slot.user] = Waiting(slot.user, slot.file.hex, slot.waitingSince, now(), slot.point, null, slot.name, slot.software)
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, slot.waitingSince, now(), slot.point, live, slot.name, slot.software)
         } else if (requeue) {
-            queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, null, slot.name, slot.software)
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, live, slot.name, slot.software)
         }
     }
 

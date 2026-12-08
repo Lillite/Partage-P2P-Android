@@ -224,7 +224,7 @@ class AmuleInteropTest {
         val until = System.currentTimeMillis() + 180_000
         while (System.currentTimeMillis() < until &&
             !(File(incoming, "envoi.bin").length() == random.size.toLong() && File(incoming, "notes.txt").length() == text.size.toLong())
-        ) { Thread.sleep(3_000); System.err.println("DBG aMule " + amulecmd(ec, "show dl").lines().filter { it.contains("%") }.joinToString(" | ")) }
+        ) Thread.sleep(1_000)
         assertArrayEquals("envoi.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
         assertArrayEquals("notes.txt reçu par aMule", text, File(incoming, "notes.txt").readBytes())
         val up = e.uploadState.value
