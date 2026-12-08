@@ -82,3 +82,19 @@ class SettingsTest {
         assertEquals(s, json.decodeFromString(BtSettings.serializer(), json.encodeToString(BtSettings.serializer(), s)))
     }
 }
+
+class MetaStoreTest {
+    @org.junit.Test fun categoriesAndTagsPersist() {
+        val f = java.nio.file.Files.createTempFile("meta", ".json").toFile()
+        val a = MetaStore(f)
+        a.update("x") { it.copy(category = "Films", tags = setOf("4K", "VF")) }
+        a.update("y") { it.copy(category = "Musique") }
+        val b = MetaStore(f)
+        org.junit.Assert.assertEquals("Films", b["x"].category)
+        org.junit.Assert.assertEquals(setOf("4K", "VF"), b.tags)
+        org.junit.Assert.assertEquals(setOf("Films", "Musique"), b.categories)
+        b.remove("x")
+        org.junit.Assert.assertEquals(setOf("Musique"), MetaStore(f).categories)
+        f.delete()
+    }
+}

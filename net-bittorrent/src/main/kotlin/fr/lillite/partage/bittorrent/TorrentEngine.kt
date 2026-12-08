@@ -26,6 +26,7 @@ import org.libtorrent4j.SessionParams
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
+import org.libtorrent4j.TorrentInfo
 import org.libtorrent4j.TorrentStatus
 import org.libtorrent4j.Vectors
 import org.libtorrent4j.alerts.AddTorrentAlert
@@ -57,6 +58,8 @@ class TorrentEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var ticker: Job? = null
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
+    /** Original .torrent files, kept as they came for export. */
+    private val torrentsDir = File(dataDir, "torrents").apply { mkdirs() }
     private val stateFile = File(dataDir, "session.state")
     private val errors = ConcurrentHashMap<String, String>()
     private val lastBoost = ConcurrentHashMap<String, Long>()
@@ -70,6 +73,10 @@ class TorrentEngine(
 
     private val _status = MutableStateFlow(EngineStatus(false, "BitTorrent arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
+    val meta = MetaStore(File(dataDir, "meta.json"))
+    private val _torrents = MutableStateFlow<List<BtTorrent>>(emptyList())
+    /** Detailed list for the BitTorrent screens. */
+    val torrents: StateFlow<List<BtTorrent>> = _torrents.asStateFlow()
     private val _transfers = MutableStateFlow<List<TransferInfo>>(emptyList())
     override val transfers: StateFlow<List<TransferInfo>> = _transfers.asStateFlow()
 
@@ -90,6 +97,7 @@ class TorrentEngine(
                     if (err.isError) return
                     val h = alert.handle()
                     if (h.isValid) {
+                        if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -124,9 +132,13 @@ class TorrentEngine(
         ticker = scope.launch { tick() }
     }
 
-    override fun stop() {
+    /** Serialises the once-a-second refresh with stop(): native calls on a stopped session crash the process. */
+    private val sessionLock = Any()
+
+    override fun stop() = synchronized(sessionLock) {
         if (!session.isRunning) return
         ticker?.cancel()
+        ticker = null
         saveAllResume()
         runCatching { stateFile.writeBytes(session.saveState()) }
         session.removeListener(listener)
@@ -163,39 +175,189 @@ class TorrentEngine(
     override suspend fun add(link: ParsedLink): String = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         when (link) {
-            is ParsedLink.Magnet -> {
-                val ec = error_code()
-                val atp = libtorrent.parse_magnet_uri(link.raw, ec)
-                if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
-                addParams(atp)
-            }
+            is ParsedLink.Magnet -> addMagnet(link.raw).id
             is ParsedLink.TorrentUrl -> addTorrentBytes(fetchTorrent(link.url))
             else -> error("Lien non pris en charge par BitTorrent")
         }
     }
 
     /** Adds a .torrent file's content (opened from the phone or downloaded). */
-    suspend fun addTorrentBytes(data: ByteArray): String = withContext(Dispatchers.IO) {
+    suspend fun addTorrentBytes(data: ByteArray, opts: AddOptions = AddOptions()): String =
+        addTorrentBytesEx(data, opts).id
+
+    suspend fun addTorrentBytesEx(data: ByteArray, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        addParams(loadTorrent(data), opts).also { if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data) }
+    }
+
+    /** Adds a magnet link with the add screen's choices. */
+    suspend fun addMagnet(uri: String, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
+        check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        val ec = error_code()
+        val atp = libtorrent.parse_magnet_uri(uri, ec)
+        if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
+        addParams(atp, opts)
+    }
+
+    /** Reads a .torrent without adding it: name, size, files, hashes, for the add screen. */
+    fun preview(data: ByteArray): TorrentPreview {
+        loadTorrent(data) // validates size and format
+        val ti = TorrentInfo(data)
+        val fs = ti.files()
+        val hashes = ti.swig().info_hashes()
+        return TorrentPreview(
+            id = hashes.get_best().to_hex(),
+            v1Hash = if (hashes.has_v1()) hashes.getV1().to_hex() else null,
+            v2Hash = if (hashes.has_v2()) hashes.getV2().to_hex() else null,
+            name = ti.name(),
+            totalSize = ti.totalSize(),
+            pieceLength = ti.pieceLength(),
+            pieces = ti.numPieces(),
+            isPrivate = ti.isPrivate,
+            files = (0 until fs.numFiles()).map { i ->
+                TorrentFileEntry(i, fs.filePath(i), fs.fileSize(i), fs.padFileAt(i))
+            },
+            torrentBytes = data,
+        )
+    }
+
+    /**
+     * Gets a magnet's metadata from peers (DHT, trackers, x.pe) so the add screen can
+     * show its files. Returns null when no peer answered within [timeoutSeconds].
+     */
+    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60): TorrentPreview? = withContext(Dispatchers.IO) {
+        check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        val tmp = File(dataDir, "metadata").apply { mkdirs() }
+        session.fetchMagnet(magnet, timeoutSeconds, tmp)?.let { preview(it) }
+    }
+
+    private fun loadTorrent(data: ByteArray): add_torrent_params {
         require(data.size <= 10 * 1024 * 1024 && data.firstOrNull() == 'd'.code.toByte()) { "Ce n'est pas un fichier .torrent" }
         val ec = error_code()
         val atp = add_torrent_params.load_torrent_buffer(Vectors.bytes2byte_vector(data), ec)
         if (ec.value() != 0) error("Fichier .torrent invalide : " + ec.message())
-        addParams(atp)
+        return atp
     }
 
-    private fun addParams(atp: add_torrent_params): String {
-        atp.save_path = downloadDir.absolutePath
+    private fun addParams(atp: add_torrent_params, opts: AddOptions = AddOptions()): AddResult =
+        addParamsRaw(atp, opts).also { r ->
+            if (!r.duplicate) meta.update(r.id) { it.copy(category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis()) }
+        }
+
+    fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
+    fun setTags(id: String, tags: Set<String>) = meta.update(id) { it.copy(tags = tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.toSet()) }
+
+    private fun addParamsRaw(atp: add_torrent_params, opts: AddOptions): AddResult {
+        atp.save_path = opts.savePath ?: downloadDir.absolutePath
         var flags = atp.flags.or_(TorrentFlags.AUTO_MANAGED).or_(TorrentFlags.APPLY_IP_FILTER)
             .and_(TorrentFlags.PAUSED.inv())
         if (!settings.pex) flags = flags.or_(TorrentFlags.DISABLE_PEX)
+        // A paused auto-managed torrent would be restarted by the queue: paused means out of the queue.
+        if (opts.startPaused) flags = flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        if (opts.skipHashCheck) flags = flags.or_(TorrentFlags.SEED_MODE)
+        if (opts.superSeeding) flags = flags.or_(TorrentFlags.SUPER_SEEDING)
         atp.flags = flags
+        opts.filePriorities?.let { list ->
+            atp.set_file_priorities(Vectors.bytes2byte_vector(ByteArray(list.size) { list[it].value.toByte() }))
+        }
+        if (opts.downloadLimit > 0) atp.download_limit = opts.downloadLimit
+        if (opts.uploadLimit > 0) atp.upload_limit = opts.uploadLimit
+        atp.max_connections = settings.connectionsPerTorrent
+        atp.max_uploads = settings.uploadSlotsPerTorrent
         // v1 hash, or the truncated v2 hash for v2-only torrents: libtorrent's own torrent id.
         val hash = atp.info_hashes.get_best().to_hex()
-        if (session.find(Sha1Hash.parseHex(hash))?.isValid == true) return hash
+        val existing = handle(hash)
+        if (existing != null) {
+            mergeTrackers(existing, atp)
+            return AddResult(hash, duplicate = true)
+        }
+        if (opts.topOfQueue) topOfQueue += hash
         session.swig().async_add_torrent(atp)
-        return hash
+        return AddResult(hash, duplicate = false)
     }
+
+    private val topOfQueue = ConcurrentHashMap.newKeySet<String>()
+
+    /** A torrent added twice keeps one copy; the new trackers and web seeds are added to it. */
+    private fun mergeTrackers(h: TorrentHandle, atp: add_torrent_params) {
+        val isPrivate = h.torrentFile()?.isPrivate == true
+        if (isPrivate) return
+        val known = h.trackers().map { it.url() }.toSet()
+        val trackers = atp.trackers
+        for (i in 0 until trackers.size) {
+            val url = trackers.get(i)
+            if (url !in known && Trackers.valid(url)) h.addTracker(AnnounceEntry(url))
+        }
+        val seeds = atp.url_seeds
+        for (i in 0 until seeds.size) h.swig().add_url_seed(seeds.get(i))
+    }
+
+    // ---- Actions on one torrent ----
+
+    fun queueUp(id: String) = handle(id)?.swig()?.queue_position_up()
+    fun queueDown(id: String) = handle(id)?.swig()?.queue_position_down()
+    fun queueTop(id: String) = handle(id)?.swig()?.queue_position_top()
+    fun queueBottom(id: String) = handle(id)?.swig()?.queue_position_bottom()
+    fun queuePosition(id: String): Int = handle(id)?.swig()?.queue_position_ex() ?: -1
+
+    /** Starts now, outside the queue's limits. */
+    fun forceStart(id: String) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.unsetFlags(TorrentFlags.PAUSED); it.resume() } }
+
+    /** Connects to a peer given by hand (address and port). */
+    fun connectPeer(id: String, host: String, port: Int) {
+        handle(id)?.swig()?.connect_peer(org.libtorrent4j.swig.tcp_endpoint(org.libtorrent4j.swig.address.from_string(host, org.libtorrent4j.swig.error_code()), port))
+    }
+
+    fun recheck(id: String) { handle(id)?.swig()?.force_recheck() }
+
+    fun reannounce(id: String) {
+        handle(id)?.let {
+            it.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+            if (settings.dht) it.forceDHTAnnounce()
+            if (settings.lsd) it.forceLSDAnnounce()
+        }
+    }
+
+    fun move(id: String, path: String) { handle(id)?.moveStorage(path) }
+
+    fun renameFile(id: String, index: Int, newPath: String) { handle(id)?.renameFile(index, newPath) }
+
+    fun setFilePriorities(id: String, priorities: List<FilePriority>) {
+        handle(id)?.prioritizeFiles(priorities.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+    }
+
+    fun filePriorities(id: String): List<FilePriority> =
+        handle(id)?.filePriorities()?.map { FilePriority.of(it.swig().toInt()) } ?: emptyList()
+
+    fun setLimits(id: String, download: Int, upload: Int, connections: Int? = null, uploads: Int? = null) {
+        handle(id)?.let { h ->
+            h.setDownloadLimit(download)
+            h.setUploadLimit(upload)
+            connections?.let { h.swig().set_max_connections(it) }
+            uploads?.let { h.swig().set_max_uploads(it) }
+        }
+    }
+
+    fun setSuperSeeding(id: String, on: Boolean) {
+        handle(id)?.let { if (on) it.setFlags(TorrentFlags.SUPER_SEEDING) else it.unsetFlags(TorrentFlags.SUPER_SEEDING) }
+    }
+
+    /** The .torrent of a transfer whose metadata is known (from its saved resume data), for sharing or backup. */
+    fun exportTorrent(id: String): ByteArray? = runCatching {
+        File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.let { return it.readBytes() }
+        val f = File(resumeDir, "$id.resume").takeIf { it.isFile } ?: return null
+        val ec = error_code()
+        val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
+        if (ec.value() != 0) return null
+        runCatching { Vectors.byte_vector2bytes(libtorrent.write_torrent_file_buf_ex(atp)) }.getOrElse {
+            // v2 piece layers may be missing until the torrent was fully checked once.
+            Vectors.byte_vector2bytes(libtorrent.write_torrent_file(atp, libtorrent.getAllow_missing_piece_layer()).bencode())
+        }
+    }.onFailure { lastExportError = it.message }.getOrNull()
+
+    @Volatile var lastExportError: String? = null
+        private set
 
     override fun pause(id: String) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
 
@@ -205,6 +367,8 @@ class TorrentEngine(
         val h = handle(id) ?: return
         if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
         File(resumeDir, "$id.resume").delete()
+        File(torrentsDir, "$id.torrent").delete()
+        meta.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id)
     }
 
@@ -222,8 +386,12 @@ class TorrentEngine(
     private suspend fun tick() {
         var n = 0
         while (scope.isActive) {
-            runCatching { refresh(boost = n % 30 == 0) }
-            if (n % 300 == 299) saveAllResume()
+            synchronized(sessionLock) {
+                if (session.isRunning) {
+                    runCatching { refresh(boost = n % 30 == 0) }
+                    if (n % 300 == 299) runCatching { saveAllResume() }
+                }
+            }
             n++
             delay(1000)
         }
@@ -231,10 +399,45 @@ class TorrentEngine(
 
     private fun refresh(boost: Boolean) {
         val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }
+        val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.map { h ->
             val s = h.status()
             val id = idOf(h)
             if (boost) boostIfStarving(id, h, s)
+            val m = meta[id]
+            val state = stateOf(s, id)
+            if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
+            detailed += BtTorrent(
+                id = id,
+                name = s.name().ifBlank { id },
+                state = state,
+                progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
+                totalWanted = s.totalWanted(),
+                wantedDone = s.totalWantedDone(),
+                totalSize = s.total(),
+                downRate = s.downloadPayloadRate().toLong(),
+                upRate = s.uploadPayloadRate().toLong(),
+                peers = s.numPeers(),
+                seeds = s.numSeeds(),
+                totalPeersInSwarm = s.listPeers(),
+                totalSeedsInSwarm = s.listSeeds(),
+                uploadedTotal = s.allTimeUpload(),
+                downloadedTotal = s.allTimeDownload(),
+                etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
+                queuePosition = runCatching { h.swig().queue_position_ex() }.getOrDefault(-1),
+                savePath = s.swig().getSave_path(),
+                sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
+                autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
+                isPrivate = privateCache[id] ?: (h.torrentFile()?.isPrivate?.also { privateCache[id] = it } ?: false),
+                trackerHosts = trackerHosts(h),
+                category = m.category,
+                tags = m.tags,
+                addedAt = m.addedAt,
+                completedAt = m.completedAt,
+                activeSeconds = s.activeDuration(),
+                seedingSeconds = s.seedingDuration(),
+                error = errors[id],
+            )
             TransferInfo(
                 id = id,
                 network = NetworkId.BITTORRENT,
@@ -251,6 +454,7 @@ class TorrentEngine(
             )
         }
         _transfers.value = list
+        _torrents.value = detailed
         _status.value = EngineStatus(
             running = true,
             headline = "BitTorrent actif · ${session.dhtNodes()} nœuds DHT",
@@ -266,9 +470,24 @@ class TorrentEngine(
         )
     }
 
+    private val hostCache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private val privateCache = ConcurrentHashMap<String, Boolean>()
+
+    /** Tracker host names, refreshed every 30 s (reading trackers every second is costly). */
+    private fun trackerHosts(h: TorrentHandle): List<String> {
+        val id = idOf(h)
+        val now = System.currentTimeMillis()
+        hostCache[id]?.let { (t, v) -> if (now - t < 30_000) return v }
+        val v = runCatching { h.trackers().mapNotNull { runCatching { URI(it.url()).host }.getOrNull() }.distinct() }.getOrDefault(emptyList())
+        hostCache[id] = now to v
+        return v
+    }
+
     private fun stateOf(s: TorrentStatus, id: String): TransferState {
         if (errors.containsKey(id)) return TransferState.ERROR
         val paused = s.flags().and_(TorrentFlags.PAUSED).non_zero()
+        val done = s.state() == TorrentStatus.State.FINISHED || s.state() == TorrentStatus.State.SEEDING
+        if (paused) return if (done || s.isFinished) TransferState.FINISHED else TransferState.PAUSED
         return when (s.state()) {
             TorrentStatus.State.CHECKING_FILES, TorrentStatus.State.CHECKING_RESUME_DATA -> TransferState.CHECKING
             TorrentStatus.State.DOWNLOADING_METADATA -> if (paused) TransferState.PAUSED else TransferState.METADATA

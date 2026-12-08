@@ -1,0 +1,94 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.core.TransferState
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/** Everything the torrent list shows about one torrent, refreshed every second. */
+data class BtTorrent(
+    val id: String,
+    val name: String,
+    val state: TransferState,
+    val progress: Float,
+    val totalWanted: Long,
+    val wantedDone: Long,
+    val totalSize: Long,
+    val downRate: Long,
+    val upRate: Long,
+    val peers: Int,
+    val seeds: Int,
+    val totalPeersInSwarm: Int,
+    val totalSeedsInSwarm: Int,
+    val uploadedTotal: Long,
+    val downloadedTotal: Long,
+    val etaSeconds: Long?,
+    val queuePosition: Int,
+    val savePath: String,
+    val sequential: Boolean,
+    val autoManaged: Boolean,
+    val isPrivate: Boolean,
+    val trackerHosts: List<String>,
+    val category: String,
+    val tags: Set<String>,
+    val addedAt: Long,
+    val completedAt: Long,
+    val activeSeconds: Long,
+    val seedingSeconds: Long,
+    val error: String?,
+) {
+    /** Uploaded divided by downloaded; for a torrent added complete, divided by its size. */
+    val ratio: Float get() {
+        val base = if (downloadedTotal > 0) downloadedTotal else totalSize
+        return if (base <= 0) 0f else uploadedTotal.toFloat() / base
+    }
+    val isActive: Boolean get() = downRate > 1024 || upRate > 1024
+}
+
+/** Data the app adds to each torrent: category, tags and dates. */
+@Serializable
+data class TorrentMeta(
+    val category: String = "",
+    val tags: Set<String> = emptySet(),
+    val addedAt: Long = 0,
+    val completedAt: Long = 0,
+)
+
+/** Keeps [TorrentMeta] in one JSON file, written atomically. */
+class MetaStore(private val file: File) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val serializer = MapSerializer(String.serializer(), TorrentMeta.serializer())
+    @Volatile private var map: Map<String, TorrentMeta> = load()
+
+    private fun load(): Map<String, TorrentMeta> =
+        runCatching { json.decodeFromString(serializer, file.readText()) }.getOrDefault(emptyMap())
+
+    operator fun get(id: String): TorrentMeta = map[id] ?: TorrentMeta()
+
+    val categories: Set<String> get() = map.values.map { it.category }.filter { it.isNotBlank() }.toSortedSet()
+    val tags: Set<String> get() = map.values.flatMap { it.tags }.toSortedSet()
+
+    @Synchronized
+    fun update(id: String, change: (TorrentMeta) -> TorrentMeta) {
+        map = map + (id to change(get(id)))
+        save()
+    }
+
+    @Synchronized
+    fun remove(id: String) {
+        if (id !in map) return
+        map = map - id
+        save()
+    }
+
+    private fun save() {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(json.encodeToString(serializer, map))
+            tmp.renameTo(file)
+        }
+    }
+}
