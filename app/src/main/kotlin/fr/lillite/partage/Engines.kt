@@ -59,7 +59,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
         downloadDir = File(downloadRoot, "eMule"),
         servers = { ed2kServers },
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
+        gateway = ::gateway,
+        localNetworkAllowed = { LocalNetwork.granted(context) },
     )
+
+    /**
+     * Router of the active network, from Android's routing table (apps cannot read
+     * /proc/net/route). Through a VPN this is the VPN's gateway, which is where
+     * providers with port forwarding (NAT-PMP) answer.
+     */
+    private fun gateway(): java.net.InetAddress? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address && !it.gateway!!.isAnyLocalAddress }?.gateway
+    }.getOrNull()
 
     val engines: List<TransferEngine> = listOf(torrent, ed2k)
 

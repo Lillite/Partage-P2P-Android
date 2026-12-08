@@ -23,6 +23,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
     val torrentStatus get() = app.engines.torrentStatus
     val ed2kStatus get() = app.engines.ed2kStatus
+    /** Server, ID, Kad, ports and rates for the eMule tab. */
+    val ed2kState get() = app.engines.ed2k.state
+
+    /** Connects to the server the user picked (the engine queues it, so this returns at once). */
+    fun connectEd2k(server: fr.lillite.partage.ed2k.Ed2kServer) {
+        ensureRunning()
+        background { engines.ed2k.connect(server) }
+    }
 
     /** Builds the full diagnostic file off the screen's thread. */
     suspend fun diagnostic(): java.io.File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diagnostic.build(app) }

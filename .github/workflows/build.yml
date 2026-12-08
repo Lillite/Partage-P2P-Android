@@ -19,7 +19,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k hors ligne)
+      # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
+      - name: aMule pour les tests d'interopérabilité eD2k
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
+          amuled --version
+      - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
       - name: Diagnostic d'un plantage natif (hs_err)
         if: failure()

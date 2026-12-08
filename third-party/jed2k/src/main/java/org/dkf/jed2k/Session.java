@@ -1,8 +1,5 @@
 package org.dkf.jed2k;
 
-import org.bitlet.weupnp.GatewayDevice;
-import org.bitlet.weupnp.GatewayDiscover;
-import org.bitlet.weupnp.PortMappingEntry;
 import org.dkf.jed2k.alert.*;
 import org.dkf.jed2k.disk.AsyncOperationResult;
 import org.dkf.jed2k.disk.FileHandler;
@@ -24,9 +21,7 @@ import org.dkf.jed2k.protocol.server.search.SearchRequest;
 import org.dkf.jed2k.protocol.tag.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xml.sax.SAXException;
 
-import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -58,12 +53,9 @@ public class Session extends Thread {
     long zBufferLastAllocatedTime = 0;
     private BufferPool bufferPool = null;
     private ExecutorService diskIOService = Executors.newSingleThreadExecutor();
-    private ExecutorService upnpService = Executors.newSingleThreadExecutor();
     private AtomicBoolean finished = new AtomicBoolean(false);
     private boolean aborted = false;
     private Statistics accumulator = new Statistics();
-    private GatewayDiscover discover = new GatewayDiscover();
-    private GatewayDevice device = null;
 
     private final ServerConnectionPolicy serverConnectionPolicy = new ServerConnectionPolicy(5, 5);
 
@@ -109,10 +101,7 @@ public class Session extends Thread {
                         KadId target = kse.getKid();
                         assert target != null; // actually impossible
 
-                        if (transfer == null && transfer.wantMorePeers()) {
-                            log.debug("[session] transfer for {} not exists", target);
-                            continue;
-                        };
+                        // The peer list caps itself (Policy.addPeer), so every entry is offered.
 
                         int ip = 0;
                         int sourceType = 0;
@@ -474,9 +463,6 @@ public class Session extends Thread {
 
             // stop service
             diskIOService.shutdown();
-            upnpService.shutdown();
-            stopUPnPImpl("TCP");
-            stopUPnPImpl("UDP");
             log.info("Session finished");
             finished.set(true);
         }
@@ -1013,101 +999,25 @@ public class Session extends Thread {
         return Pair.make(dr, ur);
     }
 
-    public void startUPnP() throws JED2KException {
-        try {
-            if (upnpService.isShutdown()) return;
-
-            upnpService.submit(new Runnable() {
-
-                @Override
-                public void run() {
-                    assert discover != null;
-                    BaseErrorCode ec = ErrorCode.NO_ERROR;
-                    // TODO - fix unsynchronized access to settings
-                    int port = settings.listenPort;
+    /**
+     * Adds known sources (from an ed2k link, a saved source list…) to a transfer.
+     * Port mapping lives outside the engine now (see fr.lillite.partage.core.net.PortMapper).
+     */
+    public void addPeers(final Hash h, final List<Endpoint> points, final byte sourceFlag) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                Transfer t = transfers.get(h);
+                if (t == null) return;
+                for (Endpoint ep : points) {
                     try {
-                        discover.discover();
-                        device = discover.getValidGateway();
-                        if (device != null) {
-                            final String[] protocols = {"TCP", "UDP"};
-                            for (final String protocol : protocols) {
-                                PortMappingEntry portMapping = new PortMappingEntry();
-                                if (!device.getSpecificPortMappingEntry(port, protocol, portMapping)) {
-                                    InetAddress localAddress = device.getLocalAddress();
-                                    if (device.addPortMapping(port, port, localAddress.getHostAddress(), protocol, "JED2K")) {
-                                        // ok, mapping added
-                                        log.info("[session] port mapped {} for {}", port, protocol);
-                                    } else {
-                                        log.info("[session] port {} mapping error for {}", port, protocol);
-                                        ec = ErrorCode.PORT_MAPPING_ERROR;
-                                    }
-                                } else {
-                                    log.debug("[session] port {} already mapped for {}", port, protocol);
-                                    ec = ErrorCode.PORT_MAPPING_ALREADY_MAPPED;
-                                }
-                            }
-                        } else {
-                            log.debug("[session] can not find gateway device");
-                            ec = ErrorCode.PORT_MAPPING_NO_DEVICE;
-                        }
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_IO_ERROR;
-                    } catch (SAXException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_SAX_ERROR;
-                    } catch (ParserConfigurationException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_CONFIG_ERROR;
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_EXCEPTION;
+                        t.addPeer(ep, sourceFlag);
+                    } catch (JED2KException e) {
+                        log.debug("[session] source {} not added: {}", ep, e);
                     }
-
-                    pushAlert(new PortMapAlert(port, port, ec));
                 }
-            });
-        } catch(RejectedExecutionException e) {
-            throw new JED2KException(ErrorCode.PORT_MAPPING_COMMAND_REJECTED);
-        }
-    }
-
-    public void stopUPnP() throws JED2KException {
-        try {
-            if (upnpService.isShutdown()) return;
-            upnpService.submit(new Runnable() {
-                @Override
-                public void run() {
-                    stopUPnPImpl("TCP");
-                    stopUPnPImpl("UDP");
-                    device = null;
-                }
-            });
-        } catch(RejectedExecutionException e) {
-            throw new JED2KException(ErrorCode.PORT_MAPPING_COMMAND_REJECTED);
-        }
-    }
-
-    private void stopUPnPImpl(final String protocol) {
-        if (device != null) {
-            try {
-                if (device.deletePortMapping(settings.listenPort, protocol)) {
-                    log.info("port mapping removed {}", settings.listenPort);
-                } else {
-                    log.error("port mapping removing failed");
-                }
-            } catch (IOException e) {
-                e.printStackTrace();
-                log.error("[session] unmap port I/O error {}", e);
-            } catch (SAXException e) {
-                e.printStackTrace();
-                log.error("[session] unmap port SAX error {}", e);
             }
-            catch(Exception e) {
-                e.printStackTrace();
-                log.error("[session] unmap port error {}", e);
-            }
-        }
+        });
     }
 
     /**

@@ -35,7 +35,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import fr.lillite.partage.core.net.MapProtocol
+import fr.lillite.partage.core.net.MapResult
+import fr.lillite.partage.core.net.PortMapper
+import fr.lillite.partage.core.net.PortMapping
 import org.dkf.jed2k.AddTransferParams
+import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.DhtInitialData
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.Settings
@@ -50,6 +55,7 @@ import org.dkf.jed2k.alert.ServerStatusAlert
 import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
 import org.dkf.jed2k.alert.TransferResumeDataAlert
 import org.dkf.jed2k.kad.DhtTracker
+import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
 import org.dkf.jed2k.protocol.kad.KadId
@@ -57,6 +63,8 @@ import org.dkf.jed2k.protocol.kad.KadNodesDat
 import org.dkf.jed2k.protocol.server.search.SearchRequest
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -68,8 +76,12 @@ data class Ed2kOptions(
     val connections: Int = 120,
     val connectionsPerSecond: Int = 15,
     val kad: Boolean = true,
+    /** Opens the ports on the home router (PCP, NAT-PMP, then UPnP). */
     val portMapping: Boolean = true,
-)
+) {
+    /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
+    val udpPort: Int get() = tcpPort + 4
+}
 
 /**
  * eD2k + Kad engine. Connects to the most reliable server first and moves to
@@ -83,6 +95,10 @@ class Ed2kEngine(
     /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
     private val bundledNodes: () -> ByteArray?,
     private val options: Ed2kOptions = Ed2kOptions(),
+    /** Router address of the current network; the app reads it from Android's routes. */
+    private val gateway: () -> InetAddress? = PortMapper::defaultGateway,
+    /** False while Android 17+ forbids talking to the home network: no port mapping then. */
+    private val localNetworkAllowed: () -> Boolean = { true },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -113,6 +129,13 @@ class Ed2kEngine(
 
     private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
+    private val _state = MutableStateFlow(Ed2kState(ports = ports()))
+    /** Everything the eMule tab shows: server, ID, Kad, ports, rates. */
+    val state: StateFlow<Ed2kState> = _state.asStateFlow()
+    private val mapper = PortMapper(gateway = { gateway() }, description = "Partage P2P eMule", log = { Journal.i(TAG, it) })
+    private val mappings = ConcurrentHashMap<String, PortMapping>()
+    @Volatile private var mappingNote: String? = null
+    @Volatile private var mappingJob: Job? = null
     private val _transfers = MutableStateFlow<List<TransferInfo>>(emptyList())
     override val transfers: StateFlow<List<TransferInfo>> = _transfers.asStateFlow()
 
@@ -173,7 +196,7 @@ class Ed2kEngine(
             clientName = "PartageP2P"
             modName = "PartageP2P"
             listenPort = options.tcpPort
-            udpPort = options.tcpPort + 4
+            udpPort = options.udpPort
             sessionConnectionsLimit = options.connections
             maxConnectionsPerSecond = options.connectionsPerSecond
             maxPeerListSize = 300
@@ -186,7 +209,7 @@ class Ed2kEngine(
         val s = Session(st)
         session = s
         s.start()
-        if (options.portMapping) runCatching { s.startUPnP() }
+        if (options.portMapping) mapPorts()
         if (options.kad) startKad(s)
         restoreTransfers(s)
         pump = scope.launch { loop(s) }
@@ -216,13 +239,15 @@ class Ed2kEngine(
             runCatching { t.join(2_000) }
         }
         kad = null
-        runCatching { s.stopUPnP() }
+        mappingJob?.cancel()
+        unmapPorts()
         s.abort()
         runCatching { s.join(5_000) }
         session = null
         connected = null
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
+        _state.value = Ed2kState(ports = ports())
     }
 
     fun close() { stop(); scope.cancel() }
@@ -246,6 +271,7 @@ class Ed2kEngine(
         val file = uniqueFile(f.name)
         s.addTransfer(hash, f.size, file)
         Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
+        addLinkSources(s, hash, f.sources)
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.
         writeParams(f.hash.hex, AddTransferParams(hash, System.currentTimeMillis(), f.size, file, false))
@@ -274,6 +300,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 50 == 0) checkServer()
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % 1500 == 1499) s.saveResumeData()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -300,7 +327,7 @@ class Ed2kEngine(
             is ServerConnectionAlert -> Unit
             is ServerIdAlert -> {
                 clientId = a.userId
-                Journal.i(TAG, "Connecté à ${connecting?.name} · ID ${a.userId} (" + (if (a.userId.toLong() and 0xFFFFFFFFL >= 16777216L) "ID haut" else "ID bas") + ")")
+                Journal.i(TAG, "Connecté à ${connecting?.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" + (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
                 connected = connecting
                 connecting = null
             }
@@ -385,20 +412,100 @@ class Ed2kEngine(
             )
         }
         val rates = s.downloadUploadRate
-        val server = connected?.let { srv ->
-            val low = clientId in 1 until 16_777_216
-            "${srv.name} · ${if (low) "ID basse" else "ID haute"} · $serverUsers utilisateurs"
-        } ?: connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur"
-        val kadLine = kad?.let { t ->
-            val size = runCatching { t.routingTableSize }.getOrNull()
-            val n = size?.let { it.left + it.right } ?: 0
-            "Kad : $n contacts" + if (runCatching { t.isFirewalled }.getOrDefault(true)) " · pare-feu" else " · ouvert"
-        } ?: "Kad désactivé"
+        val st = Ed2kState(
+            running = true,
+            server = connected?.let { ServerLink(it, clientId, serverUsers, serverFiles) },
+            connecting = if (connected == null) connecting else null,
+            kad = kad?.let { t ->
+                val size = runCatching { t.routingTableSize }.getOrNull()
+                KadInfo(contacts = size?.let { it.left + it.right } ?: 0, firewalled = runCatching { t.isFirewalled }.getOrDefault(true))
+            },
+            downRate = rates.left,
+            upRate = rates.right,
+            ports = ports(),
+            portMapping = mappingNote,
+            externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
+            transfers = _transfers.value.size,
+        )
+        _state.value = st
         _status.value = EngineStatus(
             running = true,
-            headline = "eMule actif · $server",
-            details = listOf(kadLine, "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
+            headline = "eMule actif · " + st.serverLine(),
+            details = listOf(st.kadLine(), "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
         )
+    }
+
+    // ---- sources and ports ----
+
+    private fun addLinkSources(s: Session, hash: Hash, sources: List<Pair<String, Int>>) {
+        if (sources.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            // Host names in links are resolved off the engine thread; bad entries are skipped.
+            val points = sources.take(MAX_LINK_SOURCES).mapNotNull { (host, port) ->
+                runCatching { Endpoint(InetSocketAddress(InetAddress.getByName(host), port)) }.getOrNull()
+            }
+            if (points.isNotEmpty()) {
+                s.addPeers(hash, points, PeerInfo.LINK)
+                Journal.i(TAG, "${points.size} source(s) du lien ajoutée(s)")
+            }
+        }
+    }
+
+    private fun ports() = Ed2kPorts(options.tcpPort, options.udpPort, if (options.kad) options.kadPort else null)
+
+    private fun wantedMappings(): List<Pair<MapProtocol, Int>> = buildList {
+        add(MapProtocol.TCP to options.tcpPort)
+        add(MapProtocol.UDP to options.udpPort)
+        if (options.kad) add(MapProtocol.UDP to options.kadPort)
+    }
+
+    /** Opens every eMule port on the router, off the engine thread. */
+    private fun mapPorts() {
+        mappingJob = scope.launch(Dispatchers.IO) {
+            if (!localNetworkAllowed()) {
+                mappingNote = "Ports non ouverts : accès au réseau local refusé"
+                Journal.w(TAG, mappingNote!!)
+                return@launch
+            }
+            val failures = mutableListOf<String>()
+            for ((proto, port) in wantedMappings()) {
+                when (val r = mapper.map(proto, port)) {
+                    is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
+                    is MapResult.Failed -> failures += "${proto.name} $port"
+                }
+            }
+            val done = mappings.values.map { it.method.label }.distinct()
+            mappingNote = when {
+                failures.isEmpty() -> "Ports ouverts sur la box (${done.joinToString()})"
+                mappings.isEmpty() -> "Ports non ouverts sur la box : ouverture automatique refusée ou absente"
+                else -> "Ports ouverts en partie (${done.joinToString()}) ; échec : ${failures.joinToString()}"
+            }
+        }
+    }
+
+    /** Renews leases that reach half their lifetime. */
+    private fun renewPorts() {
+        if (mappingJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        val due = mappings.filterValues { it.renewAtMillis() <= now }
+        if (due.isEmpty()) return
+        mappingJob = scope.launch(Dispatchers.IO) {
+            for ((key, m) in due) {
+                when (val r = mapper.map(m.protocol, m.internalPort)) {
+                    is MapResult.Mapped -> mappings[key] = r.mapping
+                    is MapResult.Failed -> { mappings.remove(key); mappingNote = "Bail de port non renouvelé : ${m.protocol.name} ${m.internalPort}" }
+                }
+            }
+        }
+    }
+
+    private fun unmapPorts() {
+        val list = mappings.values.toList()
+        mappings.clear()
+        mappingNote = null
+        if (list.isEmpty()) return
+        // Removal is best effort and must not delay the stop: the leases expire on their own.
+        Thread({ list.forEach { mapper.unmap(it) } }, "ed2k-unmap").apply { isDaemon = true }.start()
     }
 
     // ---- Kad ----
@@ -509,6 +616,8 @@ class Ed2kEngine(
 
     companion object {
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
+        /** Sources taken from one link; eMule caps a link's source list too. */
+        const val MAX_LINK_SOURCES = 100
 
         fun ed2kType(c: Category) = when (c) {
             Category.ALL -> ""

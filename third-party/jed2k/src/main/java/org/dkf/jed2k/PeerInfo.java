@@ -11,6 +11,8 @@ public class PeerInfo {
     public static final byte SERVER = 0x2;
     public static final byte DHT = 0x4;
     public static final byte RESUME = 0x8;
+    /** From an ed2k link (|sources,…|) or a saved source list. */
+    public static final byte LINK = 0x10;
 
     private int downloadSpeed   = 0;
     private int payloadDownloadSpeed = 0;
