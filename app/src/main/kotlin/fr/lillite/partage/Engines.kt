@@ -172,6 +172,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 updateServerList()
                 updateIpFilterIfDue()
             } else if (s.ed2k) {
+                if (s.emule.vpnOnly && vpnAddress() == null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to "En attente du VPN (eMule est lié au VPN)")
                 Journal.i("Réseaux", if (s.emule.vpnOnly && vpnAddress() == null) "eMule non démarré : il est lié au VPN et aucun VPN n'est actif"
                     else "eMule non démarré : données mobiles (Réglages › eMule pour l'autoriser)")
             }
@@ -210,6 +211,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
+        errs[id]?.startsWith("En attente du VPN") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : ${errs[id]}",
+            listOf("Réglages › eMule › VPN pour le délier"))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
             listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
@@ -273,7 +276,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
                 } else {
-                    Journal.i("Réseaux", if (prefs.settings.value.emule.vpnOnly && vpnAddress() == null) "eMule arrêté : pas de VPN" else "eMule arrêté : données mobiles")
+                    val noVpn = prefs.settings.value.emule.vpnOnly && vpnAddress() == null
+                    Journal.i("Réseaux", if (noVpn) "eMule arrêté : pas de VPN" else "eMule arrêté : données mobiles")
+                    if (noVpn) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to "En attente du VPN (eMule est lié au VPN)")
                     runCatching { ed2k.stop() }
                 }
                 Unit

@@ -114,6 +114,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shareFolderLabel(tree: String): String = engines.safShares.label(tree)
 
+    // ---- eMule security (step 4) ----
+
+    fun ipFilterInfo(): fr.lillite.partage.ed2k.IpFilterInfo = engines.ed2k.ipFilter.info()
+    fun ipFilterHits(): List<fr.lillite.partage.ed2k.BlockedHit> = engines.ed2k.ipFilter.recentHits()
+
+    fun updateIpFilterNow() {
+        _message.value = "Téléchargement du filtre IP…"
+        val url = settings.value.emule.ipFilterUrl
+        viewModelScope.launch {
+            runCatching { engines.ed2k.updateIpFilter(url) }
+                .onSuccess { n ->
+                    app.prefs.update { it.copy(emule = it.emule.copy(ipFilterLastUpdate = System.currentTimeMillis())) }
+                    _message.value = "Filtre IP à jour : $n plages"
+                }
+                .onFailure { _message.value = "Filtre IP non mis à jour : ${it.message}" }
+        }
+    }
+
+    fun importIpFilter(uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(64 * 1024 * 1024) }
+                }
+                engines.ed2k.importIpFilter(bytes)
+            }.onSuccess { _message.value = "Filtre IP importé : $it plages" }
+                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+        }
+    }
+
+    fun bans(): List<fr.lillite.partage.ed2k.Ban> = engines.ed2k.bans.list()
+    fun unban(key: String) { background { engines.ed2k.bans.unban(key) } }
+    fun clearBans() { background { engines.ed2k.bans.clear() } }
+
+    fun aichStats(): fr.lillite.partage.ed2k.AichStats = engines.ed2k.aich.stats()
+
+    private val _portTest = kotlinx.coroutines.flow.MutableStateFlow<fr.lillite.partage.ed2k.PortTestResult?>(null)
+    val portTest: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.ed2k.PortTestResult?> = _portTest
+    private val _portTesting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val portTesting: kotlinx.coroutines.flow.StateFlow<Boolean> = _portTesting
+
+    fun testPorts() {
+        if (_portTesting.value) return
+        if (!engines.ed2k.state.value.running) { _message.value = "Démarre eMule avant de tester les ports"; return }
+        _portTesting.value = true
+        viewModelScope.launch {
+            try { _portTest.value = engines.ed2k.testPorts() } finally { _portTesting.value = false }
+        }
+    }
+
+    fun exportIdentity(uri: android.net.Uri) {
+        background {
+            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
+                .onSuccess { _message.value = "Identité eMule exportée : garde ce fichier en lieu sûr" }
+                .onFailure { _message.value = "Export impossible : ${it.message}" }
+        }
+    }
+
+    fun importIdentity(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val text = app.contentResolver.openInputStream(uri)!!.use { String(it.readUpTo(64 * 1024)) }
+                engines.ed2k.importIdentity(text)
+                // A new identity needs a fresh start of eMule.
+                if (engines.ed2k.state.value.running) { engines.ed2k.stop(); engines.applySettings() }
+            }.onSuccess { _message.value = "Identité eMule importée" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }
         background { engines.applySettings() }

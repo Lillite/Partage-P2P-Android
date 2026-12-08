@@ -567,6 +567,33 @@ class Ed2kEngine(
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
     }
 
+    /**
+     * Our eMule identity as one text file: the user hash and the RSA key (eMule's
+     * cryptkey.dat, base64). Keeping it keeps the credits other clients gave us.
+     */
+    fun exportIdentity(): String {
+        val key = File(dataDir, "cryptkey.dat").takeIf { it.isFile }?.readText()?.lines()?.joinToString("") { it.trim() }.orEmpty()
+        return "# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"
+    }
+
+    /**
+     * Installs an identity exported by [exportIdentity] (or an eMule/aMule cryptkey.dat with
+     * the user hash typed in). Takes effect at the next start of eMule.
+     */
+    fun importIdentity(text: String) {
+        val kv = text.lines().map { it.trim() }.filter { '=' in it && !it.startsWith("#") }
+            .associate { it.substringBefore('=').trim().lowercase() to it.substringAfter('=').trim() }
+        val hash = kv["userhash"]?.lowercase()?.takeIf { Regex("[0-9a-f]{32}").matches(it) } ?: error("Hash utilisateur absent ou invalide")
+        val key = kv["cryptkey"]?.takeIf { it.isNotBlank() }
+        if (key != null) {
+            val raw = key.chunked(72).joinToString("\n", postfix = "\n").toByteArray()
+            RsaKey.fromCryptKeyDat(raw) // refuses a damaged key before anything is replaced
+            File(dataDir, "cryptkey.dat").writeBytes(raw)
+        }
+        hashFile.writeText(hash.uppercase())
+        Journal.i(TAG, "Identité eMule importée (effective au prochain démarrage)")
+    }
+
     /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */
     suspend fun testPorts(url: String = PortTest.DEFAULT_URL): PortTestResult = kotlinx.coroutines.withContext(Dispatchers.IO) {
         PortTest.diagnose(PortTest.tcp(options.tcpPort, url), state.value, boundTo != null)

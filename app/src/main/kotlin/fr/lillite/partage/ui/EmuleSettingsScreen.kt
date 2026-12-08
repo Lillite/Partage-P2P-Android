@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,13 +34,16 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.ed2k.ServerList
 import kotlin.math.roundToInt
 
-/** Réglages › eMule: connection, servers, sharing and upload (the other sections arrive with their steps). */
+/** Réglages › eMule: connection, servers, sharing, upload, security, VPN, ports and identity. */
 @Composable
 fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val e = prefs.emule
     var editing by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.addShareFolder(it) } }
+    val ipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIpFilter(it) } }
+    val idExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { vm.exportIdentity(it) } }
+    val idImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIdentity(it) } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Connexion")
@@ -111,11 +116,94 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
-        Text(
-            "Les autres rubriques (ports, Kad, sécurité…) arrivent avec leurs étapes.
-            Modifier.padding(16.dp),
-            style = MaterialTheme.typography.bodySmall,
+        Heading("Sécurité")
+        Switch2("Filtre IP", "Bloque les adresses des listes anti-espions (eMule Security) : clients et sources", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
+        val info = remember(e.ipFilter, e.ipFilterLastUpdate, editing) { vm.ipFilterInfo() }
+        Clickable(
+            "État du filtre",
+            "${info.ranges} plages · ${info.blocked} connexions bloquées" +
+                (if (e.ipFilterLastUpdate > 0) " · mis à jour le " + java.text.DateFormat.getDateInstance().format(java.util.Date(e.ipFilterLastUpdate)) else "") +
+                "\nAppuie pour voir les derniers blocages",
+        ) { editing = "hits" }
+        Count("Niveau du filtre", "Les plages de niveau inférieur sont bloquées (eMule : 127 ; 255 bloque aussi les plages douteuses)", e.ipFilterLevel, max = 255) { v -> vm.updateEmule { it.copy(ipFilterLevel = v) } }
+        Clickable("Adresse de la liste", e.ipFilterUrl) { editing = "ipUrl" }
+        Switch2("Mise à jour chaque semaine", "Télécharge la liste à nouveau tous les 7 jours", e.ipFilterAutoUpdate) { v -> vm.updateEmule { it.copy(ipFilterAutoUpdate = v) } }
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ vm.updateIpFilterNow() }) { Text("Mettre à jour maintenant") }
+            TextButton({ ipImport.launch(arrayOf("*/*")) }) { Text("Importer un fichier") }
+        }
+        Switch2("Filtrer aussi les serveurs", "Les serveurs dont l'adresse est dans la liste ne sont jamais contactés", e.filterServers) { v -> vm.updateEmule { it.copy(filterServers = v) } }
+        Switch2(
+            "Identification sécurisée",
+            "Prouve par signature RSA qui est qui : personne ne peut voler les crédits que les autres t'ont donnés",
+            e.secureIdent,
+        ) { v -> vm.updateEmule { it.copy(secureIdent = v) } }
+        Clickable("Obfuscation du protocole", obfuscationLabel(e.obfuscation)) { editing = "obfuscation" }
+        Switch2(
+            "AICH (réparation des parties corrompues)",
+            "Seuls les blocs de 180 Ko abîmés sont retéléchargés au lieu de la partie entière (9,28 Mo)",
+            e.aich,
+        ) { v -> vm.updateEmule { it.copy(aich = v) } }
+        val aich = remember(editing) { vm.aichStats() }
+        if (aich.corruptParts > 0) Text(
+            "Cette session : ${aich.corruptParts} partie(s) corrompue(s), ${aich.repairedParts} réparée(s), " +
+                "${fr.lillite.partage.core.Format.size(aich.savedBytes)} gardés, ${aich.bans} client(s) banni(s)",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
+        Count(
+            "Bannir l'envoyeur de données corrompues",
+            if (e.corruptBanHours == 0) "Jamais" else "Pendant ${e.corruptBanHours} h (seulement s'il a envoyé surtout du corrompu)",
+            e.corruptBanHours, max = 48, unit = " h",
+        ) { v -> vm.updateEmule { it.copy(corruptBanHours = v) } }
+        val banCount = remember(editing) { vm.bans().size }
+        Clickable("Clients bannis", if (banCount == 0) "Aucun" else "$banCount client(s) : appuie pour voir ou lever") { editing = "bans" }
+
+        Heading("VPN")
+        Switch2(
+            "Lier eMule au VPN",
+            "Toutes les connexions eMule passent par l'adresse du VPN ; si le VPN tombe, eMule s'arrête aussitôt (aucune fuite) et repart avec lui",
+            e.vpnOnly,
+        ) { v -> vm.updateEmule { it.copy(vpnOnly = v) } }
+        if (e.vpnOnly) Clickable(
+            "Interface du VPN",
+            (e.vpnInterface.ifBlank { "Automatique (le VPN actif)" }) + " · adresse : " + (vm.engines.vpnAddress()?.hostAddress ?: "aucun VPN actif"),
+        ) { editing = "vpnIface" }
+
+        Heading("Ports")
+        val ports = vm.ed2kState.collectAsState().value
+        Text(
+            "TCP ${ports.ports.tcp} · UDP ${ports.ports.udp}" + (ports.ports.kad?.let { " · Kad $it" } ?: "") +
+                (ports.portMapping?.let { "\n$it" } ?: ""),
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        val testing by vm.portTesting.collectAsState()
+        val result by vm.portTest.collectAsState()
+        TextButton({ vm.testPorts() }, Modifier.padding(horizontal = 8.dp), enabled = !testing) {
+            Text(if (testing) "Test en cours…" else "Tester les ports")
+        }
+        result?.let { r ->
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(
+                    "TCP : " + when (r.tcpOpen) { true -> "ouvert"; false -> "fermé (${r.tcpDetail})"; null -> r.tcpDetail } +
+                        (r.publicIp?.let { " · adresse publique $it" } ?: "") +
+                        (r.highId?.let { if (it) " · ID haute" else " · ID basse" } ?: "") +
+                        (r.kadOpen?.let { if (it) " · Kad ouvert" else " · Kad derrière un pare-feu" } ?: ""),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                r.advice.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
+        Heading("Identité")
+        Text(
+            "Ton hash utilisateur et ta clé RSA font ton identité : c'est à elle que les autres attachent tes crédits. Exporte-la pour la garder en changeant de téléphone.",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ idExport.launch("identite-emule.txt") }) { Text("Exporter") }
+            TextButton({ idImport.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Importer") }
+        }
+        Spacer(Modifier.height(24.dp))
     }
 
     when (editing) {
@@ -137,6 +225,68 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
         "offered" -> NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
+        "ipUrl" -> TextEditor("Adresse de la liste", "Fichier ipfilter.dat, liste P2P, ou les mêmes en .zip / .gz", e.ipFilterUrl, { editing = null }) { v ->
+            if (v.startsWith("http://") || v.startsWith("https://")) vm.updateEmule { it.copy(ipFilterUrl = v) }
+        }
+        "vpnIface" -> TextEditor("Interface du VPN", "Nom de l'interface (tun0, wg0…) ; vide = le VPN actif, quel que soit son nom", e.vpnInterface, { editing = null }) { v ->
+            vm.updateEmule { it.copy(vpnInterface = v) }
+        }
+        "obfuscation" -> AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Obfuscation du protocole") },
+            text = {
+                Column {
+                    Text("Chiffre les échanges (RC4 d'eMule) pour que les fournisseurs d'accès ne puissent pas reconnaître ni brider eMule. Ce n'est pas un anonymat.", style = MaterialTheme.typography.bodySmall)
+                    (0..3).forEach { m ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.updateEmule { it.copy(obfuscation = m) }; editing = null }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(e.obfuscation == m, { vm.updateEmule { it.copy(obfuscation = m) }; editing = null })
+                            Text(obfuscationLabel(m), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+        )
+        "hits" -> AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Derniers blocages") },
+            text = {
+                val hits = vm.ipFilterHits()
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (hits.isEmpty()) Text("Aucun blocage pour l'instant")
+                    hits.take(100).forEach { h ->
+                        Text("${java.text.DateFormat.getTimeInstance().format(java.util.Date(h.at))} · ${h.address} · ${h.reason}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+        )
+        "bans" -> {
+            var list by remember { mutableStateOf(vm.bans()) }
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text("Clients bannis") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (list.isEmpty()) Text("Aucun client banni")
+                        list.forEach { b ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(b.name, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        listOfNotNull(b.address, b.reason, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                TextButton({ vm.unban(b.key); list = list - b }) { Text("Lever") }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+                dismissButton = { if (list.isNotEmpty()) TextButton({ vm.clearBans(); list = emptyList() }) { Text("Tout lever") } },
+            )
+        }
         "blocked" -> ListEditor(
             "Serveurs bloqués",
             "Un nom ou une adresse par ligne ; * remplace n'importe quel texte (ex. : *spam*, 1.2.3.*).",
@@ -204,6 +354,30 @@ private fun ListEditor(title: String, help: String, current: List<String>, reset
         confirmButton = {
             TextButton({ save(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()); close() }) { Text("Enregistrer") }
         },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
+}
+
+private fun obfuscationLabel(m: Int) = when (m) {
+    0 -> "Désactivée"
+    1 -> "Acceptée : chiffre si l'autre le demande"
+    2 -> "Demandée : chiffre dès que l'autre sait le faire (conseillé, défaut d'eMule)"
+    else -> "Exigée : refuse tout échange en clair (moins de sources)"
+}
+
+@Composable
+private fun TextEditor(title: String, help: String, current: String, close: () -> Unit, save: (String) -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(help, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true)
+            }
+        },
+        confirmButton = { TextButton({ save(text.trim()); close() }) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
 }
