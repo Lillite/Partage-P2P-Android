@@ -99,7 +99,7 @@ class Ed2kUploads(
     private class Slot(
         val user: String,
         var conn: PeerConnection?,
-        val file: Served,
+        var file: Served,
         val waitingSince: Long,
         val name: String,
         val software: String,
@@ -115,6 +115,21 @@ class Ed2kUploads(
         val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
         /** Ranges already sent: eMule asks again for its pending blocks with every request. */
         val sentRanges = ArrayDeque<LongArray>()
+    }
+
+    /**
+     * The client in a slot moved to another of our files (eMule does this when it downloads
+     * several files from us): the slot follows it, as eMule's SetUploadFileID does.
+     */
+    private fun switchFile(slot: Slot, f: Served) {
+        if (slot.file.hash == f.hash) return
+        Journal.debug(TAG) { "Slot de ${slot.name} : ${slot.file.name} → ${f.name}" }
+        runCatching { slot.channel?.close() }
+        slot.channel = null
+        slot.file = f
+        slot.ranges.clear()
+        slot.sentRanges.clear()
+        f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
     }
 
     private fun done(slot: Slot) {
@@ -220,7 +235,8 @@ class Ed2kUploads(
         val u = user(c)
         val t = now()
         slots[u]?.let { slot ->
-            // Already uploading to this client (it reconnected or asks again).
+            // Already uploading to this client (it reconnected, asks again, or wants another file).
+            switchFile(slot, f)
             slot.conn = c
             c.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
@@ -244,7 +260,10 @@ class Ed2kUploads(
 
     override fun onRequestParts(c: PeerConnection, hash: Hash, begin: LongArray, end: LongArray) {
         val slot = slots[user(c)] ?: return // no slot: eMule ignores such requests
-        if (slot.file.hash != hash) return
+        if (slot.file.hash != hash) {
+            val s = sessionOf(c) ?: return
+            switchFile(slot, served(s, hash) ?: return)
+        }
         slot.conn = c
         slot.lastData = now()
         for (i in begin.indices) {
