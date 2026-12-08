@@ -52,6 +52,8 @@ public class DhtTracker extends Thread {
 
     /** Local address to bind to (a VPN's), null for any. Set before start. */
     public volatile InetAddress bindAddress = null;
+    /** Buddy and callback packets go there (the application owns the TCP side). */
+    public volatile KadBuddyListener buddyListener = null;
 
     public DhtTracker(int listenPort
             , final KadId id
@@ -180,6 +182,14 @@ public class DhtTracker extends Thread {
             log.debug("[tracker] receive {} bytes from {}", incomingBuffer.capacity() - incomingBuffer.remaining(), address);
             incomingBuffer.flip();
             incomingHeader.get(incomingBuffer);
+            if (incomingHeader.key().protocol == (byte) 0xC5) {
+                // eMule client UDP (we announce the Kad port as our UDP port): not Kad
+                byte[] payload = new byte[incomingBuffer.remaining()];
+                incomingBuffer.get(payload);
+                KadBuddyListener bl = buddyListener;
+                if (bl != null) bl.onClientUdp(incomingHeader.key().packet, payload, address);
+                return;
+            }
             if (!incomingHeader.isDefined()) throw new JED2KException(ErrorCode.PACKET_HEADER_UNDEFINED);
 
             incomingHeader.reset(incomingHeader.key(), incomingBuffer.remaining());
@@ -226,7 +236,8 @@ public class DhtTracker extends Thread {
 
         try {
             log.debug("[tracker] send packet size {} to {}", packet.bytesCount(), ep);
-            combiner.pack(packet, outgoingBuffer);
+            if (packet instanceof RawDatagram) packet.put(outgoingBuffer);
+            else combiner.pack(packet, outgoingBuffer);
             outgoingBuffer.flip();
             channel.send(outgoingBuffer, ep);
             return true;
@@ -415,6 +426,35 @@ public class DhtTracker extends Thread {
         });
     }
 
+    // ---- buddies and callbacks ----
+
+    /** eMule's buddy search; the answers reach {@link #buddyListener}. */
+    public void findBuddy() {
+        commands.add(() -> {
+            try {
+                node.findBuddy();
+            } catch (JED2KException e) {
+                log.debug("[tracker] find buddy failed {}", e);
+            }
+        });
+    }
+
+    /** Asks the buddy of a firewalled source to have it connect to us (KADEMLIA_CALLBACK_REQ). */
+    public void callback(final InetSocketAddress buddy, final KadId buddyId, final Hash file, final int ourTcpPort) {
+        commands.add(() -> {
+            KadCallbackReq req = new KadCallbackReq();
+            req.setBuddyId(buddyId);
+            req.setFileId(new KadId(file));
+            req.setTcpPort(ourTcpPort);
+            write(req, buddy);
+        });
+    }
+
+    /** Sends an eMule client UDP packet (protocol 0xC5) from the Kad socket. */
+    public void sendClientUdp(final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        commands.add(() -> write(new RawDatagram((byte) 0xC5, opcode, payload), to));
+    }
+
     // ---- firewall checks ----
 
     private final java.util.concurrent.ExecutorService probes = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -463,6 +503,11 @@ public class DhtTracker extends Thread {
     /** Starts a firewall check now (the next one comes an hour later). */
     public void checkFirewall() {
         commands.add(node::startFirewallCheck);
+    }
+
+    /** Tests and diagnosis: pretend our TCP port is (not) reachable; null for real checks. */
+    public synchronized void forceFirewalled(final Boolean firewalled) {
+        node.getFirewall().force(firewalled);
     }
 
     /** null while unknown, else whether our TCP port is closed to Kad nodes. */

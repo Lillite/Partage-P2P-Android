@@ -372,6 +372,9 @@ public class PeerConnection extends Connection {
         /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
         public final Hash userHash = new Hash();
         public boolean handshake = false;
+        /** Client UDP and Kad ports (CT_EMULE_UDPPORTS), 0 when not announced. */
+        public int udpPort = 0;
+        public int kadPort = 0;
         public String modName;
         public int version = 0;
         public String modVersion;
@@ -422,7 +425,9 @@ public class PeerConnection extends Connection {
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
         hello.properties.add(Tag.tag(Tag.CT_VERSION, null, session.getAppVersion()));
         // high 16 bits: Kad port; low: eD2k client UDP port (0: we do not answer UDP reasks, peers use TCP)
-        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, (session.kadPort & 0xFFFF) << 16));
+        // Kad port in both halves: like eMule, our client UDP port is the Kad socket (callbacks for
+        // the clients we are buddy of arrive there); eD2k UDP reasks reaching it go unanswered, peers then use TCP.
+        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, ((session.kadPort & 0xFFFF) << 16) | (session.kadPort & 0xFFFF)));
 
         MiscOptions mo = new MiscOptions();
         mo.unicodeSupport = 1;
@@ -469,9 +474,11 @@ public class PeerConnection extends Connection {
                 break;
             case Tag.CT_PORT:
                 //m_options.m_nPort = p->asInt();
+                break;
             case Tag.CT_EMULE_UDPPORTS:
-                //m_options.m_nUDPPort = p->asInt() & 0xFFFF;
-                //dwEmuleTags |= 1;
+                remotePeerInfo.udpPort = tag.intValue() & 0xFFFF;
+                remotePeerInfo.kadPort = (tag.intValue() >>> 16) & 0xFFFF;
+                break;
             case Tag.CT_EMULE_BUDDYIP:
                 // 32 BUDDY IP
                 //m_options.m_buddy_point.m_nIP = p->asInt();
@@ -565,6 +572,11 @@ public class PeerConnection extends Connection {
 
         log.debug("extracted hash {}", h!=null?h.toString():"null");
 
+        if (h == null && remotePeerInfo.userHash != null) {
+            // a firewalled Kad source calling back after our KADEMLIA_CALLBACK_REQ
+            h = session.hashCallbacks.remove(remotePeerInfo.userHash);
+        }
+
         if (h != null) {
             session.callbacks.remove(value.point.getIP());
             t = session.transfers.get(h);
@@ -633,6 +645,9 @@ public class PeerConnection extends Connection {
     long lastSend = Time.currentTime();
 
     public RemotePeerInfo remote() { return remotePeerInfo; }
+
+    /** Never closed for inactivity (a buddy connection, which can stay idle for minutes). */
+    public volatile boolean keepAlive = false;
 
     /** Queues a packet built by the upload handler. */
     public void send(org.dkf.jed2k.protocol.RawPacket p) {
@@ -772,7 +787,7 @@ public class PeerConnection extends Connection {
         // check timeout on connection; an upload in progress counts as activity, and a
         // queued client waits for our answer, so the upload handler's own timers rule then
         long lastActivity = Math.max(lastReceive, uploadTag != null ? lastSend : 0);
-        if (Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
+        if (!keepAlive && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
     }

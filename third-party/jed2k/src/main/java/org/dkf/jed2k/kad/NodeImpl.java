@@ -204,6 +204,19 @@ public class NodeImpl implements ReqDispatcher {
         if (tcpPort > 0) this.tcpPort = tcpPort;
     }
 
+    /** Starts eMule's buddy search (we are firewalled): target is our inverted Kad ID. */
+    public void findBuddy() throws JED2KException {
+        final Hash h = clientHash;
+        if (h == null) return;
+        Kad2FindBuddyReq req = new Kad2FindBuddyReq();
+        KadId target = self.bitsInverse();
+        req.setBuddyId(target);
+        req.setUserId(new KadId(h));
+        req.setTcpPort(tcpPort);
+        req.setOptions(connectOptions & 0xFF);
+        new FindBuddy(this, target, req).start();
+    }
+
     public FirewallCheck getFirewall() {
         return firewall;
     }
@@ -271,6 +284,31 @@ public class NodeImpl implements ReqDispatcher {
             return;
         }
 
+        if (s instanceof Kad2FindBuddyRes || s instanceof Kad2FindBuddyReq || s instanceof KadCallbackReq) {
+            KadBuddyListener bl = tracker.buddyListener;
+            if (s instanceof Kad2FindBuddyRes) {
+                // only answers to our own search: the check is our inverted ID
+                if (bl != null && ((Kad2FindBuddyRes) s).getBuddyId().equals(self.bitsInverse())) {
+                    bl.onFindBuddyResponse((Kad2FindBuddyRes) s, address);
+                }
+            } else if (s instanceof Kad2FindBuddyReq) {
+                firewall.request(ep.getIP());
+                Kad2FindBuddyReq req = (Kad2FindBuddyReq) s;
+                if (bl != null && bl.onFindBuddyRequest(req, address)) {
+                    Kad2FindBuddyRes res = new Kad2FindBuddyRes();
+                    res.setBuddyId(req.getBuddyId());
+                    res.setUserId(new KadId(clientHash));
+                    res.setTcpPort(tcpPort);
+                    res.setOptions(connectOptions & 0xFF);
+                    tracker.write(res, address);
+                }
+            } else if (bl != null) {
+                firewall.request(ep.getIP());
+                bl.onCallbackRequest((KadCallbackReq) s, address);
+            }
+            return;
+        }
+
         if (s instanceof KadFirewalledReq) {
             // Kad 1 form (eMule and aMule still send it): same answer as KADEMLIA_FIREWALLED2_REQ
             firewall.request(ep.getIP());
@@ -327,14 +365,14 @@ public class NodeImpl implements ReqDispatcher {
         if (publishes != null) {
             int collected = 0;
             int bytesAllocated = 0;
-            Kad2SearchRes keywordsSearchRes = new Kad2SearchRes();
+            Kad2SearchRes keywordsSearchRes = new Kad2SearchRes(self, target);
 
             for(final IndexedImpl.Published p: publishes) {
                 // limit was reached - send packet
                 if (collected > 50 || (bytesAllocated + p.getEntry().bytesCount() + KadPacketHeader.KAD_SIZE) > tracker.getOutputBufferLimit()) {
                     assert bytesAllocated <= tracker.getOutputBufferLimit();
                     tracker.write(keywordsSearchRes, address);
-                    keywordsSearchRes = new Kad2SearchRes();
+                    keywordsSearchRes = new Kad2SearchRes(self, target);
                     collected = 0;
                     bytesAllocated = 0;
                 }

@@ -203,6 +203,45 @@ class AmuleKadTest {
         assertArrayEquals(data, got.readBytes())
     }
 
+    /**
+     * Buddies and callbacks between our own nodes (aMule 2.3.3 never puts private addresses in
+     * its Kad table, so it cannot be a buddy on this test network): A is firewalled (forced) and
+     * takes B as buddy; A publishes a type 3 source pointing to B; C finds it, sends
+     * KADEMLIA_CALLBACK_REQ to B, B relays OP_CALLBACK to A over TCP, A connects to C, and C
+     * downloads. The packet layouts are aMule's (KademliaUDPListener.cpp, ClientList.cpp).
+     */
+    @Test fun firewalledSourceThroughBuddy() = runBlocking {
+        val a = engine("a", AMULE)
+        val data = ByteArray(2_000_000).also { java.util.Random(11).nextBytes(it) }
+        File(root, "a/recus/buddy-rappel-gamma.bin").writeBytes(data)
+        val b = engine("b", NODE_A)
+        val c = engine("c", NODE_B)
+        a.kadPublisher.minContacts = 1
+        c.buddy.enabled = false // B must be the buddy
+        a.buddy.searchEvery = 20_000
+        listOf(a, b, c).forEach { it.start() }
+        a.kadForceFirewalled(true)
+        waitFor("hachage chez A", 60_000) { a.shared.files.value.isNotEmpty() }
+        val known = a.shared.files.value.single().known
+        val ports = mapOf(a to (AMULE to a.kadUdpPort), b to (NODE_A to b.kadUdpPort), c to (NODE_B to c.kadUdpPort))
+        for (x in ports.keys) for (y in ports.keys) if (x !== y) assertTrue(x.kadBootstrap(ports.getValue(y).first, ports.getValue(y).second))
+
+        waitFor("B joignable", 90_000) { b.kadTcpFirewalled == false }
+        waitFor("C joignable", 90_000) { c.kadTcpFirewalled == false }
+        waitFor("buddy de A", 120_000, { a.buddy.state().toString() + " / " + b.buddy.state() }) { a.buddy.state().ourBuddy?.startsWith(NODE_A) == true }
+        assertTrue("B sert A : ${b.buddy.state()}", b.buddy.state().servedClient?.startsWith(AMULE) == true)
+        waitFor("source publiée par A (type 3)", 120_000, { a.kadPublisher.stats().toString() }) { a.kadPublisher.stats().sourcesPublished == 1 }
+
+        c.add(Links.parse(known.link())!!)
+        val got = File(root, "c/recus/buddy-rappel-gamma.bin")
+        waitFor("téléchargement par rappel via le buddy", 180_000, { c.transfers.value.toString() + " " + a.buddy.state() + " " + b.buddy.state() }) {
+            c.transfers.value.firstOrNull()?.state == TransferState.FINISHED
+        }
+        assertArrayEquals(data, got.readBytes())
+        assertTrue("rappel relayé par B : ${b.buddy.state()}", b.buddy.state().callbacksRelayed >= 1)
+        assertTrue("rappel reçu par A : ${a.buddy.state()}", a.buddy.state().callbacksReceived >= 1)
+    }
+
     private companion object {
         const val EC_PASSWORD = "kad"
         const val AMULE = "10.77.0.1"

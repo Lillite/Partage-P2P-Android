@@ -52,6 +52,8 @@ public class Session extends Thread {
     Settings settings = null;
     long lastTick = Time.currentTime();
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
+    /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
+    final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
     private ByteBuffer skipDataBuffer = null;
     private byte[] zBuffer = null;
     long zBufferLastAllocatedTime = 0;
@@ -161,6 +163,39 @@ public class Session extends Thread {
                         }
 
                         assert transfer != null;
+                        DhtTracker dht = session.dhtTracker.get();
+                        // firewalled source with a buddy: ask the buddy to have it call us
+                        if ((sourceType == 3 || sourceType == 5) && serverIp != 0 && serverPort != 0 && id != null && dht != null) {
+                            {
+                                if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
+                                session.hashCallbacks.put(new Hash(target), transfer.getHash());
+                                // TAG_SERVERIP is the buddy's address in eD2k (network) order, like Endpoint
+                                try {
+                                    dht.callback(new Endpoint(serverIp, serverPort).toInetSocketAddress(),
+                                            id, transfer.getHash(), session.getListenPort());
+                                } catch (JED2KException e) {
+                                    log.debug("[session] kad callback to buddy failed {}", e);
+                                }
+                            }
+                            continue;
+                        }
+                        // firewalled source reachable over UDP: OP_DIRECTCALLBACKREQ to its Kad port
+                        if (sourceType == 6 && ip != 0 && sourceUPort != 0 && dht != null) {
+                            {
+                                if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
+                                session.hashCallbacks.put(new Hash(target), transfer.getHash());
+                                java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(19).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                                b.putShort((short) session.getListenPort());
+                                b.put(session.settings.userAgent.getValue());
+                                b.put((byte) session.connectOptions());
+                                try {
+                                    dht.sendClientUdp((byte) 0x95, b.array(), new Endpoint(ip, sourceUPort).toInetSocketAddress());
+                                } catch (JED2KException e) {
+                                    log.debug("[session] direct callback failed {}", e);
+                                }
+                            }
+                            continue;
+                        }
                         // process here only non-firewalled sources
                         if (ip != 0 && sourcePort != 0 && (sourceType == 1 || sourceType == 4)) {
                             try {
@@ -1146,6 +1181,15 @@ public class Session extends Thread {
     public Hash getUserAgent() { return settings.userAgent; }
     public int getClientId() { return clientId; }
     public int getListenPort() { return settings.listenPort; }
+
+    /** eMule connect options: bit 0 crypt supported, 1 requested, 2 required. */
+    public int connectOptions() {
+        int m = obfuscationMode, o = 0;
+        if (m >= 1) o |= 0x01;
+        if (m >= 2) o |= 0x02;
+        if (m >= 3) o |= 0x04;
+        return o;
+    }
     public String getClientName() { return settings.clientName; }
     public String getModName() { return settings.modName; }
     public int getAppVersion() { return settings.version; }

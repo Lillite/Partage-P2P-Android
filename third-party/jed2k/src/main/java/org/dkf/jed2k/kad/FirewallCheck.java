@@ -40,13 +40,21 @@ public class FirewallCheck {
     };
     private final Set<Integer> unsolicited = new HashSet<>();
 
+    private Boolean forced = null;
+
+    /** Tests and diagnosis: pretend the TCP port is (not) reachable; null returns to real checks. */
+    public void force(Boolean firewalled) {
+        forced = firewalled;
+        if (firewalled != null) tcpFirewalled = firewalled;
+    }
+
     public boolean running() { return started != 0 && finished < started; }
 
     public boolean due() {
         long now = Time.currentTime();
         // few nodes asked last time (small table at start): check again sooner
         long wait = asked.size() >= 3 ? RECHECK_MS : RECHECK_SMALL_MS;
-        return !running() && (finished == 0 || now - finished > wait);
+        return forced == null && !running() && (finished == 0 || now - finished > wait);
     }
 
     public void begin() {

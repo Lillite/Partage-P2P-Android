@@ -152,6 +152,15 @@ class Ed2kEngine(
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe)
 
+    /** Kad buddies: ours when firewalled, and the client we relay for when open. */
+    val buddy = Ed2kBuddy(
+        session = { session },
+        kad = { kad },
+        open = { kadTcpOpen() },
+        needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true },
+        hasFile = { h -> shared.get(h.toString().lowercase()) != null || runCatching { session?.transferHashes()?.contains(h) }.getOrNull() == true },
+    )
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
@@ -281,7 +290,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
@@ -408,7 +417,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
-                if (tick % 5 == 4) kadPublisher.tick()
+                if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick() }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 25 == 3) { uploads.config = uploadConfig(); applySecurity(); offerIfDue(s) }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
@@ -712,12 +721,16 @@ class Ed2kEngine(
 
     /** How Kad users can reach us: open TCP (Kad test or server high ID), UDP callback, buddy, or not at all. */
     private fun kadReach(): KadReach {
-        val s = session ?: return KadReach.Unreachable
-        val serverHigh = Ed2kState.isHighId(s.clientId)
-        val t = kad ?: return KadReach.Unreachable
-        val tcpOpen = serverHigh || runCatching { t.tcpFirewalled == false }.getOrDefault(false)
-        // Callbacks (buddy, direct UDP) are not answered yet: a firewalled client publishes no source, as eMule without a buddy.
-        return if (tcpOpen) KadReach.Open else KadReach.Unreachable
+        if (session == null || kad == null) return KadReach.Unreachable
+        if (kadTcpOpen()) return KadReach.Open
+        // Firewalled: reachable through our buddy's callbacks, else not at all (eMule publishes nothing then).
+        return buddy.reach() ?: KadReach.Unreachable
+    }
+
+    /** Our TCP port is reachable: a server gave us a high ID, or Kad nodes reached it. */
+    private fun kadTcpOpen(): Boolean {
+        val s = session ?: return false
+        return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false
     }
 
     private fun kadMe(): KadMe? {
@@ -734,6 +747,7 @@ class Ed2kEngine(
         val t = DhtTracker(options.kadPort, id, null)
         t.bindAddress = s.bindAddress
         t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
+        t.buddyListener = buddy
         t.start()
         s.dhtTracker = t
         s.kadPort = options.kadPort
@@ -767,6 +781,12 @@ class Ed2kEngine(
     }
 
     /** Our Kad state for tests and the Kad screen: TCP firewalled (null unknown), UDP open, address seen. */
+    /** Our Kad UDP port (bootstrap address for other nodes). */
+    val kadUdpPort: Int get() = options.kadPort
+
+    /** Tests: pretend Kad found our TCP port closed (or open); null for real checks. */
+    internal fun kadForceFirewalled(firewalled: Boolean?) { kad?.forceFirewalled(firewalled) }
+
     val kadTcpFirewalled: Boolean? get() = kad?.let { runCatching { it.tcpFirewalled }.getOrNull() }
     val kadUdpOpen: Boolean get() = kad?.let { runCatching { it.isUdpOpen }.getOrDefault(false) } ?: false
     val kadExternalAddress: String? get() = kad?.let { runCatching { it.externalAddress }.getOrNull() }
