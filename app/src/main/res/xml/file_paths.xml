@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="partage" path="partage/" />
+    <!-- downloads, for previews and "open with" -->
+    <external-files-path name="telechargements" path="Download/" />
+    <files-path name="telechargements-internes" path="telechargements/" />
 </paths>

@@ -66,7 +66,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
         security = ::securityConfig,
         bindAddress = ::vpnAddress,
         kadConfig = ::kadConfig,
+        sourceConfig = ::sourceConfig,
+        downloadConfig = ::downloadConfig,
+        onFinished = { file, cat ->
+            scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
+        },
     )
+
+    private fun sourceConfig(): fr.lillite.partage.ed2k.SourceConfig = prefs.settings.value.emule.let { e ->
+        fr.lillite.partage.ed2k.SourceConfig(
+            maxPerFile = e.maxSourcesPerFile, maxTotal = e.maxSourcesTotal, autoHardLimit = e.autoHardLimit,
+            sourceExchange = e.sourceExchange, lanSources = e.lanSources,
+            dropNoNeededMinutes = e.dropNoNeededMinutes, dropFullQueue = e.dropFullQueue, dropRankAbove = e.dropRankAbove,
+            saveSources = e.saveSources, savedPerFile = e.savedSourcesPerFile,
+        )
+    }
+
+    private fun downloadConfig(): fr.lillite.partage.ed2k.DownloadConfig = prefs.settings.value.emule.let { e ->
+        fr.lillite.partage.ed2k.DownloadConfig(
+            maxActive = e.maxActiveDownloads, addPaused = e.addPaused, startNextInCategory = e.startNextInCategory,
+            autoPriority = e.autoPriority, firstLastFirst = e.firstLastFirst,
+            a4af = fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO },
+        )
+    }
 
     private fun kadConfig(): fr.lillite.partage.ed2k.KadConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.KadConfig(

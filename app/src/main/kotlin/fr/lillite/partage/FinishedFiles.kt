@@ -1,0 +1,62 @@
+package fr.lillite.partage
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import android.provider.DocumentsContract
+import fr.lillite.partage.core.Journal
+import java.io.File
+
+/** What happens to a finished file, and how a file is handed to another app. */
+object FinishedFiles {
+    private const val TAG = "Terminés"
+
+    /** Media scan, then a copy to the folder the user picked (Réglages › eMule › Téléchargements). */
+    fun onFinished(context: Context, file: File, folderUri: String, categoryFolder: String?) {
+        runCatching { MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null) }
+        if (folderUri.isBlank()) return
+        runCatching {
+            val tree = Uri.parse(folderUri)
+            var dirId = DocumentsContract.getTreeDocumentId(tree)
+            if (!categoryFolder.isNullOrBlank()) {
+                dirId = child(context, tree, dirId, categoryFolder)
+                    ?: DocumentsContract.createDocument(
+                        context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, dirId),
+                        DocumentsContract.Document.MIME_TYPE_DIR, categoryFolder,
+                    )?.let { DocumentsContract.getDocumentId(it) } ?: dirId
+            }
+            val target = DocumentsContract.createDocument(
+                context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, dirId), mime(file.name), file.name,
+            ) ?: error("création impossible")
+            context.contentResolver.openOutputStream(target, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            Journal.i(TAG, "Copié dans le dossier choisi : ${file.name}")
+        }.onFailure { Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}") }
+    }
+
+    /** Document id of the sub-folder [name] of [parentId], if it exists. */
+    private fun child(context: Context, tree: Uri, parentId: String, name: String): String? {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(1) == name && c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) return c.getString(0)
+            }
+        }
+        return null
+    }
+
+    fun mime(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+
+    /** "Open with" for a file of the downloads folder (a partial file too, for previews). */
+    fun open(context: Context, file: File): Boolean = runCatching {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fichiers", file)
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(file.name))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(Intent.createChooser(i, "Ouvrir avec").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrElse { Journal.w(TAG, "Ouverture de ${file.name} impossible : ${it.message}"); false }
+}

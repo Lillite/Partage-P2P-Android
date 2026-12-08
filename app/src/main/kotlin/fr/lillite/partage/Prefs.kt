@@ -101,6 +101,30 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
+    // ---- Downloads and sources (step 6) ----
+    /** Downloads running at once (0 = all); the others wait in the queue. */
+    val maxActiveDownloads: Int = 0,
+    val addPaused: Boolean = false,
+    val startNextInCategory: Boolean = true,
+    /** eMule's automatic priority (high when rare, low when common) for new downloads. */
+    val autoPriority: Boolean = true,
+    val firstLastFirst: Boolean = true,
+    /** A4AF: 0 automatic, 1 to the rarest file, 2 manual. */
+    val a4afMode: Int = 0,
+    val maxSourcesPerFile: Int = 600,
+    val maxSourcesTotal: Int = 5_000,
+    val autoHardLimit: Boolean = true,
+    val sourceExchange: Boolean = true,
+    val lanSources: Boolean = false,
+    /** Dropping of useless sources: minutes without a needed part (0 = never), full queue, rank. */
+    val dropNoNeededMinutes: Int = 40,
+    val dropFullQueue: Boolean = true,
+    val dropRankAbove: Int = 3_000,
+    /** Source saver: sources kept between two runs. */
+    val saveSources: Boolean = true,
+    val savedSourcesPerFile: Int = 30,
+    /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
+    val finishedFolder: String = "",
 )
 
 @Serializable

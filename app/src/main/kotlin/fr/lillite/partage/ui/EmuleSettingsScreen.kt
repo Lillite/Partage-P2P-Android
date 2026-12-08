@@ -44,6 +44,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val ipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIpFilter(it) } }
     val idExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { vm.exportIdentity(it) } }
     val idImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIdentity(it) } }
+    val finishedPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Connexion")
@@ -115,6 +116,33 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Taille de la file d'attente", "${e.maxQueue} clients au plus") { editing = "queue" }
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
+
+        Heading("Téléchargements")
+        Count("Téléchargements simultanés", if (e.maxActiveDownloads == 0) "Tous en même temps (eMule)" else "Les autres attendent leur tour dans la file", e.maxActiveDownloads, max = 20) { v -> vm.updateEmule { it.copy(maxActiveDownloads = v) } }
+        Switch2("Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances", e.addPaused) { v -> vm.updateEmule { it.copy(addPaused = v) } }
+        Switch2("Suivant de la même catégorie", "Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord", e.startNextInCategory) { v -> vm.updateEmule { it.copy(startNextInCategory = v) } }
+        Switch2("Priorité automatique", "Haute quand le fichier a peu de sources, basse quand il en a beaucoup (eMule)", e.autoPriority) { v -> vm.updateEmule { it.copy(autoPriority = v) } }
+        Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+        Clickable("Sources partagées entre fichiers (A4AF)", fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO }.label) { editing = "a4af" }
+        Clickable(
+            "Copier aussi les fichiers terminés dans…",
+            if (e.finishedFolder.isEmpty()) "Non : ils restent dans Téléchargements/eMule de l'appli" else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty() + "\nAppuie pour changer",
+        ) { finishedPicker.launch(null) }
+        if (e.finishedFolder.isNotEmpty()) TextButton({ vm.setFinishedFolder(null) }, Modifier.padding(start = 8.dp)) { Text("Aucun dossier de copie") }
+
+        Heading("Sources")
+        Clickable("Sources max. par fichier", "${e.maxSourcesPerFile} (eMule : 400 ; 600 ici pour les fichiers rares)") { editing = "srcFile" }
+        Clickable("Sources max. en tout", "${e.maxSourcesTotal} pour tous les téléchargements ensemble") { editing = "srcTotal" }
+        Switch2("Limite automatique", "Baisse la limite par fichier pour que chaque téléchargement ait sa part du total", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
+        Switch2("Échange de sources", "Demande aux autres clients les sources qu'ils connaissent, et répond aux leurs (SX)", e.sourceExchange) { v -> vm.updateEmule { it.copy(sourceExchange = v) } }
+        Switch2("Sources du réseau local", "Accepte les adresses privées reçues par échange ; utile seulement avec d'autres clients chez toi", e.lanSources) { v -> vm.updateEmule { it.copy(lanSources = v) } }
+        Clickable(
+            "Abandon des sources inutiles",
+            (if (e.dropNoNeededMinutes == 0) "Sans partie utile : gardées" else "Sans partie utile depuis ${e.dropNoNeededMinutes} min") +
+                (if (e.dropFullQueue) " · file pleine" else "") + (if (e.dropRankAbove > 0) " · rang au-delà de ${e.dropRankAbove}" else ""),
+        ) { editing = "drop" }
+        Switch2("Abandonner si leur file est pleine", "Une source qui refuse tout nouveau client ne sert à rien", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
+        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 3 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
 
         Heading("Kad")
         Switch2("Publier mes fichiers dans Kad", "Mots-clés, sources, notes et commentaires, republiés comme eMule (24 h, 5 h, 24 h)", e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
@@ -235,6 +263,30 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { l -> vm.updateEmule { it.copy(shareExclude = l) }; vm.rescanShared() }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
+        "srcFile" -> NumberEditor("Sources max. par fichier", "Entre 10 et 5000 (eMule : 400)", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = v.coerceIn(10, 5_000)) } }
+        "srcTotal" -> NumberEditor("Sources max. en tout", "Entre 100 et 50000 ; plus de sources, plus de connexions et de mémoire", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = v.coerceIn(100, 50_000)) } }
+        "drop" -> NumberEditor(
+            "Sans partie utile depuis (minutes)",
+            "0 : ne jamais abandonner. Le rang max. se règle ensuite (0 : pas de limite de rang)",
+            e.dropNoNeededMinutes, { editing = "dropRank" },
+        ) { v -> vm.updateEmule { it.copy(dropNoNeededMinutes = v.coerceIn(0, 1_440)) } }
+        "dropRank" -> NumberEditor("Abandonner au-delà du rang", "Une source où tu es au-delà de ce rang dans la file est remplacée (0 : jamais)", e.dropRankAbove, { editing = null }) { v -> vm.updateEmule { it.copy(dropRankAbove = v.coerceIn(0, 100_000)) } }
+        "a4af" -> AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Sources partagées (A4AF)") },
+            text = {
+                Column {
+                    Text("Une source qui a plusieurs de tes fichiers n'en envoie qu'un à la fois : lequel lui demander ?", style = MaterialTheme.typography.bodySmall)
+                    fr.lillite.partage.ed2k.A4afMode.entries.forEach { m ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.updateEmule { it.copy(a4afMode = m.ordinal) }; editing = null }, verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(e.a4afMode == m.ordinal, { vm.updateEmule { it.copy(a4afMode = m.ordinal) }; editing = null })
+                            Text(m.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+        )
         "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300)", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
         "kadNodes" -> ListEditor(
             "Adresses de nodes.dat",

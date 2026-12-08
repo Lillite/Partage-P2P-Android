@@ -67,7 +67,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> Ed2kTransfers(vm)
+                0 -> Ed2kDownloadsTab(vm)
                 1 -> EmuleSharedTab(vm)
                 2 -> EmuleUploadsTab(vm)
                 3 -> EmuleServersTab(vm, state)
@@ -144,68 +144,6 @@ private fun ConnectionDiagnostic(state: Ed2kState, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose) { Text("Fermer") } },
     )
-}
-
-@Composable
-private fun Ed2kTransfers(vm: MainViewModel) {
-    val all by vm.transfers.collectAsState()
-    val list = all.filter { it.network == NetworkId.ED2K || it.network == NetworkId.KAD }
-    var deleting by remember { mutableStateOf<TransferInfo?>(null) }
-    var adding by remember { mutableStateOf(false) }
-
-    Box(Modifier.fillMaxSize()) {
-        if (list.isEmpty()) {
-            Text(
-                "Aucun téléchargement eMule. Cherche un fichier dans l'onglet Recherche (filtre eMule) ou ajoute un lien ed2k avec le bouton +.",
-                Modifier.padding(16.dp),
-            )
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.network.name + it.id }) { t ->
-                    TransferRow(t, vm) { deleting = t }
-                    HorizontalDivider()
-                }
-            }
-        }
-        FloatingActionButton({ adding = true }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            Icon(Icons.Default.Add, "Ajouter un lien ed2k")
-        }
-    }
-
-    if (adding) {
-        var text by remember { mutableStateOf("") }
-        val links = text.lines().map { it.trim() }.filter { it.startsWith("ed2k://", ignoreCase = true) }
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("Ajouter des liens ed2k") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("ed2k://|file|… (un par ligne)") }, minLines = 3) },
-            confirmButton = {
-                TextButton({ links.forEach { vm.download(it) }; adding = false }, enabled = links.isNotEmpty()) {
-                    Text(if (links.size > 1) "Ajouter ${links.size} liens" else "Ajouter")
-                }
-            },
-            dismissButton = { TextButton({ adding = false }) { Text("Annuler") } },
-        )
-    }
-
-    deleting?.let { t ->
-        var files by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Retirer ce téléchargement ?") },
-            text = {
-                Column {
-                    Text(t.name)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(files, { files = it })
-                        Text("Supprimer aussi le fichier (définitif)")
-                    }
-                }
-            },
-            confirmButton = { TextButton({ vm.remove(t, files); deleting = null }) { Text("Retirer") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Annuler") } },
-        )
-    }
 }
 
 @Composable

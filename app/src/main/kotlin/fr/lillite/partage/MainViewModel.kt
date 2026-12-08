@@ -104,6 +104,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engines.ed2k.rescanShared()
     }
 
+    /** Folder where finished eMule files are copied too (read and write access kept). */
+    fun setFinishedFolder(uri: android.net.Uri?) {
+        if (uri != null) {
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { app.contentResolver.takePersistableUriPermission(uri, flags) }
+                .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+        }
+        updateEmule { it.copy(finishedFolder = uri?.toString().orEmpty()) }
+    }
+
     fun removeShareFolder(tree: String) {
         updateEmule { it.copy(shareFolders = it.shareFolders - tree) }
         runCatching {
@@ -181,6 +191,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (engines.ed2k.state.value.running) { engines.ed2k.stop(); engines.applySettings() }
             }.onSuccess { _message.value = "Identité eMule importée" }
                 .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    // ---- eMule downloads (step 6) ----
+    val ed2kDownloads get() = app.engines.ed2k.downloads
+    val ed2kCategories get() = app.engines.ed2k.categories
+    val ed2kHistory get() = app.engines.ed2k.history
+
+    /** Adds ed2k links with the add screen's choices. */
+    fun ed2kAdd(links: List<String>, opts: fr.lillite.partage.ed2k.AddOptions) {
+        ensureRunning()
+        app.io.launch {
+            var ok = 0
+            val errors = ArrayList<String>()
+            for (l in links) {
+                runCatching {
+                    val parsed = fr.lillite.partage.core.Links.parse(l) ?: error("lien illisible")
+                    engines.ed2k.add(parsed, opts)
+                }.onSuccess { ok++ }.onFailure { errors += it.message ?: "erreur" }
+            }
+            _message.value = when {
+                errors.isEmpty() -> if (ok > 1) "$ok téléchargements ajoutés" else "Téléchargement ajouté"
+                ok == 0 -> "Échec : ${errors.first()}"
+                else -> "$ok ajoutés, ${errors.size} en échec (${errors.first()})"
+            }
+        }
+    }
+
+    fun ed2kPause(ids: Collection<String>) = background { ids.forEach { engines.ed2k.pause(it) } }
+    fun ed2kResume(ids: Collection<String>) = background { ids.forEach { engines.ed2k.resume(it) } }
+    fun ed2kStop(ids: Collection<String>) = background { ids.forEach { engines.ed2k.stop(it) } }
+    fun ed2kRemove(ids: Collection<String>, deleteFiles: Boolean) = background { ids.forEach { engines.ed2k.remove(it, deleteFiles) } }
+    /** null: eMule's automatic priority. */
+    fun ed2kPriority(ids: Collection<String>, p: fr.lillite.partage.ed2k.Ed2kPriority?) = background { ids.forEach { engines.ed2k.setPriority(it, p) } }
+    fun ed2kSetCategory(ids: Collection<String>, category: Int) = background { ids.forEach { engines.ed2k.setCategory(it, category) } }
+    fun ed2kSequential(id: String, on: Boolean) = background { engines.ed2k.setSequential(id, on) }
+    fun ed2kFirstLast(id: String, on: Boolean) = background { engines.ed2k.setFirstLast(id, on) }
+    fun ed2kA4af(id: String, on: Boolean) = background { engines.ed2k.setA4af(id, on) }
+    fun ed2kForceA4af(id: String?) = background { engines.ed2k.forceA4af(id) }
+    fun ed2kRename(id: String, name: String) = background { engines.ed2k.rename(id, name) }
+    fun ed2kRenameMany(ids: List<String>, find: String, replace: String, prefix: String, suffix: String, numberFrom: Int?) =
+        background { engines.ed2k.renameMany(ids, find, replace, prefix, suffix, numberFrom) }
+    fun ed2kFolder(id: String, folder: String?) = background { engines.ed2k.setFolder(id, folder) }
+    fun ed2kSaveCategory(c: fr.lillite.partage.ed2k.Ed2kCategory) = background { engines.ed2k.saveCategory(c) }
+    fun ed2kDeleteCategory(id: Int) = background { engines.ed2k.deleteCategory(id) }
+    fun ed2kClearFinished() = background { engines.ed2k.clearFinished() }
+    fun ed2kRemoveHistory(md4: String) = background { engines.ed2k.removeHistory(md4) }
+    fun ed2kClearHistory() = background { engines.ed2k.clearHistory() }
+    fun ed2kAddSources(id: String, list: List<String>) = background { engines.ed2k.addSources(id, list) }
+
+    suspend fun ed2kSources(id: String): List<fr.lillite.partage.ed2k.SourceInfo> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.sources(id) }.getOrDefault(emptyList()) }
+    suspend fun ed2kSxStats(): fr.lillite.partage.ed2k.SxStats? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.sourceExchangeStats() }
+    suspend fun ed2kFileInfo(id: String): fr.lillite.partage.ed2k.Ed2kFileInfo? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.fileInfo(id) }
+
+    /** Opens the file in another app: a finished file, or the start of a partial one (preview). */
+    fun ed2kOpen(id: String) {
+        app.io.launch {
+            val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
+            if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
+            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+        }
+    }
+
+    /** ED-32: rebuilds a ZIP from the parts already downloaded. */
+    fun ed2kRecover(id: String) {
+        app.io.launch {
+            _message.value = runCatching { engines.ed2k.recoverArchive(id) }.fold({ r ->
+                when {
+                    r == null -> "Seules les archives ZIP en cours peuvent être récupérées"
+                    r.output == null -> "Rien à récupérer pour l'instant (${r.seen} fichier(s) vus dans l'archive, aucun complet)"
+                    else -> "${r.recovered} fichier(s) récupéré(s) sur ${r.seen} vus : ${r.output!!.name}"
+                }
+            }, { "Récupération impossible : ${it.message}" })
+        }
+    }
+
+    /** Imports an eMule / aMule download: its .part.met and .part files picked by the user. */
+    fun ed2kImportPart(met: android.net.Uri, part: android.net.Uri, opts: fr.lillite.partage.ed2k.AddOptions) {
+        ensureRunning()
+        app.io.launch {
+            val tmp = java.io.File(java.io.File(engines.downloadRoot, "eMule"), ".import-${System.currentTimeMillis()}.part")
+            _message.value = runCatching {
+                val metBytes = app.contentResolver.openInputStream(met)!!.use { it.readUpTo(1 shl 20) }
+                tmp.parentFile?.mkdirs()
+                app.contentResolver.openInputStream(part)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                engines.ed2k.importPart(metBytes, tmp, opts)
+            }.fold({ "Téléchargement importé" }, { tmp.delete(); "Import impossible : ${it.message}" })
         }
     }
 
