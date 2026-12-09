@@ -71,15 +71,19 @@ fun ClipboardLinkDialog(vm: MainViewModel, link: String, presets: List<AddPreset
     )
 }
 
-/** What changed since the sections already shown (CF-60). */
+/**
+ * What changed since the sections already shown (CF-60): opens by itself after an update, with
+ * the installed version. « Toutes les versions » opens the full history (Réglages › Nouveautés).
+ */
 @Composable
 fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
     val ctx = LocalContext.current
     val sections = remember(seen) { WhatsNew.read(ctx).filter { it.title !in seen } }
     if (sections.isEmpty()) return
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
     AlertDialog(
         onDismissRequest = { vm.newsShown(sections.map { it.title }) },
-        title = { Text("Nouveautés") },
+        title = { Text(if (version != null) "Nouveautés de la version $version" else "Nouveautés") },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 sections.forEach { s ->
@@ -89,7 +93,41 @@ fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
             }
         },
         confirmButton = { TextButton({ vm.newsShown(sections.map { it.title }) }) { Text("Compris") } },
+        dismissButton = {
+            TextButton({ vm.newsShown(sections.map { it.title }); vm.openSettings("news") }) { Text("Toutes les versions") }
+        },
     )
+}
+
+/** Réglages › Nouveautés: what every version brought, newest first, by day (CF-60). */
+@Composable
+fun NewsHistoryScreen(fresh: Set<String>) {
+    val ctx = LocalContext.current
+    val days = remember { WhatsNew.history(WhatsNew.read(ctx)) }
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        item {
+            Text(
+                "Tout ce que chaque version a apporté, de la plus récente à la plus ancienne.",
+                Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        days.forEach { d ->
+            item(key = "jour-" + (d.date?.toString() ?: "debut")) {
+                Text(WhatsNew.label(d.date), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+            }
+            d.sections.forEach { s ->
+                item(key = "section-" + s.title) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(s.title, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            if (s.title in fresh) Text("  Nouveau", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        s.lines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**

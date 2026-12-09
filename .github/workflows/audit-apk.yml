@@ -40,6 +40,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: true
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
       # L'APK publié dans les Releases (version de débogage, toutes architectures).
       - name: APK
         run: ./gradlew :app:assembleDebug

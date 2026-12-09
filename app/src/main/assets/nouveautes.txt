@@ -1,10 +1,4 @@
-# Barre du bas à ton goût et onglet Flux
-- Nouvel onglet Flux : tes flux RSS et le téléchargement automatique, à un appui (aussi toujours dans les Réglages).
-- La barre du bas montre 5 pages de ton choix, plus un bouton « Plus » qui ouvre toutes les autres (Réglages, Mes fichiers, Transferts…).
-- Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
-- Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
-- Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
-
+## 2026-12-09
 # Messagerie instantanée et anti-spam
 - Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
 - Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
@@ -47,3 +41,14 @@
 - Empreintes d'un fichier (eD2k, SHA-1, SHA-256, BitTorrent), comparaison et recherche de sources.
 - Avertissement avant d'ouvrir un programme ou un fichier déguisé ; contrôle VirusTotal par empreinte, avec ta clé gratuite (coupé par défaut).
 - Place occupée : ce qui pèse, restes inutilisés à nettoyer.
+
+# Mise à jour en un geste et historique des nouveautés
+- Quand une nouvelle version sort, une fenêtre s'ouvre dans l'appli : « Télécharger et installer » suffit, sans passer par les réglages. « Plus tard » ou « Ignorer cette version » restent possibles.
+- Après chaque mise à jour, une fenêtre montre ce qui a changé ; « Toutes les versions » retrace les nouveautés de chaque version précédente (aussi dans Réglages › Nouveautés).
+
+# Barre du bas à ton goût et onglet Flux
+- Nouvel onglet Flux : tes flux RSS et le téléchargement automatique, à un appui (aussi toujours dans les Réglages).
+- La barre du bas montre 5 pages de ton choix, plus un bouton « Plus » qui ouvre toutes les autres (Réglages, Mes fichiers, Transferts…).
+- Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
+- Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
+- Sur tablette ou écran large, un rail sur le côté montre toutes les pages.

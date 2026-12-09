@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -51,7 +53,7 @@ class Updater(private val app: PartageApp) {
         val assets: List<Asset> = emptyList(),
     ) {
         /** versionCode of the APKs of this release: 1000 + the CI build number in the tag (see app/build.gradle.kts). */
-        val versionCode: Long? get() = Regex("build\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { 1000 + it }
+        val versionCode: Long? get() = UpdatePolicy.versionCode(tag)
     }
 
     sealed interface State {
@@ -110,11 +112,63 @@ class Updater(private val app: PartageApp) {
             }
         }.getOrElse { State.Failed("Vérification impossible : ${it.message}") }
         if (!auto || result is State.Available) _state.value = result
+        // Nothing newer for this user (installed, or test versions turned off): no more check on opening for it.
+        if (result is State.UpToDate) prefs.edit { remove("annoncee") }
         if (auto && result is State.Available && prefs.getString("annoncee", null) != result.release.tag) {
             prefs.edit { putString("annoncee", result.release.tag) }
-            notifyAvailable(result.release)
+            // App on screen: its window already shows the new version, no notification on top of it.
+            if (!onScreen()) notifyAvailable(result.release)
         }
         result
+    }
+
+    // ---- The window that opens by itself in the app when a new version is out ----
+
+    /** True when the window may offer [tag]: the user did not choose « Ignorer cette version » for it. */
+    fun offered(tag: String): Boolean = prefs.getString("versionIgnoree", null) != tag
+
+    /** « Ignorer cette version »: the window stays closed for [tag]; the next version opens it again. */
+    fun ignore(tag: String) = prefs.edit { putString("versionIgnoree", tag) }
+
+    /**
+     * On opening the app: the daily check when it is due, or again when a version was already
+     * announced (the app may have been closed since; its window needs the release to show it).
+     * Never more than the daily request otherwise.
+     */
+    suspend fun checkOnOpen() {
+        val ask = UpdatePolicy.checkOnOpen(
+            enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
+            due = due(),
+            announced = prefs.getString("annoncee", null).let { UpdatePolicy.announcedNewer(it, versionCode(installed())) && it != null && offered(it) },
+        )
+        if (ask) check(auto = true)
+    }
+
+    /** One download or installation at a time: a second touch on the button waits, then finds it done. */
+    private val busy = Mutex()
+
+    /** The last APK downloaded and checked: « Réessayer » after a refused installation does not download it again. */
+    @Volatile private var verified: State.Ready? = null
+
+    /** True when the app is on screen (its activity in front). */
+    private fun onScreen(): Boolean = runCatching {
+        android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }.importance ==
+            android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(false)
+
+    /**
+     * « Télécharger et installer » (also « Réessayer »): downloads and checks the APK, unless the
+     * same version is already downloaded and checked, then installs it when Android allows it.
+     */
+    suspend fun downloadAndInstall(r: Release, a: Asset) {
+        if (!busy.tryLock()) return
+        try {
+            val ready = verified?.takeIf { it.release.tag == r.tag && it.file.isFile } ?: fetchChecked(r, a)
+            if (ready is State.Ready) _state.value = ready
+            if (UpdatePolicy.installNow(ready, canInstall())) withContext(Dispatchers.IO) { install((ready as State.Ready).file) }
+        } finally {
+            busy.unlock()
+        }
     }
 
     /** True when the daily check is due. */
@@ -122,14 +176,18 @@ class Updater(private val app: PartageApp) {
         System.currentTimeMillis() - prefs.getLong("derniereVerification", 0) > 24 * 3600_000L
 
     /** Downloads and checks the APK: its SHA-256 (published by GitHub) and its signing key (the installed app's). */
-    suspend fun download(r: Release, a: Asset): State = withContext(Dispatchers.IO) {
+    suspend fun download(r: Release, a: Asset): State = busy.withLock { fetchChecked(r, a) }
+
+    private suspend fun fetchChecked(r: Release, a: Asset): State = withContext(Dispatchers.IO) {
+        _state.value = State.Downloading(r, 0, a.size)
+        verified = null
         val result = runCatching {
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
             val expected = fetch(a, file) { done, total -> _state.value = State.Downloading(r, done, total) }
             checkSignature(file)
             Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte" + (if (expected == null) " non publiée" else " identique") + ", même clé de signature)")
-            State.Ready(r, file)
+            State.Ready(r, file).also { verified = it }
         }.getOrElse { State.Failed(it.message ?: "Téléchargement impossible") }
         _state.value = result
         result
