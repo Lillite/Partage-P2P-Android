@@ -51,7 +51,7 @@ jobs:
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
           up=$(curl -sf -H "Authorization: $KEY" -F "file=@$apk" http://127.0.0.1:8000/api/v1/upload)
           hash=$(echo "$up" | jq -r .hash)
           mkdir -p audit

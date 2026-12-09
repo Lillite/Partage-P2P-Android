@@ -2,6 +2,7 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
+    <ID>AnnotationOnSeparateLine:DecoderFuzzTest.kt:DecoderFuzzTest$ </ID>
     <ID>AnnotationOnSeparateLine:EmuleSharingTabs.kt: </ID>
     <ID>AnnotationOnSeparateLine:ServerMetTest.kt:ServerMetTest$ </ID>
     <ID>BackingPropertyNaming:Community.kt:Community$_chats</ID>
@@ -57,7 +58,7 @@
     <ID>ComplexCondition:AntiLeech.kt:AntiLeech.Companion$!marked &amp;&amp; (n.contains("emule") || software.startsWith("eMule")) &amp;&amp; m.isEmpty() &amp;&amp; nick.contains("http://emule-project.net")</ID>
     <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$buf[i] == 0x50.toByte() &amp;&amp; buf[i + 1] == 0x4B.toByte() &amp;&amp; buf[i + 2] == 3.toByte() &amp;&amp; buf[i + 3] == 4.toByte()</ID>
     <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$dataEnd &lt;= size &amp;&amp; have(pos, dataEnd) &amp;&amp; (method == 0 || method == 8) &amp;&amp; flags and 0x01 == 0</ID>
-    <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize &gt; MAX_ENTRY || usize &gt; MAX_ENTRY</ID>
+    <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize &gt; maxInMemory || usize &gt; maxInMemory</ID>
     <ID>ComplexCondition:Community.kt:Community$!cfg.messages || (cfg.friendsOnly &amp;&amp; friend == null &amp;&amp; !member)</ID>
     <ID>ComplexCondition:Community.kt:Community$friend == null &amp;&amp; cfg.captcha &amp;&amp; u !in passed &amp;&amp; known?.messages?.none { !it.incoming } != false</ID>
     <ID>ComplexCondition:Community.kt:Community$l.any { (userHash != null &amp;&amp; it.userHash == userHash) || (it.host == host &amp;&amp; it.port == port) }</ID>
@@ -177,7 +178,6 @@
     <ID>EmptyElseBlock:RssAutomation.kt:RssAutomation$if (it is kotlinx.coroutines.CancellationException) throw it</ID>
     <ID>EmptyElseBlock:SharedFiles.kt:ShareScan$if (recursive &amp;&amp; depth &lt; 32) walk(f, depth + 1)</ID>
     <ID>Filename:EmuleProfiles.kt:package</ID>
-    <ID>Filename:TestRules.kt:package</ID>
     <ID>ForEachOnRange:EmuleSettingsScreen.kt:0..3</ID>
     <ID>ForEachOnRange:ToolsScreens.kt:1..7</ID>
     <ID>FunctionExpressionBody:SearchExpr.kt:Parser${</ID>
@@ -270,9 +270,10 @@
     <ID>LoopWithTooManyJumpStatements:ServerUdp.kt:ServerUdp$while</ID>
     <ID>LoopWithTooManyJumpStatements:SharedFiles.kt:ShareScan$for</ID>
     <ID>LoopWithTooManyJumpStatements:SharedFiles.kt:SharedFiles$while</ID>
+    <ID>LoopWithTooManyJumpStatements:StreamServer.kt:StreamServer$while</ID>
     <ID>LoopWithTooManyJumpStatements:TorrentEngine.kt:TorrentEngine$for</ID>
+    <ID>LoopWithTooManyJumpStatements:WebUiServer.kt:WebUiServer$while</ID>
     <ID>MatchingDeclarationName:EmuleProfiles.kt:EmuleProfile</ID>
-    <ID>MatchingDeclarationName:TestRules.kt:AutorisationsAccordees : TestRule</ID>
     <ID>MaxLineLength:AmuleSxTest.kt:AmuleSxTest$waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }</ID>
     <ID>MaxLineLength:BlockedSitesTest.kt:BlockedSitesTest$live.enqueue(MockResponse.Builder().body("""{"status":"ok","data":{"movies":[{"title_long":"Film (2020)","url":"u","torrents":[{"hash":"0123456789abcdef0123456789abcdef01234567","quality":"1080p","type":"web","size_bytes":1000,"seeds":5,"peers":1}]}]}}""").build())</ID>
     <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -&gt; b.copy(dhtIndexer = v) })</ID>
@@ -360,6 +361,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:AntiLeech.kt:AntiLeech$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:BtTorrent.kt:MetaStore$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Credits.kt:Credits$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:DecoderFuzzTest.kt:DecoderFuzzTest$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Directory.kt:Directory$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kAich.kt:Ed2kAich$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kBuddy.kt:Ed2kBuddy$ </ID>
@@ -451,6 +453,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedEntry$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedFiles$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedFiles.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamServer$// Players open a few connections at a time (seeking): 64 leaves plenty of room, and another</ID>
     <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamSource$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:TorrentEngine.kt:TorrentEngine$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:TransferService.kt:TransferService$/**</ID>
@@ -466,7 +469,8 @@
     <ID>StringShouldBeRawString:FakeList.kt:FakeList.Companion$"ed2k://\\|file\\|([^|]+)\\|(\\d+)\\|([0-9a-fA-F]{32})\\|"</ID>
     <ID>StringShouldBeRawString:FallbackDns.kt:FallbackDns.Companion$"^\\d{1,3}(\\.\\d{1,3}){3}$"</ID>
     <ID>StringShouldBeRawString:GeoIpTest.kt:GeoIpTest$"\"5.5.5.0\",\"5.5.5.255\",\"de\""</ID>
-    <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|auth)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&amp;\"',;}]+"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal$"((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;)]|$)"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&amp;\"',;}]+"</ID>
     <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)(Authorization:\\s*\\w+\\s+)\\S+"</ID>
     <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
     <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"&lt;?xml version=\"1.0\"?&gt;\r\n&lt;s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"&gt;&lt;s:Body&gt;"</ID>
@@ -554,6 +558,7 @@
     <ID>TrailingCommaOnCallSite:Engines.kt:Engines$)</ID>
     <ID>TrailingCommaOnCallSite:FileCheck.kt:FileCheck$)</ID>
     <ID>TrailingCommaOnCallSite:FuzzTest.kt:FuzzTest$)</ID>
+    <ID>TrailingCommaOnCallSite:JournalTest.kt:JournalTest$)</ID>
     <ID>TrailingCommaOnCallSite:KeystoreSealer.kt:KeystoreSealer$ </ID>
     <ID>TrailingCommaOnCallSite:MediaInfo.kt:MediaInfoStore.Companion$)</ID>
     <ID>TrailingCommaOnCallSite:PublicSources.kt:ApiBaySource$)</ID>
@@ -563,6 +568,7 @@
     <ID>TrailingCommaOnCallSite:SettingsScreen.kt:)</ID>
     <ID>TrailingCommaOnCallSite:SettingsTest.kt:SettingsTest$)</ID>
     <ID>TrailingCommaOnCallSite:SpeedWidget.kt:SpeedWidget.Companion$)</ID>
+    <ID>TrailingCommaOnCallSite:StreamServer.kt:StreamServer$)</ID>
     <ID>TrailingCommaOnCallSite:TransferService.kt:TransferService$)</ID>
     <ID>TrailingCommaOnDeclarationSite:AddOptions.kt:FilePriority.MAX$;</ID>
     <ID>TrailingCommaOnDeclarationSite:BtSettings.kt:BtProfile.POOR_LINK$;</ID>

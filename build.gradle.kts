@@ -35,7 +35,7 @@ plugins {
 // exécutées par detekt). Les défauts déjà présents sont rangés dans config/detekt/baseline.xml
 // (ligne de base) : seuls les NOUVEAUX défauts sont signalés.
 // Commandes : ./gradlew detekt (contrôle), ./gradlew detektBaseline (refaire la ligne de base).
-val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile")
+val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz")
     .flatMap { m -> listOf("main", "test", "androidTest").map { "$m/src/$it/kotlin" } }
     .filter { file(it).isDirectory }
 detekt {
