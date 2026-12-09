@@ -102,6 +102,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
+            "wishes" -> WishlistScreen(vm)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)
@@ -128,6 +129,7 @@ private fun pageTitle(p: String) = when (p) {
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
+    "wishes" -> "Liste de souhaits et séries"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -180,6 +182,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
+            Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
             Entry("Tous les transferts", "BitTorrent et eMule ensemble, démarrage programmé à une heure ou en Wi-Fi") { open("transfers") }

@@ -28,10 +28,12 @@ class DownloadLog(private val file: File, private val max: Int = 20_000) {
         }
     }
 
+    /** Records a file finished here; a file already recorded keeps its first date. */
     @Synchronized fun record(id: ContentId, name: String, at: Long = System.currentTimeMillis()) {
         load()
+        // The first time counts: an engine can announce a file finished again at start-up.
+        if (id.key in entries) return
         val e = Entry(id.key, at, name.replace('\t', ' ').replace('\n', ' '))
-        entries.remove(e.key)
         entries[e.key] = e
         while (entries.size > max) entries.remove(entries.keys.first())
         runCatching {

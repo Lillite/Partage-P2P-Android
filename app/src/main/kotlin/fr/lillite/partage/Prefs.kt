@@ -432,6 +432,14 @@ data class UserSettings(
     val imdbFiles: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */
+    val searchSort: String = "RELEVANCE",
+    /** Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). */
+    val hideOwned: Boolean = false,
+    /** Wishes and followed series are searched this often, in hours (CF-43, CF-44). */
+    val wishHours: Int = 6,
+    /** Search filters saved under a name (CF-40). */
+    val savedFilters: List<fr.lillite.partage.wishes.SavedFilter> = emptyList(),
     /**
      * Start the networks as soon as the app is opened (screen shown), not only at the first
      * search or download. On by default: without it the Home screen stayed on

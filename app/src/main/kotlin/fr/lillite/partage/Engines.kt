@@ -148,7 +148,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
         },
         // Names, folders, archives and checks first (lot F), then the copy above.
-        onFinishedDownload = { id, file, cat -> files.ed2kFinished(id, file, cat?.folder) },
+        onFinishedDownload = { id, file, cat ->
+            files.ed2kFinished(id, file, cat?.folder)
+            // Kept after a deletion: the search shows « Supprimé depuis » (CF-38).
+            runCatching { downloadLog.record(fr.lillite.partage.core.ContentId.Ed2kHash(id.lowercase()), file.name) }
+        },
     )
 
     /** Transfers started later, at a time or on Wi-Fi (CF-48). */
@@ -163,7 +167,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             context, this,
             fr.lillite.partage.files.Trash(downloadRoot) { prefs.settings.value.files.trashDays },
             fr.lillite.partage.search.VirusTotal({ if (prefs.settings.value.files.virusTotal) fileKeys.virusTotal else null }),
-        ).also { p -> torrent.onTorrentFinished = p::torrentFinished }
+        ).also { p ->
+            torrent.onTorrentFinished = { id ->
+                p.torrentFinished(id)
+                runCatching {
+                    val name = torrent.torrents.value.firstOrNull { it.id == id }?.name ?: id
+                    downloadLog.record(fr.lillite.partage.core.ContentId.BtInfoHash(id.lowercase()), name)
+                }
+            }
+        }
     }
 
     private fun sourceConfig(): fr.lillite.partage.ed2k.SourceConfig = prefs.settings.value.emule.let { e ->
@@ -757,8 +769,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return list
     }
 
+    /** Files finished here, kept after they are deleted (CF-38); never in a diagnostic. */
+    val downloadLog by lazy { fr.lillite.partage.core.search.DownloadLog(File(context.filesDir, "telechargements-termines.tsv")) }
+
+    /** [presentInspector], plus « Supprimé depuis » for a file finished here before and gone (CF-38). */
+    val searchInspector: fr.lillite.partage.core.HitInspector get() = downloadLog.inspector(presentInspector)
+
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
-    val searchInspector = fr.lillite.partage.core.HitInspector { links ->
+    private val presentInspector = fr.lillite.partage.core.HitInspector { links ->
         val e = runCatching { ed2k.searchInspector.inspect(links) }.getOrDefault(fr.lillite.partage.core.HitCheck())
         val ids = links.mapNotNull { (it.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex }.toSet()
         if (ids.isEmpty()) return@HitInspector e
@@ -910,6 +928,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
     val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))
+
+    /** The wishlist and the followed series (CF-43, CF-44). */
+    val wishes by lazy { fr.lillite.partage.wishes.Wishes(context, context.filesDir) }
+
+    /**
+     * Which sources may start a download by themselves: never a site where the user has an
+     * account (private trackers: nothing downloads without the user), nor an indexer the user
+     * added (it may be private). Public sites, DHT, eMule, Internet Archive, PeerTube: yes.
+     */
+    fun autoDownloadAllowed(): (String) -> Boolean {
+        val account = (sites.sites().filter { it.needsAccount }.map { it.name } + fr.lillite.partage.search.trackers.NativeTrackers.ALL.map { it.name })
+            .map { it.lowercase() }.toSet()
+        val own = prefs.settings.value.indexers.filter { it.kind != "peertube" }.map { it.name.lowercase() }.toSet()
+        return { origin -> origin.lowercase().let { it !in account && it !in own } }
+    }
+
+    /** Searches the wishes and the aired episodes that are due; returns the titles downloaded. */
+    suspend fun checkWishes(force: Boolean = false): List<String> {
+        val tvmaze = fr.lillite.partage.search.media.TvMazeDb()
+        return wishes.check(
+            force = force,
+            hours = prefs.settings.value.wishHours,
+            search = { q, emule, bt -> search(q, emule, bt, "all") },
+            autoAllowed = autoDownloadAllowed(),
+            download = { link -> download(link) },
+            episodes = { id -> tvmaze.episodes(id) },
+        )
+    }
 
     /** Runs the saved searches that are due; returns how many new results were found. */
     suspend fun checkSavedSearches(force: Boolean = false): Int =
