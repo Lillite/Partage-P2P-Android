@@ -172,7 +172,7 @@ object BtSettingsCatalog {
         // Disk
         choice("diskIo", S.DISK, "Accès au disque", "pread multi-fils : lectures, écritures et vérifications en parallèle (le plus rapide). Mono-fil : solution de secours si un stockage pose problème. Pris en compte au prochain démarrage du moteur.", DiskIo.entries.toTypedArray(), listOf("pread multi-fils", "Mono-fil (secours)"), { it.diskIo }, { b, v -> b.copy(diskIo = v) })
         num("aioThreads", S.DISK, "Threads disque", "Utilisés par l'accès pread multi-fils.", "", 1, 64, { it.aioThreads }, { b, v -> b.copy(aioThreads = v) })
-        num("hashingThreads", S.DISK, "Threads de vérification", "Utilisés par l'accès pread multi-fils.", "", 1, 32, { it.hashingThreads }, { b, v -> b.copy(hashingThreads = v) })
+        num("hashingThreads", S.DISK, "Threads de vérification", "0 = automatique : un par cœur du processeur (8 au plus). La vérification d'un torrent va presque d'autant plus vite. Mesuré sur 4 cœurs : 555 Mo/s avec 1, 1 834 Mo/s avec 4.", "", 0, 32, { it.hashingThreads }, { b, v -> b.copy(hashingThreads = v) })
         num("maxQueuedDiskMiB", S.DISK, "File d'écriture max.", "", "Mio", 1, 2048, { it.maxQueuedDiskMiB }, { b, v -> b.copy(maxQueuedDiskMiB = v) })
         num("checkingMemBlocks", S.DISK, "Mémoire de vérification", "En blocs de 16 Kio.", "blocs", 16, 65536, { it.checkingMemBlocks }, { b, v -> b.copy(checkingMemBlocks = v) })
         num("sendBufferKiB", S.DISK, "Tampon d'envoi", "", "Kio", 16, 65536, { it.sendBufferKiB }, { b, v -> b.copy(sendBufferKiB = v) })

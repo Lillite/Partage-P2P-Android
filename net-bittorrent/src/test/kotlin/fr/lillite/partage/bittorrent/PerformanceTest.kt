@@ -95,6 +95,40 @@ class PerformanceTest {
         assertTrue("uTP à ${runs[1]} Mbit/s (médiane), sous les 300 Mbit/s visés", runs[1] >= 300)
     }
 
+    /** MB/s to check [dir] (already on disk) with [hashing] checking threads (0 = automatic). */
+    private fun checkSpeed(hashing: Int, dir: File, torrent: ByteArray, megabytes: Int): Double = runBlocking {
+        val e = TorrentEngine(Files.createTempDirectory("chk").toFile(), dir.parentFile, BtSettings(
+            listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
+            hashingThreads = hashing,
+        ))
+        try {
+            e.start()
+            val t = System.nanoTime()
+            val id = e.addTorrentBytes(torrent, AddOptions(skipHashCheck = false))
+            val end = System.currentTimeMillis() + 300_000
+            while (e.havePieces(id)?.all { it } != true && System.currentTimeMillis() < end) Thread.sleep(10)
+            megabytes / ((System.nanoTime() - t) / 1e9)
+        } finally { e.close() }
+    }
+
+    /** OPT-4: checking threads follow the processor (one per core) instead of a fixed 2. */
+    @Test fun checkingUsesEveryCore() {
+        val cores = Runtime.getRuntime().availableProcessors()
+        val root = Files.createTempDirectory("perfchk").toFile()
+        try {
+            val dir = File(root, "dl/d").apply { mkdirs() }
+            val rnd = Random(2)
+            repeat(4) { i -> File(dir, "p$i").outputStream().use { o -> repeat(128) { o.write(rnd.nextBytes(1 shl 20)) } } }
+            val torrent = TorrentBuilder().path(dir).generate().entry().bencode()
+            checkSpeed(1, dir, torrent, 512) // warms the page cache: both runs read from memory
+            val one = (1..2).maxOf { checkSpeed(1, dir, torrent, 512) }
+            val auto = (1..2).maxOf { checkSpeed(0, dir, torrent, 512) }
+            println("Performance (vérification) : 1 fil ${"%.0f".format(one)} Mo/s, automatique ($cores cœurs) ${"%.0f".format(auto)} Mo/s")
+            assertTrue("automatique = ${BtSettings().effectiveHashingThreads} fils", BtSettings().effectiveHashingThreads == cores.coerceIn(1, 8))
+            if (cores >= 2) assertTrue("vérification automatique ${auto} Mo/s, pas plus rapide qu'un fil (${one})", auto >= one * 1.3)
+        } finally { root.deleteRecursively() }
+    }
+
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) { if (condition()) return; Thread.sleep(100) }

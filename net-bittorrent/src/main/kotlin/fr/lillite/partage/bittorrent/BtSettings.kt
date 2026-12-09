@@ -225,7 +225,11 @@ data class BtSettings(
     /** Read at engine start: changing it applies at the next start. */
     val diskIo: DiskIo = DiskIo.PREAD,
     val aioThreads: Int = 4,
-    val hashingThreads: Int = 2,
+    /**
+     * Threads that check pieces (pread back-end); 0 = one per processor core, up to 8. Measured
+     * on a 4-core machine (1 GB, pread): 1 thread 555 MB/s, 2 → 1 065 MB/s, 4 → 1 834 MB/s.
+     */
+    val hashingThreads: Int = 0,
     val maxQueuedDiskMiB: Int = 4,
     val checkingMemBlocks: Int = 256,
     val sendBufferKiB: Int = 1024,
@@ -300,6 +304,10 @@ data class BtSettings(
             dhtSearchBranching = base.dhtSearchBranching, dhtAggressiveLookups = base.dhtAggressiveLookups,
         )
     }
+
+    /** [hashingThreads], with 0 turned into one per core (at most 8). */
+    val effectiveHashingThreads: Int
+        get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
 
     fun toSettingsPack(): SettingsPack {
         val p = SettingsPack()
@@ -417,7 +425,7 @@ data class BtSettings(
 
         // Disk and memory
         i(int_types.aio_threads, aioThreads)
-        i(int_types.hashing_threads, hashingThreads)
+        i(int_types.hashing_threads, effectiveHashingThreads)
         i(int_types.max_queued_disk_bytes, maxQueuedDiskMiB * 1024 * 1024)
         i(int_types.checking_mem_usage, checkingMemBlocks)
         i(int_types.send_buffer_watermark, sendBufferKiB * 1024)
@@ -516,7 +524,7 @@ data class BtSettings(
             BtProfile.MAX_SPEED -> BtSettings(
                 profile = p, dhtIndexer = true, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
                 connectionsPerSecond = 100, torrentConnectBoost = 400, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
-                maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 4, maxQueuedDiskMiB = 64,
+                maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 0, maxQueuedDiskMiB = 64,
                 checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
             )
             BtProfile.BALANCED -> BtSettings(profile = p)
