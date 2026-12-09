@@ -17,6 +17,9 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Certificates of the built-in I2P router, from native/build-native.sh
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("native/out/i2pd-assets"))
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -60,6 +63,7 @@ dependencies {
     implementation(project(":search"))
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))
+    implementation(project(":net-i2p"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

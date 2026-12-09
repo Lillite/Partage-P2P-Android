@@ -1,0 +1,64 @@
+package fr.lillite.partage
+
+import android.app.Service
+import android.content.Intent
+import android.os.Binder
+import android.os.IBinder
+import android.os.Process
+import fr.lillite.partage.i2p.I2pConfig
+import fr.lillite.partage.i2p.I2pRouter
+import java.io.File
+import kotlin.concurrent.thread
+
+/**
+ * The built-in I2P router (i2pd), in a process of its own (":i2p"): i2pd can start only once per
+ * process, so turning it off ends that process. The transfer service binds to it while I2P is on,
+ * which gives this process the same priority as the transfers.
+ */
+class I2pService : Service() {
+    private val binder = Binder()
+
+    override fun onBind(intent: Intent): IBinder {
+        val config = I2pConfig(
+            bandwidthKBps = intent.getIntExtra(EXTRA_BANDWIDTH, 512),
+            sharePercent = intent.getIntExtra(EXTRA_SHARE, 50),
+            transit = intent.getBooleanExtra(EXTRA_TRANSIT, true),
+        )
+        if (!I2pRouter.running) thread(name = "i2pd-start") {
+            val dir = File(filesDir, "i2pd")
+            copyCertificates(dir)
+            val error = runCatching { I2pRouter.start(dir, config) }.getOrElse { it.message ?: it.toString() }
+            if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
+        }
+        return binder
+    }
+
+    /** i2pd checks reseed downloads and router families against the certificates it ships with. */
+    private fun copyCertificates(dir: File) {
+        val target = File(dir, "certificates")
+        fun copy(path: String, to: File) {
+            val children = assets.list(path).orEmpty()
+            if (children.isEmpty()) {
+                to.parentFile?.mkdirs()
+                assets.open(path).use { input -> to.outputStream().use { input.copyTo(it) } }
+            } else children.forEach { copy("$path/$it", File(to, it)) }
+        }
+        runCatching { copy("i2pd/certificates", target) }
+    }
+
+    override fun onUnbind(intent: Intent): Boolean {
+        // No stop in place (i2pd cannot start again in this process): the process ends, and
+        // the router with it, after giving i2pd a moment to save its router list.
+        thread(name = "i2pd-stop") {
+            runCatching { I2pRouter.stop() }
+            Process.killProcess(Process.myPid())
+        }
+        return false
+    }
+
+    companion object {
+        const val EXTRA_BANDWIDTH = "bandwidth"
+        const val EXTRA_SHARE = "share"
+        const val EXTRA_TRANSIT = "transit"
+    }
+}

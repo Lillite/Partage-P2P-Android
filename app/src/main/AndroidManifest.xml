@@ -59,6 +59,12 @@
                 android:value="Peer-to-peer file transfers that must keep their connections open while the screen is off." />
         </service>
 
+        <!-- Built-in I2P router (i2pd), in its own process: ending the process stops the router. -->
+        <service
+            android:name=".I2pService"
+            android:exported="false"
+            android:process=":i2p" />
+
         <service
             android:name=".PauseTile"
             android:exported="true"

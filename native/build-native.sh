@@ -124,6 +124,11 @@ i2so=$WORK/i2pd-build-$target/libi2pd4j.so
 "$STRIP" --strip-unneeded -x "$i2so" -o "$OUT/libi2pd4j.so"
 ls -la "$OUT"
 
+# i2pd's certificates (reseed and family signatures), copied into the APK assets
+mkdir -p "$here/out/i2pd-assets/i2pd"
+rm -rf "$here/out/i2pd-assets/i2pd/certificates"
+cp -r "$WORK/i2pd-$I2PD/contrib/certificates" "$here/out/i2pd-assets/i2pd/certificates"
+
 # Android: also lay it out as jniLibs/<abi>/ for the Gradle build of :net-bittorrent
 case "$target" in
   android-arm64)  abi=arm64-v8a ;;

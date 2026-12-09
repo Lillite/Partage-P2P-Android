@@ -389,7 +389,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         try {
             val s = prefs.settings.value
             Journal.i("Réseaux", "Démarrage · BitTorrent ${s.bittorrent} · eD2k ${s.ed2k} · Kad ${s.kad} · lien $link")
-            if (s.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+            if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             applyServerRules()
             if (ed2kAllowed()) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
@@ -465,7 +465,46 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
+        applyI2p()
     }
+
+    // ---- Built-in I2P router ----
+
+    private var i2pConnection: android.content.ServiceConnection? = null
+    private var i2pConfig: Triple<Int, Int, Boolean>? = null
+
+    /**
+     * Runs the built-in I2P router (I2pService, own process) while BitTorrent runs with it on,
+     * restarting it when its own settings change. libtorrent reaches it through SAM on 127.0.0.1.
+     */
+    @Synchronized fun applyI2p() {
+        val bt = btSettings()
+        val want = started && prefs.settings.value.bittorrent && bt.i2pBuiltIn
+        val config = Triple(bt.i2pBandwidthKBps, bt.i2pSharePercent, bt.i2pTransit)
+        if (i2pConnection != null && (!want || config != i2pConfig)) {
+            Journal.i("I2P", "Arrêt du routeur I2P intégré")
+            runCatching { context.unbindService(i2pConnection!!) }
+            i2pConnection = null
+        }
+        if (want && i2pConnection == null) {
+            Journal.i("I2P", "Démarrage du routeur I2P intégré (${config.first} Ko/s, ${config.second} %, relais ${config.third})")
+            val intent = android.content.Intent(context, I2pService::class.java)
+                .putExtra(I2pService.EXTRA_BANDWIDTH, config.first)
+                .putExtra(I2pService.EXTRA_SHARE, config.second)
+                .putExtra(I2pService.EXTRA_TRANSIT, config.third)
+            val conn = object : android.content.ServiceConnection {
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+            }
+            if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
+                i2pConnection = conn
+                i2pConfig = config
+            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+        }
+    }
+
+    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
+    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
 
     @Volatile private var link = Link.WIFI
 
@@ -515,6 +554,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Applies settings changed by the user. */
     fun applySettings() {
+        applyI2p()
         torrent.apply(torrentSettings(link))
         ed2k.reconfigure(ed2kOptions())
         applyServerRules()

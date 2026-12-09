@@ -34,6 +34,8 @@ class PartageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
+        if (processName().endsWith(":i2p")) return
         Journal.open(java.io.File(filesDir, "journal"))
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
@@ -49,6 +51,10 @@ class PartageApp : Application() {
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         watchNetwork()
     }
+
+    private fun processName(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+        else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrDefault("")
 
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */
     private fun watchNetwork() {

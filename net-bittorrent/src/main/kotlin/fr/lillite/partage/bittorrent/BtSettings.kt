@@ -243,6 +243,14 @@ data class BtSettings(
     /** Block list loaded from a file or URL (eMule .dat, PeerGuardian .p2p, CIDR). */
     val ipFilterEnabled: Boolean = false,
     val ipFilterUrl: String = "",
+    /** I2P router built into the app (i2pd, own process); its SAM bridge is 127.0.0.1:[I2P_SAM_PORT]. */
+    val i2pBuiltIn: Boolean = false,
+    /** Torrents found on I2P and on the public network use both (more sources, less anonymity). */
+    val i2pMixed: Boolean = true,
+    /** Built-in router bandwidth (KB/s), share of it for other users' tunnels, transit on or off. */
+    val i2pBandwidthKBps: Int = 512,
+    val i2pSharePercent: Int = 50,
+    val i2pTransit: Boolean = true,
     /** I2P tunnels (SAM session): count 1-16 and hops 0-7 each way. */
     val i2pInboundQuantity: Int = 3,
     val i2pOutboundQuantity: Int = 3,
@@ -432,10 +440,21 @@ data class BtSettings(
             ProxyType.HTTP -> if (auth) 5 else 4
             ProxyType.I2P -> 6
         }
+        // I2P goes through a SAM bridge, beside (not instead of) the clearnet proxy: the built-in
+        // router, or the I2P app given as "proxy" I2P.
+        if (i2pBuiltIn && proxyType != ProxyType.I2P) {
+            s(string_types.i2p_hostname, "127.0.0.1")
+            i(int_types.i2p_port, I2P_SAM_PORT)
+            b(bool_types.allow_i2p_mixed, i2pMixed)
+            i(int_types.i2p_inbound_quantity, i2pInboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_outbound_quantity, i2pOutboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_inbound_length, i2pInboundLength.coerceIn(0, 7))
+            i(int_types.i2p_outbound_length, i2pOutboundLength.coerceIn(0, 7))
+        }
         if (proxyType == ProxyType.I2P) {
             s(string_types.i2p_hostname, proxyHost)
             i(int_types.i2p_port, proxyPort)
-            b(bool_types.allow_i2p_mixed, true)
+            b(bool_types.allow_i2p_mixed, i2pMixed)
             i(int_types.i2p_inbound_quantity, i2pInboundQuantity.coerceIn(1, 16))
             i(int_types.i2p_outbound_quantity, i2pOutboundQuantity.coerceIn(1, 16))
             i(int_types.i2p_inbound_length, i2pInboundLength.coerceIn(0, 7))
@@ -454,6 +473,11 @@ data class BtSettings(
     }
 
     companion object {
+        /** SAM port of the built-in I2P router (127.0.0.1 only). */
+        const val I2P_SAM_PORT = 7656
+        /** HTTP proxy of the built-in I2P router, to reach .i2p sites. */
+        const val I2P_HTTP_PROXY_PORT = 4444
+
         val DHT_ROUTERS = listOf(
             "dht.libtorrent.org:25401",
             "router.bittorrent.com:6881",

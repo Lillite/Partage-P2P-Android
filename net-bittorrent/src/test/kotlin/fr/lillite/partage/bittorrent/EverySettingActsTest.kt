@@ -37,6 +37,9 @@ class EverySettingActsTest {
         "recheckOnCompletion" to "TorrentEngine : alerte torrent_finished",
         "checkFreeSpace" to "TorrentEngine.checkFreeSpace",
         "minFreeSpaceMiB" to "TorrentEngine.checkFreeSpace",
+        "i2pBandwidthKBps" to "service du routeur I2P intégré (I2pService)",
+        "i2pSharePercent" to "service du routeur I2P intégré (I2pService)",
+        "i2pTransit" to "service du routeur I2P intégré (I2pService)",
         "ipFilterEnabled" to "TorrentEngine.applyIpFilter",
         "ipFilterUrl" to "TorrentEngine.applyIpFilter",
     )
@@ -53,6 +56,7 @@ class EverySettingActsTest {
     /** Settings that only act together with another one: changed with it. */
     private fun withPrerequisite(key: String, s: BtSettings): BtSettings = when {
         key.startsWith("proxy") && key != "proxyType" -> s.copy(proxyType = ProxyType.SOCKS5, proxyHost = "10.0.0.1", proxyPort = 1080)
+        key == "i2pBuiltIn" -> s
         key.startsWith("i2p") -> s.copy(proxyType = ProxyType.I2P, proxyHost = "127.0.0.1", proxyPort = 7656)
         key == "outgoingPortCount" -> s.copy(outgoingPortMin = 40000)
         key in setOf("activeDownloads", "activeSeeds", "activeLimit") -> s.copy(queueing = true)
