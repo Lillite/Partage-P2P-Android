@@ -1,6 +1,10 @@
 name: Compilation et tests
 on:
+  # Les branches de travail passent par leur PR (événement pull_request) : ne pas tout compiler
+  # deux fois. Un push ne compte que sur main (pré-version) et les étiquettes v* (version).
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -11,7 +15,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Large : la compilation et les tests durent ~20 min, les tests aMule relancés peuvent rallonger.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,7 +25,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # Cache Gradle : jamais pour une version (étiquette v*), compilée entièrement à neuf.
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2 # zizmor: ignore[cache-poisoning]
+        with:
+          cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
       # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
       - name: aMule pour les tests d'interopérabilité eD2k
         run: |
@@ -112,9 +120,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Publication : sans cache, pour qu'aucun fichier en cache ne puisse influencer ce qui est publié.
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          cache-read-only: true
+          cache-disabled: true
       # SBOM : la liste complète des bibliothèques dans l'APK (nom, version, licence, empreinte),
       # au format CycloneDX. Plugin chargé par un script d'init : rien ne change dans la compilation.
       # Ni le SBOM ni les attestations ne doivent empêcher la publication de l'APK.
