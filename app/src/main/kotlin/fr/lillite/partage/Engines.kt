@@ -765,7 +765,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
         // the user allows mobile data too; never on a poor link nor without any network.
         val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
-        return if (indexerAllowed) chosen else chosen.copy(dhtIndexer = false)
+        val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
+        return chosen.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {

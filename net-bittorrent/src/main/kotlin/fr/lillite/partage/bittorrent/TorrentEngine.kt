@@ -67,6 +67,12 @@ class TorrentEngine(
     private val torrentsDir = File(dataDir, "torrents").apply { mkdirs() }
     private val stateFile = File(dataDir, "session.state")
     private val errors = ConcurrentHashMap<String, String>()
+    private val rechecked = ConcurrentHashMap.newKeySet<String>()
+    /** Downloads held in upload mode because their disk is almost full (they keep seeding). */
+    private val heldForSpace = ConcurrentHashMap.newKeySet<String>()
+    private val _lowSpace = MutableStateFlow(false)
+    /** True while downloads are held because free space is under the threshold. */
+    val lowSpace: StateFlow<Boolean> = _lowSpace.asStateFlow()
     private val lastBoost = ConcurrentHashMap<String, Long>()
     private val boosted = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fallback: List<String> = Trackers.builtIn
@@ -141,6 +147,19 @@ class TorrentEngine(
                     if (h.isValid && idOf(h) !in fetching) {
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
+                        h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+                    }
+                }
+                is org.libtorrent4j.alerts.TorrentFinishedAlert -> {
+                    val h = alert.handle()
+                    if (!h.isValid) return
+                    val id = idOf(h)
+                    // One check per completion: the finished alert comes again when that check ends.
+                    if (settings.recheckOnCompletion && id !in fetching && rechecked.add(id)) {
+                        Journal.i(TAG, "Téléchargement terminé, revérification de $id")
+                        h.swig().force_recheck()
+                    } else {
+                        rechecked.remove(id)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -676,6 +695,7 @@ class TorrentEngine(
         }
         if (opts.downloadLimit > 0) atp.download_limit = opts.downloadLimit
         if (opts.uploadLimit > 0) atp.upload_limit = opts.uploadLimit
+        if (settings.preallocate) atp.storage_mode = org.libtorrent4j.swig.storage_mode_t.storage_mode_allocate
         atp.max_connections = settings.connectionsPerTorrent
         atp.max_uploads = settings.uploadSlotsPerTorrent
         // v1 hash, or the truncated v2 hash for v2-only torrents: libtorrent's own torrent id.
@@ -933,7 +953,8 @@ class TorrentEngine(
                     runCatching { updateStats() }
                     if (n % 30 == 0 && altNow() != altActive) runCatching { session.applySettings(effectivePack()) }
                     if (n % 60 == 59) saveStats()
-                    if (n % 300 == 299) runCatching { saveAllResume() }
+                    if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
+                    if (n % 30 == 5) runCatching { checkFreeSpace() }
                 }
             }
             n++
@@ -1082,6 +1103,44 @@ class TorrentEngine(
             tmp.renameTo(File(resumeDir, "$id.resume"))
         }
     }
+
+    /**
+     * Free space under the threshold: downloads switch to upload mode (libtorrent's own answer to
+     * a full disk). They stop writing but keep their peers and keep seeding, so no source is lost.
+     * They switch back by themselves once there is room again.
+     */
+    private fun checkFreeSpace() {
+        val min = settings.minFreeSpaceMiB.toLong() * 1024 * 1024
+        val free = HashMap<String, Long>()
+        fun freeAt(path: String) = free.getOrPut(path) { runCatching { File(path).usableSpace }.getOrDefault(Long.MAX_VALUE) }
+        var low = false
+        forEachHandle { h ->
+            val id = idOf(h)
+            if (id in fetching) return@forEachHandle
+            val st = h.status()
+            val downloading = !st.isFinished && !st.flags().and_(TorrentFlags.PAUSED).non_zero()
+            val short = settings.checkFreeSpace && freeAt(h.savePath()) < min
+            if (short && downloading && id !in heldForSpace) {
+                heldForSpace += id
+                h.setFlags(TorrentFlags.UPLOAD_MODE)
+                Journal.w(TAG, "Espace libre sous ${settings.minFreeSpaceMiB} Mio : téléchargement de $id suspendu (le partage continue)")
+            } else if (!short && id in heldForSpace) {
+                heldForSpace -= id
+                h.unsetFlags(TorrentFlags.UPLOAD_MODE)
+                Journal.i(TAG, "Espace libre retrouvé : téléchargement de $id repris")
+            }
+            if (id in heldForSpace) low = true
+        }
+        _lowSpace.value = low
+    }
+
+    /** Bytes free where [savePath] (default: the download folder) is, for the warning before an add. */
+    fun freeSpace(savePath: String? = null): Long =
+        runCatching { File(savePath ?: downloadDir.absolutePath).usableSpace }.getOrDefault(Long.MAX_VALUE)
+
+    /** True when [bytes] would leave less than the free-space threshold (always false when the check is off). */
+    fun wouldOverfill(bytes: Long, savePath: String? = null): Boolean =
+        settings.checkFreeSpace && freeSpace(savePath) - bytes < settings.minFreeSpaceMiB.toLong() * 1024 * 1024
 
     private fun saveAllResume() {
         forEachHandle { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
