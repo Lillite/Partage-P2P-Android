@@ -13,7 +13,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16+: downloads shown as live updates (CF-69). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- « Garder l'appli active » (CF-76): asks Android, on the user's tap, to stop optimizing the app's battery. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Built-in update: installs the newer APK downloaded from the project's GitHub releases, after checking it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Android 12+ update without asking once this app installed itself (built-in update). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Expert option: create torrents from, and download to, any folder (libtorrent needs real paths). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
@@ -61,6 +69,22 @@
             </intent-filter>
         </activity>
 
+        <!-- « Télécharger avec Partage P2P » in any app's Share menu (CF-75): a text holding magnet or ed2k
+             links, a .torrent file or an eMule collection. The menu entry « Envoyer à un ami » stays as it is. -->
+        <activity-alias
+            android:name=".TelechargerPartage"
+            android:exported="true"
+            android:label="Télécharger avec Partage P2P"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/x-bittorrent" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".TransferService"
             android:exported="false"
@@ -81,6 +105,51 @@
             </intent-filter>
         </service>
 
+        <!-- Quick settings tiles (CF-73). -->
+        <service
+            android:name=".AltRatesTile"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_recent_history"
+            android:label="Débits réduits"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".EmuleTile"
+            android:exported="true"
+            android:icon="@android:drawable/stat_sys_download"
+            android:label="eMule"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".BittorrentTile"
+            android:exported="true"
+            android:icon="@android:drawable/stat_sys_upload"
+            android:label="BitTorrent"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".ClipboardTile"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_add"
+            android:label="Ajouter le lien copié"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".SpeedWidget"
             android:exported="false">
@@ -90,6 +159,41 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_speed_info" />
+        </receiver>
+
+        <!-- Widgets Material You (CF-72). -->
+        <receiver
+            android:name=".TransfersWidget"
+            android:exported="false"
+            android:label="Transferts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_transferts_info" />
+        </receiver>
+        <receiver
+            android:name=".MessagesWidget"
+            android:exported="false"
+            android:label="Messages">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_messages_info" />
+        </receiver>
+        <receiver
+            android:name=".SearchWidget"
+            android:exported="false"
+            android:label="Recherche">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recherche_info" />
         </receiver>
 
         <provider
@@ -115,5 +219,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Result of the built-in update's PackageInstaller session (only from Android, for our own session). -->
+        <receiver
+            android:name=".update.InstallResult"
+            android:exported="false" />
     </application>
 </manifest>

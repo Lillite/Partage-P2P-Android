@@ -520,6 +520,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val label: String
         data class Link(val link: String, override val label: String) : Pending
         class Torrent(val bytes: ByteArray, override val label: String) : Pending
+        /** An eMule collection shared from another app (CF-75): its links, added together once confirmed. */
+        class Links(val links: List<String>, override val label: String) : Pending
     }
 
     private val _pending = MutableStateFlow<Pending?>(null)
@@ -534,6 +536,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (p) {
             is Pending.Link -> download(p.link, p.label)
             is Pending.Torrent -> addTorrentFile(p.bytes)
+            is Pending.Links -> p.links.forEach { l -> download(l, (fr.lillite.partage.core.Links.parse(l) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k") }
+        }
+    }
+
+    /** A collection file shared from another app (CF-75): proposed with all its files. */
+    fun openCollection(uri: android.net.Uri) {
+        viewModelScope.launch {
+            readCollection(uri)?.let { c -> propose(Pending.Links(c.files.map { it.link() }, "Collection « ${c.name} » : ${c.files.size} fichier(s)")) }
         }
     }
 
@@ -966,6 +976,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val crashes get() = app.crashes
 
+    /** A new bug report (JR-55); built only when the user opens « Signaler un bug ». */
+    fun bugReport() = fr.lillite.partage.diag.BugReport(app)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
@@ -1277,6 +1290,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val goTab: StateFlow<String?> = _goTab.asStateFlow()
     fun goTo(tab: String) { _goTab.value = tab }
 
+    // Built-in update (lot N).
+    val updater get() = app.updater
+    fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
+    fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        viewModelScope.launch { app.updater.download(r, a) }
+    }
+    fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
+
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
     /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
     val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
@@ -1290,11 +1311,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val clipLink: StateFlow<String?> = _clipLink.asStateFlow()
 
     /** Looks at the clipboard text when the app comes back to the front; the same text is never offered twice. */
-    fun checkClipboard(text: CharSequence?) {
-        if (!settings.value.clipboardLinks || text.isNullOrBlank() || text.length > 64 * 1024) return
-        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: return
+    fun checkClipboard(text: CharSequence?, force: Boolean = false) {
+        // [force]: asked by the « Ajouter le lien copié » tile (CF-73), even if already offered or the option is off.
+        if ((!force && !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length > 64 * 1024) return
+        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: run { if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"; return }
         val sig = link.hashCode().toString() + ":" + link.length
-        if (clipPrefs.getString("dernier", null) == sig) return
+        if (!force && clipPrefs.getString("dernier", null) == sig) return
         clipPrefs.edit { putString("dernier", sig) }
         if (fr.lillite.partage.core.Links.parse(link) == null) return
         _clipLink.value = link

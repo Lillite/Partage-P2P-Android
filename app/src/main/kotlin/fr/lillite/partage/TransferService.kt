@@ -68,7 +68,7 @@ class TransferService : LifecycleService() {
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
                 if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
-                if (t - lastWidget >= 10_000) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) } }
+                if (t - lastWidget >= 10_000) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) }; Widgets.refreshAll(this@TransferService) }
                 val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L
                 kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }
@@ -83,6 +83,16 @@ class TransferService : LifecycleService() {
             fr.lillite.partage.core.Journal.i("Service", "Débits alternatifs eMule : " + if (app.prefs.settings.value.emule.altRates) "activés" else "désactivés")
             runCatching { update(app) }
         }
+        if (intent?.action == TransferNotifications.ACTION_PAUSE) {
+            // « Pause » on a download's own notification (CF-32).
+            val app = application as PartageApp
+            val net = intent.getStringExtra(TransferNotifications.EXTRA_NETWORK)
+            val id = intent.getStringExtra(TransferNotifications.EXTRA_ID)
+            app.engines.transfers.value.firstOrNull { it.network.name == net && it.id == id }?.let { t ->
+                fr.lillite.partage.core.Journal.action("pause depuis la notification")
+                app.io.launch { runCatching { app.engines.engineFor(t).pause(t.id) }; kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { runCatching { update(app) } } }
+            }
+        }
         if (intent?.action == ACTION_STOP) {
             fr.lillite.partage.core.Journal.i("Service", "« Tout arrêter » touché")
             // Stopping waits for resume data (up to several seconds): never on the main thread.
@@ -94,6 +104,7 @@ class TransferService : LifecycleService() {
 
     override fun onDestroy() {
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
+        runCatching { TransferNotifications.cancelAll(this) }
         runCatching { unregisterReceiver(screenReceiver) }
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
@@ -160,6 +171,9 @@ class TransferService : LifecycleService() {
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
+        // One notification per download (CF-32, 69), rebuilt only when it changes; quiet hours' summary (CF-70).
+        runCatching { TransferNotifications.update(this, list, prefs) }
+        runCatching { QuietHours.summaryIfDue(this, prefs) }
         // Rebuilding the notification every 2 s wakes the system UI for nothing: only on change.
         if (text != lastText) {
             lastText = text
