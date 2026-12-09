@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -34,11 +35,17 @@ class LiensTest {
         val lien = "ed2k://|file|essai-partage.bin|1048576|0123456789ABCDEF0123456789ABCDEF|/"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lien)).setClass(ctx, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(intent).use {
+            // La fenêtre de confirmation attend la fin du démarrage de l'appli (startupDone).
+            compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Ajouter ce téléchargement ?").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Ajouter ce téléchargement ?").assertIsDisplayed()
             compose.onNodeWithText("essai-partage.bin").assertIsDisplayed()
             compose.onNodeWithText("Annuler").performClick()
             compose.waitForIdle()
             compose.onNodeWithText("Ajouter ce téléchargement ?").assertDoesNotExist()
         }
+    }
+
+    private companion object {
+        const val ATTENTE_MS = 10_000L
     }
 }

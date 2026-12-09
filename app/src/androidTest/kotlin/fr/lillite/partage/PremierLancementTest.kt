@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,7 +61,7 @@ class PremierLancementTest {
     fun uneToucheDuClavierNeFaitPasPlanterLesNouveautes() {
         // Même geste sur la fenêtre « Nouveautés » (AlertDialog), montrée après une mise à jour.
         prefs.update { it.copy(onboardingDone = true, newsSeen = emptyList()) }
-        compose.waitForIdle()
+        compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés").fetchSemanticsNodes().isNotEmpty() }
         Clavier.quitterLeModeTactile(compose)
         compose.onNodeWithText("Nouveautés").assertIsDisplayed()
     }
@@ -75,5 +76,9 @@ class PremierLancementTest {
         compose.onNodeWithText("Commencer").performClick()
         compose.waitForIdle()
         assertTrue("« Commencer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
+    }
+
+    private companion object {
+        const val ATTENTE_MS = 10_000L
     }
 }

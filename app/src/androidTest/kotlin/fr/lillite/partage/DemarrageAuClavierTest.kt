@@ -49,11 +49,11 @@ class DemarrageAuClavierTest {
                 val t = SystemClock.uptimeMillis()
                 if (n % 2 == 0) {
                     val boule = MotionEvent.obtain(t, t, MotionEvent.ACTION_MOVE, -2f, 2f, 0).apply { source = InputDevice.SOURCE_TRACKBALL }
-                    runCatching { ui.injectInputEvent(boule, false) }
+                    ui.injectInputEvent(boule, false)
                     boule.recycle()
                 } else {
                     listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { a ->
-                        runCatching { ui.injectInputEvent(KeyEvent(t, t, a, KeyEvent.KEYCODE_DPAD_DOWN, 0).apply { source = InputDevice.SOURCE_KEYBOARD }, false) }
+                        ui.injectInputEvent(KeyEvent(t, t, a, KeyEvent.KEYCODE_DPAD_DOWN, 0).apply { source = InputDevice.SOURCE_KEYBOARD }, false)
                     }
                 }
                 n++
