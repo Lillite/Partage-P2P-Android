@@ -1080,7 +1080,14 @@ class TorrentEngine(
             // next_announce is on libtorrent's clock: the binding gives the time left directly.
             // One entry per listen interface: one still announcing reads as "now", so it only
             // counts when every interface is.
-            val next = ihs.filterNot { it.updating() }.mapNotNull { runCatching { it.swig().get_next_announce_in() }.getOrNull() }.minOrNull()
+            // An interface that never reached the tracker (an IPv6 one for an IPv4-only tracker,
+            // say) fails on its own with libtorrent's short back-off: the wait and the failures
+            // shown are those of the interfaces the tracker answered, when there is one.
+            val heard = ihs.filter {
+                runCatching { it.message().isNotBlank() || it.swig().getStart_sent() || it.swig().getScrape_complete() >= 0 || it.swig().getScrape_incomplete() >= 0 }.getOrDefault(false)
+            }
+            val basis = heard.ifEmpty { ihs }
+            val next = basis.filterNot { it.updating() }.mapNotNull { runCatching { it.swig().get_next_announce_in() }.getOrNull() }.minOrNull()
                 ?: if (ihs.isNotEmpty()) 0L else null
             TrackerRow(
                 url = t.url(),
@@ -1088,7 +1095,7 @@ class TorrentEngine(
                 working = ihs.any { it.isWorking },
                 updating = ihs.any { it.updating() },
                 message = ihs.map { it.message() }.firstOrNull { it.isNotBlank() }.orEmpty(),
-                fails = ihs.maxOfOrNull { it.fails().toInt() } ?: 0,
+                fails = basis.maxOfOrNull { it.fails().toInt() } ?: 0,
                 nextAnnounceIn = next?.let { (it / 1000).coerceAtLeast(0) },
                 addedByApp = t.url() in ours,
             )
