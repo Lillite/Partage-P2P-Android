@@ -244,17 +244,20 @@ public class DhtTracker extends Thread {
                 incomingBuffer.put(plain);
                 incomingBuffer.flip();
             }
-            incomingHeader.get(incomingBuffer);
-            if (incomingHeader.key().protocol == (byte) 0xB2) {
-                // eMuleAI NAT traversal frames (uTP, capabilities, key): bulk data, no request limit
+            // eMuleAI NAT traversal frames (uTP, capabilities, key): bulk data, no request limit.
+            // Read before the header: frame type 0x00 (uTP) is the header's "undefined" opcode.
+            if (incomingBuffer.remaining() >= 2 && incomingBuffer.get(incomingBuffer.position()) == (byte) 0xB2) {
+                byte frame = incomingBuffer.get(incomingBuffer.position() + 1);
+                incomingBuffer.position(incomingBuffer.position() + 2);
                 NatFrameHandler nh = natFrameHandler;
                 if (nh != null) {
                     byte[] payload = new byte[incomingBuffer.remaining()];
                     incomingBuffer.get(payload);
-                    nh.onNatFrame(incomingHeader.key().packet, payload, address);
+                    nh.onNatFrame(frame, payload, address);
                 }
                 return;
             }
+            incomingHeader.get(incomingBuffer);
             if (incomingHeader.key().protocol == (byte) 0xC5) {
                 // eMuleAI's hole punches come in bursts (12 and a port sweep) and only open NATs:
                 // they must not use up the client's allowance (its reasks, its endpoint hint)
@@ -294,8 +297,8 @@ public class DhtTracker extends Thread {
             // logged above or harmless: no stack trace on stderr (logcat noise)
             log.error("[tracker] exception {} on parse packet {}", e, incomingHeader);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
-        } catch (Exception e) {
-            // logged above or harmless: no stack trace on stderr (logcat noise)
+        } catch (Exception | AssertionError e) {
+            // one bad packet must never stop Kad (an AssertionError ended the tracker in a test)
             log.error("[tracker] unexpected error on parse packet {} {}", incomingHeader, e);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
         } finally {

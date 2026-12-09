@@ -481,8 +481,8 @@ class Ed2kEngine(
         kadPort = { options.kadPort },
         firewalled = { !kadTcpOpen() },
         blocked = { a -> peerFilter.blocked(a) },
-        onOutgoing = { c, user, file -> links.bridgeSource(c, user, file) },
-        onIncoming = { c, user -> links.bridgeIncoming(c, user) },
+        onOutgoing = { c, user, file -> links.bridgeSource(c, user, file, overKad = true) },
+        onIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
     )
 
     /** AICH: answers for our files, repair of corrupt downloads. */
@@ -1970,8 +1970,9 @@ class Ed2kEngine(
      * required (eMule over uTP is never obfuscated) and through a VPN binding (the bridge to
      * jed2k needs the loopback, like our own NAT traversal).
      */
+    /** Over the Kad socket only (bound with the rest of Kad): stays on when our other sockets are off for a binding. */
     private fun applyEmuleAiNatT() {
-        emuleAiNatT.enabled = links.allowed && links.config.natTraversal && security().obfuscation < 3
+        emuleAiNatT.enabled = links.config.natTraversal && security().obfuscation < 3
     }
 
     /** eMule's GetMyConnectOptions(true, true): crypt supported / requested / required, direct UDP callback. */

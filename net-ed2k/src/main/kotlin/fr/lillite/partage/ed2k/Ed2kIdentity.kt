@@ -8,6 +8,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /** Where a client stands with secure identification (eMule's IS_* states). */
 enum class IdentState(val label: String) {
@@ -95,8 +98,8 @@ class Ed2kIdentity(
         t.challengeFrom = b.int.toLong() and 0xFFFFFFFFL
         if (t.challengeFrom == 0L) return
         when (state) {
-            IS_KEYANDSIGNEEDED -> { sendPublicKey(c); t.wantSignature = true; sendSignature(c) }
-            IS_SIGNATURENEEDED -> { t.wantSignature = true; sendSignature(c) }
+            IS_KEYANDSIGNEEDED -> { sendPublicKey(c); t.wantSignature = true; signSoon(c) }
+            IS_SIGNATURENEEDED -> { t.wantSignature = true; signSoon(c) }
         }
     }
 
@@ -109,7 +112,7 @@ class Ed2kIdentity(
             Journal.i(TAG, "${c.remoteName() ?: u} présente une autre clé que celle connue pour son identifiant : crédits refusés")
             return
         }
-        if (tag(c).wantSignature) sendSignature(c)
+        if (tag(c).wantSignature) signSoon(c)
     }
 
     private fun onSignature(c: PeerConnection, p: ByteArray) {
@@ -144,6 +147,15 @@ class Ed2kIdentity(
         c.send(RawPacket(EMULE, OP_PUBLICKEY, byteArrayOf(k.size.toByte()) + k))
     }
 
+    /**
+     * eMuleAI says Hello twice to its serving buddy, and each Hello brings a new challenge; it
+     * checks a signature against the latest one and accepts a single signature per IP. Signing a
+     * moment later answers the last challenge only.
+     */
+    private fun signSoon(c: PeerConnection) {
+        signer.schedule({ runCatching { c.post { if (!c.isClosed) runCatching { sendSignature(c) } } } }, SIGN_DELAY_MS, TimeUnit.MILLISECONDS)
+    }
+
     /** Signs the client's key + its challenge (+ an IP for clients that only do v2). */
     private fun sendSignature(c: PeerConnection) {
         val t = tag(c)
@@ -168,6 +180,8 @@ class Ed2kIdentity(
     override fun onDisconnect(c: PeerConnection) { c.extTag = null }
 
     private companion object {
+        const val SIGN_DELAY_MS = 700L
+        val signer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "emule-signature").apply { isDaemon = true } }
         const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()
         const val OP_PUBLICKEY = 0x85.toByte()

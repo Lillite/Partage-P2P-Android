@@ -221,16 +221,20 @@ class Ed2kLinks(
      * A uTP stream from eMuleAI's NAT traversal to a source of [file] ([EmuleAiNatT]): jed2k gets
      * it as a source on the loopback. eMule over uTP is never obfuscated (eMuleAI turns it off).
      */
-    fun bridgeSource(stream: PeerStream, userHash: Hash, file: Hash) {
-        if (!allowed) { stream.close(); return }
+    /**
+     * [overKad]: an eMuleAI uTP stream, carried by the Kad socket (bound to the VPN like the rest
+     * of Kad): allowed even when our own sockets (IPv6, NAT traversal) are off because of a binding.
+     */
+    fun bridgeSource(stream: PeerStream, userHash: Hash, file: Hash, overKad: Boolean = false) {
+        if (!allowed && !overKad) { stream.close(); return }
         val user = userHash.toString().lowercase()
         val at = bridge.outgoing(stream.kind, stream.remote, user, stream, open = { null })
         session()?.addPeer(file, Endpoint.fromInet(at), PEER_DHT, userHash.getValue(), 0)
     }
 
     /** A uTP stream from an eMuleAI that asked through our buddy: to jed2k's listening port. */
-    fun bridgeIncoming(stream: PeerStream, userHash: Hash) {
-        if (!allowed || blocked(InetAddress.getByName(stream.remote.substringBeforeLast(':')))) { stream.close(); return }
+    fun bridgeIncoming(stream: PeerStream, userHash: Hash, overKad: Boolean = false) {
+        if ((!allowed && !overKad) || blocked(InetAddress.getByName(stream.remote.substringBeforeLast(':')))) { stream.close(); return }
         bridge.incoming(stream, jed2kAddress(), userHash.toString().lowercase())
     }
 

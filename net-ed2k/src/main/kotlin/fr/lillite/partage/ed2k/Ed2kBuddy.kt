@@ -90,6 +90,13 @@ class Ed2kBuddy(
     private fun where(c: PeerConnection?): String? =
         c?.takeIf { !it.isClosed }?.socketAddress()?.let { "${it.address.hostAddress}:${it.port}" }
 
+    /** The client we serve: its user hash and the buddy ID it gave us (tests and diagnosis). */
+    fun servedClient(): Pair<Hash, ByteArray>? {
+        val c = served?.takeIf { !it.isClosed } ?: return null
+        val id = servedId ?: return null
+        return Hash(c.remote().userHash) to id.copyOf()
+    }
+
     fun state() = BuddyState(
         ourBuddy = where(buddy),
         servedClient = where(served),

@@ -917,7 +917,7 @@ private fun TextEditor(
                 Text(help, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                    isError = wrong != null, supportingText = wrong?.let { w -> { Text(w) } },
+                    isError = wrong != null, supportingText = if (wrong != null) { { Text(wrong) } } else null,
                 )
             }
         },

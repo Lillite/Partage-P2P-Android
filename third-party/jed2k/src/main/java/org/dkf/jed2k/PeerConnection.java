@@ -719,6 +719,9 @@ public class PeerConnection extends Connection {
 
     public RemotePeerInfo remote() { return remotePeerInfo; }
 
+    /** Runs [r] on the session thread (where packets are sent), from any thread. */
+    public void post(final Runnable r) { session.post(r); }
+
     /** Never closed for inactivity (a buddy connection, which can stay idle for minutes). */
     public volatile boolean keepAlive = false;
 

@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.runBlocking
+import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -255,6 +256,7 @@ class EmuleAiInteropTest {
     }.getOrDefault("")
 
     @Test fun downloadsFromALowIdEmuleAiThroughRendezvousAndUtp() = runBlocking {
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val a = engine("a", A_HOST)
         val b = engine("b")
         b.start()
@@ -282,8 +284,22 @@ class EmuleAiInteropTest {
         val md4 = File(root, "eai/Incoming/$FILE").let { f -> java.io.RandomAccessFile(f, "r").use { Ed2kHasher.hash(it.channel, f.length()) } }.md4Hex
         a.add(Links.parse("ed2k://|file|$FILE|${data.size}|$md4|/")!!)
         val got = File(root, "a/recus/$FILE")
+        // eMuleAI publishes itself as a Kad source only on nodes whose answers list other contacts
+        // (an empty or self-only KADEMLIA2_RES is an invalid response to it): a two-node Kad cannot
+        // give A that source. A is therefore handed what the Kad source entry would carry (the
+        // source, its buddy and buddy ID); everything after that is the real exchange: rendezvous
+        // relayed by B, eMuleAI's punching, uTP, then the eD2k download.
+        Thread.sleep(10_000)
+        if (a.emuleAiNatT.state().requested == 0) {
+            val (eaiHash, buddyId) = b.buddy.servedClient() ?: error("B ne sert plus eMuleAI")
+            assertTrue("rendez-vous lancé", a.emuleAiNatT.rendezvous(
+                eaiHash, Hash.fromString(md4), InetSocketAddress(EAI, EAI_UDP),
+                InetSocketAddress(HOST, b.kadUdpPort), buddyId,
+            ))
+        }
         waitFor("téléchargement depuis eMuleAI par rendez-vous et uTP", 900_000, {
-            "A ${a.transfers.value} ${a.emuleAiNatT.state()} B ${b.buddy.state()} relayés ${b.buddy.reasksRelayed}\n" + eaiLog()
+            "A ${a.transfers.value} ${a.emuleAiNatT.state()} B ${b.buddy.state()} relayés ${b.buddy.reasksRelayed}\n" +
+                "JOURNAL\n" + fr.lillite.partage.core.Journal.recent().takeLast(120).joinToString("\n") + "\n" + eaiLog()
         }) { a.transfers.value.firstOrNull()?.state == TransferState.FINISHED }
         assertArrayEquals(data, got.readBytes())
         assertTrue("rendez-vous demandé par A : ${a.emuleAiNatT.state()}", a.emuleAiNatT.state().requested >= 1)

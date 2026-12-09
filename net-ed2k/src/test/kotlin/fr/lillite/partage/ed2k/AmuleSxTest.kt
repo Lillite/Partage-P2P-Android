@@ -154,6 +154,11 @@ class AmuleSxTest {
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
+    /** aMule's temporary and finished files (a download stuck at completion shows there). */
+    private fun amuleFiles(): String = listOf("amule-tmp", "amule-recus").joinToString("\n") { d ->
+        "$d : " + (File(root, d).listFiles()?.joinToString { "${it.name} ${it.length()}" } ?: "absent")
+    }
+
     private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("")
 
     @Test fun exchangesSourcesWithAmule() {
@@ -259,7 +264,7 @@ class AmuleSxTest {
         bRate = 0
         waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }
         val got = File(root, "amule-recus/rappel.bin")
-        waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
+        waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleFiles() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
         assertArrayEquals(data, got.readBytes())
     }
 
