@@ -169,7 +169,7 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
     override val feedOrigin = fr.lillite.partage.core.FeedOrigin.ACCOUNTS
     override val recentEveryMillis = fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS
     /** The site's latest uploads: its search without words (Prowlarr's RSS sync). */
-    override suspend fun recent(): List<SearchHit> = fetch(SearchQuery(""), 0, recent = true)
+    override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0, recent = true)
     private val config = tracker.defaultConfig().mapValues { it.value?.toString().orEmpty() } + config
     val site: String = (mirror?.takeIf { m -> tracker.links.any { it.trimEnd('/') == m.trimEnd('/') } } ?: tracker.links.first())
         .let { if (it.endsWith("/")) it else "$it/" }
