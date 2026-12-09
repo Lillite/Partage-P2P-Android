@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
         // Never start a transfer on another app's behalf: always ask first.
         when (uri.scheme) {
             // The add screen is itself the confirmation: nothing starts until "Ajouter".
-            "magnet" -> vm.openAddLink(uri.toString())
+            "magnet" -> vm.openAddLink(uri.toString(), originDetail = "ouvert depuis une autre application")
             "ed2k" -> {
                 val label = fr.lillite.partage.core.Links.parse(uri.toString()).let {
                     when (it) {

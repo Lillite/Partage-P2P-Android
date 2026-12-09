@@ -116,7 +116,7 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
 
 /** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */
 class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.PagedSearchSource {
-    override val name = "Index DHT local"
+    override val name = NAME
     override val network = NetworkId.BITTORRENT
 
     override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
@@ -129,5 +129,8 @@ class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.Page
         }
     }
 
-    private companion object { const val PAGE = 500 }
+    companion object {
+        const val NAME = "Index DHT local"
+        private const val PAGE = 500
+    }
 }

@@ -60,11 +60,20 @@ class EmuleAiInteropTest {
             "network", "create", "-o", "com.docker.network.bridge.enable_ip_masquerade=false",
             "--subnet", "$NET.0.0/16", "--gateway", HOST, NETWORK, check = false,
         )
+        // A gets an address of its own: eMule keeps one Kad contact per IP and ignores an answer
+        // that lists the sender's own IP, so with A behind B's address, B's answers to eMuleAI's
+        // buddy search would be empty and dropped as invalid. A second Docker network gives the
+        // host a second address (its gateway), reachable from eMuleAI through the host.
+        docker(
+            "network", "create", "-o", "com.docker.network.bridge.enable_ip_masquerade=false",
+            "--subnet", "$NET_A.0.0/16", "--gateway", A_HOST, NETWORK_A, check = false,
+        )
     }
 
     private fun cleanDocker() {
         docker("rm", "-f", CONTAINER, check = false)
         docker("network", "rm", NETWORK, check = false)
+        docker("network", "rm", NETWORK_A, check = false)
     }
 
     @After fun tearDown() {
@@ -104,7 +113,7 @@ class EmuleAiInteropTest {
     private fun freeTcp(): Int = ServerSocket(0).use { it.localPort }
     private fun freeUdp(): Int = DatagramSocket(0).use { it.localPort }
 
-    private fun engine(name: String): Ed2kEngine {
+    private fun engine(name: String, host: String = HOST): Ed2kEngine {
         val dir = File(root, name).apply { mkdirs() }
         val e = Ed2kEngine(
             dataDir = File(dir, "data"),
@@ -116,7 +125,7 @@ class EmuleAiInteropTest {
             // Bound to the test network's address: without it the system may send from another of
             // its addresses (a TEST-NET 192.0.2.x one in some sandboxes), which Kad refuses as bogus
             // and which never matches the address the other side wrote to.
-            bindAddress = { InetAddress.getByName(HOST) },
+            bindAddress = { InetAddress.getByName(host) },
         )
         engines += e
         return e
@@ -138,8 +147,24 @@ class EmuleAiInteropTest {
         id.put(b)
         val ip = InetAddress.getByName(HOST).address
         b.putInt(((ip[0].toInt() and 0xFF) shl 24) or ((ip[1].toInt() and 0xFF) shl 16) or ((ip[2].toInt() and 0xFF) shl 8) or (ip[3].toInt() and 0xFF))
-        b.putShort(port.toShort()).putShort(tcp.toShort()).put(8)
+        // the Kad version our node announces: eMule never lets an answer of a lower version update a
+        // contact (« do not let Kad1 responses overwrite Kad2 ones »), so a higher one here would
+        // leave B unrefreshed, then dead, and eMuleAI without anyone to ask for a buddy
+        b.putShort(port.toShort()).putShort(tcp.toShort()).put(org.dkf.jed2k.protocol.kad.PacketCombiner.KADEMLIA_VERSION)
         return b.array()
+    }
+
+    /**
+     * eMuleAI's Kad id (preferencesKad.dat: IPv4, 0, id, no tags): the exact opposite of B's. A
+     * firewalled eMule looks for its buddy around the opposite of its own id and only asks nodes
+     * whose distance to it fits in eMule's search tolerance (first byte equal): in the real
+     * network there are always some, in a two-node test B has to be placed there.
+     */
+    private fun kadPrefs(b: KadId): ByteArray {
+        val id = ByteBuffer.allocate(16)
+        b.put(id)
+        val opposite = id.array().map { (it.toInt() xor 0xFF).toByte() }.toByteArray()
+        return ByteBuffer.allocate(4 + 2 + 16 + 1).order(ByteOrder.LITTLE_ENDIAN).putInt(0).putShort(0).put(opposite).put(0).array()
     }
 
     /**
@@ -194,6 +219,7 @@ class EmuleAiInteropTest {
             """.trimIndent().replace("\n", "\r\n") + "\r\n",
         )
         File(cfg, "nodes.dat").writeBytes(nodesDat(b.kadSelfId!!, b.kadUdpPort, bTcp))
+        File(cfg, "preferencesKad.dat").writeBytes(kadPrefs(b.kadSelfId!!))
         File(dir, "Incoming").mkdirs()
         File(dir, "Temp").mkdirs()
         File(dir, "logs").mkdirs()
@@ -229,15 +255,14 @@ class EmuleAiInteropTest {
     }.getOrDefault("")
 
     @Test fun downloadsFromALowIdEmuleAiThroughRendezvousAndUtp() = runBlocking {
-        val a = engine("a")
+        val a = engine("a", A_HOST)
         val b = engine("b")
         b.start()
         a.start()
         waitFor("Kad démarré", 30_000) { b.kadSelfId != null && a.kadSelfId != null }
-        a.kadForceFirewalled(true)
-        // A and B know each other (seen as the host's address on the test network)
+        // A and B know each other (two addresses of the host on the test network)
         assertTrue(a.kadBootstrap(HOST, b.kadUdpPort))
-        assertTrue(b.kadBootstrap(HOST, a.kadUdpPort))
+        assertTrue(b.kadBootstrap(A_HOST, a.kadUdpPort))
 
         val data = ByteArray(4_000_000).also { java.util.Random(23).nextBytes(it) }
         val bTcp = b.runningTcpPort
@@ -245,9 +270,15 @@ class EmuleAiInteropTest {
         startEmuleAi()
 
         waitFor("B joignable (test de pare-feu Kad)", 240_000, { "B ${b.kadTcpFirewalled}" }) { b.kadTcpFirewalled == false }
-        waitFor("eMuleAI prend B comme buddy", 900_000, { b.buddy.state().toString() + "\n" + eaiLog() }) {
+        // On a two-node Kad, eMuleAI asks B for a firewall check about 60 s before its first buddy
+        // search (2 min after start) and then refuses B for 180 s ("Kad firewall check collision");
+        // its NAT would drop a later answer, so B is taken at the next search, 20 minutes on.
+        waitFor("eMuleAI prend B comme buddy", 1_560_000, { b.buddy.state().toString() + "\n" + eaiLog() }) {
             b.buddy.state().servedClient?.startsWith(EAI) == true
         }
+        // Only now is A made low ID: a Kad node serves one buddy, and B must be eMuleAI's (earlier,
+        // A would have taken B for itself and eMuleAI's request would go unanswered).
+        a.kadForceFirewalled(true)
         val md4 = File(root, "eai/Incoming/$FILE").let { f -> java.io.RandomAccessFile(f, "r").use { Ed2kHasher.hash(it.channel, f.length()) } }.md4Hex
         a.add(Links.parse("ed2k://|file|$FILE|${data.size}|$md4|/")!!)
         val got = File(root, "a/recus/$FILE")
@@ -265,6 +296,9 @@ class EmuleAiInteropTest {
         const val CONTAINER = "pp-eai"
         const val NET = "11.11"
         const val HOST = "11.11.0.1"
+        const val NETWORK_A = "pp-eai-net-a"
+        const val NET_A = "11.12"
+        const val A_HOST = "11.12.0.1"
         const val EAI = "11.11.0.2"
         const val EAI_TCP = 4662
         const val EAI_UDP = 4672

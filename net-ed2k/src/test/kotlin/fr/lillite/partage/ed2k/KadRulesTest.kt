@@ -5,6 +5,7 @@ import fr.lillite.partage.core.SearchQuery
 import org.dkf.jed2k.kad.IndexedImpl
 import org.dkf.jed2k.kad.KadGuard
 import org.dkf.jed2k.kad.KadSearchExpr
+import org.dkf.jed2k.kad.NodeImpl
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
@@ -33,6 +34,25 @@ class KadRulesTest {
         val b = ByteBuffer.allocate(r.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         r.put(b)
         return b.array()
+    }
+
+    /**
+     * eMule/eMuleAI refuse a serving buddy that they asked for a firewall check less than 180 s ago
+     * (CClientList::IsKadFirewallCheckIP): our answer waits for the end of that window when it can
+     * still pass their NAT.
+     */
+    @Test fun buddyAnswerWaitsForTheFirewallCheckWindow() {
+        val now = 1_000_000L
+        assertEquals(now, NodeImpl.buddyAnswerTime(null, now))
+        assertEquals(now, NodeImpl.buddyAnswerTime(now - NodeImpl.FIREWALL_COLLISION_MS, now))
+        // firewall check 90 s before the request: answered 92 s later, before their NAT forgets us
+        val fw = now - 90_000
+        assertEquals(fw + NodeImpl.FIREWALL_COLLISION_MS, NodeImpl.buddyAnswerTime(fw, now))
+        assertTrue(NodeImpl.buddyAnswerTime(fw, now) - now <= NodeImpl.ANSWER_DEADLINE_MS)
+        // eMuleAI case seen in the interop test (check at 73 s, request at 134 s): 121 s would be
+        // too late, as would a check just before the request
+        assertEquals(-1L, NodeImpl.buddyAnswerTime(now - 61_000, now))
+        assertEquals(-1L, NodeImpl.buddyAnswerTime(now - 1_000, now))
     }
 
     @Test fun repairsDoubleEncodedText() {

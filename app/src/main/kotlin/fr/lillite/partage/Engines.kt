@@ -946,6 +946,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val opts = fr.lillite.partage.bittorrent.AddOptions(
                 savePath = m.rule.savePath.ifBlank { null }, category = m.rule.category,
                 startPaused = m.rule.startPaused, tags = setOf("rss"),
+                origin = fr.lillite.partage.bittorrent.TorrentOrigin.RSS, originDetail = m.rule.name,
             )
             runCatching {
                 ensureStarted()
@@ -1011,7 +1012,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     suspend fun addTorrentFile(bytes: ByteArray): String {
         ensureStarted()
-        return torrent.addTorrentBytes(bytes)
+        return torrent.addTorrentBytes(bytes, fr.lillite.partage.bittorrent.AddOptions(origin = fr.lillite.partage.bittorrent.TorrentOrigin.FILE))
     }
 
     /**
