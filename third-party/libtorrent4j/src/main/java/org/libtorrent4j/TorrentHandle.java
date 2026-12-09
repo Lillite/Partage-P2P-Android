@@ -32,6 +32,7 @@ import org.libtorrent4j.swig.resume_data_flags_t;
 import org.libtorrent4j.swig.status_flags_t;
 import org.libtorrent4j.swig.torrent_flags_t;
 import org.libtorrent4j.swig.torrent_handle;
+import org.libtorrent4j.swig.torrent_handle_vector;
 import org.libtorrent4j.swig.torrent_info;
 import org.libtorrent4j.swig.torrent_status;
 
@@ -83,7 +84,32 @@ public final class TorrentHandle
      * @param th the native object
      */
     public TorrentHandle(torrent_handle th) {
-        super(th);
+        this(th, null);
+    }
+
+    /**
+     * A handle read from a vector (such as {@code session_handle.get_torrents()}) is not a
+     * copy: SWIG points into the vector's memory, freed when the vector is collected. The
+     * vector is kept here as long as the handle lives (a crash otherwise, seen in tests).
+     *
+     * @param th    the native object
+     * @param owner the native container {@code th} points into, or null
+     */
+    public TorrentHandle(torrent_handle th, Object owner) {
+        super(th, owner);
+    }
+
+    /**
+     * Every torrent of the session, each handle keeping the native vector alive.
+     */
+    public static List<TorrentHandle> all(org.libtorrent4j.swig.session_handle s) {
+        torrent_handle_vector v = s.get_torrents();
+        int size = (int) v.size();
+        ArrayList<TorrentHandle> l = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            l.add(new TorrentHandle(v.get(i), v));
+        }
+        return l;
     }
 
     /**
@@ -360,7 +386,7 @@ public final class TorrentHandle
         ArrayList<PartialPieceInfo> l = new ArrayList<>(size);
 
         for (int i = 0; i < size; i++) {
-            l.add(new PartialPieceInfo(v.get(i)));
+            l.add(new PartialPieceInfo(v.get(i), v));
         }
 
         return l;
@@ -1461,7 +1487,7 @@ public final class TorrentHandle
         ArrayList<AnnounceEntry> l = new ArrayList<>(size);
 
         for (int i = 0; i < size; i++) {
-            l.add(new AnnounceEntry(v.get(i)));
+            l.add(new AnnounceEntry(v.get(i), v));
         }
 
         return l;

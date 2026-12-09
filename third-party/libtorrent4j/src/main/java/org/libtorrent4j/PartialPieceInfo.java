@@ -17,8 +17,20 @@ public final class PartialPieceInfo {
      * @param p the native object
      */
     public PartialPieceInfo(partial_piece_info p) {
-        this.p = p;
+        this(p, null);
     }
+
+    /**
+     * @param p     the native object
+     * @param owner the native vector {@code p} points into, kept alive with this object
+     */
+    public PartialPieceInfo(partial_piece_info p, Object owner) {
+        this.p = p;
+        this.owner = owner;
+    }
+
+    @SuppressWarnings({"unused", "FieldCanBeLocal"})
+    private final Object owner;
 
     /**
      * @return the native object

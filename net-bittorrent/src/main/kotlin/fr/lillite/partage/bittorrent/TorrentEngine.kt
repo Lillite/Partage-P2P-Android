@@ -649,7 +649,7 @@ class TorrentEngine(
     }
 
     private fun forEachHandle(block: (TorrentHandle) -> Unit) {
-        session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
+        TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
     }
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Magnet || link is ParsedLink.TorrentUrl
@@ -1280,7 +1280,7 @@ class TorrentEngine(
     }
 
     private fun refresh(boost: Boolean) {
-        val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }
+        val handles = TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() }
         _transfers.value = list
@@ -1597,7 +1597,7 @@ class TorrentEngine(
             var rounds = 0
             do {
                 val ids = synchronized(sessionLock) {
-                    if (!session.isRunning) emptyList() else session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }.map { idOf(it) }
+                    if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
                 }
                 for (id in ids) {
                     if (rounds > 0 && id !in restoring) continue
@@ -1776,6 +1776,8 @@ class TorrentEngine(
      * cannot make us announce to an address of its choosing.
      */
     private fun harvestExchanged() {
+        // the queue is shared by the process: left alone when this engine does not harvest
+        if (!settings.harvestTrackers) return
         val v = libtorrent.pop_tex_trackers_ex()
         val urls = (0 until v.size).map { v.get(it) }
         if (urls.isNotEmpty()) {

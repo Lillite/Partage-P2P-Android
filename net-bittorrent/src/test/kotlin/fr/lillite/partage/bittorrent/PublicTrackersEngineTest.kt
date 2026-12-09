@@ -205,8 +205,6 @@ class PublicTrackersEngineTest {
             peer.addTorrentBytes(bytes)
             waitFor("ajouté") { peer.detail(id) != null }
             peer.connectPeer(id, "127.0.0.1", engine.listenPort)
-            repeat(15) { Thread.sleep(10_000); val d = peer.detail(id); val s = engine.detail(id)
-                println("DBG peer progress=${peer.torrents.value.firstOrNull { it.id == id }?.progress} peers=${d?.peers?.size} seedPeers=${s?.peers?.size} seedTr=${s?.trackers?.map { it.url + ":" + it.working }} harvested=${peer.publicTrackers.harvestedEntries().map { it.url }}") }
             waitFor("tracker reçu par échange et mis en récolte", seconds = 150) { peer.publicTrackers.harvestedEntries().any { it.url == own } }
             // not added to the torrent as it came
             assertFalse(peer.detail(id)!!.trackers.any { it.url == own })
