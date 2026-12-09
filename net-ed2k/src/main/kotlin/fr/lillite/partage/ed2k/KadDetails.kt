@@ -7,7 +7,7 @@ data class KadConfig(
     /** Act as buddy for firewalled clients when we are open. */
     val serveBuddy: Boolean = true,
     /** Most answers kept from one keyword search (eMule: 300). */
-    val maxResults: Int = 300,
+    val maxResults: Int = 0,
     /** Kad keyword searches at the same time (read at start). */
     val parallelSearches: Int = 5,
     /** Contacts of one /24 allowed in a bucket of the routing table (eMule: 2). */

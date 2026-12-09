@@ -432,7 +432,8 @@ class Ed2kEngine(
             serverSearchLock.withLock {
                 val request = serverRequest(query)
                 var pages = 0
-                while (pages < 5) {
+                // every page the server has: it says when there is no more (guard against a looping server)
+                while (pages < 100) {
                     // Subscribe before sending, so a fast answer cannot be missed.
                     val alert = withTimeoutOrNull(25_000) {
                         results.onSubscription { if (pages == 0) s.search(request) else s.searchMore() }
@@ -485,7 +486,7 @@ class Ed2kEngine(
             awaitSession()
             val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
             val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
-            val max = kadConfig().maxResults.coerceIn(10, 5_000)
+            val max = kadConfig().maxResults.let { if (it <= 0) Int.MAX_VALUE else it.coerceAtLeast(10) }
             kadSearchSlots.withPermit {
                 val started = System.currentTimeMillis()
                 val entries = kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, l) }

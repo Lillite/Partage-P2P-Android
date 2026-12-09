@@ -224,9 +224,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         if (e.finishedFolder.isNotEmpty()) TextButton({ vm.setFinishedFolder(null) }, Modifier.padding(start = 8.dp)) { Text("Aucun dossier de copie") }
 
         Heading("Sources")
-        Clickable("Sources max. par fichier", "${e.maxSourcesPerFile} (eMule : 400 ; 600 ici pour les fichiers rares)") { editing = "srcFile" }
-        Clickable("Sources max. en tout", "${e.maxSourcesTotal} pour tous les téléchargements ensemble") { editing = "srcTotal" }
-        Switch2("Limite automatique", "Baisse la limite par fichier pour que chaque téléchargement ait sa part du total", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
+        Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité : aucune source n'est refusée (eMule : 400)" else "${e.maxSourcesPerFile} (0 = illimité)") { editing = "srcFile" }
+        Clickable("Sources max. en tout", if (e.maxSourcesTotal <= 0) "Illimité" else "${e.maxSourcesTotal} pour tous les téléchargements ensemble (0 = illimité)") { editing = "srcTotal" }
+        Switch2("Limite automatique", "Avec un total limité seulement : baisse la limite par fichier pour que chaque téléchargement ait sa part", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
         Switch2("Échange de sources", "Demande aux autres clients les sources qu'ils connaissent, et répond aux leurs (SX)", e.sourceExchange) { v -> vm.updateEmule { it.copy(sourceExchange = v) } }
         Switch2("Sources du réseau local", "Accepte les adresses privées reçues par échange ; utile seulement avec d'autres clients chez toi", e.lanSources) { v -> vm.updateEmule { it.copy(lanSources = v) } }
         Clickable(
@@ -234,13 +234,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             (if (e.dropNoNeededMinutes == 0) "Sans partie utile : gardées" else "Sans partie utile depuis ${e.dropNoNeededMinutes} min") +
                 (if (e.dropFullQueue) " · file pleine" else "") + (if (e.dropRankAbove > 0) " · rang au-delà de ${e.dropRankAbove}" else ""),
         ) { editing = "drop" }
-        Switch2("Abandonner si leur file est pleine", "Une source qui refuse tout nouveau client ne sert à rien", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
-        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 3 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
+        Switch2("Abandonner si leur file est pleine", "Libère une place, mais une source rare peut rouvrir sa file plus tard : déconseillé", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
+        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 7 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
 
         Heading("Kad")
         Switch2("Publier mes fichiers dans Kad", "Mots-clés, sources, notes et commentaires, republiés comme eMule (24 h, 5 h, 24 h)", e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
         Switch2("Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé", e.kadServeBuddy) { v -> vm.updateEmule { it.copy(kadServeBuddy = v) } }
-        Clickable("Réponses max. par recherche Kad", "${e.kadMaxResults} (eMule : 300)") { editing = "kadResults" }
+        Clickable("Réponses max. par recherche Kad", if (e.kadMaxResults <= 0) "Toutes (eMule s'arrête à 300)" else "${e.kadMaxResults} (0 = toutes)") { editing = "kadResults" }
         Count("Recherches Kad simultanées", "Pris en compte au prochain démarrage d'eMule", e.kadParallel, max = 10) { v -> vm.updateEmule { it.copy(kadParallel = v.coerceAtLeast(1)) } }
         Count(
             "Contacts max. par sous-réseau /24",
@@ -482,8 +482,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "lineUp" -> NumberEditor("Capacité de la ligne en envoi", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineUpKb, { editing = null }) { v -> vm.updateEmule { it.copy(lineUpKb = v.coerceAtLeast(0)) } }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
-        "srcFile" -> NumberEditor("Sources max. par fichier", "Entre 10 et 5000 (eMule : 400)", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = v.coerceIn(10, 5_000)) } }
-        "srcTotal" -> NumberEditor("Sources max. en tout", "Entre 100 et 50000 ; plus de sources, plus de connexions et de mémoire", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = v.coerceIn(100, 50_000)) } }
+        "srcFile" -> NumberEditor("Sources max. par fichier", "0 = illimité (conseillé : une source refusée peut être la seule à avoir un fichier rare). Sinon 10 au moins", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
+        "srcTotal" -> NumberEditor("Sources max. en tout", "0 = illimité (conseillé). Une source occupe environ 1 Ko de mémoire ; les connexions restent bornées par « Connexions max. »", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = if (v <= 0) 0 else v.coerceAtLeast(100)) } }
         "drop" -> NumberEditor(
             "Sans partie utile depuis (minutes)",
             "0 : ne jamais abandonner. Le rang max. se règle ensuite (0 : pas de limite de rang)",
@@ -506,7 +506,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             },
             confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
         )
-        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300)", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
+        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "0 = toutes (conseillé). Sinon 10 au moins", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
         "kadNodes" -> ListEditor(
             "Adresses de nodes.dat",
             "Une par ligne, essayées dans l'ordre quand Kad n'a plus de contact (http ou https)",
@@ -547,9 +547,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         )
         "tcpPort" -> NumberEditor("Port TCP", "1024 à 65535 ; pense à le rediriger sur la box si l'ouverture automatique échoue", e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
         "udpPort" -> NumberEditor("Port UDP", "0 = TCP + 10", e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
-        "maxConn" -> NumberEditor("Connexions max.", "20 à 2000", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 2_000)) } }
-        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 500", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 500)) } }
-        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 500", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 500)) } }
+        "maxConn" -> NumberEditor("Connexions max.", "20 à 10000. Seul vrai garde-fou : Android et le routeur de l'opérateur (4G/5G) supportent mal des milliers de connexions ouvertes à la fois. Aucune source n'est perdue : au-delà, elles attendent leur tour", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
+        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 1000 ; trop d'un coup sature certaines box", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
+        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 1000", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
         "timeouts" -> NumberEditor("Délai d'ouverture d'une connexion", "Secondes, 5 à 120 (le délai d'inactivité suit : + 10 s)", e.connectTimeout, { editing = null }) { v ->
             vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
         }
@@ -688,7 +688,7 @@ private fun SimpleEmuleSettings(
     if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
     Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
     Heading("Téléchargements et partage")
-    Clickable("Sources max. par fichier", "${e.maxSourcesPerFile}") { open("srcFile") }
+    Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité" else "${e.maxSourcesPerFile}") { open("srcFile") }
     Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
     Clickable("Dossiers partagés", (listOf("Téléchargements eMule") + e.shareFolders.map { vm.shareFolderLabel(it) }).joinToString(", ") + "\nAppuie pour en ajouter") { addFolder() }
     Clickable(

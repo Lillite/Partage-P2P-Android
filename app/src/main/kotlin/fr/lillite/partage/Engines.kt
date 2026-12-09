@@ -72,15 +72,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val (tcp, udp) = portsOverride ?: ed2kPorts()
         return fr.lillite.partage.ed2k.Ed2kOptions(
             tcpPort = tcp, kadPort = udp,
-            connections = e.maxConnections.coerceIn(20, 2_000),
-            connectionsPerSecond = ((e.newConnectionsPer5s + 4) / 5).coerceIn(1, 100),
+            connections = e.maxConnections.coerceIn(20, 10_000),
+            connectionsPerSecond = ((e.newConnectionsPer5s + 4) / 5).coerceIn(1, 200),
             kad = s.kad,
             // On mobile data there is no box: the operator's NAT (CGNAT) opens nothing, and every
             // try only costs seconds and battery.
             portMapping = e.portMapping && link != Link.MOBILE,
             noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
-            halfOpen = e.halfOpen.coerceIn(5, 500),
+            halfOpen = e.halfOpen.coerceIn(5, 1_000),
             connectTimeout = e.connectTimeout.coerceIn(5, 120),
             idleTimeout = e.idleTimeout.coerceIn(10, 600),
             diskBufferMb = e.diskBufferMb.coerceIn(4, 256),

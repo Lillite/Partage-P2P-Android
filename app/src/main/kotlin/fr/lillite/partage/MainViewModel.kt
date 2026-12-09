@@ -407,10 +407,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             downloadLimitWifi = st.maxDownload ?: e.downloadLimitWifi,
                             lineDownKb = st.lineDown ?: e.lineDownKb,
                             lineUpKb = st.lineUp ?: e.lineUpKb,
-                            maxConnections = st.maxConnections?.coerceIn(20, 2_000) ?: e.maxConnections,
-                            halfOpen = st.halfOpen?.coerceIn(5, 500) ?: e.halfOpen,
-                            newConnectionsPer5s = st.newConnectionsPer5s?.coerceIn(5, 500) ?: e.newConnectionsPer5s,
-                            maxSourcesPerFile = st.maxSourcesPerFile?.coerceIn(10, 5_000) ?: e.maxSourcesPerFile,
+                            // a PC's connection values only raise ours (Windows XP's 9 half-open
+                            // connections would cripple a phone), and its source limit is not taken:
+                            // no setting may make a file or a source be missed
+                            maxConnections = maxOf(st.maxConnections?.coerceIn(20, 10_000) ?: 0, e.maxConnections),
+                            halfOpen = maxOf(st.halfOpen?.coerceIn(5, 1_000) ?: 0, e.halfOpen),
+                            newConnectionsPer5s = maxOf(st.newConnectionsPer5s?.coerceIn(5, 1_000) ?: 0, e.newConnectionsPer5s),
+                            maxSourcesPerFile = if (e.maxSourcesPerFile <= 0) 0 else maxOf(st.maxSourcesPerFile ?: 0, e.maxSourcesPerFile),
                             obfuscation = st.obfuscation ?: e.obfuscation,
                         ))
                     }

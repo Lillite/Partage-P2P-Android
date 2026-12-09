@@ -35,9 +35,9 @@ data class EmuleSettings(
     val portMapping: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
-    val maxConnections: Int = 500,
-    val newConnectionsPer5s: Int = 50,
-    val halfOpen: Int = 50,
+    val maxConnections: Int = 2_000,
+    val newConnectionsPer5s: Int = 100,
+    val halfOpen: Int = 100,
     /** Seconds: to open a connection, and of silence before a client is dropped. */
     val connectTimeout: Int = 30,
     val idleTimeout: Int = 40,
@@ -173,7 +173,8 @@ data class EmuleSettings(
     val kadPublish: Boolean = true,
     /** Be the buddy of a firewalled client when we are open. */
     val kadServeBuddy: Boolean = true,
-    val kadMaxResults: Int = 300,
+    /** Kad answers kept per search (0 = all). */
+    val kadMaxResults: Int = 0,
     val kadParallel: Int = 5,
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
@@ -190,18 +191,19 @@ data class EmuleSettings(
     val firstLastFirst: Boolean = true,
     /** A4AF: 0 automatic, 1 to the rarest file, 2 manual. */
     val a4afMode: Int = 0,
-    val maxSourcesPerFile: Int = 600,
-    val maxSourcesTotal: Int = 5_000,
+    /** Sources per file and in all (0 = no limit: a rare file never loses a source). */
+    val maxSourcesPerFile: Int = 0,
+    val maxSourcesTotal: Int = 0,
     val autoHardLimit: Boolean = true,
     val sourceExchange: Boolean = true,
     val lanSources: Boolean = false,
     /** Dropping of useless sources: minutes without a needed part (0 = never), full queue, rank. */
-    val dropNoNeededMinutes: Int = 40,
-    val dropFullQueue: Boolean = true,
-    val dropRankAbove: Int = 3_000,
+    val dropNoNeededMinutes: Int = 0,
+    val dropFullQueue: Boolean = false,
+    val dropRankAbove: Int = 0,
     /** Source saver: sources kept between two runs. */
     val saveSources: Boolean = true,
-    val savedSourcesPerFile: Int = 30,
+    val savedSourcesPerFile: Int = 500,
     /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
     val finishedFolder: String = "",
     // ---- Rates (step 10) ----
@@ -237,7 +239,22 @@ data class EmuleSettings(
     val profile: String = "MAX_SPEED",
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
+    /** 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). */
+    val limitsRev: Int = 0,
 ) {
+    /**
+     * Idriss's rule (9 Dec. 2026): no setting may make him miss a file or a source. Settings
+     * saved before it get no source, search or drop limits, and at least the new connection
+     * values; later choices of his are kept (limitsRev = 1).
+     */
+    fun unlimited(): EmuleSettings = if (limitsRev >= 1) this else copy(
+        maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
+        dropNoNeededMinutes = 0, dropFullQueue = false, dropRankAbove = 0,
+        savedSourcesPerFile = maxOf(savedSourcesPerFile, 500),
+        maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
+        limitsRev = 1,
+    )
+
     /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
     fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
 }
@@ -294,7 +311,8 @@ class Prefs(context: Context) {
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     private fun load(): UserSettings =
-        prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings()
+        (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
+            .let { it.copy(emule = it.emule.unlimited()) }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
