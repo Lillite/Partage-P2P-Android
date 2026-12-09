@@ -84,6 +84,10 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
             .toList()
     }
 
+    /** The same search, as answered to another user of the app who asks ([fr.lillite.partage.core.SharedIndex]). */
+    fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
+        search(text, limit, offset).map { fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3)) }
+
     fun clear() = synchronized(this) { entries.clear(); file.delete() }
 
     private fun load() {

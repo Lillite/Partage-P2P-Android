@@ -79,8 +79,16 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                     modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            // Cloudflare's check and captchas are JavaScript: without it nothing can be passed.
+                            // The page gets nothing else: no bridge to the app, no files, no content:// links,
+                            // no plain HTTP inside HTTPS, and Safe Browsing stays on.
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.allowContentAccess = false
+                            settings.allowFileAccess = false
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.safeBrowsingEnabled = true
+                            settings.setGeolocationEnabled(false)
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
