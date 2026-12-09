@@ -141,6 +141,8 @@ data class BtSettings(
     val dhtReadOnlyOnMobile: Boolean = true,
     /** WebTorrent (WebRTC): peers of browser swarms, through wss:// trackers. */
     val webtorrent: Boolean = true,
+    /** Add the public WebTorrent trackers (wss://) to public torrents. */
+    val addWebTorrentTrackers: Boolean = true,
     /** WebRTC offers per WebTorrent tracker announce. */
     val webtorrentOffers: Int = 10,
     val webtorrentTimeoutSeconds: Int = 120,

@@ -76,6 +76,7 @@ class TorrentEngine(
     private val lastBoost = ConcurrentHashMap<String, Long>()
     private val boosted = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fallback: List<String> = Trackers.builtIn
+    @Volatile private var webTorrentTrackers: List<String> = Trackers.builtInWebTorrent
     @Volatile var settings: BtSettings = settings
         private set
 
@@ -147,6 +148,7 @@ class TorrentEngine(
                     if (h.isValid && idOf(h) !in fetching) {
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
+                        addWebTorrentTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -206,7 +208,11 @@ class TorrentEngine(
         applyIpFilter()
         restoreTorrents()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
-        scope.launch(Dispatchers.IO) { fallback = Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl) }
+        scope.launch(Dispatchers.IO) {
+            fallback = Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl)
+            webTorrentTrackers = Trackers.load(File(dataDir, "trackers-webtorrent.txt"), Trackers.WEBTORRENT_LIST_URL, Trackers.builtInWebTorrent, minimum = 1)
+                .filter { it.startsWith("wss://") }
+        }
         ticker = scope.launch { tick() }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
         // Loading the index parses the whole file: done here in the background, not by the first search.
@@ -1133,6 +1139,17 @@ class TorrentEngine(
             if (id in heldForSpace) low = true
         }
         _lowSpace.value = low
+    }
+
+    /**
+     * Public torrents also announce to the WebTorrent trackers, to meet the browser peers
+     * (BEP-less WebRTC swarms). Never on private torrents: their tracker must stay the only one.
+     */
+    private fun addWebTorrentTrackers(h: TorrentHandle) {
+        if (!settings.webtorrent || !settings.addWebTorrentTrackers) return
+        if (h.torrentFile()?.isPrivate == true) return
+        val existing = h.trackers().map { it.url() }.toSet()
+        webTorrentTrackers.filter { it !in existing }.forEach { h.addTracker(AnnounceEntry(it)) }
     }
 
     /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */

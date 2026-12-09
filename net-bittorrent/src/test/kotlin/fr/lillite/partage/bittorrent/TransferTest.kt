@@ -103,6 +103,9 @@ class TransferTest {
             "javascript:alert(1)", "udp://sansport/announce", "udp://tracker.opentrackr.org:1337/announce",
         ))
         assertEquals(listOf("udp://tracker.opentrackr.org:1337/announce"), list)
+        // WebTorrent trackers (wss://) are kept, with or without an explicit port; ws:// is not.
+        assertEquals(listOf("wss://tracker.openwebtorrent.com:443", "wss://tracker.webtorrent.dev/announce"),
+            Trackers.sanitize(sequenceOf("wss://tracker.openwebtorrent.com:443", "ws://clair.example:80", "wss://tracker.webtorrent.dev/announce")))
     }
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
