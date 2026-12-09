@@ -110,7 +110,7 @@ abstract class IndexReglages : DefaultTask() {
         }
         val dir = outputDir.get().asFile
         dir.mkdirs()
-        java.io.File(dir, "reglages.tsv").writeText(out.toString())
+        dir.resolve("reglages.tsv").writeText(out.toString())
     }
 }
 
