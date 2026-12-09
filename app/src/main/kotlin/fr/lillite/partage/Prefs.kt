@@ -164,6 +164,8 @@ data class EmuleSettings(
     val antiLeechNickThief: Boolean = true,
     val antiLeechFakeMods: Boolean = true,
     val antiLeechSxAbuse: Boolean = true,
+    /** Strict SDC leecher lists (Chinese mods' DLP): off by default, catches some normal mods. */
+    val antiLeechSdc: Boolean = false,
     /** Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. */
     val antiLeechListUrl: String = "",
     val antiLeechOnline: List<String> = emptyList(),

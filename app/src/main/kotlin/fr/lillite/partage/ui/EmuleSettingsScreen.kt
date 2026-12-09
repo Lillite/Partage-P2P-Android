@@ -398,6 +398,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
             Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
             Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Switch2("Listes strictes SDC", "Listes anti-profiteurs des mods chinois (environ 500 noms). Plus strictes : elles visent aussi des mods jugés normaux ailleurs, d'où l'arrêt par défaut. Ne coupe que notre envoi, jamais votre téléchargement", e.antiLeechSdc) { v -> vm.updateEmule { it.copy(antiLeechSdc = v) } }
             Clickable(
                 "Liste anti-leecher en ligne",
                 (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +

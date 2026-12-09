@@ -274,7 +274,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             secureIdent = e.secureIdent, obfuscation = e.obfuscation, aich = e.aich, corruptBanHours = e.corruptBanHours,
             antiLeech = fr.lillite.partage.ed2k.AntiLeechConfig(
                 enabled = e.antiLeech, banHours = e.antiLeechHours.coerceIn(1, 168), extraNames = e.antiLeechNames + e.antiLeechOnline,
-                nickThief = e.antiLeechNickThief, fakeMods = e.antiLeechFakeMods, sxAbuse = e.antiLeechSxAbuse,
+                nickThief = e.antiLeechNickThief, fakeMods = e.antiLeechFakeMods, sxAbuse = e.antiLeechSxAbuse, sdcLists = e.antiLeechSdc,
                 creditThieves = e.antiLeechCreditThieves, aggressive = e.antiLeechAggressive,
             ),
             community = fr.lillite.partage.ed2k.CommunityConfig(

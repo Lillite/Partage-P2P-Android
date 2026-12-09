@@ -553,6 +553,7 @@ class Community(
         if (known?.messages?.any { !it.incoming } == true) return false // we talk with them
         val t = if (cfg.traps) SpamTraps.fold(text) else text.lowercase()
         if (LINK.containsMatchIn(t)) return true
+        if (SdcDlp.isSpam(text)) return true // known leecher-mod adverts (SDC lists)
         if ((SPAM_WORDS + cfg.spamWords.map { it.lowercase().trim() }).any { it.length >= 3 && t.contains(it) }) return true
         val q = recent.getOrPut(u) { ArrayDeque() }
         val time = now()
@@ -734,6 +735,7 @@ class Community(
     private fun spamReason(text: String, cfg: CommunityConfig): String {
         val t = if (cfg.traps) SpamTraps.fold(text) else text.lowercase()
         if (LINK.containsMatchIn(t)) return "Contient un lien (inconnu à qui tu n'as pas répondu)"
+        if (SdcDlp.isSpam(text)) return "Publicité connue d'un mod de profiteur (listes SDC)"
         val word = (SPAM_WORDS + cfg.spamWords.map { it.lowercase().trim() }).firstOrNull { it.length >= 3 && t.contains(it) }
         if (word != null) return "Contient « $word »"
         return "Plus de 3 messages en une minute"
