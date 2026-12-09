@@ -296,6 +296,7 @@
     <ID>ImportOrdering:FinishedFiles.kt:import</ID>
     <ID>ImportOrdering:Http.kt:import</ID>
     <ID>ImportOrdering:InternetArchiveSource.kt:import</ID>
+    <ID>ImportOrdering:KeptPages.kt:import</ID>
     <ID>ImportOrdering:LocalHostsTest.kt:import</ID>
     <ID>ImportOrdering:MainViewModel.kt:import</ID>
     <ID>ImportOrdering:PageSources.kt:import</ID>
@@ -322,6 +323,7 @@
     <ID>Indentation:Journal.kt:Journal$ </ID>
     <ID>Indentation:RssAutomation.kt:RssAutomation$ </ID>
     <ID>Indentation:ServerUdpTest.kt:ServerUdpTest$ </ID>
+    <ID>Indentation:SettingsScreen.kt: </ID>
     <ID>Indentation:TorrentEngine.kt:TorrentEngine$ </ID>
     <ID>Kdoc:Ed2kEngine.kt:Ed2kEngine$/**</ID>
     <ID>Kdoc:Ed2kUploads.kt:Ed2kUploads$/**</ID>
