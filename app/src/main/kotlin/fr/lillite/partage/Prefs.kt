@@ -362,8 +362,8 @@ data class EmuleSettings(
             onMobile = true, uploadOnMobile = true,
             uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
             mobileQuotaMb = if (e.mobileQuotaMb == 5_120) 0 else e.mobileQuotaMb,
-            secondaryMobile = maxOf(e.secondaryMobile, 3), crossLimits = false, hashOnlyCharging = false,
-            savedSourcesPerFile = maxOf(e.savedSourcesPerFile, 5_000),
+            secondaryMobile = if (e.secondaryMobile == 0) 3 else e.secondaryMobile, crossLimits = false, hashOnlyCharging = false,
+            savedSourcesPerFile = if (e.savedSourcesPerFile == 500) 5_000 else e.savedSourcesPerFile,
             limitsRev = 2,
         )
     }
@@ -494,7 +494,8 @@ data class UserSettings(
         val s = if (defaultsRev >= 1) this else copy(
             lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
             startOnBoot = true,
-            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.withProfile(BtProfile.MAX_SPEED) else b },
+            // only the values still at the former MAX_SPEED preset move: a field the user set stays
+            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.movedToProfile(BtProfile.MAX_SPEED, BtSettings.MAX_SPEED_BEFORE_DEC_2026) else b },
             defaultsRev = 1,
         )
         if (s.defaultsRev >= 2) return s
@@ -531,21 +532,25 @@ class Prefs(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
+    /** Writes [s], keeping the settings this version does not know (written by a newer one). */
+    private fun store(s: UserSettings) {
+        val encoded = json.encodeToString(UserSettings.serializer(), s)
+        prefs.edit().putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)).apply()
+    }
+
     private fun load(): UserSettings {
         val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
         val settings = migrate(saved ?: UserSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
-        if (saved != null && settings != saved) {
-            prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), settings)).apply()
-        }
+        if (saved != null && settings != saved) store(settings)
         return settings
     }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
-        prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), next)).apply()
+        store(next)
         _settings.value = next
         if (next != before) runCatching { logChanges(before, next) }
     }
@@ -561,4 +566,21 @@ class Prefs(context: Context) {
         val changed = (x.keys + y.keys).filter { x[it] != y[it] }
         fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
     }
+}
+
+/**
+ * [encoded] with the keys of [old] that it lacks, at every level: settings saved by a newer
+ * version (installed, then replaced by an older test build) survive a write by this one.
+ */
+fun keepUnknownKeys(old: String?, encoded: String): String {
+    if (old.isNullOrBlank()) return encoded
+    fun merge(o: kotlinx.serialization.json.JsonElement, n: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        if (o !is kotlinx.serialization.json.JsonObject || n !is kotlinx.serialization.json.JsonObject) return n
+        val out = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(n)
+        for ((k, v) in o) out[k] = n[k]?.let { merge(v, it) } ?: v
+        return kotlinx.serialization.json.JsonObject(out)
+    }
+    return runCatching {
+        merge(Json.parseToJsonElement(old), Json.parseToJsonElement(encoded)).toString()
+    }.getOrDefault(encoded)
 }

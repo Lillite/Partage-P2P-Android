@@ -69,6 +69,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }.getOrDefault(false)
 
     /** After a folder setting changed or a storage permission was granted: new downloads go there. */
+    @Synchronized
     fun refreshFolders() {
         val bt = btFolder()
         if (torrent.downloadDir.absolutePath != bt.absolutePath) torrent.downloadDir = bt
@@ -625,6 +626,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
             runCatching { context.unbindService(i2pConnection!!) }
             i2pConnection = null
+            i2pStoppedAt = System.currentTimeMillis()
+        }
+        // i2pd starts once per process: a new router waits for the old process to end (it saves
+        // its router list first), or the new binding would land in the dying one.
+        if (want && i2pConnection == null && i2pProcessAlive() && System.currentTimeMillis() - i2pStoppedAt < I2P_STOP_WAIT_MS) {
+            if (!i2pRestartPending) {
+                i2pRestartPending = true
+                scope.launch { kotlinx.coroutines.delay(500); i2pRestartPending = false; applyI2p() }
+            }
+            return
         }
         if (want && i2pConnection == null) {
             Journal.i("I2P", "Démarrage du routeur I2P intégré (${config.first} Ko/s, ${config.second} %, relais ${config.third})")
@@ -642,6 +653,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
             } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
         }
     }
+
+    @Volatile private var i2pStoppedAt = 0L
+    @Volatile private var i2pRestartPending = false
+    /** Longest wait for the old router process to end before a new one starts anyway. */
+    private val I2P_STOP_WAIT_MS = 20_000L
+
+    private fun i2pProcessAlive(): Boolean = runCatching {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
+    }.getOrDefault(false)
 
     /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
     fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)

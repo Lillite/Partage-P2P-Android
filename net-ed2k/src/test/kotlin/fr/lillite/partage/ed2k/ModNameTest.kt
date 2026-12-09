@@ -23,6 +23,15 @@ class ModNameTest {
         assertEquals("Partage v1.2", ModName.shown(" Partage v1.2 "))
     }
 
+    /** Two Partage P2P with custom names still recognise each other at the first Hello. */
+    @Test fun customNamesKeepThePartagePrefix() {
+        assertEquals("Partage MonMod", ModName.shown("MonMod"))
+        assertTrue(ModName.isPartage(ModName.shown("MonMod")))
+        assertTrue(ModName.accepted(ModName.shown("MorphXT v12.7")))
+        val long = ModName.shown("x".repeat(60))
+        assertTrue(long.length <= 50 && ModName.accepted(long) && ModName.isPartage(long))
+    }
+
     @Test fun forgedLookingNamesFail() {
         for (m in listOf("P2P", "Morph11XT.9", "[leech]", "mod!", "fin.", "fin-", "eMule Plus", "deux  espaces\t", "a_b"))
             assertFalse(m, ModName.accepted(m))

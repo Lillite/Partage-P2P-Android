@@ -252,7 +252,7 @@ fun FolderBrowserDialog(
                 if (hasAllFilesAccess()) " Choisis-en un autre." else " Autorise l'accès à tous les fichiers, ou choisis un autre dossier."
             return
         }
-        vm.update { s -> s.copy(recentFolders = (listOf(f.absolutePath) + s.recentFolders.filter { it != f.absolutePath }).take(8)) }
+        vm.updateUiOnly { s -> s.copy(recentFolders = (listOf(f.absolutePath) + s.recentFolders.filter { it != f.absolutePath }).take(8)) }
         pick(f)
     }
 
@@ -292,7 +292,7 @@ fun FolderBrowserDialog(
                         TextButton({ newFolder = true }) { Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(4.dp)); Text("Nouveau dossier") }
                         val fav = d.absolutePath in prefs.favoriteFolders
                         IconButton({
-                            vm.update { s -> s.copy(favoriteFolders = if (fav) s.favoriteFolders - d.absolutePath else s.favoriteFolders + d.absolutePath) }
+                            vm.updateUiOnly { s -> s.copy(favoriteFolders = if (fav) s.favoriteFolders - d.absolutePath else s.favoriteFolders + d.absolutePath) }
                         }) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Retirer des favoris" else "Ajouter aux favoris") }
                     }
                     Spacer(Modifier.weight(1f))

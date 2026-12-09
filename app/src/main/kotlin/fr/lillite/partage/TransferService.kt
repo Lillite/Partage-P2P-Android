@@ -111,11 +111,16 @@ class TransferService : LifecycleService() {
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         val app = application as PartageApp
+        // nothing is held once the service is gone: no stale « Transferts en pause » banner
+        app.engines.held.value = null
+        app.engines.holdOverridden = false
         app.io.launch { runCatching { app.engines.stop() }.onFailure { fr.lillite.partage.core.Journal.e("Service", "Arrêt des réseaux", it) } }
         super.onDestroy()
     }
 
     @Volatile private var lastBusy = true
+    /** The cause of the current hold: a new one is not covered by a « Démarrer quand même » given for the last. */
+    @Volatile private var holdCause: String? = null
     /** The screen came on: refresh now instead of at the end of an idle minute. */
     private val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -135,8 +140,8 @@ class TransferService : LifecycleService() {
             prefs.lowBatteryPercent > 0 && !battery.charging && battery.percent in 0 until prefs.lowBatteryPercent -> "batterie sous ${prefs.lowBatteryPercent} %"
             else -> null
         }
-        if (blockedBy == null) app.engines.holdOverridden = false
-        // « Démarrer quand même » lifts the hold until its cause goes away.
+        // « Démarrer quand même » lifts the hold until its cause goes away or another one comes.
+        if (blockedBy != holdCause) { app.engines.holdOverridden = false; holdCause = blockedBy }
         val wifiOnlyBlocked = blockedBy != null && !app.engines.holdOverridden
         app.engines.held.value = if (!wifiOnlyBlocked) null else when {
             blockedBy!!.startsWith("batterie") -> "batterie à ${battery.percent} %, sous le seuil de ${prefs.lowBatteryPercent} % choisi dans les réglages"

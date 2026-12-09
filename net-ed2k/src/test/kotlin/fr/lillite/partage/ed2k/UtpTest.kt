@@ -142,6 +142,75 @@ class UtpTest {
         assertEquals(7000, Pkt(sent.last()).ack)
     }
 
+    /** An accepted libutp stream (our SYN-ACK seq returned) for the window tests. */
+    private fun acceptedStream(sent: MutableList<ByteArray>, peer: InetSocketAddress): Triple<UtpEndpoint, UtpConnection, Int> {
+        val got = AtomicReference<UtpConnection>()
+        val e = UtpEndpoint(send = { _, p -> sent += p }, accept = { { c -> got.set(c) } })
+        closers += { e.close() }
+        e.onPacket(peer, header(UtpEndpoint.ST_SYN, 2000, 500, 0))
+        val t = Pkt(sent.single()).seq
+        val deadline = System.currentTimeMillis() + 2_000
+        while (got.get() == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        return Triple(e, assertNotNullAndGet(got.get()), t)
+    }
+
+    private fun window(p: ByteArray) = ByteBuffer.wrap(p).getInt(12)
+
+    /**
+     * libutp stops on a small window and waits (its zero-window probe comes ~15 s later): a
+     * reader that frees room in small reads (the bridge reads 16 KB) must say so at once.
+     */
+    @Test fun aSlowReaderReopensTheWindow() {
+        val sent = CopyOnWriteArrayList<ByteArray>()
+        val peer = InetSocketAddress(InetAddress.getByName("203.0.113.12"), 4672)
+        val (e, c, t) = acceptedStream(sent, peer)
+        var seq = 501
+        while (window(sent.last()) >= 4 * 1150) {
+            e.onPacket(peer, header(UtpEndpoint.ST_DATA, 2001, seq, (t - 1) and 0xFFFF) + ByteArray(1100))
+            seq++
+        }
+        val before = sent.size
+        val buf = ByteArray(16 * 1024)
+        repeat(4) { assertTrue(c.input.read(buf) > 0) }
+        val after = sent.drop(before).map { Pkt(it) to window(it) }
+        assertTrue("an ST_STATE with the reopened window", after.any { (p, w) -> p.type == UtpEndpoint.ST_STATE && w >= 4 * 1150 })
+    }
+
+    /** A peer that ignores our window does not make us buffer more than it. */
+    @Test fun aPeerIgnoringTheWindowCannotGrowTheBuffer() {
+        val sent = CopyOnWriteArrayList<ByteArray>()
+        val peer = InetSocketAddress(InetAddress.getByName("203.0.113.13"), 4672)
+        val (e, _, t) = acceptedStream(sent, peer)
+        for (i in 0 until 1_200) e.onPacket(peer, header(UtpEndpoint.ST_DATA, 2001, (501 + i) and 0xFFFF, (t - 1) and 0xFFFF) + ByteArray(1100))
+        val acked = UtpEndpoint.seqDiff(Pkt(sent.last()).ack, 500)
+        assertTrue("acknowledged $acked packets", acked <= 1024 * 1024 / 1100)
+        assertTrue(window(sent.last()) < 1150)
+        // oversized payloads are not taken either
+        val before = Pkt(sent.last()).ack
+        e.onPacket(peer, header(UtpEndpoint.ST_DATA, 2001, (501 + 1_200) and 0xFFFF, (t - 1) and 0xFFFF) + ByteArray(60_000))
+        assertEquals(before, Pkt(sent.last()).ack)
+    }
+
+    /** eMuleAI says Hello first: its data may acknowledge our SYN before (or without) a bare SYN-ACK. */
+    @Test fun dataAcknowledgingTheSynConnects() {
+        val sent = CopyOnWriteArrayList<ByteArray>()
+        val peer = InetSocketAddress(InetAddress.getByName("203.0.113.14"), 4672)
+        val e = UtpEndpoint(send = { _, p -> sent += p }, accept = { null })
+        closers += { e.close() }
+        val result = AtomicReference<UtpConnection?>()
+        val done = CountDownLatch(1)
+        e.connect(peer) { c -> result.set(c); done.countDown() }
+        val syn = Pkt(sent.single())
+        e.onPacket(peer, header(UtpEndpoint.ST_DATA, syn.connId, 7000, syn.seq) + "hi".toByteArray())
+        assertTrue(done.await(2, TimeUnit.SECONDS))
+        val c = assertNotNullAndGet(result.get())
+        val buf = ByteArray(2)
+        assertEquals(2, c.input.read(buf))
+        assertEquals("hi", String(buf))
+        assertEquals(7000, Pkt(sent.last()).ack)
+    }
+
+
     @Test fun resetEndsAConnection() {
         val sent = CopyOnWriteArrayList<ByteArray>()
         val peer = InetSocketAddress(InetAddress.getByName("203.0.113.11"), 4672)

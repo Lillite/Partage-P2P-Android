@@ -961,7 +961,7 @@ class Ed2kEngine(
         _state.value = Ed2kState(ports = ports())
     }
 
-    fun close() { stop(); scope.cancel() }
+    fun close() { stop(); emuleAiNatT.close(); scope.cancel() }
 
     /** Connects to a specific server, picked by the user: it becomes the primary one. */
     fun connect(server: ServerEntry) {

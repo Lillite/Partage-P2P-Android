@@ -67,10 +67,13 @@ class TorrentHistoryTest {
         assertTrue(TorrentHistory.fullMagnet(e).contains("tr="))
         // a public torrent's ordinary tracker is shown as it is
         assertEquals("udp://tracker.opentrackr.org:1337/announce", TorrentHistory.shownTracker("udp://tracker.opentrackr.org:1337/announce"))
-        // a public torrent that also lists a tracker with a key: that one is left out of the shared magnet
+        // a tracker with a key makes the torrent private (the engine's rule): no tracker shared
         val mixed = BtHistoryEntry(id = hash, trackers = listOf("udp://tracker.opentrackr.org:1337/announce", "https://t.example/announce?passkey=Qx7Rt2Lm9Np4Vb6Kc8Jh"))
         assertFalse(TorrentHistory.shareMagnet(mixed).contains("Qx7Rt2Lm9Np4Vb6Kc8Jh"))
-        assertTrue(TorrentHistory.shareMagnet(mixed).contains("opentrackr"))
+        assertFalse(TorrentHistory.shareMagnet(mixed).contains("tr="))
+        // an address java.net.URI cannot read (it might hide a key) stays home too
+        val odd = BtHistoryEntry(id = hash, trackers = listOf("udp://tracker.opentrackr.org:1337/announce", "https://t.example/ann|ounce?k=Zz9"))
+        assertFalse(TorrentHistory.shareMagnet(odd).contains("Zz9"))
     }
 
     @Test fun searchRemoveAndClear() {

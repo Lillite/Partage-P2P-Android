@@ -924,6 +924,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Adds a torrent of the history again, with its kept .torrent when there is one. */
     fun btHistoryAddAgain(id: String) {
+        // like every other add: the transfer service keeps the engines alive in the background
+        ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching {
                 if (!engines.started) engines.start()
@@ -1024,6 +1026,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun background(action: () -> Unit) {
         app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }
     }
+
+    /** Saves what only the screens use (recent and favourite folders): no engine is reconfigured. */
+    fun updateUiOnly(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
 
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)

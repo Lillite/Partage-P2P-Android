@@ -16,21 +16,18 @@ import java.util.zip.GZIPInputStream
  * Nothing leaves the phone: lookups are local, only the monthly file is downloaded.
  */
 class GeoIp(private val file: File) {
-    @Volatile private var starts = LongArray(0)
-    @Volatile private var ends = LongArray(0)
-    @Volatile private var codes = ShortArray(0)
+    /** One table, published whole: a lookup during an import never mixes the old and new arrays. */
+    private class V4(val starts: LongArray, val ends: LongArray, val codes: ShortArray)
     /** IPv6 ranges: start and end as two unsigned 64-bit halves each. */
-    @Volatile private var starts6Hi = LongArray(0)
-    @Volatile private var starts6Lo = LongArray(0)
-    @Volatile private var ends6Hi = LongArray(0)
-    @Volatile private var ends6Lo = LongArray(0)
-    @Volatile private var codes6 = ShortArray(0)
+    private class V6(val sHi: LongArray, val sLo: LongArray, val eHi: LongArray, val eLo: LongArray, val codes: ShortArray)
+    @Volatile private var v4 = V4(LongArray(0), LongArray(0), ShortArray(0))
+    @Volatile private var v6 = V6(LongArray(0), LongArray(0), LongArray(0), LongArray(0), ShortArray(0))
     @Volatile var updated: Long = 0
         private set
 
-    val size: Int get() = starts.size
+    val size: Int get() = v4.starts.size
     /** False for a base saved before IPv6 was read (« GEO1 »): it is downloaded again. */
-    val hasV6: Boolean get() = codes6.isNotEmpty()
+    val hasV6: Boolean get() = v6.codes.isNotEmpty()
 
     fun load() {
         if (!file.isFile) return
@@ -42,12 +39,12 @@ class GeoIp(private val file: File) {
                 val n = d.readInt()
                 val s = LongArray(n); val e = LongArray(n); val c = ShortArray(n)
                 for (i in 0 until n) { s[i] = d.readInt().toLong() and 0xFFFFFFFFL; e[i] = d.readInt().toLong() and 0xFFFFFFFFL; c[i] = d.readShort() }
-                starts = s; ends = e; codes = c
+                v4 = V4(s, e, c)
                 if (magic == MAGIC) {
                     val m = d.readInt()
                     val sh = LongArray(m); val sl = LongArray(m); val eh = LongArray(m); val el = LongArray(m); val c6 = ShortArray(m)
                     for (i in 0 until m) { sh[i] = d.readLong(); sl[i] = d.readLong(); eh[i] = d.readLong(); el[i] = d.readLong(); c6[i] = d.readShort() }
-                    starts6Hi = sh; starts6Lo = sl; ends6Hi = eh; ends6Lo = el; codes6 = c6
+                    v6 = V6(sh, sl, eh, el, c6)
                 }
             }
         }.onFailure { Journal.w(TAG, "Base des pays illisible", it) }
@@ -57,14 +54,15 @@ class GeoIp(private val file: File) {
     fun country(ip: String?): String? {
         if (ip == null) return null
         val v = ipv4(ip) ?: return ipv6(ip)?.let { (hi, lo) -> country6(hi, lo) }
-        val s = starts
+        val t = v4
+        val s = t.starts
         var lo = 0; var hi = s.size - 1; var found = -1
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
             if (s[mid] <= v) { found = mid; lo = mid + 1 } else hi = mid - 1
         }
-        if (found < 0 || v > ends[found]) return null
-        val c = codes[found].toInt()
+        if (found < 0 || v > t.ends[found]) return null
+        val c = t.codes[found].toInt()
         val code = "${((c shr 8) and 0xFF).toChar()}${(c and 0xFF).toChar()}"
         return code.takeIf { it != "ZZ" }
     }
@@ -72,14 +70,15 @@ class GeoIp(private val file: File) {
     private fun country6(hi: Long, lo: Long): String? {
         // ::ffff:a.b.c.d is an IPv4 address
         if (hi == 0L && (lo ushr 32) == 0xFFFFL) return country((lo and 0xFFFFFFFFL).let { "${it shr 24}.${(it shr 16) and 255}.${(it shr 8) and 255}.${it and 255}" })
-        val sh = starts6Hi; val sl = starts6Lo
+        val t = v6
+        val sh = t.sHi; val sl = t.sLo
         var lo2 = 0; var hi2 = sh.size - 1; var found = -1
         while (lo2 <= hi2) {
             val mid = (lo2 + hi2) ushr 1
             if (cmp128(sh[mid], sl[mid], hi, lo) <= 0) { found = mid; lo2 = mid + 1 } else hi2 = mid - 1
         }
-        if (found < 0 || cmp128(hi, lo, ends6Hi[found], ends6Lo[found]) > 0) return null
-        val c = codes6[found].toInt()
+        if (found < 0 || cmp128(hi, lo, t.eHi[found], t.eLo[found]) > 0) return null
+        val c = t.codes[found].toInt()
         return "${((c shr 8) and 0xFF).toChar()}${(c and 0xFF).toChar()}".takeIf { it != "ZZ" }
     }
 
@@ -140,10 +139,10 @@ class GeoIp(private val file: File) {
             for (x in k6) { d.writeLong(x.sHi); d.writeLong(x.sLo); d.writeLong(x.eHi); d.writeLong(x.eLo); d.writeShort(x.code.toInt()) }
         }
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        starts = s.toLongArray(); ends = e.toLongArray(); codes = c.toShortArray(); updated = now
-        starts6Hi = LongArray(k6.size) { k6[it].sHi }; starts6Lo = LongArray(k6.size) { k6[it].sLo }
-        ends6Hi = LongArray(k6.size) { k6[it].eHi }; ends6Lo = LongArray(k6.size) { k6[it].eLo }
-        codes6 = ShortArray(k6.size) { k6[it].code }
+        v4 = V4(s.toLongArray(), e.toLongArray(), c.toShortArray())
+        v6 = V6(LongArray(k6.size) { k6[it].sHi }, LongArray(k6.size) { k6[it].sLo },
+            LongArray(k6.size) { k6[it].eHi }, LongArray(k6.size) { k6[it].eLo }, ShortArray(k6.size) { k6[it].code })
+        updated = now
         Journal.i(TAG, "Base des pays : ${s.size} plages IPv4, ${k6.size} plages IPv6")
         return s.size
     }
@@ -162,8 +161,8 @@ class GeoIp(private val file: File) {
     }
 
     fun clear() {
-        starts = LongArray(0); ends = LongArray(0); codes = ShortArray(0)
-        starts6Hi = LongArray(0); starts6Lo = LongArray(0); ends6Hi = LongArray(0); ends6Lo = LongArray(0); codes6 = ShortArray(0)
+        v4 = V4(LongArray(0), LongArray(0), ShortArray(0))
+        v6 = V6(LongArray(0), LongArray(0), LongArray(0), LongArray(0), ShortArray(0))
         updated = 0; file.delete()
     }
 

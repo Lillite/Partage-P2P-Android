@@ -96,8 +96,25 @@ class EmuleAiNatT(
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "natt-emuleai").apply { isDaemon = true } }
 
     init {
-        timer.scheduleWithFixedDelay({ runCatching { utp.tick() } }, 20, 20, TimeUnit.MILLISECONDS)
         timer.scheduleWithFixedDelay({ runCatching { sweep() } }, 1, 1, TimeUnit.SECONDS)
+    }
+
+    private val ticking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** uTP's clock (retransmissions, keep-alives), every 20 ms only while a stream exists. */
+    private fun ensureTicking() {
+        if (utp.connections == 0 || !ticking.compareAndSet(false, true)) return
+        runCatching { timer.schedule(::tick, TICK_MS, TimeUnit.MILLISECONDS) }.onFailure { ticking.set(false) }
+    }
+
+    private fun tick() {
+        runCatching { utp.tick() }
+        if (utp.connections > 0) {
+            runCatching { timer.schedule(::tick, TICK_MS, TimeUnit.MILLISECONDS) }.onFailure { ticking.set(false) }
+        } else {
+            ticking.set(false)
+            ensureTicking() // a stream opened meanwhile
+        }
     }
 
     fun state() = EmuleAiNatTState(enabled, requested, received, opened, utp.connections)
@@ -180,7 +197,9 @@ class EmuleAiNatT(
 
     /** A uTP connection to the source on [port] (once per port). */
     private fun tryPort(a: Attempt, port: Int) {
-        if (a.done || port !in 1..65535 || !a.ports.add(port) || a.until < clock()) return
+        if (a.done || port !in 1..65535 || a.until < clock()) return
+        // a source (or someone spoofing it) punching from many ports gets a few attempts, no more
+        if (a.ports.size >= MAX_PORTS || !a.ports.add(port)) return
         val to = InetSocketAddress(a.ip, port)
         sendCaps(to, a.user, a.file, ack = false)
         utp.connect(to, timeoutMs = (a.until - clock()).coerceAtLeast(5_000)) { c ->
@@ -193,6 +212,7 @@ class EmuleAiNatT(
             Journal.i(TAG, "NAT-T eMuleAI : connexion uTP ouverte vers ${to.address.hostAddress}:${to.port}")
             runCatching { onOutgoing(c, a.user, a.file) }.onFailure { c.close() }
         }
+        ensureTicking()
     }
 
     /**
@@ -278,7 +298,7 @@ class EmuleAiNatT(
     fun onNatFrame(type: Byte, payload: ByteArray, from: InetSocketAddress) {
         if (!enabled || blocked(from.address)) return
         when (type) {
-            FRAME_UTP -> utp.onPacket(from, payload)
+            FRAME_UTP -> { utp.onPacket(from, payload); ensureTicking() }
             FRAME_CAPS, FRAME_CAPS_ACK -> onCaps(payload, from, ack = type == FRAME_CAPS_ACK)
             else -> Unit // KEY (their hash, to encrypt to them: we send in clear), QUIC (not offered)
         }
@@ -362,6 +382,9 @@ class EmuleAiNatT(
         const val PORT_WINDOW = 16
         const val SWEEP = 4
         const val MAX_RESETS = 3
+        /** Ports tried per source: the one it told us, its hint, its punches (NATs shift a little). */
+        const val MAX_PORTS = 16
+        const val TICK_MS = 20L
         const val RESET_RETRY_MS = 1_000L
     }
 }
