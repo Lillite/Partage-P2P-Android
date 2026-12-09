@@ -325,13 +325,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Heading("Anti-leecher")
         Switch2(
             "Détecter les leechers",
-            "Bannit les mods de leechers connus (DarkMule, LSD…), les empreintes impossibles et les faux clients eMule",
+            "Refuse l'envoi aux mods de leechers connus (DarkMule, LSD…), aux empreintes impossibles et aux faux clients eMule. Tu peux toujours télécharger chez eux ; les mods honnêtes (Xtreme, MorphXT, ScarAngel…) ne sont jamais visés",
             e.antiLeech,
         ) { v -> vm.updateEmule { it.copy(antiLeech = v) } }
         if (e.antiLeech) {
-            Switch2("Vol de crédits", "Bannit le client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
-            Switch2("Clients agressifs", "Bannit qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
-            Count("Durée du bannissement", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
+            Switch2("Vol de crédits", "Plus d'envoi au client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
+            Switch2("Clients agressifs", "Plus d'envoi à qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
+            Count("Durée du refus d'envoi", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
             Clickable("Noms et mods à bannir en plus", if (e.antiLeechNames.isEmpty()) "Aucun : la liste intégrée seulement" else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
         }
         val banCount = remember(editing) { vm.bans().size }
@@ -620,7 +620,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                                 Column(Modifier.weight(1f)) {
                                     Text(b.name, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        listOfNotNull(b.address, b.reason, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
+                                        listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }

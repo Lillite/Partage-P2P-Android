@@ -12,6 +12,11 @@ data class Ban(
     val reason: String,
     val since: Long,
     val until: Long,
+    /**
+     * Anti-leecher bans: we refuse to upload to the client, but still download from it. A
+     * leecher mod often shares rare files; only the ones that send bad data are cut entirely.
+     */
+    val uploadOnly: Boolean = false,
 ) {
     val key: String get() = userHash ?: ("ip:" + address.orEmpty())
     fun active(now: Long) = until == 0L || now < until
@@ -33,7 +38,8 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
             file.readLines().forEach { l ->
                 val p = l.split('\t')
                 if (p.size < 6) return@forEach
-                val b = Ban(p[0].ifEmpty { null }, p[1].ifEmpty { null }, unesc(p[2]), unesc(p[3]), p[4].toLongOrNull() ?: 0, p[5].toLongOrNull() ?: 0)
+                val b = Ban(p[0].ifEmpty { null }, p[1].ifEmpty { null }, unesc(p[2]), unesc(p[3]), p[4].toLongOrNull() ?: 0, p[5].toLongOrNull() ?: 0,
+                    uploadOnly = p.getOrNull(6) == "envoi")
                 if (b.active(now())) put(b)
             }
         }.onFailure { Journal.w(TAG, "Liste des bannis illisible", it) }
@@ -44,7 +50,7 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
             dir.mkdirs()
             val t = now()
             val text = byKey.values.filter { it.active(t) }.joinToString("") {
-                listOf(it.userHash.orEmpty(), it.address.orEmpty(), esc(it.name), esc(it.reason), it.since.toString(), it.until.toString()).joinToString("\t") + "\n"
+                listOf(it.userHash.orEmpty(), it.address.orEmpty(), esc(it.name), esc(it.reason), it.since.toString(), it.until.toString(), if (it.uploadOnly) "envoi" else "tout").joinToString("\t") + "\n"
             }
             val tmp = File(dir, "bans.tsv.tmp")
             tmp.writeText(text)
@@ -58,10 +64,13 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
     }
 
     /** Bans for [durationMs] (0 = for good). */
-    fun ban(userHash: String?, address: String?, name: String, reason: String, durationMs: Long) {
+    fun ban(userHash: String?, address: String?, name: String, reason: String, durationMs: Long, uploadOnly: Boolean = false) {
         require(userHash != null || address != null)
         val t = now()
-        put(Ban(userHash?.lowercase(), address, name, reason, t, if (durationMs <= 0) 0 else t + durationMs))
+        // An upload-only ban never softens a full one already there.
+        val old = userHash?.let { byKey[it.lowercase()] } ?: address?.let { byAddress[it] }
+        val only = uploadOnly && (old == null || !old.active(t) || old.uploadOnly)
+        put(Ban(userHash?.lowercase(), address, name, reason, t, if (durationMs <= 0) 0 else t + durationMs, only))
         Journal.i(TAG, "Client banni : $name ($reason)")
         save()
     }
@@ -73,11 +82,14 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
 
     fun clear() { byKey.clear(); byAddress.clear(); save() }
 
-    /** The active ban for this client, if any (expired ones are dropped on the way). */
-    fun find(userHash: String?, address: String?): Ban? {
+    /**
+     * The active ban for this client, if any (expired ones are dropped on the way). Upload-only
+     * bans count only when [forUpload]: they never stop a download nor a connection.
+     */
+    fun find(userHash: String?, address: String?, forUpload: Boolean = false): Ban? {
         val t = now()
         val b = userHash?.let { byKey[it.lowercase()] } ?: address?.let { byAddress[it] } ?: return null
-        if (b.active(t)) return b
+        if (b.active(t)) return b.takeIf { forUpload || !it.uploadOnly }
         unban(b.key)
         return null
     }

@@ -13,7 +13,10 @@ data class AntiLeechConfig(
     val extraNames: List<String> = emptyList(),
     /** Ban clients whose secure identity contradicts the key we know (credit theft). */
     val creditThieves: Boolean = true,
-    /** Ban clients asking for a slot again and again (eMule asks every 29 minutes). */
+    /**
+     * Refuse upload to clients asking for a slot again and again (eMule asks every 29 minutes).
+     * Like every anti-leecher rule, it never stops a download from them.
+     */
     val aggressive: Boolean = true,
 )
 
@@ -39,11 +42,12 @@ class AntiLeech(
         punish(c, reason)
     }
 
-    /** Called for each slot request; true when the client was banned for it. */
+    /** Called for each slot request; true when the client gets no upload (banned, now or before). */
     fun onSlotRequest(c: PeerConnection): Boolean {
         val cfg = config
         if (!cfg.enabled) return false
         val u = user(c)
+        if (bans.find(u, c.socketAddress()?.address?.hostAddress, forUpload = true) != null) return true
         if (cfg.creditThieves && identity(u) == IdentState.BAD_GUY) { punish(c, "vol de crédits (clé d'identité usurpée)"); return true }
         if (!cfg.aggressive) return false
         val t = now()
@@ -68,10 +72,13 @@ class AntiLeech(
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: ip ?: u
-        bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L)
+        if (bans.find(u, ip, forUpload = true) != null) return
+        // Upload refused only: we keep downloading from it (leecher mods often share rare files).
+        bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L, uploadOnly = true)
         caught.merge(reason.substringBefore(" ("), 1, Int::plus)
-        Journal.i("eMule sécurité", "Leecher banni ${config.banHours} h : $name ($reason)")
-        runCatching { c.closeUpload() }
+        Journal.i("eMule sécurité", "Leecher : plus d'envoi pendant ${config.banHours} h à $name ($reason) ; on peut toujours télécharger chez lui")
+        // The connection stays open when it serves one of our downloads.
+        if (c.downloadTransfer() == null) runCatching { c.closeUpload() }
     }
 
     private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
