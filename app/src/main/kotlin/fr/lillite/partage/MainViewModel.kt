@@ -866,8 +866,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         worksJob?.cancel()
         _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap())
         worksJob = viewModelScope.launch {
-            val onWifi = app.link.value == Link.WIFI
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.refreshImdbFiles(onWifi) }
+            // IMDb's files, when due: fetched beside the search, never in its way (200 Mo)
+            if (app.link.value == Link.WIFI && settings.value.imdbFiles && engines.imdbFiles.needsRefresh()) refreshImdbFiles(force = false)
             val (dbs, bridge) = engines.mediaDbs()
             val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
             if (dbs.isEmpty()) { _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap()); return@launch }

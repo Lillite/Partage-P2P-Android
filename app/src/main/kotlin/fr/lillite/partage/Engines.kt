@@ -834,7 +834,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
         val st = prefs.settings.value
         val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
-        val dbs = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
+        // TheTVDB's tokens) is not thrown away at each search.
+        val keys = mediaKeys.keys.value
+        val dbs = synchronized(mediaDbCache) {
+            if (mediaDbCache.size > 64) mediaDbCache.clear()
+            built.map { db ->
+                val sig = db.javaClass.name + "|" + keys.hashCode()
+                mediaDbCache.getOrPut(sig) { db }
+            }
+        }
         return dbs to ("wikidata" in on)
     }
 
@@ -844,6 +854,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!force && !imdbFiles.needsRefresh()) return false
         return runCatching { imdbFiles.refresh(force) }.onFailure { Journal.w("Médias", "Fichiers IMDb : ${it.message}") }.getOrDefault(false)
     }
+
+    private val mediaDbCache = HashMap<String, fr.lillite.partage.core.MediaDb>()
 
     @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
 

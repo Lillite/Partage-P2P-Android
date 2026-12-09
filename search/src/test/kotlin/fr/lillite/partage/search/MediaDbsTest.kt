@@ -271,7 +271,6 @@ class MediaDbsTest {
     private class FakeAniDb(val apiKey: String?, val clock: () -> Long) : AniDbUdp.Transport {
         val sent = ArrayList<Pair<Long, String>>()
         private var key: SecretKeySpec? = null
-        private var pending: ByteArray? = null
         var fileReply = "220 FILE\n312498|9541|150000|7172|Shingeki no Kyojin|Attack on Titan|01|To You, in 2000 Years|HorribleSubs"
         override fun send(data: ByteArray) {
             val text = key?.let { String(Cipher.getInstance("AES/ECB/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, it) }.doFinal(data)) } ?: String(data)
@@ -283,12 +282,19 @@ class MediaDbsTest {
                 text.startsWith("LOGOUT") -> "203 LOGGED OUT"
                 else -> "598 UNKNOWN COMMAND"
             }
+            val tag = Regex("tag=(\\w+)").find(text)?.groupValues?.get(1)
+            // a late answer to an older message first: the app must not take it for the new one
+            val stale = if (lateAnswer) "x0 220 FILE\n1|2|3|4|faux|||01||" else null
+            val full = (if (tag != null) "$tag " else "") + reply
             val k = key
-            pending = if (k != null) Cipher.getInstance("AES/ECB/PKCS5Padding").apply { init(Cipher.ENCRYPT_MODE, k) }.doFinal(reply.toByteArray()) else reply.toByteArray()
+            fun pack(r: String) = if (k != null) Cipher.getInstance("AES/ECB/PKCS5Padding").apply { init(Cipher.ENCRYPT_MODE, k) }.doFinal(r.toByteArray()) else r.toByteArray()
+            queue.clear(); stale?.let { queue += pack(it) }; queue += pack(full)
             if (text.startsWith("ENCRYPT") && apiKey != null)
                 key = SecretKeySpec(java.security.MessageDigest.getInstance("MD5").digest((apiKey + "SALT1").toByteArray()), "AES")
         }
-        override fun receive(timeoutMs: Int): ByteArray? = pending.also { pending = null }
+        override fun receive(timeoutMs: Int): ByteArray? = queue.removeFirstOrNull()
+        private val queue = ArrayDeque<ByteArray>()
+        var lateAnswer = false
     }
 
     @Test fun aniDbIdentifiesAFileEncryptedPacedAndOnlyOnce() = runBlocking {
@@ -304,14 +310,17 @@ class MediaDbsTest {
         assertEquals(listOf("ENCRYPT", "AUTH", "FILE"), fake.sent.map { it.second.substringBefore(' ') })
         assertTrue("pass=mot&amp;passe" in fake.sent[1].second)
         assertTrue("ed2k=${"a".repeat(32)}" in fake.sent[2].second && "fmask=7000000000&amask=00A0C080" in fake.sent[2].second)
+        assertTrue(fake.sent.all { "tag=p" in it.second })
         // never less than 2 s between two packets
         fake.sent.zipWithNext().forEach { (x, y) -> assertTrue(y.first - x.first >= 2_000) }
         // the same file again, even from a new session of the app: from the phone, nothing sent
         udp().identify("a".repeat(32), 367_001_600L)
         assertEquals(3, fake.sent.size)
-        // a file AniDB does not know
+        // a late answer to an earlier message is not taken for the new one
+        fake.lateAnswer = true
         fake.fileReply = "320 NO SUCH FILE"
         assertEquals(AniDbUdp.Result.Unknown, a.identify("b".repeat(32), 1L))
+        fake.lateAnswer = false
         a.logout()
         assertEquals("LOGOUT", fake.sent.last().second.substringBefore(' '))
     }

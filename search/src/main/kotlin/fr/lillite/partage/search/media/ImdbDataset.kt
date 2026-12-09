@@ -75,10 +75,16 @@ class ImdbDataset(
         var n = 0
         for (line in lines.lineSequence()) {
             if (++n % 50_000 == 0) yield()
+            // the searchable column first, without cutting the whole line (most lines do not match)
+            var at = 0
+            repeat(3) { if (at >= 0) at = line.indexOf('\t', at).let { i -> if (i < 0) -1 else i + 1 } }
+            if (at < 0) continue
+            val end = line.indexOf('\t', at)
+            if (end < 0) continue
+            val norm = line.substring(at, end)
+            if (!q.all { norm.contains(it) }) continue
             val f = line.split('\t')
             if (f.size < 6) continue
-            val norm = f[3]
-            if (!q.all { norm.contains(it) }) continue
             val names = norm.split(" | ")
             val score = when { names.any { it == whole } -> 100; names.any { it.startsWith(whole) } -> 70; else -> 40 } + if (f[1] == "movie" || f[1] == "tvSeries") 5 else 0
             val kind = when (f[1]) { "tvSeries", "tvMiniSeries" -> WorkKind.SERIES; "videoGame" -> WorkKind.GAME; else -> WorkKind.MOVIE }

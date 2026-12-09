@@ -37,7 +37,10 @@ class AniDbTitles(
     override val name = "AniDB"
     override val kinds = setOf(WorkKind.ANIME)
 
-    data class Title(val text: String, val type: String, val lang: String)
+    data class Title(val text: String, val type: String, val lang: String) {
+        /** Searchable form, made once when the file is read (not at every search). */
+        val norm: String = normalize(text)
+    }
     data class Anime(val aid: Int, val titles: List<Title>)
 
     private val file get() = File(dir, "anime-titles.xml.gz")
@@ -71,7 +74,7 @@ class AniDbTitles(
         return all.mapNotNull { a ->
             var best = 0
             for (t in a.titles) {
-                val n = normalize(t.text)
+                val n = t.norm
                 if (!q.all { n.contains(it) }) continue
                 var score = when { n == whole -> 100; n.startsWith(whole) -> 70; n.contains(whole) -> 50; else -> 30 }
                 if (t.type == "main") score += 10 else if (t.type == "official") score += 5
@@ -188,6 +191,7 @@ class AniDbUdp(
     private var sent = 0
     private var pausedUntil = 0L
     private var pauses = 0
+    private var tagCount = 0
 
     sealed class Result {
         data class Found(val file: AniDbFile) : Result()
@@ -248,13 +252,23 @@ class AniDbUdp(
         val wait = lastPacket + gap - now()
         if (wait > 0) sleep(wait)
         lastPacket = now(); sent++
-        val bytes = text.toByteArray(Charsets.UTF_8)
+        // a tag on each message: a late answer to an earlier one is never taken for this one
+        val tag = "p" + (++tagCount)
+        val bytes = "$text&tag=$tag".replaceFirst(" &tag=", " tag=").toByteArray(Charsets.UTF_8)
         val c = cipher
-        val reply = withContext(Dispatchers.IO) {
+        val raw = withContext(Dispatchers.IO) {
             transport.send(if (c != null) aes(Cipher.ENCRYPT_MODE, c, bytes) else bytes)
-            transport.receive(TIMEOUT_MS)
+            val until = System.nanoTime() + TIMEOUT_MS * 1_000_000L
+            var got: String? = null
+            while (got == null) {
+                val left = ((until - System.nanoTime()) / 1_000_000L).toInt()
+                if (left <= 0) break
+                val reply = transport.receive(left) ?: break
+                val text = runCatching { String(if (c != null) aes(Cipher.DECRYPT_MODE, c, reply) else reply, Charsets.UTF_8) }.getOrNull() ?: continue
+                if (text.startsWith("$tag ")) got = text.removePrefix("$tag ")
+            }
+            got
         } ?: throw IOException("AniDB ne répond pas (le serveur est peut-être occupé)")
-        val raw = String(if (c != null) aes(Cipher.DECRYPT_MODE, c, reply) else reply, Charsets.UTF_8)
         val first = raw.substringBefore('\n').trim()
         val code = first.substringBefore(' ').toIntOrNull() ?: throw IOException("AniDB : réponse illisible")
         val r = Reply(code, first.substringAfter(' ', ""), raw.substringAfter('\n', "").trim().ifEmpty { null })

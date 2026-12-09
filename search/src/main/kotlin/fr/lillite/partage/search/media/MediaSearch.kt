@@ -206,7 +206,8 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
             if (first.isEmpty()) return@coroutineScope
             val enriched = first.take(ENRICH).map { w ->
                 async {
-                    val key = "wikidata-enrich|" + w.ids.hashCode() + "|" + w.kind
+                    if (w.ids.copy(year = null).isEmpty) return@async w // nothing to look it up by
+                    val key = "wikidata-enrich|" + w.kind + "|" + w.ids + "|" + normalize(w.title)
                     cached(key)?.firstOrNull() ?: runCatching { withTimeoutOrNull(TIMEOUT_MS) { wd.enrich(w) } }.getOrNull()?.also { keep(key, listOf(it)) } ?: w
                 }
             }.map { it.await() }
