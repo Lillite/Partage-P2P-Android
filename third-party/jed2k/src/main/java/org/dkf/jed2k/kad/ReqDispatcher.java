@@ -23,6 +23,7 @@ public interface ReqDispatcher {
     void process(final Kad2BootstrapReq p, final InetSocketAddress address);
     void process(final Kad2PublishKeysReq p, final InetSocketAddress address);
     void process(final Kad2PublishSourcesReq p, final InetSocketAddress address);
+    void process(final Kad2PublishNotesReq p, final InetSocketAddress address);
     void process(final Kad2FirewalledReq p, final InetSocketAddress address);
     void process(final Kad2SearchKeysReq p, final InetSocketAddress address);
     void process(final Kad2SearchSourcesReq p, final InetSocketAddress address);

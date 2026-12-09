@@ -15,6 +15,9 @@ object Format {
 
     fun rate(bytesPerSecond: Long): String = size(bytesPerSecond) + "/s"
 
+    /** A count with French digit grouping (narrow no-break space): 12 345 678. */
+    fun count(n: Long): String = String.format(Locale.FRANCE, "%,d", n).replace('\u00A0', '\u202F').replace(' ', '\u202F')
+
     fun eta(seconds: Long?): String {
         if (seconds == null || seconds < 0) return "∞"
         val h = seconds / 3600

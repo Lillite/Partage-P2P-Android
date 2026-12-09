@@ -106,11 +106,9 @@ public abstract class PacketCombiner {
                 throw new JED2KException(e, ErrorCode.INTERNAL_ERROR);
             }
         } else {
-            log.error("[combiner] unable to find correspond packet for {}", header);
-            log.trace("[combiner] packet dump \n{}", HexDump.dump(src.array()
-                    , 0
-                    , Math.min(src.remaining(), Math.min(Math.max(header.size, 0), 256))));
-            ph = new BytesSkipper(serviceSize(header));
+            // Handed to the application (secure identification, AICH…), which may ignore it.
+            log.debug("[combiner] no class for {}", header);
+            ph = new UnknownPacket(key.protocol, key.packet, serviceSize(header));
         }
 
         if (ph instanceof SoftSerializable) {
@@ -132,7 +130,7 @@ public abstract class PacketCombiner {
      * @throws JED2KException
      */
     public boolean pack(Serializable object, ByteBuffer dst) throws JED2KException {
-        PacketKey key = classToKey(object.getClass());
+        PacketKey key = object instanceof RawPacket ? ((RawPacket) object).key : classToKey(object.getClass());
         assert(key != null);
         // use appropriate header here
         PacketHeader outgoingHeader = getHeader();

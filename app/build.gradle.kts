@@ -68,6 +68,8 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.slf4j.nop)
+    // QR codes of ed2k links (Détails › Liens)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
 }

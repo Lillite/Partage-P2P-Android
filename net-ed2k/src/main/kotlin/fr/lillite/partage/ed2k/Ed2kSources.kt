@@ -1,0 +1,145 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import java.io.File
+import org.dkf.jed2k.PeerInfo
+import org.dkf.jed2k.Settings
+import org.dkf.jed2k.Transfer
+import org.dkf.jed2k.Utils
+import org.dkf.jed2k.protocol.Endpoint
+
+/** Source settings (Réglages › eMule › Sources), applied live. */
+data class SourceConfig(
+    /** Sources kept per file, and for every file together (0: no global limit). */
+    val maxPerFile: Int = 600,
+    val maxTotal: Int = 5_000,
+    /** Lowers the per file limit so that every download gets its share of the global one. */
+    val autoHardLimit: Boolean = true,
+    /** Source exchange with other clients, and the most sources we give in one answer. */
+    val sourceExchange: Boolean = true,
+    val sxMaxAnswer: Int = 500,
+    /** LAN addresses from exchanges (only useful on a home network with other clients). */
+    val lanSources: Boolean = false,
+    /** Dropping of useless sources: minutes without a needed part (0: never), full queue, rank. */
+    val dropNoNeededMinutes: Int = 40,
+    val dropFullQueue: Boolean = true,
+    val dropRankAbove: Int = 3_000,
+    /** Minutes a dropped source is not taken back. */
+    val droppedMemoryMinutes: Int = 45,
+    /** Source saver: sources kept between two runs, how many per file and for how long. */
+    val saveSources: Boolean = true,
+    val savedPerFile: Int = 30,
+    val savedMaxAgeHours: Int = 72,
+) {
+    fun applyTo(s: Settings) {
+        s.maxSourcesPerFile = maxPerFile.coerceIn(10, 5_000)
+        s.maxSourcesTotal = maxTotal.coerceIn(0, 50_000)
+        s.autoHardLimit = autoHardLimit
+        s.sourceExchange = sourceExchange
+        s.sourceExchangeMaxAnswer = sxMaxAnswer.coerceIn(1, 500)
+        s.lanSources = lanSources
+        s.dropNoNeededMinutes = dropNoNeededMinutes.coerceAtLeast(0)
+        s.dropFullQueue = dropFullQueue
+        s.dropRankAbove = dropRankAbove.coerceAtLeast(0)
+        s.droppedMemoryMinutes = droppedMemoryMinutes.coerceAtLeast(0)
+    }
+}
+
+/** Where a source came from (several at once). */
+enum class SourceOrigin(val flag: Int, val label: String) {
+    SERVER(PeerInfo.SERVER.toInt(), "Serveur"),
+    KAD(PeerInfo.DHT.toInt(), "Kad"),
+    SX(PeerInfo.SX.toInt(), "Échange de sources"),
+    LINK(PeerInfo.LINK.toInt(), "Lien"),
+    INCOMING(PeerInfo.INCOMING.toInt(), "Entrante"),
+    SAVED(PeerInfo.SAVED.toInt(), "Sauvegardée"),
+    ;
+
+    companion object {
+        fun of(flags: Int): List<SourceOrigin> = entries.filter { flags and it.flag != 0 }
+    }
+}
+
+/** One source of a download (Détails › Sources). */
+data class SourceInfo(
+    val address: String,
+    val port: Int,
+    /** The user's nickname (CT_NAME). */
+    val client: String?,
+    /** Software and version ("eMule v0.70b", "aMule 2.3.3"), once connected. */
+    val software: String? = null,
+    val userHash: String?,
+    val origins: List<SourceOrigin>,
+    val connected: Boolean,
+    val downRate: Long,
+    val downloaded: Long,
+    /** Parts it has (null: unknown), out of [totalParts]. */
+    val parts: Int?,
+    val totalParts: Int,
+    val queueRank: Int,
+    val queueFull: Boolean,
+    val noNeededParts: Boolean,
+    val obfuscation: Boolean,
+    val lowId: Boolean,
+    /** Asked for another of our downloads now (A4AF). */
+    val a4af: Boolean,
+    /** Country code from the local GeoIP base (null: unknown or no base). */
+    val country: String? = null,
+    val failures: Int,
+    val lastSeen: Long,
+)
+
+/**
+ * Source saver (eMule mods' "Source Saver / Source Loader"): the sources that answered recently
+ * are written next to the download's resume file and given back to it at the next start, so a
+ * rare file does not wait for a server or Kad answer again. One text line per source.
+ */
+internal class SourceSaver(private val dir: File) {
+    private fun file(id: String) = File(dir, "$id.src")
+
+    fun save(id: String, list: List<Transfer.SourceRecord>) {
+        runCatching {
+            dir.mkdirs()
+            if (list.isEmpty()) { file(id).delete(); return }
+            val text = list.joinToString("\n", postfix = "\n") { r ->
+                val ip = Utils.int2Address(r.endpoint.ip).hostAddress
+                val hash = r.userHash?.joinToString("") { "%02x".format(it) } ?: "-"
+                "$ip ${r.endpoint.port} $hash ${r.cryptOptions} ${r.lastSeen}"
+            }
+            val tmp = File(dir, "$id.src.tmp")
+            tmp.writeText(text)
+            tmp.renameTo(file(id))
+        }.onFailure { Journal.w("eMule", "Sauvegarde des sources impossible pour $id", it) }
+    }
+
+    fun load(id: String, maxAgeMs: Long, now: Long = System.currentTimeMillis()): List<Transfer.SourceRecord> {
+        val f = file(id)
+        if (!f.isFile) return emptyList()
+        return f.readLines().mapNotNull { line ->
+            val p = line.trim().split(' ')
+            if (p.size < 5) return@mapNotNull null
+            runCatching {
+                val seen = p[4].toLong()
+                if (now - seen > maxAgeMs) return@mapNotNull null
+                Transfer.SourceRecord().apply {
+                    endpoint = Endpoint(java.net.InetSocketAddress(java.net.InetAddress.getByName(p[0]), p[1].toInt()))
+                    userHash = p[2].takeIf { it.length == 32 }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray()
+                    cryptOptions = p[3].toInt()
+                    lastSeen = seen
+                }
+            }.getOrNull()
+        }
+    }
+
+    fun delete(id: String) { file(id).delete() }
+}
+
+/** Source exchange counters (Statistiques). */
+data class SxStats(
+    val requestsSent: Long,
+    val answersReceived: Long,
+    val sourcesReceived: Long,
+    val requestsReceived: Long,
+    val answersSent: Long,
+    val sourcesSent: Long,
+)

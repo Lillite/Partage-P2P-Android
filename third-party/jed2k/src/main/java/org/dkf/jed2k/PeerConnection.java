@@ -240,7 +240,17 @@ public class PeerConnection extends Connection {
     }
 
     @Override
+    protected void onBytesRead(int n) { session.consumeDownload(n); }
+
+    @Override
     public void onReadable() {
+        // Download limit: wait for the bucket to refill (requests and hellos are tiny,
+        // but they wait too so that nothing reads past the limit).
+        if (session.downloadPaused()) {
+            pauseReading();
+            session.throttle(this);
+            return;
+        }
         if (transferringData) {
             try {
                 onReceiveData();
@@ -348,6 +358,16 @@ public class PeerConnection extends Connection {
             value |= 1 << MULTIP_OFFSET;
         }
 
+        /** Protocol obfuscation: supported (bit 7), requested (bit 8), required (bit 9). */
+        public void setCrypt(int mode) {
+            if (mode >= 1) value |= 1 << 7;
+            if (mode >= 2) value |= 1 << 8;
+            if (mode >= 3) value |= 1 << 9;
+        }
+
+        public boolean supportsCrypt() { return ((value >> 7) & 1) == 1; }
+        public boolean requiresCrypt() { return ((value >> 9) & 1) == 1; }
+
         public void setLargeFiles() {
             value |= 1 << LARGE_FILE_OFFSET;
         }
@@ -359,13 +379,49 @@ public class PeerConnection extends Connection {
 
     public class RemotePeerInfo {
         public Endpoint point = new Endpoint();
+        /** Server the client is logged on (its Hello): a low ID is only reachable through it. */
+        public Endpoint serverPoint = new Endpoint();
+        /** Its Kad buddy (CT_EMULE_BUDDYIP / BUDDYUDP), 0 when none. */
+        public int buddyIp = 0;
+        public int buddyPort = 0;
+        /** String-named Hello tags (Partage P2P extensions), by name. */
+        public final java.util.Map<String, Tag> named = new java.util.HashMap<>();
+        /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
+        public final Hash userHash = new Hash();
+        public boolean handshake = false;
+        /** Client UDP and Kad ports (CT_EMULE_UDPPORTS), 0 when not announced. */
+        public int udpPort = 0;
+        public int kadPort = 0;
         public String modName;
         public int version = 0;
         public String modVersion;
         public int modNumber = 0;
+        /** CT_EMULE_VERSION: compatible client id (8 bits), then major, minor, update, build. */
+        public int emuleVersion = -1;
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
+        public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
+        /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
+        public int secureIdent() { return misc1.supportSecIdent; }
+        /** Reads ratings and comments (OP_FILEDESC). */
+        public boolean acceptsComments() { return misc1.acceptCommentVer >= 1; }
+        /** AICH support announced by the client (eMule: bit 0). */
+        public boolean supportsAich() { return (misc1.aichVersion & 0x01) != 0; }
     }
+
+    /**
+     * Obfuscates this outgoing connection (call before connect): needs the client's user
+     * hash, which keys the RC4 streams. Clients announce support in their Hello, servers
+     * in source lists.
+     */
+    public void obfuscateTo(byte[] userHash) {
+        if (userHash != null && userHash.length == 16 && session.obfuscationMode > 0) {
+            obfuscation = org.dkf.jed2k.crypt.Obfuscation.outgoing(userHash, session.obfuscationPadding);
+        }
+    }
+
+    /** State the client extension keeps on this connection (secure identification…). */
+    public Object extTag = null;
 
     /**
      * temporary count all peer connections without endpoints(incoming) are different
@@ -389,19 +445,32 @@ public class PeerConnection extends Connection {
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
         hello.properties.add(Tag.tag(Tag.CT_VERSION, null, session.getAppVersion()));
-        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, 0));
-        // do not send CT_EM_VERSION since it will activate secure identification we are not support
+        // high 16 bits: Kad port; low: eD2k client UDP port. Kad port in both halves: like eMule, our
+        // client UDP port is the Kad socket (buddy callbacks and UDP reasks arrive there).
+        hello.properties.add(Tag.tag(Tag.CT_EMULE_UDPPORTS, null, ((session.kadPort & 0xFFFF) << 16) | (session.kadPort & 0xFFFF)));
 
         MiscOptions mo = new MiscOptions();
         mo.unicodeSupport = 1;
         mo.dataCompVer = session.getCompressionVersion();  // support data compression
-        mo.noViewSharedFiles = 1; // temp value
-        mo.sourceExchange1Ver = 0; //SOURCE_EXCHG_LEVEL - important value
+        // others may ask for our shared files; the application answers or refuses (OP_ASKSHAREDDENIEDANS)
+        mo.noViewSharedFiles = 0;
+        // ratings and comments (OP_FILEDESC) are read and sent
+        mo.acceptCommentVer = 1;
+        // source exchange: we read versions 1 to 4 and answer with SX2 (setSourceExt2 below)
+        mo.sourceExchange1Ver = session.settings.sourceExchange ? 4 : 0;
+        // UDP version 4 (eMule): we answer OP_REASKFILEPING on our UDP port and reask our sources by UDP
+        mo.udpVer = session.kadPort != 0 ? 4 : 0;
+        ClientExtension ext = session.clientExtension;
+        mo.supportSecIdent = ext != null ? ext.secureIdentLevel() & 0x07 : 0;
+        // extended requests v1: requests carry the requester's parts (both ways)
+        mo.extendedRequestsVer = 1;
+        mo.aichVersion = ext != null ? ext.aichVersion() & 0x07 : 0;
 
         MiscOptions2 mo2 = new MiscOptions2();
         mo2.setCaptcha();
         mo2.setLargeFiles();
-        mo2.setSourceExt2();
+        if (session.settings.sourceExchange) mo2.setSourceExt2();
+        mo2.setCrypt(session.obfuscationMode);
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_VERSION, null, (int)Utils.makeFullED2KVersion(ClientSoftware.SO_AMULE.value,
                 session.getModMajorVersion(),
@@ -410,15 +479,28 @@ public class PeerConnection extends Connection {
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS1, null, mo.intValue()));
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS2, null, mo2.value));
+        if (ext != null) {
+            try {
+                hello.properties.addAll(ext.extraHelloTags());
+            } catch (RuntimeException e) {
+                log.warn("[hello] extension tags {}", e.toString());
+            }
+        }
 
         return hello;
     }
 
     private void assignRemotePeerInformation(HelloAnswer value) throws JED2KException {
-        //remotePeerInfo.point
+        remotePeerInfo.userHash.assign(value.hash);
+        remotePeerInfo.point.assign(value.point);
+        remotePeerInfo.serverPoint.assign(value.serverPoint);
         Iterator<Tag> itr = value.properties.iterator();
         while(itr.hasNext()) {
             Tag tag = itr.next();
+            if (tag.name() != null && !tag.name().isEmpty()) {
+                if (remotePeerInfo.named.size() < 16) remotePeerInfo.named.put(tag.name(), tag);
+                continue;
+            }
             switch(tag.getId()) {
             case Tag.CT_NAME:
                 remotePeerInfo.modName = tag.stringValue();
@@ -432,15 +514,16 @@ public class PeerConnection extends Connection {
                 break;
             case Tag.CT_PORT:
                 //m_options.m_nPort = p->asInt();
+                break;
             case Tag.CT_EMULE_UDPPORTS:
-                //m_options.m_nUDPPort = p->asInt() & 0xFFFF;
-                //dwEmuleTags |= 1;
+                remotePeerInfo.udpPort = tag.intValue() & 0xFFFF;
+                remotePeerInfo.kadPort = (tag.intValue() >>> 16) & 0xFFFF;
+                break;
             case Tag.CT_EMULE_BUDDYIP:
-                // 32 BUDDY IP
-                //m_options.m_buddy_point.m_nIP = p->asInt();
+                remotePeerInfo.buddyIp = tag.intValue();
+                break;
             case Tag.CT_EMULE_BUDDYUDP:
-                //m_options.m_buddy_point.m_nPort = p->asInt();
-                //break;
+                remotePeerInfo.buddyPort = tag.intValue() & 0xFFFF;
                 break;
             case Tag.CT_EMULE_MISCOPTIONS1:
                 remotePeerInfo.misc1.assign(tag.intValue());
@@ -462,8 +545,7 @@ public class PeerConnection extends Connection {
                 //  7 Min Version (Only need 0-99)
                 //  3 Upd Version (Only need 0-5)
                 //  7 Bld Version (Only need 0-99)
-                //m_options.m_nCompatibleClient = (p->asInt() >> 24);
-                //m_options.m_nClientVersion = p->asInt() & 0x00ffffff;
+                remotePeerInfo.emuleVersion = tag.intValue();
                 break;
             default:
                 break;
@@ -528,19 +610,31 @@ public class PeerConnection extends Connection {
 
         log.debug("extracted hash {}", h!=null?h.toString():"null");
 
+        if (h == null && remotePeerInfo.userHash != null) {
+            // a firewalled Kad source calling back after our KADEMLIA_CALLBACK_REQ
+            h = session.hashCallbacks.remove(remotePeerInfo.userHash);
+        }
+
+        if (h == null && remotePeerInfo.userHash != null) {
+            // a source whose queue we wait in, connecting to give us an upload slot
+            h = session.queued.transferFor(remotePeerInfo.userHash);
+        }
+
         if (h != null) {
             session.callbacks.remove(value.point.getIP());
             t = session.transfers.get(h);
             log.debug("extracted transfer {}", t!=null?t.toString():"null");
         }
 
+        if (banned()) return;
         write(prepareHello(new HelloAnswer()));
+        handshakeDone();
 
         // attach incoming peer to transfer
         // will throw exception and close socket if transfer not in appropriate state
         if (t != null) {
             t.attachPeer(this);
-            write(new FileRequest(t.getHash()));
+            write(fileRequest(t));
         }
     }
 
@@ -548,9 +642,183 @@ public class PeerConnection extends Connection {
     public void onClientHelloAnswer(HelloAnswer value)
             throws JED2KException {
         assignRemotePeerInformation(value);
+        if (banned()) return;
+        handshakeDone();
         if (transfer != null) {
-            write(new FileRequest(transfer.getHash()));
+            write(fileRequest(transfer));
         }
+    }
+
+    /** Our file request; with our parts when the other client reads extended requests. */
+    private FileRequest fileRequest(Transfer t) {
+        // We announce extended requests: eMule and aMule then refuse a plain 16-byte request, whatever they announce.
+        int ed2kParts = (int) (t.size() / Constants.PIECE_SIZE + 1);
+        if (!t.hasPicker()) return new FileRequest(t.getHash(), 1, null, ed2kParts, -1);
+        int n = t.getPicker().getPieceCount();
+        boolean[] have = new boolean[n];
+        boolean any = false;
+        for (int i = 0; i < n; i++) { have[i] = t.getPicker().havePiece(i); any |= have[i]; }
+        // "0 parts" means "I have nothing yet" for eMule
+        return new FileRequest(t.getHash(), 1, any ? have : null, ed2kParts, -1);
+    }
+
+    /** True (and the connection closed) when the client is banned or its address filtered. */
+    private boolean banned() {
+        // Obfuscation required: never talk in the clear (eMule's "require" setting).
+        if (session.obfuscationMode >= 3 && !isObfuscated()) {
+            log.debug("{} plain connection refused: obfuscation required", this);
+            close(ErrorCode.OBFUSCATION_REQUIRED);
+            return true;
+        }
+        PeerFilter f = session.peerFilter;
+        if (f == null) return false;
+        java.net.InetSocketAddress a = socketAddress();
+        java.net.InetAddress ip = a != null ? a.getAddress() : null;
+        boolean no = (ip != null && f.blocked(ip))
+                || (remotePeerInfo.userHash != null && f.bannedUser(remotePeerInfo.userHash, ip));
+        if (no) close(ErrorCode.NO_ERROR);
+        return no;
+    }
+
+    private void handshakeDone() {
+        remotePeerInfo.handshake = true;
+        ClientExtension ext = session.clientExtension;
+        if (ext != null) ext.onHelloDone(this);
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onHandshake(this);
+    }
+
+    @Override
+    public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
+        log.debug("{} << packet {}", endpoint, value);
+        if (value.payload != null && value.protocol == (byte) 0xC5 && session.sourceExchange.onPacket(this, value.opcode, value.payload)) return;
+        ClientExtension ext = session.clientExtension;
+        if (ext != null && value.payload != null) ext.onPacket(this, value.protocol, value.opcode, value.payload);
+    }
+
+    // ---- upload side: everything is delegated to the session's UploadHandler ----
+
+    /** Extra state the upload handler keeps on this connection. */
+    public Object uploadTag = null;
+    long lastSend = Time.currentTime();
+
+    public RemotePeerInfo remote() { return remotePeerInfo; }
+
+    /** Never closed for inactivity (a buddy connection, which can stay idle for minutes). */
+    public volatile boolean keepAlive = false;
+
+    /** Queues a packet built by the upload handler. */
+    public void send(org.dkf.jed2k.protocol.RawPacket p) {
+        lastSend = Time.currentTime();
+        write(p);
+    }
+
+    /** Bytes still waiting to go out on this connection (for pacing the upload). */
+    public int pendingBytes() { return pendingOutgoingBytes(); }
+
+    public void closeUpload() { if (!isDisconnecting()) close(ErrorCode.NO_ERROR); }
+
+    public boolean isClosed() { return isDisconnecting(); }
+
+    /** Data compression announced by the client (eMule's zlib parts). */
+    /** The transfer this connection downloads for (null for upload-only connections). */
+    public Transfer downloadTransfer() { return transfer; }
+
+    public boolean supportsCompression() { return remotePeerInfo.misc1.dataCompVer > 0; }
+
+    public boolean supportsLargeFiles() { return remotePeerInfo.misc2.supportLargeFiles(); }
+
+    public String remoteName() { return remotePeerInfo.modName; }
+
+    /** The client's software and version, as eMule shows it ("eMule v0.70b", "aMule 2.3.3"…); null before its hello. */
+    public String software() {
+        if (!remotePeerInfo.handshake && remotePeerInfo.modName == null) return null;
+        return ClientSoftware.describe(remotePeerInfo.emuleVersion, remotePeerInfo.version, remotePeerInfo.userHash.getValue(), remotePeerInfo.modVersion);
+    }
+
+    /** Where the client listens: its IP (high ID) and TCP port, from its Hello. */
+    public Endpoint remotePoint() { return remotePeerInfo.point; }
+    public Endpoint remoteServerPoint() { return remotePeerInfo.serverPoint; }
+
+    /** Remote user hash once the hello exchange is done, else null. */
+    public Hash userHash() { return remotePeerInfo.handshake || !remotePeerInfo.userHash.equals(new Hash()) ? remotePeerInfo.userHash : null; }
+
+    /** Where the client listens: the socket's address with the port from its hello. */
+    public Endpoint remoteListenEndpoint() {
+        java.net.InetSocketAddress a = socketAddress();
+        if (a == null) return getEndpoint();
+        return new Endpoint(Endpoint.fromInet(a).getIP(), remotePeerInfo.point.getPort());
+    }
+
+    public int remoteUdpPort() { return remotePeerInfo.udpPort; }
+
+    /** Source exchange the client understands: 2 for SX2, else its SX1 version. */
+    public boolean remoteSupportsSx2() { return remotePeerInfo.misc2.supportSourceExt2(); }
+    public int remoteSx1Version() { return remotePeerInfo.misc1.sourceExchange1Ver; }
+
+    /** eMule crypt options of the client (bit 0 supported, 1 requested, 2 required). */
+    public int remoteCryptOptions() {
+        int v = remotePeerInfo.misc2.value;
+        return ((v >> 7) & 1) | (((v >> 8) & 1) << 1) | (((v >> 9) & 1) << 2);
+    }
+
+    public int remoteUdpVersion() { return remotePeerInfo.misc1.udpVer; }
+
+    /** Number of the queue we sit in at this client (0: none), from OP_QUEUERANKING. */
+    public volatile int queueRank = 0;
+
+    /** Ask again over this open connection (we are queued and firewalled). */
+    void reaskOverTcp() {
+        if (transfer != null && !isDisconnecting()) write(new StartUpload(transfer.getHash()));
+    }
+
+    void closeQuietly() { if (!isDisconnecting()) close(ErrorCode.NO_ERROR); }
+
+    /** Address the connection really comes from. */
+    public java.net.InetSocketAddress socketAddress() {
+        try { return (java.net.InetSocketAddress) socket.getRemoteAddress(); } catch (Exception e) { return null; }
+    }
+
+    @Override
+    public void onStartUpload(StartUpload value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onStartUpload(this, value.equals(Hash.INVALID) ? null : value);
+    }
+
+    @Override
+    public void onRequestParts32(RequestParts32 value) throws JED2KException { requestParts(value); }
+
+    @Override
+    public void onRequestParts64(RequestParts64 value) throws JED2KException { requestParts(value); }
+
+    private void requestParts(RequestParts<?> value) {
+        UploadHandler u = session.uploadHandler;
+        if (u == null) return;
+        long[] b = new long[Constants.PARTS_IN_REQUEST];
+        long[] e = new long[Constants.PARTS_IN_REQUEST];
+        for (int i = 0; i < Constants.PARTS_IN_REQUEST; i++) {
+            b[i] = value.getBeginOffset(i).longValue();
+            e[i] = value.getEndOffset(i).longValue();
+        }
+        u.onRequestParts(this, value.getHash(), b, e);
+    }
+
+    @Override
+    public void onCancelTransfer(CancelTransfer value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onCancel(this);
+    }
+
+    @Override
+    protected void onOutgoingDrained() {
+        UploadHandler u = session.uploadHandler;
+        if (u != null && uploadTag != null && !isDisconnecting()) u.onDrained(this);
+    }
+
+    @Override
+    public void onEndDownload(EndDownload value) throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null) u.onCancel(this);
     }
 
     @Override
@@ -583,7 +851,20 @@ public class PeerConnection extends Connection {
 
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
-        if (ec != ErrorCode.NO_ERROR) failed = true;
+        // being queued is not a failure: the source is asked again later
+        if (ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING && ec != ErrorCode.NO_NEEDED_PARTS) failed = true;
+        if (availabilityCounted && transfer != null && transfer.hasPicker()) {
+            transfer.getPicker().removeAvailability(remotePieces);
+            availabilityCounted = false;
+        }
+        UploadHandler u = session.uploadHandler;
+        if (u != null) {
+            try { u.onDisconnect(this); } catch (RuntimeException e) { log.error("upload handler on disconnect {}", e.toString()); }
+        }
+        ClientExtension ext = session.clientExtension;
+        if (ext != null) {
+            try { ext.onDisconnect(this); } catch (RuntimeException e) { log.error("client extension on disconnect {}", e.toString()); }
+        }
 
         if (transfer != null) {
             transfer.addStats(statistics());
@@ -607,8 +888,14 @@ public class PeerConnection extends Connection {
         // calculate statistics
         super.secondTick(tickIntervalMS);
 
-        // check timeout on connection
-        if (Time.currentTime() - lastReceive > session.settings.peerConnectionTimeout*1000) {
+        // check timeout on connection; an upload in progress counts as activity, and a
+        // queued client waits for our answer, so the upload handler's own timers rule then
+        long lastActivity = Math.max(lastReceive, uploadTag != null ? lastSend : 0);
+        if (isConnecting() && Time.currentTime() - lastActivity > session.settings.connectTimeout * 1000L) {
+            close(ErrorCode.CONNECTION_TIMEOUT);
+        } else if (closeAt != 0 && Time.currentTime() >= closeAt) {
+            close(ErrorCode.NO_NEEDED_PARTS);
+        } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
     }
@@ -616,7 +903,10 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientFileRequest(FileRequest value)
             throws JED2KException {
-        close(ErrorCode.NO_ERROR);
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onFileRequest(this, value)) return;
+        // not shared: eMule's answer, the connection stays usable for our own requests
+        write(new NoFileStatus(value));
     }
 
     @Override
@@ -637,16 +927,59 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientFileStatusRequest(FileStatusRequest value)
             throws JED2KException {
-        write(new NoFileStatus());
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onFileStatusRequest(this, value)) return;
+        write(new NoFileStatus(value));
     }
 
     @Override
     public void onClientFileStatusAnswer(FileStatusAnswer value)
             throws JED2KException {
         log.debug("{} << file status answer", endpoint);
+        if (availabilityCounted && transfer != null && transfer.hasPicker()) transfer.getPicker().removeAvailability(remotePieces);
         remotePieces = value.bitfield;
+        availabilityCounted = false;
+        Peer peer = getPeer();
+        if (peer != null) {
+            peer.lastSeen = Time.currentTime();
+            peer.parts = remotePieces;
+            peer.clientName = remotePeerInfo.modName;
+            peer.software = software();
+        }
+        if (transfer != null && transfer.hasPicker()) {
+            PiecePicker picker = transfer.getPicker();
+            if (!picker.hasNeededPieces(remotePieces)) {
+                // eMule's "no needed parts": asked again 29 minutes later, dropped after a while
+                if (peer != null) {
+                    if (peer.noNeededSince == 0) peer.noNeededSince = Time.currentTime();
+                    peer.setNextConnection(Time.currentTime() + QueuedSources.REASK);
+                }
+                // A corrupt part of ours waits for AICH recovery data, and this client can send it:
+                // keep the link a minute (the request goes out from the client extension).
+                if (remotePeerInfo.supportsAich() && transfer.hasAichPendingIn(remotePieces)) {
+                    holdForAich = true;
+                    closeAt = Time.currentTime() + Time.seconds(60);
+                    session.sourceExchange.maybeAsk(this, transfer);
+                    return;
+                }
+                // its other sources may have what we need: wait a little for the answer before closing
+                if (session.sourceExchange.maybeAsk(this, transfer)) {
+                    closeAt = Time.currentTime() + Time.seconds(20);
+                } else {
+                    close(ErrorCode.NO_NEEDED_PARTS);
+                }
+                return;
+            }
+            if (peer != null) peer.noNeededSince = 0;
+            picker.addAvailability(remotePieces);
+            availabilityCounted = true;
+            session.sourceExchange.maybeAsk(this, transfer);
+        }
         if (transfer != null) {
-            if (transfer.size() >= Constants.PIECE_SIZE) {
+            if (transfer.size() >= Constants.PIECE_SIZE && transfer.hasHashSet()) {
+                // part hashes already known (an earlier source, or the link's p=)
+                startUploadOrRequest();
+            } else if (transfer.size() >= Constants.PIECE_SIZE) {
                 write(new HashSetRequest(transfer.getHash()));
             } else {
                 // file contains only one getHash, so set getHash set with that one getHash
@@ -655,7 +988,7 @@ public class PeerConnection extends Connection {
                     transfer.setHashSet(h, new ArrayList<Hash>() {{
                         add(h);
                     }});
-                    write(new StartUpload(transfer.getHash()));
+                    startUploadOrRequest();
                 } else {
                     log.warn("getHash from response {} mismatch transfer's getHash {}"
                         , value.hash
@@ -671,6 +1004,8 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientHashSetRequest(HashSetRequest value)
             throws JED2KException {
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onHashSetRequest(this, value)) return;
         close(ErrorCode.NO_ERROR);
     }
 
@@ -695,7 +1030,7 @@ public class PeerConnection extends Connection {
                 } else {
                     transfer.setHashSet(value.getHash(), value.getParts());
                 }
-                write(new StartUpload(transfer.getHash()));
+                startUploadOrRequest();
             } else {
                 log.warn("incorrect getHash set answer {} for transfer getHash {}"
                     , value.getHash()
@@ -723,12 +1058,59 @@ public class PeerConnection extends Connection {
     @Override
     public void onAcceptUpload(AcceptUpload value) throws JED2KException {
         log.debug("{} << accept upload", endpoint);
+        queueRank = 0;
+        keepAlive = false;
+        Hash uh = userHash();
+        if (uh != null) session.queued.served(uh);
+        // a source that gives us a slot right after connecting: wait for its file status first
+        if (remotePieces == null) {
+            acceptPending = true;
+            return;
+        }
         requestBlocks();
+    }
+
+    /** Nothing to download here: closed once the source exchange answer came (or at this time). */
+    private long closeAt = 0;
+
+    void onSourcesAnswered() {
+        if (closeAt != 0 && !holdForAich) close(ErrorCode.NO_NEEDED_PARTS);
+    }
+
+    /** Kept open, with nothing to download, because it may send AICH recovery data. */
+    private boolean holdForAich = false;
+
+    /** The AICH answer came (or will not): the held link may close now. */
+    public void releaseAichHold() {
+        if (holdForAich) { holdForAich = false; if (closeAt != 0) closeAt = Time.currentTime(); }
+    }
+
+    /** This source's parts are counted in the picker's availability. */
+    private boolean availabilityCounted = false;
+
+    /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
+    private boolean acceptPending = false;
+
+    /** End of the file handshake: ask for a slot, or start at once if the source already gave one. */
+    private void startUploadOrRequest() {
+        if (acceptPending) {
+            acceptPending = false;
+            requestBlocks();
+        } else {
+            write(new StartUpload(transfer.getHash()));
+        }
     }
 
     @Override
     public void onQueueRanking(QueueRanking value) throws JED2KException {
-        log.debug("{} << queue ranking {} ", endpoint, value.rank);
+        int rank = value.rank & 0xFFFF;
+        log.debug("{} << queue ranking {} ", endpoint, rank);
+        queueRank = rank;
+        // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
+        if (session.queued.onRanking(this, transfer, rank)) {
+            keepAlive = true;
+            return;
+        }
         close(ErrorCode.QUEUE_RANKING);
     }
 
@@ -837,7 +1219,7 @@ public class PeerConnection extends Connection {
             buffer.clear();
             buffer.limit((int)recvReq.length - recvPos);
 
-            int n = socket.read(buffer);
+            int n = readDecrypt(buffer);
             if (n == -1) throw new JED2KException(ErrorCode.END_OF_STREAM);
             recvPos += n;
             log.trace("{} recvpos {} recvlen {}", getEndpoint(), recvPos, recvReq);
@@ -905,7 +1287,7 @@ public class PeerConnection extends Connection {
         }
 
         try {
-            int n = socket.read(pb.buffer);
+            int n = readDecrypt(pb.buffer);
             if (n == -1) throw new JED2KException(ErrorCode.END_OF_STREAM);
             assert n != -1;
 
@@ -933,7 +1315,7 @@ public class PeerConnection extends Connection {
                     //assert(pb.buffer.remaining() == pb.dataSize);
 
                     boolean wasFinished = transfer.getPicker().isPieceFinished(recvReq.piece);
-                    boolean wasDownloading = transfer.getPicker().markAsWriting(pb.block);
+                    boolean wasDownloading = transfer.getPicker().markAsWriting(pb.block, getEndpoint());
                     downloadQueue.remove(pb);
 
                     // was downloading means block was in downdloading or none state
@@ -1084,7 +1466,7 @@ public class PeerConnection extends Connection {
         if (transfer == null || !transfer.hasPicker() || transferringData || !downloadQueue.isEmpty()) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
-        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed());
+        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed(), remotePieces);
         RequestParts64 reqp = new RequestParts64(transfer.getHash());
 
         while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
@@ -1133,6 +1515,8 @@ public class PeerConnection extends Connection {
     BitField getRemotePieces() {
         return remotePieces;
     }
+
+    public BitField remotePiecesOrNull() { return remotePieces; }
 
     /**
      * submit task to executor service to async write block to disk

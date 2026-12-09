@@ -13,6 +13,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import fr.lillite.partage.ui.AddTorrentScreen
+import fr.lillite.partage.ui.EmuleScreen
 import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.SearchScreen
 import fr.lillite.partage.ui.TorrentsScreen
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     /** magnet:, ed2k: links and .torrent files opened from other apps. */
     private fun handle(intent: Intent?) {
+        intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
@@ -96,6 +99,9 @@ class MainActivity : ComponentActivity() {
                     when (it) {
                         is fr.lillite.partage.core.ParsedLink.Magnet -> it.name ?: "Lien magnet"
                         is fr.lillite.partage.core.ParsedLink.Ed2kFile -> it.name
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${it.host}:${it.port}"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> "Liste de serveurs eD2k"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> "Contacts Kad (nodes.dat)"
                         else -> null
                     }
                 } ?: return
@@ -128,6 +134,8 @@ private fun Root(vm: MainViewModel) {
         message?.let { snackbar.showSnackbar(it); vm.messageShown() }
     }
     val pending by vm.pending.collectAsState()
+    val goSearch by vm.goSearch.collectAsState()
+    LaunchedEffect(goSearch) { if (goSearch > 0) tab = 0 }
     pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
@@ -145,7 +153,8 @@ private fun Root(vm: MainViewModel) {
             NavigationBar {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("eMule") })
+                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
             }
         },
     ) { padding ->
@@ -153,6 +162,7 @@ private fun Root(vm: MainViewModel) {
         when (tab) {
             0 -> SearchScreen(vm, m)
             1 -> TorrentsScreen(vm, m)
+            2 -> EmuleScreen(vm, m)
             else -> SettingsScreen(vm, m)
         }
     }

@@ -89,14 +89,26 @@ public class PiecePicker extends BlocksEnumerator {
     }
 
     public boolean markAsWriting(PieceBlock b) {
+        return markAsWriting(b, null);
+    }
+
+    public boolean markAsWriting(PieceBlock b, org.dkf.jed2k.protocol.Endpoint writer) {
         assert(b.pieceBlock < blocksInPiece(b.pieceIndex));
         DownloadingPiece dp = getDownloadingPiece(b.pieceIndex);
 
         if (dp != null) {
-            return dp.writeBlock(b.pieceBlock);
+            return dp.writeBlock(b.pieceBlock, writer);
         }
 
         return false;
+    }
+
+    /** Sender of each block of a downloading piece (null where unknown). */
+    public org.dkf.jed2k.protocol.Endpoint[] blockWriters(int pieceIndex) {
+        DownloadingPiece dp = getDownloadingPiece(pieceIndex);
+        org.dkf.jed2k.protocol.Endpoint[] res = new org.dkf.jed2k.protocol.Endpoint[blocksInPiece(pieceIndex)];
+        if (dp != null) for (int i = 0; i < res.length && i < dp.blocks.length; ++i) res[i] = dp.blocks[i].writer;
+        return res;
     }
 
     public void abortDownload(PieceBlock b, Peer peer) {
@@ -130,27 +142,76 @@ public class PiecePicker extends BlocksEnumerator {
         assert dp != null;
     }
 
+    /** How many connected sources have each piece (eMule picks the rarest parts first). */
+    private int[] availability;
+
+    /** Download order: false = rarest first (eMule), true = from the first piece to the last. */
+    public volatile boolean sequential = false;
+
+    /** First and last parts before the others (previews of videos and archives need them). */
+    public volatile boolean firstLastFirst = false;
+
+    /** Number of connected sources that have piece [i]. */
+    private int availabilityOf(int i) { return availability == null ? 0 : availability[i]; }
+
+    /** A source announced its parts ([bf] null or empty: complete source). */
+    public void addAvailability(org.dkf.jed2k.protocol.BitField bf) { changeAvailability(bf, 1); }
+
+    /** A source went away. */
+    public void removeAvailability(org.dkf.jed2k.protocol.BitField bf) { changeAvailability(bf, -1); }
+
+    private void changeAvailability(org.dkf.jed2k.protocol.BitField bf, int delta) {
+        if (availability == null) availability = new int[pieceStatus.length];
+        for (int i = 0; i < availability.length; ++i) {
+            if (remoteHas(bf, i)) availability[i] = Math.max(0, availability[i] + delta);
+        }
+    }
+
+    /** Sources seen for each piece (for the part bar). */
+    public int[] availabilitySnapshot() {
+        return availability == null ? new int[pieceStatus.length] : availability.clone();
+    }
+
+    /** eD2k: an empty part status means a complete source. */
+    public static boolean remoteHas(org.dkf.jed2k.protocol.BitField bf, int i) {
+        return bf == null || bf.size() == 0 || (i < bf.size() && bf.getBit(i));
+    }
+
+    /** True when [bf] has a piece we neither have nor finished downloading. */
+    public boolean hasNeededPieces(org.dkf.jed2k.protocol.BitField bf) {
+        for (int i = 0; i < pieceStatus.length; ++i) {
+            if (remoteHas(bf, i) && !isPieceFinished(i)) return true;
+        }
+        return false;
+    }
+
     /**
      * choose next piece and add it to download queue
      * @return true if new piece in download queue
      */
     public boolean chooseNextPiece() {
-        // start from first piece due to slow operation of writing data into end of file!
-        int roundRobin = 0;
-        for(int i = 0; i < pieceStatus.length; ++i) {
-            if (roundRobin == pieceStatus.length) roundRobin = 0;
-            int current = roundRobin;
+        return chooseNextPiece(null);
+    }
 
-            if (pieceStatus[current] == PieceState.NONE.value) {
-                downloadingPieces.add(new DownloadingPiece(current, blocksInPiece(current)));
-                pieceStatus[current] = PieceState.DOWNLOADING.value;
-                return true;
-            }
-
-            ++roundRobin;
+    /** Chooses a new piece that [remote] has: sequential, first/last, else the rarest (lowest index on ties). */
+    public boolean chooseNextPiece(org.dkf.jed2k.protocol.BitField remote) {
+        int n = pieceStatus.length;
+        int best = -1;
+        if (firstLastFirst) {
+            if (pieceStatus[0] == PieceState.NONE.value && remoteHas(remote, 0)) best = 0;
+            else if (pieceStatus[n - 1] == PieceState.NONE.value && remoteHas(remote, n - 1)) best = n - 1;
         }
-
-        return false;
+        if (best == -1) {
+            for (int i = 0; i < n; ++i) {
+                if (pieceStatus[i] != PieceState.NONE.value || !remoteHas(remote, i)) continue;
+                if (sequential) { best = i; break; }
+                if (best == -1 || availabilityOf(i) < availabilityOf(best)) best = i;
+            }
+        }
+        if (best == -1) return false;
+        downloadingPieces.add(new DownloadingPiece(best, blocksInPiece(best)));
+        pieceStatus[best] = PieceState.DOWNLOADING.value;
+        return true;
     }
 
     /**
@@ -162,9 +223,26 @@ public class PiecePicker extends BlocksEnumerator {
      * @param endGame - can we take already downloading blocks
      */
     private int addDownloadingBlocks(Collection<PieceBlock> rq, int orderLength, final Peer peer, PeerConnection.PeerSpeed speed,
-                                      boolean endGame) {
+                                      boolean endGame, org.dkf.jed2k.protocol.BitField remote) {
         int res = 0;
-        for(final DownloadingPiece dp: downloadingPieces) {
+        List<DownloadingPiece> order = downloadingPieces;
+        if (sequential || firstLastFirst) {
+            // finish the pieces the reader needs first
+            order = new ArrayList<DownloadingPiece>(downloadingPieces);
+            final int last = pieceStatus.length - 1;
+            Collections.sort(order, new Comparator<DownloadingPiece>() {
+                @Override
+                public int compare(DownloadingPiece a, DownloadingPiece b) {
+                    return Integer.compare(rank(a.pieceIndex), rank(b.pieceIndex));
+                }
+                private int rank(int i) {
+                    if (firstLastFirst && (i == 0 || i == last)) return -1;
+                    return sequential ? i : 0;
+                }
+            });
+        }
+        for(final DownloadingPiece dp: order) {
+            if (!remoteHas(remote, dp.pieceIndex)) continue;
             res += dp.pickBlocks(rq, orderLength - res, peer, speed, endGame);
             assert res <= orderLength;
             if (res == orderLength) break;
@@ -173,23 +251,29 @@ public class PiecePicker extends BlocksEnumerator {
         return res;
     }
 
+    public void pickPieces(Collection<PieceBlock> rq, int orderLength, final Peer peer, PeerConnection.PeerSpeed speed) {
+        pickPieces(rq, orderLength, peer, speed, null);
+    }
+
     /**
      *
      * @param rq - request queue
      * @param orderLength - prefer blocks count for request
      * @param peer - PeerConnection's Peer information from policy
      * @param speed - PeerConnection's speed
+     * @param remote - the parts the source has (null or empty: all)
      */
-    public void pickPieces(Collection<PieceBlock> rq, int orderLength, final Peer peer, PeerConnection.PeerSpeed speed) {
-        int numRequested = addDownloadingBlocks(rq, orderLength, peer, speed, false);
+    public void pickPieces(Collection<PieceBlock> rq, int orderLength, final Peer peer, PeerConnection.PeerSpeed speed,
+                           org.dkf.jed2k.protocol.BitField remote) {
+        int numRequested = addDownloadingBlocks(rq, orderLength, peer, speed, false, remote);
 
         // for medium and fast peers in end game more re-request blocks from already downloading pieces
         if (speed != PeerConnection.PeerSpeed.SLOW && numRequested < orderLength && isEndGame()) {
-            numRequested += addDownloadingBlocks(rq, orderLength - numRequested, peer, speed, true);
+            numRequested += addDownloadingBlocks(rq, orderLength - numRequested, peer, speed, true, remote);
         }
 
-        if (numRequested < orderLength && chooseNextPiece()) {
-            pickPieces(rq, orderLength - numRequested, peer, speed);
+        if (numRequested < orderLength && chooseNextPiece(remote)) {
+            pickPieces(rq, orderLength - numRequested, peer, speed, remote);
         }
     }
 

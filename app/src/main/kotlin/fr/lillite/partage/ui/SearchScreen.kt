@@ -1,34 +1,51 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package fr.lillite.partage.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLink
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,18 +54,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SourceState
 
 private const val PAGE = 20
@@ -58,50 +82,120 @@ private val categories = listOf(
     Category.DOCUMENT to "Documents", Category.ARCHIVE to "Archives", Category.PROGRAM to "Logiciels", Category.IMAGE to "Images",
 )
 
+private val emuleModes = listOf("all" to "Tous", "server" to "Serveur", "global" to "Global", "kad" to "Kad")
+
+/** Filters typed in the panel, as text (empty = no filter). Sizes in Mo, duration in minutes. */
+private data class Filters(
+    val minMb: String = "", val maxMb: String = "", val ext: String = "",
+    val minSources: String = "", val minComplete: String = "",
+    val codec: String = "", val minBitrate: String = "", val minMinutes: String = "",
+) {
+    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() }
+
+    fun query(text: String, category: Category) = SearchQuery(
+        text.trim(), category,
+        minSize = minMb.toDoubleOrNull()?.let { (it * 1024 * 1024).toLong() },
+        maxSize = maxMb.toDoubleOrNull()?.let { (it * 1024 * 1024).toLong() },
+        extension = ext.trim().trimStart('.').ifBlank { null },
+        minSources = minSources.toIntOrNull() ?: 0,
+        minComplete = minComplete.toIntOrNull() ?: 0,
+        codec = codec.trim().ifBlank { null },
+        minBitrate = minBitrate.toIntOrNull() ?: 0,
+        minDuration = (minMinutes.toIntOrNull() ?: 0) * 60,
+    )
+}
+
 @Composable
 fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var text by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(Category.ALL) }
     var addLink by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showSaved by rememberSaveable { mutableStateOf(false) }
+    var showOptions by rememberSaveable { mutableStateOf(false) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val snapshot by vm.search.collectAsState()
+    var filters by remember { mutableStateOf(Filters()) }
+    val settings by vm.settings.collectAsState()
+    val tabs by vm.searchTabs.collectAsState()
+    val currentId by vm.currentSearch.collectAsState()
+    val current = tabs.firstOrNull { it.id == currentId }
+
+    fun run(newTab: Boolean = false) {
+        if (text.isBlank()) return
+        runCatching { filters.query(text, category) }.onSuccess { vm.search(it, newTab) }
+    }
 
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tabs.isNotEmpty()) SearchTabs(tabs, currentId, vm) { text = it.query.text; category = it.query.category }
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                label = { Text("Titre, mots-clés…") },
+                label = { Text("Mots-clés, empreinte ou lien ed2k") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { vm.search(text, category) }),
+                keyboardActions = KeyboardActions(onSearch = { run() }),
             )
+            IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
             IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // ED-18: which networks to ask, remembered
+            val both = settings.searchEmule && settings.searchBittorrent
+            FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode) }, label = { Text("Tout") })
+            FilterChip(settings.searchEmule, {
+                // at least one network stays ticked
+                val e = !settings.searchEmule
+                vm.setSearchNetworks(e, if (!e) true else settings.searchBittorrent, settings.emuleSearchMode)
+            }, label = { Text("eMule") })
+            FilterChip(settings.searchBittorrent, {
+                val b = !settings.searchBittorrent
+                vm.setSearchNetworks(if (!b) true else settings.searchEmule, b, settings.emuleSearchMode)
+            }, label = { Text("BitTorrent") })
+            IconButton({ showFilters = !showFilters }) {
+                Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
+            if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
+            IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, "Réglages de la recherche") }
+        }
+        if (settings.searchEmule) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("eMule :", style = MaterialTheme.typography.labelMedium)
+                emuleModes.forEach { (m, label) ->
+                    FilterChip(settings.emuleSearchMode == m, { vm.setSearchNetworks(settings.searchEmule, settings.searchBittorrent, m) }, label = { Text(label) })
+                }
+            }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.forEach { (c, label) ->
-                FilterChip(selected = category == c, onClick = { category = c; if (text.isNotBlank()) vm.search(text, c) }, label = { Text(label) })
+                FilterChip(selected = category == c, onClick = { category = c; run() }, label = { Text(label) })
             }
         }
+        if (showFilters) FiltersPanel(filters, { filters = it }) { run() }
 
-        val s = snapshot
-        if (s != null) {
+        val s = current?.snapshot
+        if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             SourcesLine(s.sources)
             // Pages of 20: the list stays light even with thousands of results.
-            var page by rememberSaveable(s.query.text, s.query.category) { mutableIntStateOf(0) }
+            var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
             val pages = maxOf(1, (s.hits.size + PAGE - 1) / PAGE)
             if (page >= pages) page = pages - 1
             val shown = s.hits.subList(page * PAGE, minOf(s.hits.size, (page + 1) * PAGE))
             val listState = rememberLazyListState()
-            LaunchedEffect(page) { listState.scrollToItem(0) }
+            LaunchedEffect(page, current.id) { listState.scrollToItem(0) }
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 item(key = "entete") {
-                    Text("${s.hits.size} résultats" + if (pages > 1) " · page ${page + 1} sur $pages" else "",
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+                    val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
+                    Text(
+                        if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
+                        else "${s.hits.size} résultats" + if (pages > 1) " · page ${page + 1} sur $pages" else "",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
+                    )
                 }
                 items(shown, key = { it.key }) { hit ->
                     HitRow(hit) { chosen = hit.key }
@@ -115,25 +209,13 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     }
                 }
             }
-            s.hits.firstOrNull { it.key == chosen }?.let { hit ->
-                AlertDialog(
-                    onDismissRequest = { chosen = null },
-                    title = { Text(hit.title) },
-                    text = {
-                        Column {
-                            Text(Format.size(hit.size) + " · " + hit.sources + " sources (" + hit.completeSources + " complètes)")
-                            Text("Réseaux : " + hit.networks.joinToString { it.label })
-                            Text("Trouvé par : " + hit.origins.joinToString())
-                        }
-                    },
-                    confirmButton = { TextButton({ vm.download(hit); chosen = null }) { Text("Télécharger") } },
-                    dismissButton = { TextButton({ chosen = null }) { Text("Fermer") } },
-                )
-            }
+            s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm) { chosen = null } }
         } else {
             Text(
-                "Une recherche interroge en même temps les moteurs BitTorrent publics, l'index DHT local, eD2k, Kad, Internet Archive et vos indexeurs. " +
-                    "Les résultats identiques sont regroupés et classés par pertinence puis par nombre de sources.",
+                "Une recherche interroge en même temps eMule (serveurs, recherche globale, Kad) et BitTorrent (moteurs publics, index DHT, " +
+                    "Internet Archive, tes indexeurs). Les résultats identiques sont regroupés et classés par pertinence puis par sources.\n\n" +
+                    "Opérateurs : AND, OR, NOT, des guillemets pour une expression exacte et des parenthèses, par exemple " +
+                    "« (voyage OR trip) NOT cam ». Une empreinte eD2k (32 caractères) ou un lien ed2k cherche ce fichier sur Kad.",
                 Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -148,6 +230,66 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             text = { OutlinedTextField(link, { link = it }, label = { Text("magnet:, ed2k:// ou adresse d'un .torrent") }) },
             confirmButton = { TextButton({ vm.openAddLink(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text("Télécharger") } },
             dismissButton = { TextButton({ addLink = false }) { Text("Annuler") } },
+        )
+    }
+    if (showSaved) SavedDialog(vm) { showSaved = false }
+    if (showOptions) SearchOptionsDialog(vm) { showOptions = false }
+}
+
+@Composable
+private fun SearchTabs(tabs: List<MainViewModel.SearchTab>, current: Long, vm: MainViewModel, onSelect: (MainViewModel.SearchTab) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tabs.forEach { t ->
+            val running = t.snapshot?.finished == false
+            InputChip(
+                selected = t.id == current,
+                onClick = { vm.selectSearchTab(t.id); onSelect(t) },
+                label = {
+                    Text(
+                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else ""})" } ?: ""),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp),
+                    )
+                },
+                trailingIcon = { Icon(Icons.Default.Close, "Fermer l'onglet", Modifier.clickable { vm.closeSearchTab(t.id) }) },
+            )
+        }
+    }
+}
+
+private fun tabLabel(text: String) = when {
+    text.startsWith("related::", true) -> "Liés à " + text.substringAfter("::").take(8)
+    text.startsWith("ed2k://", true) -> "Lien ed2k"
+    else -> text
+}
+
+@Composable
+private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () -> Unit) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        @Composable
+        fun field(value: String, label: String, number: Boolean = true, set: (String) -> Unit) = OutlinedTextField(
+            value, set, Modifier.width(150.dp).padding(end = 8.dp, bottom = 4.dp), singleLine = true,
+            label = { Text(label, maxLines = 1) },
+            keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onApply() }),
+        )
+        FlowRow {
+            field(f.minMb, "Taille min (Mo)") { onChange(f.copy(minMb = it)) }
+            field(f.maxMb, "Taille max (Mo)") { onChange(f.copy(maxMb = it)) }
+            field(f.ext, "Extension", number = false) { onChange(f.copy(ext = it)) }
+            field(f.minSources, "Sources min") { onChange(f.copy(minSources = it)) }
+            field(f.minComplete, "Complètes min") { onChange(f.copy(minComplete = it)) }
+            field(f.codec, "Codec", number = false) { onChange(f.copy(codec = it)) }
+            field(f.minBitrate, "Débit min (kbit/s)") { onChange(f.copy(minBitrate = it)) }
+            field(f.minMinutes, "Durée min (min)") { onChange(f.copy(minMinutes = it)) }
+        }
+        Row {
+            TextButton(onApply) { Text("Appliquer") }
+            TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text("Effacer les filtres") }
+        }
+        Text(
+            "Les serveurs eD2k et Kad appliquent tous ces filtres ; BitTorrent ne connaît ni le codec, ni le débit, ni la durée, " +
+                "et ses résultats ne sont filtrés que sur ce qu'il donne.",
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -167,18 +309,179 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
     }
 }
 
+/** Colours of the marks (ED-21): fakes in red, files we have muted, the rest in the theme's accents. */
+@Composable
+private fun markColor(m: HitMark): Color = when (m) {
+    HitMark.FAKE, HitMark.SUSPECT -> MaterialTheme.colorScheme.error
+    HitMark.DOWNLOADED -> MaterialTheme.colorScheme.outline
+    HitMark.DOWNLOADING -> MaterialTheme.colorScheme.tertiary
+    HitMark.SHARED -> MaterialTheme.colorScheme.secondary
+}
+
+@Composable
+private fun networkColor(n: NetworkId): Color = when (n) {
+    NetworkId.BITTORRENT -> MaterialTheme.colorScheme.primary
+    NetworkId.ED2K, NetworkId.KAD -> MaterialTheme.colorScheme.tertiary
+}
+
+@Composable
+private fun Badge(text: String, color: Color) {
+    Box(Modifier.padding(end = 4.dp).background(color.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color)
+    }
+}
+
 @Composable
 private fun HitRow(hit: MergedHit, onClick: () -> Unit) {
+    val marks = hit.check.marks
+    val bad = HitMark.FAKE in marks || HitMark.SUSPECT in marks
+    val titleColor = when {
+        bad -> MaterialTheme.colorScheme.error
+        HitMark.DOWNLOADED in marks -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = titleColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.width(12.dp))
-            Text("${hit.sources} sources", style = MaterialTheme.typography.bodySmall, color = sourceColor(hit.sources))
-            Spacer(Modifier.width(12.dp))
-            Text(hit.networks.joinToString(" + ") { it.label }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                "${hit.sources} sources" + if (hit.completeSources > 0) " (${hit.completeSources} complètes)" else "",
+                style = MaterialTheme.typography.bodySmall, color = sourceColor(hit.sources),
+            )
+            hit.meta?.rating?.takeIf { it > 0 }?.let {
+                Spacer(Modifier.width(12.dp))
+                Text("★".repeat(it) + "☆".repeat(5 - it), style = MaterialTheme.typography.bodySmall, color = if (it == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(Modifier.padding(top = 2.dp)) {
+            hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
+            marks.forEach { Badge(it.label, markColor(it)) }
         }
     }
+}
+
+@Composable
+private fun HitDialog(hit: MergedHit, vm: MainViewModel, close: () -> Unit) {
+    val md4 = hit.links.firstNotNullOfOrNull { (it.id as? ContentId.Ed2kHash)?.hex }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(hit.title) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                Text(Format.size(hit.size) + " · " + hit.sources + " sources (" + hit.completeSources + " complètes)")
+                Text("Réseaux : " + hit.networks.joinToString { it.label })
+                Text("Trouvé par : " + hit.origins.joinToString())
+                hit.meta?.let { m ->
+                    val parts = listOfNotNull(
+                        m.codec?.takeIf { it.isNotBlank() }?.let { "codec $it" },
+                        m.duration.takeIf { it > 0 }?.let { "durée ${it / 60} min ${it % 60} s" },
+                        m.bitrate.takeIf { it > 0 }?.let { "$it kbit/s" },
+                        m.rating.takeIf { it > 0 }?.let { "note $it/5" },
+                    )
+                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "))
+                }
+                if (hit.check.marks.isNotEmpty()) Text(hit.check.marks.joinToString { it.label }, color = MaterialTheme.colorScheme.secondary)
+                hit.check.reasons.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+                if (md4 != null) {
+                    Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton({ vm.relatedSearch(md4); close() }) { Text("Fichiers liés") }
+                        if (HitMark.FAKE !in hit.check.marks) TextButton({ vm.markFake(hit); close() }) { Text("Marquer comme faux") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
+        dismissButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+@Composable
+private fun SavedDialog(vm: MainViewModel, close: () -> Unit) {
+    val saved by vm.savedSearches.collectAsState()
+    val settings by vm.settings.collectAsState()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Recherches enregistrées") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                if (saved.isEmpty()) Text("Aucune. Lance une recherche puis touche l'icône « Enregistrer » : tu seras prévenu quand de nouveaux résultats apparaissent.")
+                saved.forEach { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable { vm.openSaved(s.id); close() }.padding(vertical = 6.dp)) {
+                            Text(tabLabel(s.text), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val nets = listOfNotNull("eMule".takeIf { s.emule }, "BitTorrent".takeIf { s.bittorrent }).joinToString(" + ")
+                            Text(
+                                nets + (if (s.fresh.isNotEmpty()) " · ${s.fresh.size} nouveau(x)" else "") +
+                                    (if (s.lastCheck > 0) " · vérifiée " + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastCheck) else ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (s.fresh.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(s.alert, { vm.setSavedAlert(s.id, it) })
+                        IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Close, "Supprimer") }
+                    }
+                }
+                if (saved.isNotEmpty()) Text(
+                    "Les recherches avec l'alerte activée sont relancées toutes les ${settings.savedSearchHours} h quand l'appli tourne.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton({ vm.checkSavedNow(); close() }, enabled = saved.any { it.alert }) { Text("Vérifier maintenant") } },
+        dismissButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+@Composable
+private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
+    val settings by vm.settings.collectAsState()
+    var words by rememberSaveable { mutableStateOf(settings.blockedWords.joinToString(", ")) }
+    var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
+    var fakes by remember { mutableStateOf(vm.fakeList()) }
+    var showFakes by rememberSaveable { mutableStateOf(false) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Réglages de la recherche") },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
+                Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Masquer les faux et les suspects", Modifier.weight(1f))
+                    Switch(settings.hideFakes, { vm.setHideFakes(it) })
+                }
+                Text("Sinon ils restent affichés en rouge, en fin de liste, avec la raison dans le détail.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    hours, { hours = it.filter { c -> c.isDigit() }.take(3) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Vérifier les recherches enregistrées toutes les (heures)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Liste des faux : ${fakes.size} fichier(s)", Modifier.weight(1f))
+                    TextButton({ importer.launch(arrayOf("*/*")) }) { Text("Importer") }
+                    TextButton({ showFakes = !showFakes; fakes = vm.fakeList() }, enabled = fakes.isNotEmpty()) { Text(if (showFakes) "Masquer" else "Voir") }
+                }
+                Text("Importe un fakes.txt d'eMule, une liste de liens ed2k ou d'empreintes.", style = MaterialTheme.typography.bodySmall)
+                if (showFakes) fakes.forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(f.name.ifBlank { f.md4 }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        IconButton({ vm.removeFake(f.md4); fakes = fakes.filterNot { it.md4 == f.md4 } }) { Icon(Icons.Default.Close, "Retirer") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                vm.setBlockedWords(words.split(','))
+                hours.toIntOrNull()?.let { vm.setSavedSearchHours(it) }
+                close()
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }
 
 @Composable

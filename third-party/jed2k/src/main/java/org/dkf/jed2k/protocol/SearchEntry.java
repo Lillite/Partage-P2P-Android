@@ -26,4 +26,10 @@ public interface SearchEntry {
     public String getMediaCodec();
 
     public String getMediaAlbum();
+
+    /** Average rating given by the clients sharing it (FT_FILERATING, 0 to 5; 0 when none). */
+    default int getFileRating() { return 0; }
+
+    /** AICH root hash (base32) when the answer carries it (FT_AICH_HASH), else null. */
+    default String getAichHash() { return null; }
 }

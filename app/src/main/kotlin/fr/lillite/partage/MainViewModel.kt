@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.readUpTo
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
@@ -23,13 +25,415 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
     val torrentStatus get() = app.engines.torrentStatus
     val ed2kStatus get() = app.engines.ed2kStatus
+    /** Server, ID, Kad, ports and rates for the eMule tab. */
+    val ed2kState get() = app.engines.ed2k.state
+
+    /** Connects to the server the user picked (the engine queues it, so this returns at once). */
+    fun connectEd2k(server: fr.lillite.partage.ed2k.ServerEntry) {
+        ensureRunning()
+        background { engines.ed2k.connect(server) }
+    }
+
+    // ---- eMule servers ----
+
+    /** The server list (server.met), live. */
+    val ed2kServers get() = app.engines.ed2kServers.servers
+
+    fun disconnectEd2kServers() { background { engines.ed2k.disconnectServers() } }
+    fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
+    fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
+    fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
+
+    /** Favourite on Wi-Fi or on mobile data: tried first on that network. */
+    fun setNetworkFavorite(id: String, mobile: Boolean, on: Boolean) = updateEmule {
+        if (mobile) it.copy(mobileFavorites = if (on) it.mobileFavorites + id else it.mobileFavorites - id)
+        else it.copy(wifiFavorites = if (on) it.wifiFavorites + id else it.wifiFavorites - id)
+    }
+
+    fun blockServer(s: fr.lillite.partage.ed2k.ServerEntry) = updateEmule { it.copy(blockedServers = (it.blockedServers + s.host).distinct()) }
+
+    /** Adds a server typed by the user (address and port, or an ed2k://|server| link). */
+    fun addServer(text: String) {
+        val t = text.trim()
+        val raw = if (t.startsWith("ed2k://", true)) t else {
+            val host = t.substringBeforeLast(':').trim(); val port = t.substringAfterLast(':', "").trim()
+            "ed2k://|server|$host|$port|/"
+        }
+        val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
+        if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
+        background {
+            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port))
+            engines.ed2kServers.save()
+            _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
+        }
+    }
+
+    fun updateServerList() {
+        _message.value = "Mise à jour de la liste de serveurs…"
+        engines.updateServerList(force = true) { _message.value = it }
+    }
+
+    fun importServerMet(bytes: ByteArray) {
+        background {
+            _message.value = runCatching { engines.ed2kServers.import(bytes).also { engines.ed2kServers.save() } }
+                .fold({ "server.met importé : $it nouveau(x) serveur(s)" }, { "Fichier server.met illisible : ${it.message}" })
+        }
+    }
+
+    fun exportServerMet(): ByteArray = engines.ed2kServers.export()
+
+    // ---- eMule sharing and upload ----
+    val sharedFiles get() = app.engines.ed2k.shared.files
+    val hashing get() = app.engines.ed2k.shared.hashing
+    val uploadState get() = app.engines.ed2k.uploadState
+    val rateStatus get() = app.engines.ed2k.rateStatus
+    fun vpnForwardStatus(): fr.lillite.partage.ed2k.VpnForwardStatus = app.engines.vpnForward.status
+    fun linksState(): fr.lillite.partage.ed2k.LinksState = app.engines.ed2k.linksState()
+    suspend fun localIndexSize(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.size }
+    fun clearLocalIndex() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.clear() } }
+    fun vpnUp(): Boolean = app.engines.vpnUp()
+
+    fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
+        background { engines.ed2k.setSharePriority(md4Hex, p) }
+    }
+
+    fun rescanShared() {
+        engines.ed2k.rescanShared()
+        _message.value = "Nouvelle analyse des fichiers partagés…"
+    }
+
+    /** A folder picked with the system picker: keep read access across reboots, then share it. */
+    fun addShareFolder(uri: android.net.Uri) {
+        val r = app.contentResolver
+        runCatching { r.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+        updateEmule { e -> if (uri.toString() in e.shareFolders) e else e.copy(shareFolders = e.shareFolders + uri.toString()) }
+        engines.ed2k.rescanShared()
+    }
+
+    /** Folder where finished eMule files are copied too (read and write access kept). */
+    fun setFinishedFolder(uri: android.net.Uri?) {
+        if (uri != null) {
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { app.contentResolver.takePersistableUriPermission(uri, flags) }
+                .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+        }
+        updateEmule { it.copy(finishedFolder = uri?.toString().orEmpty()) }
+    }
+
+    fun removeShareFolder(tree: String) {
+        updateEmule { it.copy(shareFolders = it.shareFolders - tree) }
+        runCatching {
+            app.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(tree), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        engines.ed2k.rescanShared()
+    }
+
+    fun shareFolderLabel(tree: String): String = engines.safShares.label(tree)
+
+    // ---- eMule security (step 4) ----
+
+    fun ipFilterInfo(): fr.lillite.partage.ed2k.IpFilterInfo = engines.ed2k.ipFilter.info()
+    fun ipFilterHits(): List<fr.lillite.partage.ed2k.BlockedHit> = engines.ed2k.ipFilter.recentHits()
+
+    fun updateIpFilterNow() {
+        _message.value = "Téléchargement du filtre IP…"
+        val url = settings.value.emule.ipFilterUrl
+        viewModelScope.launch {
+            runCatching { engines.ed2k.updateIpFilter(url) }
+                .onSuccess { n ->
+                    app.prefs.update { it.copy(emule = it.emule.copy(ipFilterLastUpdate = System.currentTimeMillis())) }
+                    _message.value = "Filtre IP à jour : $n plages"
+                }
+                .onFailure { _message.value = "Filtre IP non mis à jour : ${it.message}" }
+        }
+    }
+
+    /** "🇫🇷 " for an IPv4 address, or "" (flags off, no base, unknown address). */
+    fun flag(ip: String?): String =
+        if (!settings.value.emule.flags) "" else fr.lillite.partage.ed2k.GeoIp.flag(engines.ed2k.geoIp.country(ip)).let { if (it.isEmpty()) "" else "$it " }
+
+    /** Same, from a country code already looked up by the engine. */
+    fun flagOf(cc: String?): String =
+        if (!settings.value.emule.flags || cc == null) "" else fr.lillite.partage.ed2k.GeoIp.flag(cc) + " "
+
+    fun geoIpInfo(): String {
+        val g = engines.ed2k.geoIp
+        return if (g.size == 0) "Base absente : appuie pour la télécharger (quelques Mo)"
+        else "${g.size} plages · mise à jour le " + java.text.DateFormat.getDateInstance().format(java.util.Date(g.updated))
+    }
+
+    fun updateGeoIp() {
+        _message.value = "Téléchargement de la base des pays…"
+        engines.updateGeoIpIfDue(force = true) { r ->
+            _message.value = r.fold({ "Base des pays à jour : $it plages" }, { "Base des pays : ${it.message}" })
+        }
+    }
+
+    fun importGeoIp(uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)!!.use { engines.ed2k.geoIp.import(it) }
+                }
+            }.onSuccess { _message.value = "Base des pays importée : $it plages" }
+                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+        }
+    }
+
+    fun importIpFilter(uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(64 * 1024 * 1024) }
+                }
+                engines.ed2k.importIpFilter(bytes)
+            }.onSuccess { _message.value = "Filtre IP importé : $it plages" }
+                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+        }
+    }
+
+    fun bans(): List<fr.lillite.partage.ed2k.Ban> = engines.ed2k.bans.list()
+    fun unban(key: String) { background { engines.ed2k.bans.unban(key) } }
+    fun clearBans() { background { engines.ed2k.bans.clear() } }
+
+    fun aichStats(): fr.lillite.partage.ed2k.AichStats = engines.ed2k.aich.stats()
+
+    private val _portTest = kotlinx.coroutines.flow.MutableStateFlow<fr.lillite.partage.ed2k.PortTestResult?>(null)
+    val portTest: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.ed2k.PortTestResult?> = _portTest
+    private val _portTesting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val portTesting: kotlinx.coroutines.flow.StateFlow<Boolean> = _portTesting
+
+    fun testPorts() {
+        if (_portTesting.value) return
+        if (!engines.ed2k.state.value.running) { _message.value = "Démarre eMule avant de tester les ports"; return }
+        _portTesting.value = true
+        viewModelScope.launch {
+            try { _portTest.value = engines.ed2k.testPorts() } finally { _portTesting.value = false }
+        }
+    }
+
+    /** « Capacité de la ligne », bytes/s (0 = unknown). */
+    fun lineCapacity(up: Boolean): Long = engines.lineCapacity(up)
+
+    /** When the line's speed test last ran (0 = never). */
+    fun lineMeasuredAt(): Long = engines.ed2k.stats.line().second
+
+    fun measureLine() {
+        if (engines.lineMeasuring) { _message.value = "Mesure déjà en cours"; return }
+        _message.value = "Mesure de la ligne : une quinzaine de secondes, eMule en pause pendant ce temps"
+        engines.measureLine { r ->
+            _message.value = r.fold(
+                { "Ligne : ${fr.lillite.partage.core.Format.rate(it.down)} en réception, ${fr.lillite.partage.core.Format.rate(it.up)} en envoi" },
+                { "Mesure impossible : ${it.message}" },
+            )
+        }
+    }
+
+    fun exportIdentity(uri: android.net.Uri) {
+        background {
+            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
+                .onSuccess { _message.value = "Identité eMule exportée : garde ce fichier en lieu sûr" }
+                .onFailure { _message.value = "Export impossible : ${it.message}" }
+        }
+    }
+
+    fun importIdentity(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val text = app.contentResolver.openInputStream(uri)!!.use { String(it.readUpTo(64 * 1024)) }
+                engines.ed2k.importIdentity(text)
+                // A new identity needs a fresh start of eMule.
+                if (engines.ed2k.state.value.running) { engines.ed2k.stop(); engines.applySettings() }
+            }.onSuccess { _message.value = "Identité eMule importée" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    // ---- eMule downloads (step 6) ----
+    val ed2kDownloads get() = app.engines.ed2k.downloads
+    val ed2kCategories get() = app.engines.ed2k.categories
+    val ed2kHistory get() = app.engines.ed2k.history
+
+    /** Adds ed2k links with the add screen's choices. */
+    fun ed2kAdd(links: List<String>, opts: fr.lillite.partage.ed2k.AddOptions) {
+        ensureRunning()
+        app.io.launch {
+            var ok = 0
+            val errors = ArrayList<String>()
+            for (l in links) {
+                runCatching {
+                    val parsed = fr.lillite.partage.core.Links.parse(l) ?: error("lien illisible")
+                    engines.ed2k.add(parsed, opts)
+                }.onSuccess { ok++ }.onFailure { errors += it.message ?: "erreur" }
+            }
+            _message.value = when {
+                errors.isEmpty() -> if (ok > 1) "$ok téléchargements ajoutés" else "Téléchargement ajouté"
+                ok == 0 -> "Échec : ${errors.first()}"
+                else -> "$ok ajoutés, ${errors.size} en échec (${errors.first()})"
+            }
+        }
+    }
+
+    fun ed2kPause(ids: Collection<String>) = background { ids.forEach { engines.ed2k.pause(it) } }
+    fun ed2kResume(ids: Collection<String>) = background { ids.forEach { engines.ed2k.resume(it) } }
+    fun ed2kStop(ids: Collection<String>) = background { ids.forEach { engines.ed2k.stop(it) } }
+    fun ed2kRemove(ids: Collection<String>, deleteFiles: Boolean) = background { ids.forEach { engines.ed2k.remove(it, deleteFiles) } }
+    /** null: eMule's automatic priority. */
+    fun ed2kPriority(ids: Collection<String>, p: fr.lillite.partage.ed2k.Ed2kPriority?) = background { ids.forEach { engines.ed2k.setPriority(it, p) } }
+    fun ed2kSetCategory(ids: Collection<String>, category: Int) = background { ids.forEach { engines.ed2k.setCategory(it, category) } }
+    fun ed2kSequential(id: String, on: Boolean) = background { engines.ed2k.setSequential(id, on) }
+    fun ed2kFirstLast(id: String, on: Boolean) = background { engines.ed2k.setFirstLast(id, on) }
+    fun ed2kA4af(id: String, on: Boolean) = background { engines.ed2k.setA4af(id, on) }
+    fun ed2kForceA4af(id: String?) = background { engines.ed2k.forceA4af(id) }
+    fun ed2kRename(id: String, name: String) = background { engines.ed2k.rename(id, name) }
+    fun ed2kRenameMany(ids: List<String>, find: String, replace: String, prefix: String, suffix: String, numberFrom: Int?) =
+        background { engines.ed2k.renameMany(ids, find, replace, prefix, suffix, numberFrom) }
+    fun ed2kFolder(id: String, folder: String?) = background { engines.ed2k.setFolder(id, folder) }
+    fun ed2kSaveCategory(c: fr.lillite.partage.ed2k.Ed2kCategory) = background { engines.ed2k.saveCategory(c) }
+    fun ed2kDeleteCategory(id: Int) = background { engines.ed2k.deleteCategory(id) }
+    fun ed2kClearFinished() = background { engines.ed2k.clearFinished() }
+    fun ed2kRemoveHistory(md4: String) = background { engines.ed2k.removeHistory(md4) }
+    fun ed2kClearHistory() = background { engines.ed2k.clearHistory() }
+    fun ed2kAddSources(id: String, list: List<String>) = background { engines.ed2k.addSources(id, list) }
+
+    suspend fun ed2kSources(id: String): List<fr.lillite.partage.ed2k.SourceInfo> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.sources(id) }.getOrDefault(emptyList()) }
+    suspend fun ed2kSxStats(): fr.lillite.partage.ed2k.SxStats? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.sourceExchangeStats() }
+    suspend fun ed2kReport(id: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.fileReport(id) }.getOrNull() }
+    suspend fun ed2kFileInfo(id: String): fr.lillite.partage.ed2k.Ed2kFileInfo? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.ed2k.fileInfo(id) }
+
+    /** Opens the file in another app: a finished file, or the start of a partial one (preview). */
+    fun ed2kOpen(id: String) {
+        app.io.launch {
+            val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
+            if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
+            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+        }
+    }
+
+    /** ED-32: rebuilds a ZIP from the parts already downloaded. */
+    fun ed2kRecover(id: String) {
+        app.io.launch {
+            _message.value = runCatching { engines.ed2k.recoverArchive(id) }.fold({ r ->
+                when {
+                    r == null -> "Seules les archives ZIP en cours peuvent être récupérées"
+                    r.output == null -> "Rien à récupérer pour l'instant (${r.seen} fichier(s) vus dans l'archive, aucun complet)"
+                    else -> "${r.recovered} fichier(s) récupéré(s) sur ${r.seen} vus : ${r.output!!.name}"
+                }
+            }, { "Récupération impossible : ${it.message}" })
+        }
+    }
+
+    /** Imports an eMule / aMule download: its .part.met and .part files picked by the user. */
+    fun ed2kImportPart(met: android.net.Uri, part: android.net.Uri, opts: fr.lillite.partage.ed2k.AddOptions) {
+        ensureRunning()
+        app.io.launch {
+            val tmp = java.io.File(java.io.File(engines.downloadRoot, "eMule"), ".import-${System.currentTimeMillis()}.part")
+            _message.value = runCatching {
+                val metBytes = app.contentResolver.openInputStream(met)!!.use { it.readUpTo(1 shl 20) }
+                tmp.parentFile?.mkdirs()
+                app.contentResolver.openInputStream(part)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                engines.ed2k.importPart(metBytes, tmp, opts)
+            }.fold({ "Téléchargement importé" }, { tmp.delete(); "Import impossible : ${it.message}" })
+        }
+    }
+
+    // ---- eMule profiles and settings backup (ED-78) ----
+
+    fun applyEmuleProfile(p: EmuleProfile) {
+        updateEmule { p.applyTo(it) }
+        _message.value = "Profil « ${p.label} » appliqué"
+    }
+
+    fun exportEmuleSettings(uri: android.net.Uri) {
+        background {
+            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
+                .onSuccess { _message.value = "Réglages eMule exportés" }
+                .onFailure { _message.value = "Export impossible : ${it.message}" }
+        }
+    }
+
+    fun importEmuleSettings(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val text = app.contentResolver.openInputStream(uri)!!.use { String(it.readUpTo(512 * 1024)) }
+                val next = EmuleProfile.import(text, app.prefs.settings.value.emule)
+                app.prefs.update { it.copy(emule = next) }
+                engines.applySettings()
+            }.onSuccess { _message.value = "Réglages eMule importés" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    /**
+     * ED-65: files picked from an eMule or aMule configuration folder (or a .zip of it):
+     * server.met, nodes.dat, clients.met, cryptkey.dat, preferences.dat, known.met, ipfilter.dat,
+     * preferences.ini / amule.conf. The report goes to the message bar.
+     */
+    fun importEmuleConfig(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        background {
+            runCatching {
+                val files = LinkedHashMap<String, ByteArray>()
+                for (u in uris) {
+                    val name = app.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: u.lastPathSegment ?: continue
+                    val bytes = app.contentResolver.openInputStream(u)!!.use { it.readUpTo(64 * 1024 * 1024) }
+                    if (name.endsWith(".zip", ignoreCase = true)) {
+                        java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+                            var e = z.nextEntry
+                            while (e != null) {
+                                val n = e.name.substringAfterLast('/').lowercase()
+                                if (!e.isDirectory && n in fr.lillite.partage.ed2k.ConfigImport.KNOWN) files[n] = z.readUpTo(64 * 1024 * 1024)
+                                e = z.nextEntry
+                            }
+                        }
+                    } else files[name.lowercase()] = bytes
+                }
+                require(files.isNotEmpty()) { "aucun fichier reconnu" }
+                val report = engines.ed2k.importConfig(files)
+                report.settings?.let { st ->
+                    app.prefs.update { u ->
+                        val e = u.emule
+                        u.copy(emule = e.copy(
+                            nickname = st.nick ?: e.nickname,
+                            tcpPort = st.tcpPort ?: e.tcpPort,
+                            udpPort = st.udpPort ?: e.udpPort,
+                            uploadLimitWifi = st.maxUpload ?: e.uploadLimitWifi,
+                            downloadLimitWifi = st.maxDownload ?: e.downloadLimitWifi,
+                            lineDownKb = st.lineDown ?: e.lineDownKb,
+                            lineUpKb = st.lineUp ?: e.lineUpKb,
+                            maxConnections = st.maxConnections?.coerceIn(20, 2_000) ?: e.maxConnections,
+                            halfOpen = st.halfOpen?.coerceIn(5, 500) ?: e.halfOpen,
+                            newConnectionsPer5s = st.newConnectionsPer5s?.coerceIn(5, 500) ?: e.newConnectionsPer5s,
+                            maxSourcesPerFile = st.maxSourcesPerFile?.coerceIn(10, 5_000) ?: e.maxSourcesPerFile,
+                            obfuscation = st.obfuscation ?: e.obfuscation,
+                        ))
+                    }
+                    engines.applySettings()
+                }
+                report.lines.joinToString("\n")
+            }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    /** eMule's mobile data this month, bytes. */
+    fun mobileUsed(): Long = engines.mobileUsage.usedBytes()
+    fun resetMobileUsage() { engines.mobileUsage.reset(); background { engines.applySettings() } }
+
+    fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
+        app.prefs.update { it.copy(emule = change(it.emule)) }
+        background { engines.applySettings() }
+    }
 
     /** Builds the full diagnostic file off the screen's thread. */
     suspend fun diagnostic(): java.io.File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diagnostic.build(app) }
 
-    private val _search = MutableStateFlow<SearchSnapshot?>(null)
-    val search: StateFlow<SearchSnapshot?> = _search.asStateFlow()
-    private var searchJob: Job? = null
 
     /** A link or file opened from another app, waiting for the user's confirmation. */
     sealed interface Pending {
@@ -71,6 +475,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
     fun openAddLink(link: String, label: String? = null) {
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
+        if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kSearch) {
+            _goSearch.value++
+            search(SearchQuery(parsed.query), newTab = true)
+            return
+        }
         if (parsed !is fr.lillite.partage.core.ParsedLink.Magnet && parsed !is fr.lillite.partage.core.ParsedLink.TorrentUrl) {
             download(link, label)
             return
@@ -100,7 +509,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openAddUri(uri: android.net.Uri) {
         viewModelScope.launch {
             val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.contentResolver.openInputStream(uri)?.use { it.readNBytes(10 * 1024 * 1024 + 1) } }
+                runCatching { app.contentResolver.openInputStream(uri)?.use { it.readUpTo(10 * 1024 * 1024 + 1) } }
                     .onFailure { fr.lillite.partage.core.Journal.w("Ajout", "Fichier illisible : ${it.message}") }.getOrNull()
             }
             if (bytes != null) openAddFile(bytes) else _message.value = "Impossible de lire ce fichier"
@@ -154,18 +563,129 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         TransferService.start(app)
     }
 
-    fun search(text: String, category: Category) {
-        if (text.isBlank()) return
+    /** One search tab (ED-24): its query, the networks asked, and the live results. */
+    data class SearchTab(
+        val id: Long,
+        val query: SearchQuery,
+        val emule: Boolean,
+        val bittorrent: Boolean,
+        val mode: String,
+        val snapshot: SearchSnapshot? = null,
+    )
+
+    private val _searchTabs = MutableStateFlow<List<SearchTab>>(emptyList())
+    val searchTabs: StateFlow<List<SearchTab>> = _searchTabs.asStateFlow()
+    private val _currentSearch = MutableStateFlow(0L)
+    val currentSearch: StateFlow<Long> = _currentSearch.asStateFlow()
+    private val searchJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    private var nextTabId = 1L
+
+    /** Asks the main screen to show the search tab (a saved-search notification was touched). */
+    private val _goSearch = MutableStateFlow(0)
+    val goSearch: StateFlow<Int> = _goSearch.asStateFlow()
+
+    val savedSearches get() = engines.savedSearches.list
+
+    fun search(text: String, category: Category) { if (text.isNotBlank()) search(SearchQuery(text.trim(), category)) }
+
+    /**
+     * Runs [q] in the current tab, or in a new one ([newTab], or when there is none yet). The network
+     * selector and the eMule mode come from the settings unless given.
+     */
+    fun search(
+        q: SearchQuery,
+        newTab: Boolean = false,
+        emule: Boolean = settings.value.searchEmule,
+        bittorrent: Boolean = settings.value.searchBittorrent,
+        mode: String = settings.value.emuleSearchMode,
+    ) {
         ensureRunning()
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+        val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
+        val id = reuse?.id ?: nextTabId++
+        val tab = SearchTab(id, q, emule, bittorrent, mode)
+        _searchTabs.update { tabs ->
+            val list = if (reuse != null) tabs.map { if (it.id == id) tab else it } else tabs + tab
+            // eight tabs at most: the oldest goes
+            if (list.size > MAX_SEARCH_TABS) list.drop(list.size - MAX_SEARCH_TABS) else list
+        }
+        _searchTabs.value.map { it.id }.toSet().let { live -> searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() } }
+        _currentSearch.value = id
+        searchJobs.remove(id)?.cancel()
+        searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
-            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search() }
-            s.run(SearchQuery(text.trim(), category)).collect { _search.value = it }
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
+            s.run(q).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
-    fun cancelSearch() { searchJob?.cancel() }
+    fun selectSearchTab(id: Long) { _currentSearch.value = id }
+
+    fun closeSearchTab(id: Long) {
+        searchJobs.remove(id)?.cancel()
+        val tabs = _searchTabs.value
+        val i = tabs.indexOfFirst { it.id == id }
+        _searchTabs.value = tabs.filterNot { it.id == id }
+        if (_currentSearch.value == id) _currentSearch.value = _searchTabs.value.getOrNull((i - 1).coerceAtLeast(0))?.id ?: 0L
+    }
+
+    fun cancelSearch() { searchJobs[_currentSearch.value]?.cancel() }
+
+    /** Files often downloaded with this one (ED-23), asked to the eD2k servers, in a new tab. */
+    fun relatedSearch(md4: String) =
+        search(SearchQuery(fr.lillite.partage.ed2k.Ed2kEngine.relatedQuery(md4)), newTab = true, emule = true, bittorrent = false)
+
+    fun saveSearch(tab: SearchTab) {
+        engines.savedSearches.add(tab.query, tab.emule, tab.bittorrent, tab.snapshot?.hits?.map { it.key }.orEmpty())
+        _message.value = "Recherche enregistrée : tu seras prévenu des nouveaux résultats"
+    }
+
+    fun removeSavedSearch(id: Long) = engines.savedSearches.remove(id)
+    fun setSavedAlert(id: Long, on: Boolean) = engines.savedSearches.setAlert(id, on)
+
+    /** Opens a saved search in a new tab and forgets its "new" marks. */
+    fun openSaved(id: Long) {
+        val s = engines.savedSearches.list.value.firstOrNull { it.id == id } ?: return
+        engines.savedSearches.opened(id)
+        _goSearch.value++
+        search(s.query(), newTab = true, emule = s.emule, bittorrent = s.bittorrent, mode = "all")
+    }
+
+    fun checkSavedNow() {
+        app.io.launch {
+            val n = runCatching { engines.checkSavedSearches(force = true) }.getOrElse { _message.value = "Échec : " + (it.message ?: "erreur"); return@launch }
+            _message.value = if (n == 0) "Aucun nouveau résultat" else "$n nouveau(x) résultat(s)"
+        }
+    }
+
+    /** Remembers the network selector and the eMule mode (ED-18). */
+    fun setSearchNetworks(emule: Boolean, bittorrent: Boolean, mode: String) =
+        app.prefs.update { it.copy(searchEmule = emule, searchBittorrent = bittorrent, emuleSearchMode = mode) }
+
+    fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
+    fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
+    fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
+
+    // ---- Fake list (ED-22) ----
+
+    fun markFake(hit: MergedHit) {
+        val e = hit.links.firstNotNullOfOrNull { it.id as? fr.lillite.partage.core.ContentId.Ed2kHash } ?: run {
+            _message.value = "Seuls les fichiers eMule peuvent aller dans la liste des faux"; return
+        }
+        background { engines.ed2k.fakes.add(e.hex, hit.size, hit.title) }
+        _message.value = "Marqué comme faux : ${hit.title}"
+    }
+
+    fun fakeList(): List<fr.lillite.partage.ed2k.FakeList.Entry> = engines.ed2k.fakes.list()
+    fun removeFake(md4: String) = background { engines.ed2k.fakes.remove(md4) }
+
+    fun importFakes(uri: android.net.Uri) {
+        app.io.launch {
+            _message.value = runCatching {
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(8 shl 20) }
+                "${engines.ed2k.fakes.import(String(bytes, Charsets.UTF_8))} faux ajoutés"
+            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+        }
+    }
 
     fun download(hit: MergedHit) = openAddLink(hit.best.link, hit.title)
 
@@ -189,6 +709,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pause(t: TransferInfo) { background { engines.engineFor(t).pause(t.id) } }
     fun resume(t: TransferInfo) { background { engines.engineFor(t).resume(t.id) } }
     fun remove(t: TransferInfo, deleteFiles: Boolean) { background { engines.engineFor(t).remove(t.id, deleteFiles) } }
+
+    // ---- Kad (eMule step 5) ----
+
+    private val _kad = MutableStateFlow<fr.lillite.partage.ed2k.KadDetails?>(null)
+    /** Kad screen data; refreshed by [refreshKad] while the screen is shown. */
+    val kadDetails: StateFlow<fr.lillite.partage.ed2k.KadDetails?> = _kad.asStateFlow()
+
+    fun refreshKad() {
+        app.io.launch { _kad.value = runCatching { engines.ed2k.kadDetails() }.getOrNull() }
+    }
+
+    /**
+     * Manual bootstrap: "IP:port" of a Kad contact, an ed2k://|nodeslist|…|/ link, or the
+     * address of a nodes.dat.
+     */
+    fun kadBootstrap(text: String) {
+        val t = text.trim()
+        app.io.launch {
+            _message.value = runCatching {
+                when {
+                    t.startsWith("ed2k://", true) -> engines.download(t).let { "Ajouté : $it" }
+                    t.startsWith("http://", true) || t.startsWith("https://", true) ->
+                        "nodes.dat importé : ${engines.ed2k.kadImportNodesFrom(t)} contacts"
+                    else -> {
+                        val host = t.substringBeforeLast(':', "").trim('[', ']')
+                        val port = t.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..65535 }
+                        require(host.isNotBlank() && port != null) { "Écris IP:port, un lien nodeslist ou l'adresse d'un nodes.dat" }
+                        check(engines.ed2k.state.value.kad != null) { "Kad n'est pas démarré" }
+                        check(engines.ed2k.kadBootstrap(host, port)) { "contact injoignable" }
+                        "Kad : contact $host:$port interrogé"
+                    }
+                }
+            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
+        }
+    }
+
+    fun importNodes(uri: android.net.Uri) {
+        app.io.launch {
+            _message.value = runCatching {
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 20) }
+                "nodes.dat importé : ${engines.ed2k.kadImportNodes(bytes)} contacts"
+            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+        }
+    }
+
+    fun recheckKadFirewall() {
+        background { if (!engines.ed2k.kadRecheckFirewall()) error("Kad n'est pas démarré") }
+        _message.value = "Test de pare-feu Kad lancé"
+    }
+
+    /** Our rating (0 to 5) and comment of a shared file, published on Kad. */
+    fun setNote(md4Hex: String, rating: Int, comment: String) {
+        background { engines.ed2k.setNote(md4Hex, rating, comment) }
+    }
+
+    /** Notes other users published on Kad for a file (waits up to 40 s). */
+    suspend fun kadNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> =
+        engines.ed2k.kadNotes(md4Hex, size)
 
     /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
     fun background(action: () -> Unit) {
@@ -298,5 +876,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
         }
+    }
+
+    // ---- Community (eMule step 8) ----
+
+    val friends get() = engines.ed2k.community.friends
+    val conversations get() = engines.ed2k.community.conversations
+    val remoteFiles get() = engines.ed2k.community.browse
+
+    fun addFriend(name: String, host: String, port: Int) = background { engines.ed2k.community.addFriend(name, host, port) }
+    fun removeFriend(key: String) = engines.ed2k.community.removeFriend(key)
+    fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
+    fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
+    fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
+    fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
+    fun markRead(key: String) = engines.ed2k.community.markRead(key)
+    fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
+    fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
+    fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)
+
+    /** Reads an eMule collection (binary or text) from a file the user picked (ED-63). */
+    suspend fun readCollection(uri: android.net.Uri): fr.lillite.partage.ed2k.Ed2kCollection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(16 shl 20) }
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Collection"
+            fr.lillite.partage.ed2k.Ed2kCollection.parse(bytes, name)
+        }.onFailure { _message.value = "Collection illisible : " + (it.message ?: "erreur") }.getOrNull()
+    }
+
+    /** Writes the shared files [md4s] as a collection (text form, which eMule reads) into [uri]. */
+    fun writeCollection(uri: android.net.Uri, md4s: List<String>) {
+        app.io.launch {
+            _message.value = runCatching {
+                val byHash = engines.ed2k.shared.files.value.associateBy { it.known.md4Hex.lowercase() }
+                val files = md4s.mapNotNull { byHash[it.lowercase()]?.known }.map {
+                    fr.lillite.partage.ed2k.CollectionFile(it.name, it.size, it.md4Hex.lowercase(), it.aichBase32)
+                }
+                require(files.isNotEmpty()) { "aucun fichier" }
+                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
+                "Collection de ${files.size} fichier(s) enregistrée"
+            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
+        }
+    }
+
+    // ---- Statistics and log (eMule step 8) ----
+
+    fun ed2kStats(): fr.lillite.partage.ed2k.StatsSnapshot = engines.ed2k.stats.snapshot()
+
+    suspend fun clientSoftware(): Map<String, Int> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.clientSoftware() }.getOrDefault(emptyMap()) }
+
+    /** The latest eMule lines of the app's log (all categories). */
+    fun emuleLog(): List<String> = fr.lillite.partage.core.Journal.recent().filter { it.contains("] eMule") }
+
+    // ---- Upload mods (eMule step 8) ----
+
+    fun setPowerShare(md4Hex: String, on: Boolean) = updateEmule {
+        it.copy(powerShare = if (on) it.powerShare + md4Hex.lowercase() else it.powerShare - md4Hex.lowercase())
+    }
+
+    fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()
+
+    private companion object {
+        const val MAX_SEARCH_TABS = 8
     }
 }

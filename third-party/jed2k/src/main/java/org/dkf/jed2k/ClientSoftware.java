@@ -27,4 +27,47 @@ public enum ClientSoftware {
     private ClientSoftware(int value) {
         this.value = value;
     }
+
+    /**
+     * Name and version of a client from its hello, as eMule's CUpDownClient::InitClientSoftwareVersion
+     * does: CT_EMULE_VERSION when present (compatible client id and version bits), else the
+     * marks eMule and MLDonkey leave in their user hash, else plain eDonkey.
+     */
+    public static String describe(int emuleVersion, int ed2kVersion, byte[] userHash, String mod) {
+        String base;
+        if (emuleVersion >= 0) {
+            int compat = (emuleVersion >>> 24) & 0xFF;
+            int major = (emuleVersion >>> 17) & 0x7F;
+            int minor = (emuleVersion >>> 10) & 0x7F;
+            int update = (emuleVersion >>> 7) & 0x07;
+            String name;
+            switch (compat) {
+                case 0: name = "eMule"; break;
+                case 1: name = "cDonkey"; break;
+                case 2: name = "xMule"; break;
+                case 3: name = "aMule"; break;
+                case 4: case 0x28: case 0x44: name = "Shareaza"; break;
+                case 5: name = "eMule Plus"; break;
+                case 6: name = "Hydranode"; break;
+                case 0x0A: case 0x34: case 0x98: name = "MLDonkey"; break;
+                case 0x14: name = "lphant"; break;
+                case 0x99: name = "libed2k"; break;
+                case 0xA0: name = "qMule"; break;
+                default: name = "client " + compat; break;
+            }
+            if (compat == 0 || compat == 1) {
+                // eMule writes v0.50a: the update as a letter
+                base = name + " v" + major + "." + (minor < 10 ? "0" : "") + minor + (char) ('a' + update);
+            } else {
+                base = name + " " + major + "." + minor + "." + update;
+            }
+        } else if (userHash != null && userHash.length == 16 && userHash[5] == 14 && userHash[14] == 111) {
+            base = "eMule (ancien)";
+        } else if (userHash != null && userHash.length == 16 && userHash[5] == 'M' && userHash[14] == 'L') {
+            base = "MLDonkey";
+        } else {
+            base = ed2kVersion > 0 ? "eDonkey v" + ed2kVersion : "eDonkey";
+        }
+        return mod != null && !mod.isEmpty() ? base + " [" + mod + "]" : base;
+    }
 }

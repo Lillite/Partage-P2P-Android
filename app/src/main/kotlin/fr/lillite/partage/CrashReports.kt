@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.readUpTo
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -72,7 +73,7 @@ class CrashReports(private val context: Context) {
                 ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
                 else -> null
             } ?: continue
-            val trace = runCatching { i.traceInputStream?.use { it.readNBytes(512 * 1024) } }.getOrNull()
+            val trace = runCatching { i.traceInputStream?.use { it.readUpTo(512 * 1024) } }.getOrNull()
             val text = when {
                 trace == null -> "(pas de trace fournie par Android)"
                 i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts

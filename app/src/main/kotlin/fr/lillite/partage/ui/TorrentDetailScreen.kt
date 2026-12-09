@@ -84,7 +84,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
     var dialog by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
 
-    LaunchedEffect(id) {
+    WhileVisible(id) {
         while (true) {
             detail = withContext(Dispatchers.Default) { runCatching { vm.bt.detail(id) }.getOrNull() }
             delay(1000)

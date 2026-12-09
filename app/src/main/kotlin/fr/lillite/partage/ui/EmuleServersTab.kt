@@ -1,0 +1,277 @@
+package fr.lillite.partage.ui
+
+import fr.lillite.partage.core.readUpTo
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.ed2k.Ed2kState
+import fr.lillite.partage.ed2k.ServerEntry
+import fr.lillite.partage.ed2k.ServerLink
+import fr.lillite.partage.ed2k.ServerPriority
+import java.text.DateFormat
+import java.util.Date
+
+private enum class ServerSort(val label: String) { USERS("Utilisateurs"), FILES("Fichiers"), PING("Ping"), NAME("Nom"), PRIORITY("Priorité") }
+
+/** eMule's server window: links in use, the whole list with every figure, and its upkeep. */
+@Composable
+fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
+    val servers by vm.ed2kServers.collectAsState()
+    val prefs by vm.settings.collectAsState()
+    val e = prefs.emule
+    var sort by rememberSaveable { mutableStateOf(ServerSort.USERS) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var selected by remember { mutableStateOf<ServerEntry?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var showMessages by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readUpTo(1 shl 20) } }.getOrNull()
+        if (bytes != null) vm.importServerMet(bytes) else vm.copyMessage("Fichier illisible")
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.exportServerMet()) } }
+            .fold({ vm.copyMessage("server.met exporté") }, { vm.copyMessage("Export impossible : ${it.message}") })
+    }
+
+    val inUse = buildMap {
+        state.server?.let { put(it.server.id, "principal") }
+        state.secondary.forEach { put(it.server.id, "secondaire") }
+        state.connecting?.let { put(it.id, "connexion…") }
+    }
+    val shown = servers
+        .filter { filter.isBlank() || it.name.contains(filter, true) || it.id.contains(filter, true) || it.description.contains(filter, true) }
+        .sortedWith(
+            when (sort) {
+                ServerSort.USERS -> compareByDescending { it.users }
+                ServerSort.FILES -> compareByDescending { it.files }
+                ServerSort.PING -> compareBy { if (it.pingMs > 0) it.pingMs else Long.MAX_VALUE }
+                ServerSort.NAME -> compareBy { it.name.lowercase() }
+                ServerSort.PRIORITY -> compareBy<ServerEntry> { fr.lillite.partage.ed2k.ServerList.prioRank(it.priority) }.thenByDescending { it.users }
+            },
+        )
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Card(Modifier.fillMaxWidth().padding(12.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    val p = state.server
+                    when {
+                        !state.running -> Text("eMule n'est pas démarré")
+                        !e.servers -> Text("Serveurs désactivés : Kad seul (Réglages › eMule)")
+                        p == null -> Text(state.connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur connecté")
+                        else -> LinkLine("Principal", p)
+                    }
+                    state.secondary.forEach { LinkLine("Secondaire", it) }
+                    if (state.running && e.servers) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text("Se déconnecter") }
+                            else TextButton({ shown.firstOrNull()?.let { vm.connectEd2k(it) } }, enabled = shown.isNotEmpty()) { Text("Se connecter") }
+                            if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text("Messages (${state.messages.size})") }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip({ vm.updateServerList() }, label = { Text("Mettre à jour") })
+                AssistChip({ adding = true }, label = { Text("Ajouter") })
+                AssistChip({ importer.launch("*/*") }, label = { Text("Importer server.met") })
+                AssistChip({ exporter.launch("server.met") }, label = { Text("Exporter") })
+            }
+            val alive = servers.count { it.lastSeen > 0 && it.fails == 0 }
+            Text(
+                "${servers.size} serveurs · $alive répondent" +
+                    (if (e.lastListUpdate > 0) " · liste mise à jour le " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.lastListUpdate)) else "") +
+                    (if (e.globalSearch) " · recherche globale active" else ""),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Filtrer (nom, adresse, description)") })
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ServerSort.entries.forEach { s -> FilterChip(sort == s, { sort = s }, label = { Text(s.label) }) }
+            }
+        }
+        items(shown, key = { it.id }) { s ->
+            ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites) { selected = s }
+            HorizontalDivider()
+        }
+    }
+
+    selected?.let { s0 ->
+        val s = servers.firstOrNull { it.id == s0.id } ?: s0
+        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx) { selected = null }
+    }
+    if (adding) {
+        var text by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Ajouter un serveur") },
+            text = {
+                Column {
+                    Text("Adresse:port, ou lien ed2k://|server|…|/ ; un lien ed2k://|serverlist|…|/ ajoute toute une liste.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, placeholder = { Text("176.123.5.89:4725") })
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    if (text.contains("|serverlist|", true)) vm.download(text.trim(), "liste de serveurs") else vm.addServer(text)
+                    adding = false
+                }, enabled = text.isNotBlank()) { Text("Ajouter") }
+            },
+            dismissButton = { TextButton({ adding = false }) { Text("Annuler") } },
+        )
+    }
+    if (showMessages) {
+        AlertDialog(
+            onDismissRequest = { showMessages = false },
+            title = { Text("Messages des serveurs") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { state.messages.reversed().forEach { Text(it, Modifier.padding(bottom = 6.dp)) } } },
+            confirmButton = { TextButton({ showMessages = false }) { Text("Fermer") } },
+        )
+    }
+}
+
+@Composable
+private fun LinkLine(kind: String, l: ServerLink) {
+    Text("$kind : ${l.server.name}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+        "${l.server.id} · " + (if (l.highId) "ID haute" else "ID basse (${l.clientId.toLong() and 0xFFFFFFFFL})") +
+            " · ${Format.count(l.users.toLong())} utilisateurs · ${Format.count(l.files.toLong())} fichiers",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (s.static) Icon(Icons.Default.Star, "Statique", Modifier.padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(flag + s.name, fontWeight = if (use != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                listOfNotNull(
+                    s.id,
+                    if (s.users > 0) "${Format.count(s.users)} util." else null,
+                    if (s.files > 0) "${Format.count(s.files)} fichiers" else null,
+                    if (s.pingMs > 0) "${s.pingMs} ms" else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                listOfNotNull(
+                    "priorité ${s.priority.label}",
+                    if (s.fails > 0) "${s.fails} échec(s)" else if (s.lastSeen > 0) "répond" else "jamais vérifié",
+                    if (s.supportsObfuscation) "obfuscation" else null,
+                    if (s.udpFlags and ServerEntry.UDP_FLAG_LARGEFILES != 0L) "fichiers > 4 Gio" else null,
+                    if (wifiFav) "favori Wi-Fi" else null,
+                    if (mobileFav) "favori mobile" else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (use != null) Text(use, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, close: () -> Unit) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(s.name) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (s.description.isNotEmpty()) Text(s.description, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    listOfNotNull(
+                        "Adresse : ${s.id} (UDP ${s.port + 4})",
+                        "Utilisateurs : ${Format.count(s.users)}" + (if (s.maxUsers > 0) " / ${Format.count(s.maxUsers)}" else "") +
+                            (if (s.lowIdUsers > 0) " (dont ${Format.count(s.lowIdUsers)} ID basses)" else ""),
+                        "Fichiers : ${Format.count(s.files)}",
+                        if (s.softFiles > 0 || s.hardFiles > 0) "Limites de fichiers partagés : ${s.softFiles} (douce) / ${s.hardFiles} (dure)" else null,
+                        if (s.version.isNotEmpty()) "Version : ${s.version}" else null,
+                        if (s.pingMs > 0) "Ping : ${s.pingMs} ms" else null,
+                        "Origine : ${s.origin.label}",
+                        "Échecs de suite : ${s.fails}",
+                        if (s.lastSeen > 0) "Dernière réponse : " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastSeen * 1000)) else null,
+                    ).joinToString("\n"),
+                    Modifier.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (use != "principal") TextButton({ vm.connectEd2k(s); close() }) { Text("Se connecter (serveur principal)") }
+                Text("Priorité", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ServerPriority.entries.forEach { p -> FilterChip(s.priority == p, { vm.setServerPriority(s.id, p) }, label = { Text(p.label) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(s.static, { vm.setServerStatic(s.id, !s.static) }, label = { Text("Statique") })
+                    FilterChip(wifiFav, { vm.setNetworkFavorite(s.id, mobile = false, on = !wifiFav) }, label = { Text("Favori Wi-Fi") })
+                    FilterChip(mobileFav, { vm.setNetworkFavorite(s.id, mobile = true, on = !mobileFav) }, label = { Text("Favori mobile") })
+                }
+                TextButton({
+                    ctx.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("ed2k", "ed2k://|server|${s.host}|${s.port}|/"))
+                    vm.copyMessage("Lien du serveur copié")
+                }) { Text("Copier le lien ed2k") }
+                TextButton({ vm.blockServer(s); close() }) { Text("Bloquer ce serveur") }
+                TextButton({ confirmRemove = true }) { Text("Retirer de la liste") }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Retirer ${s.name} ?") },
+            text = { Text("Il pourra revenir par une mise à jour de la liste ; pour l'écarter pour de bon, bloque-le.") },
+            confirmButton = { TextButton({ vm.removeServer(s.id); confirmRemove = false; close() }) { Text("Retirer") } },
+            dismissButton = { TextButton({ confirmRemove = false }) { Text("Annuler") } },
+        )
+    }
+}

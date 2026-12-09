@@ -1,0 +1,257 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import org.dkf.jed2k.ClientExtension
+import org.dkf.jed2k.PeerConnection
+import org.dkf.jed2k.Session
+import org.dkf.jed2k.Transfer
+import org.dkf.jed2k.kad.DhtTracker
+import org.dkf.jed2k.protocol.Endpoint
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.kad.KadId
+import org.dkf.jed2k.protocol.tag.Tag
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+/** Réglages › eMule › Ports et connexions › Entre applis Partage P2P. */
+data class LinksConfig(
+    /** Reach other Partage P2P clients over IPv6 (no CGNAT there). */
+    val ipv6: Boolean = true,
+    /** UDP hole punching between two firewalled Partage P2P clients. */
+    val natTraversal: Boolean = true,
+    /** UDP port of the NAT traversal; 0 = eD2k TCP port + 3. */
+    val natPort: Int = 0,
+    /** STUN servers ("host:port") that tell us our public UDP address. */
+    val stunServers: List<String> = NatTraversal.DEFAULT_STUN,
+    /** Largest UDP packet of the NAT traversal, bytes. */
+    val packetSize: Int = 1_300,
+)
+
+/** For the Ports screen. */
+data class LinksState(
+    val ipv6Address: String?,
+    val natAddress: String?,
+    val links: List<PeerBridge.Link>,
+    val punched: Int,
+    val punchFailed: Int,
+    val ipv6In: Int,
+    val ipv6Out: Int,
+)
+
+/**
+ * Low ID mitigations between Partage P2P clients (step 9). Two clients that both sit behind
+ * a NAT or a CGNAT cannot reach each other in eMule; here they still can:
+ *  - over IPv6, where operators rarely filter incoming connections ("PPv6" tag);
+ *  - by UDP hole punching ("PPnt" tag): the downloader asks the source's Kad buddy to relay
+ *    an OP_CALLBACK that carries its NAT traversal port, both sides punch, and the eD2k
+ *    stream runs over [UdpStream].
+ * The tags travel in the Hello and in our Kad source entries; other clients ignore them.
+ * Either way the [PeerBridge] hands the stream to jed2k, which runs the usual protocol.
+ */
+class Ed2kLinks(
+    private val session: () -> Session?,
+    private val kad: () -> DhtTracker?,
+    private val userHash: () -> ByteArray,
+    /** eD2k TCP port (jed2k listens there; IPv6 too). */
+    private val tcpPort: () -> Int,
+    /** jed2k's bind address (VPN), null for any. */
+    private val bind: () -> InetAddress?,
+    /** False when other clients can reach our TCP port (high ID, Kad open): eMule's own callback works. */
+    private val firewalled: () -> Boolean,
+    /** The IP filter and bans. */
+    private val blocked: (InetAddress) -> Boolean,
+) : ClientExtension {
+    val bridge = PeerBridge()
+    @Volatile var config = LinksConfig()
+    /** Off while eMule is tied to a VPN (no traffic outside the tunnel). */
+    @Volatile var allowed = true
+    private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress)
+    @Volatile private var nat: NatTraversal? = null
+    @Volatile private var natOn = 0
+    @Volatile private var natPacket = 0
+    /** What other Partage clients told us in their Hello, by user hash. */
+    private val known = ConcurrentHashMap<String, Pair<String?, String?>>()
+    /** Sources we already bridge (user hash → time), so that each Kad answer does not redo it. */
+    private val bridged = ConcurrentHashMap<String, Long>()
+    private val work = ThreadPoolExecutor(0, 6, 30, TimeUnit.SECONDS, LinkedBlockingQueue(64)) { r ->
+        Thread(r, "liens-partage").apply { isDaemon = true }
+    }.apply { rejectedExecutionHandler = ThreadPoolExecutor.DiscardPolicy() }
+
+    private fun jed2kAddress(): InetSocketAddress =
+        InetSocketAddress(bind() ?: InetAddress.getLoopbackAddress(), tcpPort())
+
+    private fun natPort(): Int = config.natPort.takeIf { it in 1..65535 } ?: ((tcpPort() + 3 - 1) % 65535 + 1)
+
+    /** Every few seconds from the engine loop: follows the settings and the network. */
+    @Synchronized
+    fun tick() {
+        val c = config
+        ipv6.refresh(allowed && c.ipv6)
+        val wantNat = allowed && c.natTraversal
+        val n = nat
+        if (wantNat && (n == null || natOn != natPort() || natPacket != c.packetSize)) {
+            n?.close()
+            nat = runCatching {
+                NatTraversal(bind(), natPort(), userHash(), { config.stunServers }, ::onNatIncoming, c.packetSize).also { it.start() }
+            }.onFailure { Journal.w(TAG, "Traversée de NAT : port UDP ${natPort()} indisponible (${it.message})") }.getOrNull()
+            natOn = natPort()
+            natPacket = c.packetSize
+        } else if (!wantNat && n != null) {
+            n.close(); nat = null; natOn = 0
+        }
+        val old = System.currentTimeMillis() - RETRY_MS
+        bridged.entries.removeIf { it.value < old }
+    }
+
+    @Synchronized
+    fun stop() {
+        ipv6.close()
+        nat?.close(); nat = null; natOn = 0
+        bridged.clear()
+    }
+
+    fun state() = LinksState(
+        ipv6Address = ipv6.advertised(),
+        natAddress = nat?.advertised(),
+        links = bridge.links(),
+        punched = nat?.punched ?: 0,
+        punchFailed = nat?.failed ?: 0,
+        ipv6In = ipv6.accepted,
+        ipv6Out = ipv6.connected,
+    )
+
+    /** Our tags, for the Hello and the Kad source entries. */
+    fun tags(): List<Tag> {
+        val out = ArrayList<Tag>(3)
+        runCatching {
+            out.add(Tag.tag(0.toByte(), TAG_VERSION, VERSION))
+            ipv6.advertised()?.let { out.add(Tag.tag(0.toByte(), TAG_IPV6, it)) }
+            nat?.advertised()?.let { out.add(Tag.tag(0.toByte(), TAG_NAT, it)) }
+        }
+        return out
+    }
+
+    // ---- ClientExtension (session thread) ----
+
+    override fun extraHelloTags(): List<Tag> = tags()
+
+    override fun onHelloDone(c: PeerConnection) {
+        val named = c.remote().named
+        if (named.isEmpty()) return
+        val user = c.remote().userHash.toString().lowercase()
+        val v6 = named[TAG_IPV6]?.let { runCatching { it.stringValue() }.getOrNull() }
+        val nt = named[TAG_NAT]?.let { runCatching { it.stringValue() }.getOrNull() }
+        if (v6 != null || nt != null) {
+            if (known.size > 2_000) known.clear()
+            known[user] = v6 to nt
+        }
+    }
+
+    override fun onKadSource(
+        t: Transfer, userHash: Hash, ip: Int, tcpPort: Int, udpPort: Int, sourceType: Int,
+        buddy: Endpoint?, buddyId: KadId?, extra: Map<String, Tag>,
+    ): Boolean {
+        // Open sources, or an open us (eMule's callback works): nothing to add.
+        if (sourceType != 3 && sourceType != 5 && sourceType != 6) return false
+        if (!allowed || !firewalled()) return false
+        val v6 = extra[TAG_IPV6]?.let { runCatching { it.stringValue() }.getOrNull() }?.takeIf { ipv6.enabled && Ipv6Link.parse(it) != null }
+        val nt = extra[TAG_NAT]?.let { runCatching { it.stringValue() }.getOrNull() }?.let(::parseV4)?.takeIf { nat?.advertised() != null }
+        if (v6 == null && nt == null) return false
+        val buddyAt = if (buddy != null && buddyId != null && buddy.ip != 0) runCatching { buddy.toInetSocketAddress() }.getOrNull() else null
+        reachSource(t.hash, userHash, v6, nt, buddyAt, buddyId)
+        return true
+    }
+
+    /**
+     * Reaches a firewalled Partage source of [file] (IPv6, else NAT traversal with the help of
+     * its buddy) and adds it to the download through the bridge. Off the calling thread.
+     */
+    fun reachSource(file: Hash, userHash: Hash, v6: String?, nt: InetSocketAddress?, buddyAt: InetSocketAddress?, buddyId: KadId?) {
+        val user = userHash.toString().lowercase()
+        if (bridged.putIfAbsent("$user/$file", System.currentTimeMillis()) != null) return
+        val crypt = if (userHash.getValue().any { it != 0.toByte() }) userHash.getValue() else null
+        work.execute {
+            val open = { reach(v6, nt, buddyAt, buddyId, file) }
+            val first = open()
+            if (first == null) {
+                bridged.remove("$user/$file")
+                return@execute
+            }
+            val at = bridge.outgoing(first.kind, first.remote, user, first, open = open)
+            session()?.addPeer(file, Endpoint.fromInet(at), PEER_DHT, crypt, 0x01)
+        }
+    }
+
+    /** For tests: our NAT traversal (null while off). */
+    internal fun natTraversal(): NatTraversal? = nat
+
+    /** IPv6 first (direct), then NAT traversal (asks the source's buddy to make it punch). */
+    private fun reach(v6: String?, nt: InetSocketAddress?, buddyAt: InetSocketAddress?, buddyId: KadId?, file: Hash): PeerStream? {
+        if (v6 != null) ipv6.connect(v6)?.let { return it }
+        val n = nat ?: return null
+        if (nt == null || blocked(nt.address)) return null
+        val ext = n.external ?: return null
+        if (buddyAt != null && buddyId != null) {
+            // eMule's callback carries a TCP port: ours is the NAT traversal's public port.
+            runCatching { kad()?.callback(buddyAt, buddyId, file, ext.port) }
+        }
+        return n.connect(nt, PUNCH_MS)
+    }
+
+    /** The source's buddy relayed a callback: whoever asked may be a Partage client punching to us. */
+    fun onBuddyCallback(ip: InetAddress, port: Int) {
+        val n = nat ?: return
+        if (!allowed || blocked(ip)) return
+        n.probe(InetSocketAddress(ip, port))
+    }
+
+    /**
+     * An upload slot for a low ID client in our queue that no server can call back: if it is a
+     * Partage client, open a link and have jed2k connect through it. False when not possible.
+     */
+    fun reachForUpload(userHex: String, obfuscate: ByteArray?): Boolean {
+        if (!allowed) return false
+        val (v6, ntText) = known[userHex] ?: return false
+        val v6ok = v6?.takeIf { ipv6.enabled && Ipv6Link.parse(it) != null }
+        val nt = ntText?.let(::parseV4)?.takeIf { nat != null && !blocked(it.address) }
+        if (v6ok == null && nt == null) return false
+        work.execute {
+            val open = { v6ok?.let { ipv6.connect(it) } ?: nt?.let { nat?.connect(it, PUNCH_MS) } }
+            val first = open() ?: return@execute
+            val at = bridge.outgoing(first.kind, first.remote, userHex, first, open = open)
+            session()?.let { s -> s.post { s.connectForUpload(Endpoint.fromInet(at), obfuscate) } }
+        }
+        return true
+    }
+
+    private fun onNatIncoming(stream: UdpStream) {
+        if (!allowed || blocked(stream.peer.address)) { stream.close(); return }
+        bridge.incoming(stream, jed2kAddress(), null)
+    }
+
+    companion object {
+        private const val TAG = "eMule client"
+        const val TAG_VERSION = "PPx"
+        const val TAG_IPV6 = "PPv6"
+        const val TAG_NAT = "PPnt"
+        const val VERSION = 1
+        private const val PEER_DHT: Byte = 0x04 // PeerInfo.DHT
+        private const val PUNCH_MS = 20_000L
+        private const val RETRY_MS = 10 * 60_000L
+
+        /** "a.b.c.d:port" → address. */
+        fun parseV4(s: String): InetSocketAddress? {
+            val m = Regex("""^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$""").find(s.trim()) ?: return null
+            val p = m.groupValues[2].toInt()
+            if (p !in 1..65535) return null
+            val parts = m.groupValues[1].split('.').map { it.toInt() }
+            if (parts.any { it > 255 }) return null
+            val a = InetAddress.getByAddress(ByteArray(4) { parts[it].toByte() })
+            return InetSocketAddress(a, p)
+        }
+    }
+}

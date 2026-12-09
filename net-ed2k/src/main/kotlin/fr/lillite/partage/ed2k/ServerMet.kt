@@ -1,0 +1,184 @@
+package fr.lillite.partage.ed2k
+
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.nio.BufferUnderflowException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+enum class ServerPriority(val met: Long, val label: String) {
+    HIGH(1, "haute"), NORMAL(0, "normale"), LOW(2, "basse");
+    companion object { fun ofMet(v: Long?) = entries.firstOrNull { it.met == v } ?: NORMAL }
+}
+
+/** Where a server entry came from: shown in the list, and used to decide what may be dropped. */
+enum class ServerOrigin(val label: String) {
+    BUNDLED("liste de l'appli"), DIRECTORY("annuaire"), SERVER("annoncé par un serveur"),
+    CLIENT("annoncé par un client"), USER("ajouté par toi"), LINK("lien ed2k"),
+}
+
+/** A server with everything eMule keeps about it (server.met fields). */
+data class ServerEntry(
+    val name: String,
+    val host: String,
+    val port: Int,
+    val description: String = "",
+    val users: Long = 0,
+    val files: Long = 0,
+    val lowIdUsers: Long = 0,
+    val maxUsers: Long = 0,
+    val softFiles: Long = 0,
+    val hardFiles: Long = 0,
+    val version: String = "",
+    val udpFlags: Long = 0,
+    val tcpObfuscationPort: Int = 0,
+    val udpObfuscationPort: Int = 0,
+    val udpKey: Long = 0,
+    /** Last measured round trip, ms; 0 = unknown. */
+    val pingMs: Long = 0,
+    /** Unix time (s) of the last answer; 0 = never. */
+    val lastSeen: Long = 0,
+    /** Failed attempts in a row. */
+    val fails: Int = 0,
+    val priority: ServerPriority = ServerPriority.NORMAL,
+    /** Static (favourite) servers are never removed automatically. */
+    val static: Boolean = false,
+    val origin: ServerOrigin = ServerOrigin.DIRECTORY,
+) {
+    val id: String get() = "$host:$port"
+    fun toServer() = Ed2kServer(name, host, port, checked = lastSeen > 0 && fails == 0)
+
+    val supportsObfuscation: Boolean get() = tcpObfuscationPort != 0 || udpFlags and UDP_FLAG_UDPOBFUSCATION != 0L
+
+    companion object {
+        const val UDP_FLAG_EXT_GETSOURCES = 0x01L
+        const val UDP_FLAG_EXT_GETFILES = 0x02L
+        const val UDP_FLAG_EXT_GETSOURCES2 = 0x20L
+        const val UDP_FLAG_LARGEFILES = 0x100L
+        const val UDP_FLAG_UDPOBFUSCATION = 0x200L
+        const val UDP_FLAG_TCPOBFUSCATION = 0x400L
+    }
+}
+
+/** server.met reading and writing (eMule and aMule format). */
+object ServerMet {
+    private const val HEADER = 0xE0.toByte()
+    private const val HEADER_OLD = 0x0E.toByte()
+    private const val HEADER_LARGE = 0x0F.toByte()
+
+    const val ST_SERVERNAME = 0x01
+    const val ST_DESCRIPTION = 0x0B
+    const val ST_PING = 0x0C
+    const val ST_FAIL = 0x0D
+    const val ST_PREFERENCE = 0x0E
+    const val ST_DYNIP = 0x85
+    const val ST_MAXUSERS = 0x87
+    const val ST_SOFTFILES = 0x88
+    const val ST_HARDFILES = 0x89
+    const val ST_LASTPING = 0x90
+    const val ST_VERSION = 0x91
+    const val ST_UDPFLAGS = 0x92
+    const val ST_AUXPORTSLIST = 0x93
+    const val ST_LOWIDUSERS = 0x94
+    const val ST_UDPKEY = 0x95
+    const val ST_TCPPORTOBFUSCATION = 0x97
+    const val ST_UDPPORTOBFUSCATION = 0x98
+    /** Partage P2P's own flag (a named tag other clients ignore): the user marked it static. */
+    private const val NAME_STATIC = "pp2p_static"
+    /** Partage P2P's own record of where the entry came from ([ServerOrigin] ordinal + 1). */
+    private const val NAME_ORIGIN = "pp2p_origin"
+
+    /** Reads a server.met; entries that cannot be read end the list (what came before is kept). */
+    fun read(bytes: ByteArray, origin: ServerOrigin): List<ServerEntry> {
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        if (bytes.size < 5) throw TagFormatException("fichier server.met trop court")
+        val header = b.get()
+        if (header != HEADER && header != HEADER_OLD && header != HEADER_LARGE) throw TagFormatException("ce n'est pas un fichier server.met")
+        val count = b.int.toLong() and 0xFFFFFFFFL
+        val out = ArrayList<ServerEntry>()
+        try {
+            for (i in 0 until minOf(count, 100_000L)) {
+                val ip = ByteArray(4).also { b.get(it) }
+                var port = b.short.toInt() and 0xFFFF
+                val n = b.int.toLong() and 0xFFFFFFFFL
+                if (n > 1_000) throw TagFormatException("trop de tags")
+                val tags = (0 until n).map { Ed2kTags.read(b) }
+                fun num(id: Int) = tags.firstOrNull { it.id == id }?.long
+                fun str(id: Int) = tags.firstOrNull { it.id == id }?.string?.trim()
+                fun named(name: String) = tags.firstOrNull { it.name.equals(name, ignoreCase = true) }?.long
+                val dyn = str(ST_DYNIP)?.takeIf { it.isNotEmpty() }
+                val host = if (ip.all { it.toInt() == 0 }) dyn ?: continue else InetAddress.getByAddress(ip).hostAddress
+                str(ST_AUXPORTSLIST)?.split(',')?.firstOrNull()?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
+                if (port == 0) continue
+                val version = tags.firstOrNull { it.id == ST_VERSION }?.let { t ->
+                    t.string ?: t.long?.let { "${it shr 16}.${it and 0xFFFF}" }
+                }.orEmpty()
+                out += ServerEntry(
+                    name = (str(ST_SERVERNAME)?.takeIf { it.isNotEmpty() } ?: host).take(120),
+                    host = host,
+                    port = port,
+                    description = str(ST_DESCRIPTION).orEmpty().take(300),
+                    users = named("users") ?: 0,
+                    files = named("files") ?: 0,
+                    lowIdUsers = num(ST_LOWIDUSERS) ?: 0,
+                    maxUsers = num(ST_MAXUSERS) ?: 0,
+                    softFiles = num(ST_SOFTFILES) ?: 0,
+                    hardFiles = num(ST_HARDFILES) ?: 0,
+                    version = version,
+                    udpFlags = num(ST_UDPFLAGS) ?: 0,
+                    tcpObfuscationPort = (num(ST_TCPPORTOBFUSCATION) ?: 0).toInt(),
+                    udpObfuscationPort = (num(ST_UDPPORTOBFUSCATION) ?: 0).toInt(),
+                    udpKey = num(ST_UDPKEY) ?: 0,
+                    pingMs = num(ST_PING) ?: 0,
+                    lastSeen = num(ST_LASTPING) ?: 0,
+                    fails = (num(ST_FAIL) ?: 0).toInt().coerceIn(0, 1000),
+                    priority = ServerPriority.ofMet(num(ST_PREFERENCE)),
+                    static = (named(NAME_STATIC) ?: 0) != 0L,
+                    origin = named(NAME_ORIGIN)?.let { o -> ServerOrigin.entries.getOrNull(o.toInt() - 1) } ?: origin,
+                )
+            }
+        } catch (_: BufferUnderflowException) {
+            // A truncated download: keep what was read.
+        } catch (_: TagFormatException) {
+        }
+        return out.distinctBy { it.id }
+    }
+
+    fun write(list: List<ServerEntry>): ByteArray {
+        val entries = list.map { s ->
+            val v4 = s.host.takeIf { h -> h.isNotEmpty() && h.all { c -> c.isDigit() || c == '.' } }
+                ?.let { runCatching { InetAddress.getByName(it) as? Inet4Address }.getOrNull() }
+            val tags = buildList {
+                add(Ed2kTag.of(ST_SERVERNAME, s.name))
+                if (s.description.isNotEmpty()) add(Ed2kTag.of(ST_DESCRIPTION, s.description))
+                if (v4 == null) add(Ed2kTag.of(ST_DYNIP, s.host))
+                add(Ed2kTag.of(ST_FAIL, s.fails.toLong()))
+                add(Ed2kTag.of(ST_PREFERENCE, s.priority.met))
+                add(Ed2kTag.named("users", s.users))
+                add(Ed2kTag.named("files", s.files))
+                add(Ed2kTag.of(ST_PING, s.pingMs))
+                add(Ed2kTag.of(ST_LASTPING, s.lastSeen))
+                add(Ed2kTag.of(ST_MAXUSERS, s.maxUsers))
+                add(Ed2kTag.of(ST_SOFTFILES, s.softFiles))
+                add(Ed2kTag.of(ST_HARDFILES, s.hardFiles))
+                add(Ed2kTag.of(ST_UDPFLAGS, s.udpFlags))
+                add(Ed2kTag.of(ST_LOWIDUSERS, s.lowIdUsers))
+                if (s.version.isNotEmpty()) add(Ed2kTag.of(ST_VERSION, s.version))
+                if (s.udpKey != 0L) add(Ed2kTag.of(ST_UDPKEY, s.udpKey))
+                if (s.tcpObfuscationPort != 0) add(Ed2kTag(ST_TCPPORTOBFUSCATION, null, TagValue.U16(s.tcpObfuscationPort)))
+                if (s.udpObfuscationPort != 0) add(Ed2kTag(ST_UDPPORTOBFUSCATION, null, TagValue.U16(s.udpObfuscationPort)))
+                if (s.static) add(Ed2kTag.named(NAME_STATIC, 1))
+                add(Ed2kTag.named(NAME_ORIGIN, s.origin.ordinal + 1L))
+            }
+            Triple(v4?.address ?: ByteArray(4), s.port, tags)
+        }
+        val size = 5 + entries.sumOf { (_, _, tags) -> 10 + tags.sumOf { Ed2kTags.size(it) } }
+        val b = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(HEADER).putInt(entries.size)
+        for ((ip, port, tags) in entries) {
+            b.put(ip).putShort(port.toShort()).putInt(tags.size)
+            tags.forEach { Ed2kTags.write(b, it) }
+        }
+        return b.array()
+    }
+}

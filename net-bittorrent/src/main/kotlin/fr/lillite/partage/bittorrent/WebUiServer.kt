@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -26,6 +27,8 @@ class WebUiServer(
     port: Int,
     private val password: String,
     bindAll: Boolean = true,
+    /** Other networks shown on the same page (eMule), each with its own links and actions. */
+    private val others: List<fr.lillite.partage.core.TransferEngine> = emptyList(),
 ) : AutoCloseable {
     init { require(password.length >= 8) { "Mot de passe de 8 caractères minimum" } }
 
@@ -50,7 +53,7 @@ class WebUiServer(
         }
     }
 
-    @Serializable data class Row(val id: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)
+    @Serializable data class Row(val id: String, val net: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)
     @Serializable data class Snapshot(val torrents: List<Row>, val down: Long, val up: Long, val turtle: Boolean)
 
     private fun serve(socket: Socket) {
@@ -70,7 +73,7 @@ class WebUiServer(
         val method = parts[0]
         val path = parts[1].substringBefore('?')
         val len = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 64 * 1024) ?: 0
-        val body = if (len > 0) String(input.readNBytes(len), Charsets.UTF_8) else ""
+        val body = if (len > 0) String(input.readUpTo(len), Charsets.UTF_8) else ""
         val form = parseForm(body)
         val ip = socket.inetAddress.hostAddress
         val token = headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("sid=") }?.substringAfter("sid=")
@@ -100,7 +103,8 @@ class WebUiServer(
             // Every state change is a POST from the page itself (SameSite cookie + Origin check).
             method == "POST" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
             method == "GET" && path == "/api/torrents" -> {
-                val list = engine.torrents.value.map { Row(it.id, it.name, it.state.name, it.progress, it.totalWanted, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, it.ratio.toDouble()) }
+                val list = engine.torrents.value.map { Row(it.id, "BitTorrent", it.name, it.state.name, it.progress, it.totalWanted, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, it.ratio.toDouble()) } +
+                    others.flatMap { e -> e.transfers.value.map { Row(it.id, e.network.label, it.name, it.state.name, it.progress, it.totalBytes, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, 0.0) } }
                 val st = engine.stats.value
                 jsonOut(out, json.encodeToString(Snapshot.serializer(), Snapshot(list, list.sumOf { it.down }, list.sumOf { it.up }, st.altSpeedActive)))
             }
@@ -111,7 +115,11 @@ class WebUiServer(
                         when {
                             link.startsWith("magnet:") -> engine.addMagnet(link).id
                             link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(engine.fetchTorrent(link)).id
-                            else -> error("Lien non reconnu")
+                            else -> {
+                                val parsed = fr.lillite.partage.core.Links.parse(link) ?: error("Lien non reconnu")
+                                val e = others.firstOrNull { it.accepts(parsed) } ?: error("Réseau non activé pour ce lien")
+                                e.add(parsed)
+                            }
                         }
                     }
                 }
@@ -119,7 +127,17 @@ class WebUiServer(
             }
             method == "POST" && path == "/api/action" -> {
                 val id = form["id"].orEmpty()
-                if (engine.torrents.value.none { it.id == id }) return text(out, 404, "Inconnu")
+                if (engine.torrents.value.none { it.id == id }) {
+                    val e = others.firstOrNull { o -> o.transfers.value.any { it.id == id } } ?: return text(out, 404, "Inconnu")
+                    when (form["do"]) {
+                        "pause" -> e.pause(id)
+                        "resume" -> e.resume(id)
+                        "remove" -> e.remove(id, deleteFiles = false)
+                        "delete" -> e.remove(id, deleteFiles = true)
+                        else -> return text(out, 400, "Action impossible sur ce réseau")
+                    }
+                    return text(out, 200, "ok")
+                }
                 when (form["do"]) {
                     "pause" -> engine.pause(id)
                     "resume" -> engine.resume(id)
@@ -194,9 +212,9 @@ class WebUiServer(
 <input type="password" name="password" placeholder="Mot de passe" autofocus><button>Se connecter</button></form></body></html>"""
 
         private val PAGE = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
-<body><header><b>Partage P2P</b><span id="rates"></span><input id="link" size="50" placeholder="Lien magnet ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>
+<body><header><b>Partage P2P</b><span id="rates"></span><input id="link" size="50" placeholder="Lien magnet, ed2k:// ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>
 <label><input type="checkbox" id="turtle" onchange="post('/api/turtle','on='+(this.checked?1:0))"> Vitesse réduite</label></header>
-<table><thead><tr><th>Nom</th><th>État</th><th>Progression</th><th>Taille</th><th>↓</th><th>↑</th><th>Pairs</th><th>Ratio</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Nom</th><th>Réseau</th><th>État</th><th>Progression</th><th>Taille</th><th>↓</th><th>↑</th><th>Pairs</th><th>Ratio</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <script>
 const fmt=b=>{const u=['o','Kio','Mio','Gio','Tio'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
 const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -205,8 +223,8 @@ function act(id,d){if((d=='delete')&&!confirm('Supprimer aussi les fichiers ?'))
 function add(){const l=document.getElementById('link');post('/api/add','link='+encodeURIComponent(l.value));l.value=''}
 async function refresh(){const r=await fetch('/api/torrents');if(r.status==401){location.reload();return}const s=await r.json();
 document.getElementById('rates').textContent='↓ '+fmt(s.down)+'/s · ↑ '+fmt(s.up)+'/s';document.getElementById('turtle').checked=s.turtle;
-document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.state+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
-['pause','resume','recheck','remove','delete'].map(d=>'<button class="b" onclick="act(\''+t.id+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
+document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.net+'</td><td>'+t.state+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
+(t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+t.id+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
     }

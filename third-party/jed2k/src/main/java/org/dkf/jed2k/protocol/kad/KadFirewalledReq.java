@@ -23,6 +23,10 @@ public class KadFirewalledReq implements Serializable {
         return portTcp.put(dst);
     }
 
+    public int getPortTcp() {
+        return portTcp.intValue();
+    }
+
     @Override
     public int bytesCount() {
         return portTcp.bytesCount();

@@ -23,6 +23,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.dkf.jed2k.exception.ErrorCode.INTERNAL_ERROR;
@@ -41,27 +42,45 @@ public class ServerConnection extends Connection {
 
     private final InetSocketAddress address;
 
+    /**
+     * The primary connection gives the session its client ID and serves searches.
+     * Secondary ones (several servers at once) only log in, ask for sources and
+     * relay callbacks; their ID is kept here and never replaces the session's.
+     */
+    private final boolean primary;
+    private int clientId = 0;
+    private int tcpFlags = 0;
+
     private ServerConnection(String identifier
             , InetSocketAddress address
             , ByteBuffer incomingBuffer
             , ByteBuffer outgoingBuffer
             , PacketCombiner packetCombiner
-            , Session session) throws IOException {
+            , Session session
+            , boolean primary) throws IOException {
         super(incomingBuffer, outgoingBuffer, packetCombiner, session);
         this.identifier = identifier;
         this.address = address;
+        this.primary = primary;
     }
 
     public static ServerConnection makeConnection(String identifier
             , InetSocketAddress address
             , Session ses) throws JED2KException {
+        return makeConnection(identifier, address, ses, true);
+    }
+
+    public static ServerConnection makeConnection(String identifier
+            , InetSocketAddress address
+            , Session ses
+            , boolean primary) throws JED2KException {
         // avoid npe when null address(???) passed to connection
         if (address == null) throw new JED2KException(INTERNAL_ERROR);
 
         try {
             ByteBuffer ibuff = ByteBuffer.allocate(1024);
             ByteBuffer obuff = ByteBuffer.allocate(1048);
-            return  new ServerConnection(identifier, address, ibuff, obuff, new PacketCombiner(), ses);
+            return  new ServerConnection(identifier, address, ibuff, obuff, new PacketCombiner(), ses, primary);
         } catch(ClosedChannelException e) {
             throw new JED2KException(ErrorCode.CHANNEL_CLOSED);
         } catch(IOException e) {
@@ -84,6 +103,11 @@ public class ServerConnection extends Connection {
                 | LoginRequest.CAPABLE_UNICODE
                 | LoginRequest.CAPABLE_LARGEFILES
                 | LoginRequest.CAPABLE_ZLIB;
+        // protocol obfuscation (SRVCAP_SUPPORTCRYPT / REQUESTCRYPT / REQUIRECRYPT)
+        int crypt = session.obfuscationMode;
+        if (crypt >= 1) capability |= 0x200;
+        if (crypt >= 2) capability |= 0x400;
+        if (crypt >= 3) capability |= 0x800;
 
         int versionClient = (LoginRequest.JED2K_VERSION_MAJOR << 24) | (LoginRequest.JED2K_VERSION_MINOR << 17) | (LoginRequest.JED2K_VERSION_TINY << 10) | (1 << 7);
 
@@ -117,11 +141,19 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerIdChange(IdChange value) throws JED2KException {
         log.debug("server id changed to {}", value);
-        session.clientId = value.clientId;
-        session.tcpFlags = value.tcpFlags;
-        session.auxPort = value.auxPort;
+        clientId = value.clientId;
+        tcpFlags = value.tcpFlags;
+        if (primary) {
+            session.clientId = value.clientId;
+            session.tcpFlags = value.tcpFlags;
+            session.auxPort = value.auxPort;
+        }
+        boolean first = !handshakeCompleted;
         handshakeCompleted = true;
         session.pushAlert(new ServerIdAlert(identifier, value.clientId));
+        if (first) {
+            for(final Transfer t: session.transfers.values()) t.requestSourcesFrom(this);
+        }
     }
 
     @Override
@@ -133,6 +165,9 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerList(ServerList value) throws JED2KException {
         log.debug("server list {}", value);
+        if (value.getList() != null && !value.getList().isEmpty()) {
+            session.pushAlert(new ServerListAlert(identifier, new ArrayList<Endpoint>(value.getList())));
+        }
     }
 
     @Override
@@ -189,11 +224,16 @@ public class ServerConnection extends Connection {
 
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
+        handshakeCompleted = false;
+        if (!primary) {
+            session.onSecondaryServerClosed(this);
+            session.pushAlert(new ServerConectionClosed(identifier, ec));
+            return;
+        }
         // remove server connection from session
         session.clientId = 0;
         session.tcpFlags = 0;
         session.auxPort = 0;
-        handshakeCompleted = false;
         session.onServerConnectionClosed(this, ec);
         session.pushAlert(new ServerConectionClosed(identifier, ec));
     }
@@ -262,6 +302,23 @@ public class ServerConnection extends Connection {
     }
 
     @Override
+    public void onFoundFileSourcesObfu(FoundFileSourcesObfu value) throws JED2KException {
+        Transfer transfer = session.transfers.get(value.hash);
+        if (transfer == null) return;
+        for (FoundFileSourcesObfu.Source src : value.sources) {
+            Endpoint endpoint = src.endpoint;
+            if (Utils.isLowId(endpoint.getIP())) {
+                if (!Utils.isLowId(clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
+                    sendCallbackRequest(endpoint.getIP());
+                    session.callbacks.put(endpoint.getIP(), value.hash);
+                }
+            } else {
+                transfer.addPeer(endpoint, PeerInfo.SERVER, src.userHash, src.cryptOptions);
+            }
+        }
+    }
+
+    @Override
     public void onFoundFileSources(FoundFileSources value)
             throws JED2KException {
         Transfer transfer = session.transfers.get(value.hash);
@@ -271,7 +328,8 @@ public class ServerConnection extends Connection {
             for(final Endpoint endpoint: value.sources) {
                 if (Utils.isLowId(endpoint.getIP())) {
                     log.debug("Low ID endpoint detected {}", endpoint);
-                    if (!Utils.isLowId(session.clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
+                    // a callback goes through the server that knows the low ID client: this one
+                    if (!Utils.isLowId(clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
                         log.debug("send callback request to {} for hash {}", endpoint, value.hash);
                         sendCallbackRequest(endpoint.getIP());
                         session.callbacks.put(endpoint.getIP(), value.hash);
@@ -281,7 +339,7 @@ public class ServerConnection extends Connection {
                     try {
                         transfer.addPeer(endpoint, PeerInfo.SERVER);
                     } catch(JED2KException e) {
-                        e.printStackTrace();
+                        // logged above or harmless: no stack trace on stderr (logcat noise)
                         break;
                     }
                 }
@@ -348,7 +406,21 @@ public class ServerConnection extends Connection {
     void sendFileSourcesRequest(final Hash h, final long size) {
         long hi = size >>> 32;
         long lo = size & 0xFFFFFFFF;
-        write(new GetFileSources(h, (int)hi, (int)lo));
+        // Servers with the obfuscation flag answer this one with crypt options and user hashes.
+        if ((tcpFlags & SRV_TCPFLG_TCPOBFUSCATION) != 0 && session.obfuscationMode > 0) {
+            write(new GetFileSourcesObfu(h, (int)hi, (int)lo));
+        } else {
+            write(new GetFileSources(h, (int)hi, (int)lo));
+        }
+    }
+
+    /** We have a high ID on this server (a callback through it is possible). */
+    boolean isHighId() { return clientId != 0 && !Utils.isLowId(clientId); }
+
+    /** The server's address as an eD2k endpoint (null before connecting). */
+    Endpoint serverEndpoint() {
+        InetSocketAddress a = getAddress();
+        return a == null || a.getAddress() == null ? null : Endpoint.fromInet(a);
     }
 
     void sendCallbackRequest(final int clientId) {
@@ -364,4 +436,58 @@ public class ServerConnection extends Connection {
     }
 
     public boolean isHandshakeCompleted() { return handshakeCompleted; }
+
+    public boolean isPrimary() { return primary; }
+
+    static final int SRV_TCPFLG_COMPRESSION = 0x01;
+    static final int SRV_TCPFLG_LARGEFILES = 0x100;
+    static final int SRV_TCPFLG_TCPOBFUSCATION = 0x400;
+
+    /**
+     * Publishes our files on this server (OP_OFFERFILES), as eMule does: servers that
+     * know the markers get FB (complete) / FC (incomplete) instead of our address.
+     */
+    void offerFiles(final java.util.List<OfferedFile> files) {
+        if (!handshakeCompleted) return;
+        final boolean markers = (tcpFlags & SRV_TCPFLG_COMPRESSION) != 0;
+        final boolean large = (tcpFlags & SRV_TCPFLG_LARGEFILES) != 0;
+        final boolean reachable = !Utils.isLowId(clientId);
+        final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int count = 0;
+        final ByteBuffer b = ByteBuffer.allocate(64 * 1024).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (final OfferedFile f: files) {
+            if (f.size > 0xFFFFFFFFL && !large) continue;
+            b.clear();
+            final byte[] name = f.name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            final byte[] type = f.type.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (name.length > 1024) continue;
+            try {
+                b.put(f.hash.getValue());
+                if (markers) {
+                    b.putInt(f.complete ? 0xFBFBFBFB : 0xFCFCFCFC).putShort((short) (f.complete ? 0xFBFB : 0xFCFC));
+                } else if (reachable) {
+                    b.putInt(clientId).putShort((short) session.getListenPort());
+                } else {
+                    b.putInt(0).putShort((short) 0);
+                }
+                int tags = 2 + (f.size > 0xFFFFFFFFL ? 1 : 0) + (type.length > 0 ? 1 : 0);
+                b.putInt(tags);
+                b.put((byte) 0x02).putShort((short) 1).put((byte) 0x01).putShort((short) name.length).put(name);   // FT_FILENAME
+                b.put((byte) 0x03).putShort((short) 1).put((byte) 0x02).putInt((int) f.size);                      // FT_FILESIZE
+                if (f.size > 0xFFFFFFFFL) b.put((byte) 0x03).putShort((short) 1).put((byte) 0x3A).putInt((int) (f.size >>> 32));
+                if (type.length > 0) b.put((byte) 0x02).putShort((short) 1).put((byte) 0x03).putShort((short) type.length).put(type);
+            } catch (java.nio.BufferOverflowException e) {
+                continue;
+            }
+            out.write(b.array(), 0, b.position());
+            count++;
+        }
+        final byte[] body = out.toByteArray();
+        final ByteBuffer packet = ByteBuffer.allocate(4 + body.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        packet.putInt(count).put(body);
+        write(new org.dkf.jed2k.protocol.RawPacket((byte) 0xE3, (byte) 0x15, packet.array()));
+        log.debug("offered {} files to {}", count, identifier);
+    }
+
+    public int getClientId() { return clientId; }
 }

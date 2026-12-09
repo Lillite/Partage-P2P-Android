@@ -161,9 +161,9 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
             title = { Text("Serveurs eD2k") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    vm.engines.ed2kServers.forEach { s ->
-                        TextButton({ vm.engines.ed2k.connect(s); servers = false }, Modifier.fillMaxWidth()) {
-                            Text("${s.name} · ${s.host}:${s.port}" + if (s.checked) "" else " (non vérifié)")
+                    vm.engines.ed2kServers.candidates().forEach { s ->
+                        TextButton({ vm.connectEd2k(s); servers = false }, Modifier.fillMaxWidth()) {
+                            Text("${s.name} · ${s.host}:${s.port}" + if (s.lastSeen > 0 && s.fails == 0) "" else " (non vérifié)")
                         }
                     }
                 }

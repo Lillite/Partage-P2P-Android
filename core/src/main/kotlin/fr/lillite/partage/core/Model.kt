@@ -40,10 +40,65 @@ data class SearchQuery(
     val minSize: Long? = null,
     val maxSize: Long? = null,
     val extension: String? = null,
+    /** Fewest sources, and fewest complete sources (eMule's filters; 0 = any). */
+    val minSources: Int = 0,
+    val minComplete: Int = 0,
+    /** Audio/video filters, applied to results that carry the metadata (eMule: codec, bitrate, length). */
+    val codec: String? = null,
+    val minBitrate: Int = 0,
+    val minDuration: Int = 0,
 ) {
-    val terms: List<String> = normalize(text).split(' ').filter { it.isNotEmpty() }
+    /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
+    val expr: SearchExpr = SearchExpr.parse(text)
+
+    /** True when the text is more than a list of words: results of every network are checked against it. */
+    val advanced: Boolean = !isLinkQuery(text) && SearchExpr.isAdvanced(text)
+
+    val terms: List<String> = SearchExpr.positiveTerms(expr).distinct()
+
+    /** The text without operators, for catalogues that only take words (BitTorrent sites…). */
+    val plainText: String = if (advanced) terms.joinToString(" ") else text
 
     init { require(text.isNotBlank()) { "Recherche vide" } }
+
+    companion object {
+        /** A link or a related/hash request rather than words: never matched against titles. */
+        fun isLinkQuery(text: String): Boolean = text.trim().let {
+            it.startsWith("ed2k:", true) || it.startsWith("related::", true) || it.startsWith("magnet:", true)
+        }
+    }
+}
+
+/** Audio/video and community details some networks give with a result (eD2k servers, Kad). */
+data class FileMeta(
+    val codec: String? = null,
+    /** Seconds. */
+    val duration: Int = 0,
+    /** kbit/s. */
+    val bitrate: Int = 0,
+    /** Average rating, 1 (fake) to 5 (excellent); 0 when none. */
+    val rating: Int = 0,
+    /** AICH root (base32) as given by the result, null when not given. */
+    val aich: String? = null,
+)
+
+/** What the app already knows about a result: shown in colour, as eMule does. */
+enum class HitMark(val label: String) {
+    SHARED("En partage"),
+    DOWNLOADING("En téléchargement"),
+    DOWNLOADED("Déjà téléchargé"),
+    FAKE("Faux connu"),
+    SUSPECT("Suspect"),
+}
+
+/** Marks of one merged result and why (shown in the result's detail). */
+data class HitCheck(val marks: Set<HitMark> = emptySet(), val reasons: List<String> = emptyList()) {
+    operator fun plus(o: HitCheck) = HitCheck(marks + o.marks, reasons + o.reasons)
+}
+
+/** Looks at every report of one file (all networks) and says what is known about it. */
+fun interface HitInspector {
+    fun inspect(links: List<SearchHit>): HitCheck
 }
 
 /**
@@ -60,6 +115,7 @@ data class SearchHit(
     val sources: Int = 0,
     val completeSources: Int = 0,
     val pageUrl: String? = null,
+    val meta: FileMeta? = null,
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }
@@ -88,7 +144,7 @@ data class EngineStatus(
     val details: List<String> = emptyList(),
 )
 
-internal fun normalize(s: String): String =
+fun normalize(s: String): String =
     java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")

@@ -466,7 +466,7 @@ public final class Tag implements Serializable {
                 return stringValue();
             } catch (JED2KException e){
                 log.error("[tag] to string failed {}", e);
-                e.printStackTrace();
+                // logged above or harmless: no stack trace on stderr (logcat noise)
             }
 
             return "";
@@ -506,6 +506,19 @@ public final class Tag implements Serializable {
     private byte id;
     String name = null;
     Serializable value = null;
+    /** Kad form: one-byte names written as a 1-long string, strings always TAGTYPE_STRING (Kad readers know nothing else). */
+    private boolean kad = false;
+
+    /** Switches this tag to the Kad wire form (eMule's CFileDataIO::WriteTag); returns this. */
+    public Tag kadForm() {
+        if (kad) return this;
+        kad = true;
+        if (type >= TAGTYPE_STR1 && type <= TAGTYPE_STR16) {
+            type = TAGTYPE_STRING;
+            if (value instanceof StringSerial) ((StringSerial) value).type = TAGTYPE_STRING;
+        }
+        return this;
+    }
 
     private Tag(byte type, byte id, String name, Serializable value) {
         this.type = type;
@@ -607,7 +620,9 @@ public final class Tag implements Serializable {
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
         assert(initialized());
         assert(value != null);
-        if (name == null){
+        if (name == null && kad) {
+            dst.put(type).putShort((short) 1).put(id);
+        } else if (name == null){
             dst.put((byte)(type | 0x80));
             dst.put(id);
         } else {
@@ -654,7 +669,7 @@ public final class Tag implements Serializable {
             return stringValue();
         } catch(JED2KException e) {
             log.error("[tag] as string failed {}", e);
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
             return "";
         }
     }
@@ -678,7 +693,7 @@ public final class Tag implements Serializable {
             return intValue();
         } catch(JED2KException e) {
             log.error("[tag] as int value failed {}", e);
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
             return 0;
         }
     }
@@ -697,7 +712,7 @@ public final class Tag implements Serializable {
             return longValue();
         } catch(JED2KException e) {
             log.error("[tag] as long value failed {}", e);
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
             return 0;
         }
     }
@@ -775,6 +790,14 @@ public final class Tag implements Serializable {
         return new Tag(TAGTYPE_UINT32, id, name, uint32(value));
     }
 
+    /** eMule's CTagVarInt: the smallest unsigned type that holds the value. */
+    public static Tag varInt(byte id, long value) {
+        if (value >= 0 && value <= 0xFF) return new Tag(TAGTYPE_UINT8, id, null, uint8((int) value));
+        if (value >= 0 && value <= 0xFFFF) return new Tag(TAGTYPE_UINT16, id, null, uint16((int) value));
+        if (value >= 0 && value <= 0xFFFFFFFFL) return new Tag(TAGTYPE_UINT32, id, null, uint32((int) value));
+        return new Tag(TAGTYPE_UINT64, id, null, (org.dkf.jed2k.protocol.UInt64) new org.dkf.jed2k.protocol.UInt64().assign(value));
+    }
+
     public static Tag tag(byte id, String name, short value) {
         return new Tag(TAGTYPE_UINT16, id, name, uint16(value));
     }
@@ -813,7 +836,9 @@ public final class Tag implements Serializable {
     @Override
     public int bytesCount() {
         // TODO - fix twice conversion
-        if (name == null) {
+        if (name == null && kad) {
+            return value.bytesCount() + 4;    // type + length 1 + id
+        } else if (name == null) {
             return value.bytesCount() + 2;    // type + id
         } else {                  // type + len + name
             return value.bytesCount() + 1 + 2 + name.getBytes(Charset.forName("UTF-8")).length;

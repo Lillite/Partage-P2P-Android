@@ -54,7 +54,8 @@ object Journal {
         }
         synchronized(tail) { tail.addLast(line); while (tail.size > TAIL) tail.removeFirst() }
         val d = dir ?: return
-        runCatching { writer.execute { append(d, line) } }
+        pending.incrementAndGet()
+        runCatching { writer.execute { append(d, line); if (pending.decrementAndGet() == 0) flushOut() } }.onFailure { pending.decrementAndGet() }
     }
 
     fun recent(): List<String> = synchronized(tail) { tail.toList() }
@@ -64,23 +65,39 @@ object Journal {
         ?.sortedBy { it.lastModified() } ?: emptyList()
 
     /** Waits until every line logged so far is on disk (before an export). */
-    fun flush() { runCatching { writer.submit {}.get(5, TimeUnit.SECONDS) } }
+    fun flush() { runCatching { writer.submit { flushOut() }.get(5, TimeUnit.SECONDS) } }
 
     fun clear() {
         flush()
-        runCatching { writer.submit { files().forEach { it.delete() } }.get(5, TimeUnit.SECONDS) }
+        runCatching { writer.submit { closeOut(); files().forEach { it.delete() } }.get(5, TimeUnit.SECONDS) }
         synchronized(tail) { tail.clear() }
     }
 
+    // Writer thread only: one open file, written in batches (a line used to open and close it).
+    private val pending = java.util.concurrent.atomic.AtomicInteger()
+    private var out: java.io.Writer? = null
+    private var outBytes = 0L
+
     private fun append(d: File, line: String) {
         val cur = File(d, "journal.log")
-        if (cur.length() > maxBytes) {
+        if (out == null) outBytes = cur.length()
+        if (outBytes > maxBytes) {
             // journal.log → journal-<time>.log; the oldest go beyond maxFiles.
+            closeOut()
             cur.renameTo(File(d, "journal-${System.currentTimeMillis()}.log"))
             files().filter { it.name != "journal.log" }.dropLast(maxFiles - 1).forEach { it.delete() }
+            outBytes = 0
         }
-        runCatching { cur.appendText(line + "\n") }
+        runCatching {
+            val w = out ?: java.io.BufferedWriter(java.io.OutputStreamWriter(java.io.FileOutputStream(cur, true), Charsets.UTF_8), 16 * 1024).also { out = it }
+            w.write(line); w.write("\n")
+            outBytes += line.length + 1
+        }.onFailure { closeOut() }
     }
+
+    private fun flushOut() { runCatching { out?.flush() }.onFailure { closeOut() } }
+
+    private fun closeOut() { runCatching { out?.close() }; out = null }
 
     fun stack(e: Throwable): String = StringWriter().also { e.printStackTrace(PrintWriter(it)) }.toString()
 
