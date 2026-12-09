@@ -417,33 +417,55 @@ class Ed2kEngine(
     private suspend fun awaitSession(): Session =
         session ?: offReason()?.let { error(it) } ?: withTimeoutOrNull(SEARCH_WAIT_START) { while (session == null) delay(250); session } ?: error("eMule n'est pas démarré")
 
-    /** Search on the connected server (eMule's "Serveur" search). */
-    val serverSearch: SearchSource = object : SearchSource {
+    /**
+     * The search for which the connected server keeps its « more results » state: it only
+     * remembers the last search of the connection, so another search (or a new server) loses it.
+     */
+    @Volatile private var serverSearchOwner: Pair<Any, String>? = null
+
+    /**
+     * Search on the connected server (eMule's "Serveur" search). Each page is one answer of the
+     * server; the next one is asked with OP_QUERY_MORE_RESULT (eMule's « Plus » button) for as long
+     * as the server says it has more. How many it keeps is the server's own setting.
+     */
+    val serverSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource {
         override val name = "Serveur eD2k"
         override val network = NetworkId.ED2K
-        override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-            if (hashTarget(query.text) != null) return@flow
-            val s = awaitSession()
-            // A search typed just after launch waits for the first login instead of failing.
-            if (withTimeoutOrNull(SEARCH_WAIT_SERVER) { while (srv.primary?.loggedIn != true) delay(250); true } == null)
-                error("Aucun serveur eD2k connecté")
-            serverSearchLock.withLock {
-                val request = serverRequest(query)
-                var pages = 0
-                while (pages < 5) {
+        override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
+            if (hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
+            val owner = Any()
+            var pages = 0
+            val seen = HashSet<String>()
+            return fr.lillite.partage.core.SearchPager { emit ->
+                val s = awaitSession()
+                // A search typed just after launch waits for the first login instead of failing.
+                if (withTimeoutOrNull(SEARCH_WAIT_SERVER) { while (srv.primary?.loggedIn != true) delay(250); true } == null)
+                    error("Aucun serveur eD2k connecté")
+                val server = srv.primary?.entry?.let { "${it.host}:${it.port}" } ?: ""
+                val (page, more) = withContext(Dispatchers.IO) { serverSearchLock.withLock {
                     // Subscribe before sending, so a fast answer cannot be missed.
-                    val alert = withTimeoutOrNull(25_000) {
-                        results.onSubscription { if (pages == 0) s.search(request) else s.searchMore() }
+                    suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
+                        results.onSubscription { if (first) s.search(serverRequest(query)) else s.searchMore() }
                             .first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER } }
-                    } ?: break
-                    val page = alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) }
-                    localIndex.add(page)
-                    page.forEach { emit(it) }
+                    }
+                    if (pages > 0 && serverSearchOwner != (owner to server)) {
+                        // Another search ran since, or the server changed: start again and skip
+                        // back to where we were (the server answers in the same order).
+                        var alert = ask(true)
+                        repeat(pages - 1) { if (alert?.isHasMoreResults == true) alert = ask(false) }
+                        if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
+                    }
+                    serverSearchOwner = owner to server
+                    val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
                     pages++
-                    if (!alert.isHasMoreResults) break
-                }
+                    alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) } to alert.isHasMoreResults
+                } }
+                localIndex.add(page)
+                var fresh = 0
+                for (h in page) if (seen.add(h.link)) { fresh++; emit(h) }
+                more && fresh > 0
             }
-        }.flowOn(Dispatchers.IO)
+        }
     }
 
     /**
@@ -474,31 +496,50 @@ class Ed2kEngine(
      * one (the most selective) and send the whole query as a search expression (the
      * other words, type, extension, sizes), which the storing nodes apply, as eMule does.
      * Answers are filtered again here, since old clients ignore the expression.
+     *
+     * Further pages: the same search again with a start position (KADEMLIA2_SEARCH_KEY_REQ), the
+     * storing nodes skipping the files they already sent: 300 more per node and per page, as eMule
+     * and aMule answer. It stops when a page brings no new file, or at the protocol's 0x7FFF.
+     * The search alone (saved searches) keeps the « Réponses max. » setting.
      */
-    val kadSearch: SearchSource = object : SearchSource {
+    val kadSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource {
         override val name = "Kad"
         override val network = NetworkId.KAD
+
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-            if (isRelated(query.text) || hashTarget(query.text) != null) return@flow
-            awaitSession()
-            val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
-            val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
             val max = kadConfig().maxResults.coerceIn(10, 5_000)
-            kadSearchSlots.withPermit {
-                val started = System.currentTimeMillis()
-                val entries = kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, l) }
-                val seen = HashSet<String>()
-                val hits = entries.asSequence()
-                    .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
-                    .filter { seen.add(it.hash.toString()) }
-                    .take(max)
-                    .map { hit(it, NetworkId.KAD, name) }
-                    .toList()
-                recordKadSearch(KadSearchInfo("Mots-clés", query.text, hits.size, started, false))
-                localIndex.add(hits)
+            var n = 0
+            pager(query).next { if (n++ < max) emit(it) }
+        }
+
+        override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
+            if (isRelated(query.text) || hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
+            var start = 0
+            val seen = HashSet<String>()
+            return fr.lillite.partage.core.SearchPager { emit ->
+                awaitSession()
+                val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
+                val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
+                val hits = withContext(Dispatchers.IO) {
+                    kadSearchSlots.withPermit {
+                        val started = System.currentTimeMillis()
+                        val from = start
+                        val entries = kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) }
+                        val page = entries.asSequence()
+                            .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
+                            .filter { seen.add(it.hash.toString()) }
+                            .map { hit(it, NetworkId.KAD, name) }
+                            .toList()
+                        recordKadSearch(KadSearchInfo(if (from == 0) "Mots-clés" else "Mots-clés (suite)", query.text, page.size, started, false))
+                        localIndex.add(page)
+                        page
+                    }
+                }
                 hits.forEach { emit(it) }
+                start += KAD_PAGE
+                hits.isNotEmpty() && start <= 0x7FFF
             }
-        }.flowOn(Dispatchers.IO)
+        }
     }
 
     /**
@@ -1900,6 +1941,8 @@ class Ed2kEngine(
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
         const val SEARCH_WAIT_START = 15_000L
+        /** Files a storing node sends per keyword request (eMule, aMule): the step of the start position. */
+        const val KAD_PAGE = 300
         const val SEARCH_WAIT_SERVER = 30_000L
 
         /** eD2k file type from the extension, as eMule publishes it. */

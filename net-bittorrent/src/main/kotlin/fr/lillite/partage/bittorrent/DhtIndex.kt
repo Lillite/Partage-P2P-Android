@@ -54,13 +54,14 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
     }
 
     /** Every term must appear in the name or a file path; accents and case are ignored. */
-    fun search(text: String, limit: Int = 500): List<DhtEntry> {
+    fun search(text: String, limit: Int = 500, offset: Int = 0): List<DhtEntry> {
         val terms = norm(text).split(' ').filter { it.isNotEmpty() }
         if (terms.isEmpty()) return emptyList()
         return entries.values.asSequence()
             .filter { (_, t) -> terms.all { t.contains(it) } }
             .map { it.first }
             .sortedByDescending { it.seen }
+            .drop(offset)
             .take(limit)
             .toList()
     }
@@ -91,18 +92,20 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
-/** The local DHT index as a search source, merged with the others in the unified search. */
-class DhtIndexSource(private val index: DhtIndex) : SearchSource {
+/** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */
+class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.PagedSearchSource {
     override val name = "Index DHT local"
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        index.search(query.text).forEach { e ->
-            val id = Links.btih(e.hash) ?: return@forEach
-            emit(SearchHit(
+    override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
+        index.search(query.text, PAGE, page * PAGE).mapNotNull { e ->
+            val id = Links.btih(e.hash) ?: return@mapNotNull null
+            SearchHit(
                 title = e.name, size = e.size, network = NetworkId.BITTORRENT, origin = name, id = id,
                 link = "magnet:?xt=urn:btih:${e.hash}&dn=" + java.net.URLEncoder.encode(e.name, "UTF-8"),
-            ))
+            )
         }
     }
+
+    private companion object { const val PAGE = 500 }
 }

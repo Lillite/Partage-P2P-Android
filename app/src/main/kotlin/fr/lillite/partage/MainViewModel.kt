@@ -578,6 +578,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentSearch = MutableStateFlow(0L)
     val currentSearch: StateFlow<Long> = _currentSearch.asStateFlow()
     private val searchJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    /** Results each tab wants available: raised as the user moves through the pages, so the next ones load. */
+    private val searchDemand = java.util.concurrent.ConcurrentHashMap<Long, MutableStateFlow<Int>>()
     private var nextTabId = 1L
 
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
@@ -608,20 +610,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // eight tabs at most: the oldest goes
             if (list.size > MAX_SEARCH_TABS) list.drop(list.size - MAX_SEARCH_TABS) else list
         }
-        _searchTabs.value.map { it.id }.toSet().let { live -> searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() } }
+        _searchTabs.value.map { it.id }.toSet().let { live ->
+            searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() }
+            searchDemand.keys.retainAll(live)
+        }
         _currentSearch.value = id
         searchJobs.remove(id)?.cancel()
+        val demand = MutableStateFlow(INITIAL_DEMAND).also { searchDemand[id] = it }
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
-            s.run(q).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            s.run(q, demand).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
     fun selectSearchTab(id: Long) { _currentSearch.value = id }
 
+    /**
+     * The search tab [id] should have at least [count] results: the sources that have further pages
+     * fetch them (Int.MAX_VALUE: everything, up to the per-search cap).
+     */
+    fun wantResults(id: Long, count: Int) { searchDemand[id]?.update { maxOf(it, count) } }
+
     fun closeSearchTab(id: Long) {
         searchJobs.remove(id)?.cancel()
+        searchDemand.remove(id)
         val tabs = _searchTabs.value
         val i = tabs.indexOfFirst { it.id == id }
         _searchTabs.value = tabs.filterNot { it.id == id }
@@ -939,5 +952,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val MAX_SEARCH_TABS = 8
+        /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
+        const val INITIAL_DEMAND = 60
     }
 }

@@ -4,6 +4,8 @@ import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -21,7 +23,8 @@ import java.net.URLEncoder
  * The name comes from the magnet's `dn`, else from the row's title link; the size and the
  * seeders come from the row around the link. Site layouts change, so nothing here depends on
  * a site's classes: a source whose page changes still finds its magnets, at worst without
- * seeders. Several pages are fetched at once when a site shows few results per page.
+ * seeders. Several pages are fetched at once when a site shows few results per page, and the
+ * following ones as the list is read, until a page brings nothing new.
  *
  * `{q}` in the address is the search text, `{p}` the page number counted from [firstPage].
  */
@@ -31,7 +34,7 @@ class MagnetPageSource(
     private val pages: Int = 1,
     private val firstPage: Int = 1,
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 
     fun url(text: String, page: Int): String {
@@ -39,18 +42,28 @@ class MagnetPageSource(
         return urlTemplate.replace("{q}", q).replace("{p}", page.toString())
     }
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        val bodies = coroutineScope {
-            (0 until pages).map { i ->
-                async { runCatching { Http.get(client, url(query.text, firstPage + i), Http.BROWSER_UA) } }
-            }.map { it.await() }
-        }
-        // The first page decides: if it failed, say why instead of showing "0 results".
-        bodies.first().getOrThrow()
+    /** Without `{p}` in the address the site has a single page. */
+    private val paged get() = urlTemplate.contains("{p}")
+
+    override fun pager(query: SearchQuery): SearchPager {
+        var next = firstPage
         val seen = HashSet<String>()
-        for (b in bodies) {
-            val body = b.getOrNull() ?: continue
-            for (h in parse(body)) if (seen.add((h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex ?: h.link)) emit(h)
+        return SearchPager { emit ->
+            val batch = if (paged) pages else 1
+            val bodies = coroutineScope {
+                (0 until batch).map { i ->
+                    async { runCatching { Http.get(client, url(query.text, next + i), Http.BROWSER_UA) } }
+                }.map { it.await() }
+            }
+            next += batch
+            // The first page of the batch decides: if it failed, say why instead of showing "0 results".
+            bodies.first().getOrThrow()
+            var fresh = 0
+            for (b in bodies) {
+                val body = b.getOrNull() ?: continue
+                for (h in parse(body)) if (seen.add((h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex ?: h.link)) { fresh++; emit(h) }
+            }
+            paged && fresh > 0 && bodies.all { it.isSuccess } && next - firstPage < MAX_PAGES
         }
     }
 
@@ -74,6 +87,8 @@ class MagnetPageSource(
     }
 
     companion object {
+        /** Site pages read at most per search (BTDigg: 10 results each). */
+        const val MAX_PAGES = 1_000
         private val SIZE = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([KMGT]i?B|[KMGT]o|bytes)(?![A-Za-z])", RegexOption.IGNORE_CASE)
         private val SEEDS = Regex("(?:seed(?:er)?s?|sources?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
         private val LEECH = Regex("(?:leech(?:er)?s?|peers?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)

@@ -188,8 +188,12 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     public void searchKeywords(final KadId id, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) throws JED2KException {
-        log.debug("[node] search keywords {}", id);
-        Traversal ta = new FindKeywords(this, id, expression, l);
+        searchKeywords(id, expression, 0, l);
+    }
+
+    public void searchKeywords(final KadId id, final org.dkf.jed2k.protocol.Serializable expression, final int startPosition, final Listener l) throws JED2KException {
+        log.debug("[node] search keywords {} from {}", id, startPosition);
+        Traversal ta = new FindKeywords(this, id, expression, startPosition, l);
         ta.start();
     }
 

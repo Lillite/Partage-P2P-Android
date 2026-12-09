@@ -506,7 +506,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             },
             confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
         )
-        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300)", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
+        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300). Pour les recherches enregistrées ; dans l'onglet Recherche, la suite se charge page après page", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
         "kadNodes" -> ListEditor(
             "Adresses de nodes.dat",
             "Une par ligne, essayées dans l'ordre quand Kad n'a plus de contact (http ou https)",

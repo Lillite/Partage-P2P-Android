@@ -23,7 +23,13 @@ class FakeEd2kServer(
     private val obfuscatedSourceHash: ByteArray? = null,
     /** Low ID to give a client by its address (null: high ID 10.10.10.10); enables callbacks. */
     private val lowIdFor: (InetAddress) -> Int? = { null },
+    /** Keyword searches: this many pages of [searchPageSize] files, the next one on OP_QUERY_MORE_RESULT. */
+    private val searchPages: Int = 0,
+    private val searchPageSize: Int = 20,
 ) : AutoCloseable {
+    /** Searches (0x16) and « more » requests (0x21) received. */
+    val searches = java.util.concurrent.atomic.AtomicInteger()
+    val moreRequests = java.util.concurrent.atomic.AtomicInteger()
     /** Logged-on clients: ID → (output stream, address, listen port). */
     private class Login(val out: OutputStream, val ip: InetAddress, val port: Int)
     private val logged = ConcurrentHashMap<Int, Login>()
@@ -51,15 +57,32 @@ class FakeEd2kServer(
     }
 
     private fun send(out: OutputStream, opcode: Int, body: ByteBuffer.() -> Unit) {
-        val b = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
+        val b = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN)
         b.put(0xE3.toByte()).putInt(0).put(opcode.toByte()); b.body()
         b.putInt(1, b.position() - 5)
         out.write(b.array(), 0, b.position()); out.flush()
     }
 
+    /** OP_SEARCHRESULT for page [page] (count, files with name and size tags, « more » flag). */
+    private fun sendSearchPage(out: OutputStream, page: Int) = send(out, 0x33) {
+        val n = if (page < searchPages) searchPageSize else 0
+        putInt(n)
+        for (i in 0 until n) {
+            val k = page * searchPageSize + i
+            put(ByteBuffer.allocate(16).putInt(0x5EA4C000 + k).putInt(k).putLong(0x0123456789L).array()) // file hash
+            putInt(0x0A0A0A0A).putShort(4662) // client ID and port
+            putInt(2) // tags
+            val name = "film $k.avi".toByteArray()
+            put(0x02).putShort(1).put(0x01).putShort(name.size.toShort()).put(name) // FT_FILENAME
+            put(0x03).putShort(1).put(0x02).putInt(700_000_000) // FT_FILESIZE
+        }
+        put(if (page + 1 < searchPages) 1 else 0)
+    }
+
     private fun serve(c: Socket) = runCatching {
         val input = DataInputStream(c.getInputStream())
         val out = c.getOutputStream()
+        var searchPage = 0
         while (true) {
             val proto = input.readUnsignedByte()
             if (proto != 0xE3 && proto != 0xD4 && proto != 0xC5) return@runCatching
@@ -81,6 +104,8 @@ class FakeEd2kServer(
                     send(out, 0x34) { putInt(1234).putInt(56789) } // OP_SERVERSTATUS
                     announce?.let { a -> send(out, 0x32) { put(1).put(a).putShort(4661) } } // OP_SERVERLIST
                 }
+                0x16 -> { searches.incrementAndGet(); searchPage = 0; sendSearchPage(out, 0) } // OP_SEARCHREQUEST
+                0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
                 0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int // OP_OFFERFILES
                 0x19 -> { // OP_GETSOURCES
                     val hash = data.copyOfRange(1, 17)

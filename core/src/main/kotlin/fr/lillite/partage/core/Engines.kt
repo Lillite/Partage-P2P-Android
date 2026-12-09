@@ -13,6 +13,46 @@ interface SearchSource {
     fun search(query: SearchQuery): Flow<SearchHit>
 }
 
+/**
+ * Walks through a source's results one page at a time. A pager belongs to one search; it keeps
+ * only its position (page number, offset, cursor), never the results it already gave.
+ */
+fun interface SearchPager {
+    /** Fetches the next page, handing each hit to [emit]; false once the source has nothing after it. */
+    suspend fun next(emit: suspend (SearchHit) -> Unit): Boolean
+}
+
+/**
+ * A source that can give the results after the first page on demand: the next page of a site,
+ * eD2k's « more results », Kad's start position. [search] gives the first page only.
+ */
+interface PagedSearchSource : SearchSource {
+    fun pager(query: SearchQuery): SearchPager
+
+    override fun search(query: SearchQuery): Flow<SearchHit> = kotlinx.coroutines.flow.flow { pager(query).next { emit(it) } }
+}
+
+/**
+ * A pager for numbered pages (page 1, 2, 3… or an offset): stops at an empty page, at a page that
+ * brings nothing new (sites that repeat their last page), or after [maxPages].
+ */
+class NumberedPager(
+    private val maxPages: Int = 500,
+    private val fetch: suspend (page: Int) -> List<SearchHit>,
+) : SearchPager {
+    private var page = 0
+    /** Keys already given, so a site that loops back cannot keep the search going forever. */
+    private val seen = HashSet<String>()
+
+    override suspend fun next(emit: suspend (SearchHit) -> Unit): Boolean {
+        if (page >= maxPages) return false
+        val hits = fetch(page++)
+        var fresh = 0
+        for (h in hits) if (seen.add(h.id?.key ?: h.link)) { fresh++; emit(h) }
+        return fresh > 0 && page < maxPages
+    }
+}
+
 /** A network that downloads (and shares) files. */
 interface TransferEngine {
     val network: NetworkId

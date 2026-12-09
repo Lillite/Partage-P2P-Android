@@ -188,12 +188,14 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             val shown = s.hits.subList(page * PAGE, minOf(s.hits.size, (page + 1) * PAGE))
             val listState = rememberLazyListState()
             LaunchedEffect(page, current.id) { listState.scrollToItem(0) }
+            // Always three pages ahead: the sources fetch their next page as the user moves on.
+            LaunchedEffect(page, current.id) { vm.wantResults(current.id, (page + 4) * PAGE) }
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 item(key = "entete") {
                     val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
                     Text(
                         if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
-                        else "${s.hits.size} résultats" + if (pages > 1) " · page ${page + 1} sur $pages" else "",
+                        else "${s.hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (pages > 1) " · page ${page + 1} sur $pages${if (s.hasMore) "+" else ""}" else ""),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -201,11 +203,26 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     HitRow(hit) { chosen = hit.key }
                     HorizontalDivider()
                 }
-                if (pages > 1) item(key = "pages") {
+                if (pages > 1 || s.hasMore) item(key = "pages") {
                     Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ page-- }, enabled = page > 0) { Text("‹ Page précédente") }
-                        Text("${page + 1} / $pages")
-                        TextButton({ page++ }, enabled = page < pages - 1) { Text("Page suivante ›") }
+                        Text("${page + 1} / $pages${if (s.hasMore) "+" else ""}")
+                        TextButton({ page++ }, enabled = page < pages - 1) { Text(if (page >= pages - 1 && !s.finished) "Chargement…" else "Page suivante ›") }
+                    }
+                }
+                item(key = "suite") {
+                    val text = when {
+                        s.capped -> "Limite de ${fr.lillite.partage.core.UnifiedSearch.MAX_HITS} résultats atteinte pour cet onglet (au-delà, l'appli manquerait de mémoire). Ajoute un mot ou un filtre pour voir le reste."
+                        s.hasMore -> "D'autres résultats existent : ils se chargent quand tu avances dans les pages."
+                        s.finished && s.hits.isNotEmpty() -> "Tous les résultats que les sources donnent sont chargés."
+                        else -> null
+                    }
+                    if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(text, style = MaterialTheme.typography.bodySmall)
+                        if (s.hasMore) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text("Tout charger") }
+                            if (page < pages - 1) TextButton({ page = pages - 1 }) { Text("Dernière page »") }
+                        }
                     }
                 }
             }
@@ -246,7 +263,7 @@ private fun SearchTabs(tabs: List<MainViewModel.SearchTab>, current: Long, vm: M
                 onClick = { vm.selectSearchTab(t.id); onSelect(t) },
                 label = {
                     Text(
-                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else ""})" } ?: ""),
+                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else if (it.hasMore) "+" else ""})" } ?: ""),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp),
                     )
                 },
@@ -300,7 +317,12 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
         sources.forEach { (name, st) ->
             val label = when (st) {
                 SourceState.Running -> "$name…"
-                is SourceState.Done -> "$name : ${st.hits}"
+                is SourceState.Fetching -> "$name : ${st.hits}, suite…"
+                is SourceState.Done -> "$name : ${st.hits}" + when {
+                    st.more -> "+"
+                    st.note != null -> " (${st.note})"
+                    else -> ""
+                }
                 is SourceState.Failed -> "$name : échec"
                 SourceState.TimedOut -> "$name : délai dépassé"
             }
