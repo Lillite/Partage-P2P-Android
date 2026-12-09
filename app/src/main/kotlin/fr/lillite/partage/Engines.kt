@@ -656,7 +656,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun notifyEvent(e: fr.lillite.partage.ed2k.Ed2kEvent) {
         val s = prefs.settings.value.emule
         val (title, text) = when (e) {
-            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else "Téléchargement terminé" to e.name
+            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else (if (e.warnings.isEmpty()) "Téléchargement terminé" else "Téléchargement terminé, à vérifier") to (e.name + e.warnings.joinToString("") { "\n⚠ $it" })
             fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> if (!s.notifyHighIdLost) return else "eMule : ID basse" to "Tu n'es plus joignable : moins de sources. Vérifie le port ou le VPN."
             is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> if (!s.notifyServerLost) return else "eMule : serveur perdu" to "Déconnecté de ${e.name}, reconnexion en cours"
             is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> if (!s.notifyDiskLow) return else "Espace presque plein" to "Il reste ${fr.lillite.partage.core.Format.size(e.freeBytes)} : les téléchargements eMule risquent de s'arrêter"

@@ -112,6 +112,9 @@ class Directory(
         }
     }
 
+    /** Our address changed: the profile goes out again at the next tick. */
+    fun republishSoon() { next = 0 }
+
     /** Lists the members: [ask] runs the Kad keyword search and returns its answers. */
     suspend fun refresh(ask: suspend (String) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
         _state.value = _state.value.copy(searching = true)

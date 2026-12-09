@@ -113,6 +113,12 @@ class KadPublisher(
         dirty = true
     }
 
+    /** Our address changed: the source entries (which hold it) go out again; keywords do not. */
+    fun resetSources() {
+        next.keys.removeIf { it.startsWith("s:") }
+        dirty = true
+    }
+
     /** Publish this file again soon (its notes changed, or it was just shared). */
     fun touch(md4Hex: String) {
         next.remove("s:$md4Hex")

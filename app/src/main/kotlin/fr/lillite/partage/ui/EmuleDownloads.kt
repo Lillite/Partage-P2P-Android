@@ -561,6 +561,7 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
         Text(d.name, fontWeight = FontWeight.SemiBold)
         if (!d.finished && d.parts.isNotEmpty()) PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(14.dp).padding(vertical = 4.dp))
         InfoLine("État", if (d.finished) "Terminé" else d.status.label)
+        d.warnings.forEach { w -> Text("⚠ $w", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         InfoLine("Progression", "${(d.progress * 100).toInt()} % · ${Format.size(d.done)} sur ${Format.size(d.size)}")
         if (!d.finished) {
             InfoLine("Vitesse", Format.rate(d.downRate) + if (d.downRate > 0) " · reste ${Format.eta(d.etaSeconds)}" else "")
@@ -590,7 +591,41 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
             SwitchLine("Dans l'ordre", "Pour lire pendant le téléchargement ; les parties rares d'abord sinon.", d.sequential) { vm.ed2kSequential(d.id, it) }
             SwitchLine("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt.", d.firstLast) { vm.ed2kFirstLast(d.id, it) }
             SwitchLine("Sources partagées vers ce fichier (A4AF)", "Une source qui a aussi un autre de tes fichiers sert d'abord celui-ci.", d.a4af) { vm.ed2kA4af(d.id, it) }
+            FileSettings(vm, d)
         }
+    }
+}
+
+/** This file's own settings (Sivka): they override the global ones for this download only. */
+@Composable
+private fun FileSettings(vm: MainViewModel, d: Ed2kDownload) {
+    var editing by remember { mutableStateOf<String?>(null) }
+    Text("Réglages de ce fichier", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+    Text("Ils remplacent les réglages généraux pour ce téléchargement seulement.", style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().clickable { editing = "max" }.padding(vertical = 6.dp)) {
+        Text("Sources au plus", Modifier.weight(1f))
+        Text(if (d.maxSources <= 0) "comme le réglage général" else d.maxSources.toString(), color = MaterialTheme.colorScheme.primary)
+    }
+    Row(Modifier.fillMaxWidth().clickable { editing = "nnp" }.padding(vertical = 6.dp)) {
+        Text("Retirer une source sans partie utile après", Modifier.weight(1f))
+        Text(
+            when { d.dropNoNeeded < 0 -> "réglage général"; d.dropNoNeeded == 0 -> "jamais"; else -> "${d.dropNoNeeded} min" },
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (d.forbiddenCount > 0) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${d.forbiddenCount} source(s) retirée(s) pour de bon", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton({ vm.ed2kUnforbidSources(d.id) }) { Text("Les reprendre") }
+    }
+    when (editing) {
+        "max" -> TextDialog("Sources au plus", "0 = comme le réglage général (illimité par défaut)", d.maxSources.coerceAtLeast(0).toString(), { t ->
+            t.trim().toIntOrNull()?.let { vm.ed2kFileSettings(d.id, it.coerceAtLeast(0), d.dropNoNeeded) }
+            editing = null
+        }) { editing = null }
+        "nnp" -> TextDialog("Sans partie utile", "Minutes ; vide = réglage général, 0 = jamais", if (d.dropNoNeeded < 0) "" else d.dropNoNeeded.toString(), { t ->
+            vm.ed2kFileSettings(d.id, d.maxSources, t.trim().toIntOrNull()?.coerceAtLeast(0) ?: -1)
+            editing = null
+        }) { editing = null }
     }
 }
 
@@ -600,10 +635,15 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     var sx by remember { mutableStateOf<fr.lillite.partage.ed2k.SxStats?>(null) }
     var picked by remember { mutableStateOf<fr.lillite.partage.ed2k.SourceInfo?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var graph by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.GraphPoint>>(emptyList()) }
+    var dropped by remember(d.id) { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var showDropped by remember { mutableStateOf(false) }
     WhileVisible(d.id) {
         while (true) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.ed2kSources(d.id) to vm.ed2kSxStats() }
                 .let { (a, b) -> sources = a; sx = b }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.ed2kGraph(d.id) to vm.ed2kDroppedSources(d.id) }
+                .let { (g, dr) -> graph = g; dropped = dr }
             kotlinx.coroutines.delay(2_000)
         }
     }
@@ -621,6 +661,20 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
                     )
                 }
                 if (!d.finished) TextButton({ adding = true }) { Text("Ajouter une source (IP:port)…") }
+                if (graph.size >= 2) {
+                    Text("Dernière heure : sources et vitesse (moyenne ${Format.rate(graph.sumOf { it.rate } / graph.size)})", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    SourceGraph(graph, Modifier.fillMaxWidth().height(72.dp).padding(vertical = 4.dp))
+                }
+                if (!d.finished) {
+                    Text("Retirer d'un coup les sources non connectées :", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton({ vm.ed2kDropSources(d.id, 0) }) { Text("Sans partie utile") }
+                        TextButton({ vm.ed2kDropSources(d.id, 1) }) { Text("File pleine") }
+                        TextButton({ vm.ed2kDropSources(d.id, 3) }) { Text("Injoignables") }
+                    }
+                    if (dropped.isNotEmpty()) TextButton({ showDropped = !showDropped }) { Text("${dropped.size} source(s) mise(s) de côté" + if (showDropped) " ▾" else " ▸") }
+                    if (showDropped) dropped.take(200).forEach { (a, min) -> Text("$a · revient dans $min min", style = MaterialTheme.typography.bodySmall) }
+                }
             }
             HorizontalDivider()
         }
@@ -652,7 +706,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             HorizontalDivider()
         }
     }
-    picked?.let { s -> SourceDialog(vm, s) { picked = null } }
+    picked?.let { s -> SourceDialog(vm, s, onForbid = if (d.finished) null else ({ vm.ed2kForbidSource(d.id, s.address, s.port) })) { picked = null } }
     if (adding) {
         TextDialog("Ajouter des sources", "IP:port, séparées par des virgules", "", { t ->
             vm.ed2kAddSources(d.id, t.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() })
@@ -667,7 +721,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
  * its server or Kad buddy, so the message may not get through.
  */
 @Composable
-private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInfo, close: () -> Unit) {
+private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInfo, onForbid: (() -> Unit)? = null, close: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val name = s.client?.takeIf { it.isNotBlank() } ?: s.address
     val chats by vm.conversations.collectAsState()
@@ -704,6 +758,7 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
                     vm.copyMessage("Lien ami copié")
                 }) { Text("Copier son lien ami") }
                 TextButton({ noting = true }) { Text(if (note.isNullOrBlank()) "Ajouter une note privée" else "Modifier ta note") }
+                if (onForbid != null) TextButton({ onForbid(); vm.copyMessage("Source retirée : elle ne sera plus demandée pour ce fichier"); close() }) { Text("Retirer et ne plus la demander") }
                 TextButton({ banning = true }) { Text("Bannir…", color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -727,6 +782,35 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
         },
         dismissButton = { TextButton({ banning = false }) { Text("Annuler") } },
     )
+}
+
+/** Sources (line) and speed (area) over the last hour, each on its own scale. */
+@Composable
+private fun SourceGraph(points: List<fr.lillite.partage.ed2k.GraphPoint>, modifier: Modifier) {
+    val speed = MaterialTheme.colorScheme.primary
+    val count = MaterialTheme.colorScheme.tertiary
+    androidx.compose.foundation.Canvas(modifier) {
+        val maxRate = (points.maxOf { it.rate }).coerceAtLeast(1)
+        val maxSrc = (points.maxOf { it.sources }).coerceAtLeast(1)
+        val step = size.width / (points.size - 1).coerceAtLeast(1)
+        val area = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, size.height)
+            points.forEachIndexed { i, p -> lineTo(i * step, size.height * (1 - p.rate.toFloat() / maxRate)) }
+            lineTo((points.size - 1) * step, size.height); close()
+        }
+        drawPath(area, speed.copy(alpha = 0.25f))
+        val line = androidx.compose.ui.graphics.Path().apply {
+            points.forEachIndexed { i, p ->
+                val y = size.height * (1 - p.sources.toFloat() / maxSrc)
+                if (i == 0) moveTo(0f, y) else lineTo(i * step, y)
+            }
+        }
+        drawPath(line, count, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+    }
+    Row {
+        Text("━ sources (max ${points.maxOf { it.sources }})", style = MaterialTheme.typography.labelSmall, color = count)
+        Text("   ▇ vitesse (max ${Format.rate(points.maxOf { it.rate })})", style = MaterialTheme.typography.labelSmall, color = speed)
+    }
 }
 
 @Composable

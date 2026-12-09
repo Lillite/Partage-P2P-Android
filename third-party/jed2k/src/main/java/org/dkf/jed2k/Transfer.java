@@ -304,11 +304,45 @@ public class Transfer {
     }
 
     boolean wasDropped(Endpoint ep) {
-        return session != null && session.wasDropped(hash, ep);
+        return forbidden.contains(ep) || (session != null && session.wasDropped(hash, ep));
+    }
+
+    /** Sources the user removed for good from this file (StulleMule's RemoveSourceAndDontAsk). */
+    public final java.util.Set<Endpoint> forbidden = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** This file's own "no needed part" delay in minutes; -1 follows the global setting. */
+    public volatile int dropNoNeededMinutes = -1;
+
+    /** Drop kinds for {@link #dropNow}. */
+    public static final int DROP_NO_NEEDED = 0, DROP_FULL_QUEUE = 1, DROP_HIGH_RANK = 2, DROP_FAILING = 3;
+
+    /**
+     * Drops at once the sources (not connected) of one kind: no part we need, full queue, rank
+     * above [rank], or failed connections. They are remembered as dropped. Returns how many went.
+     */
+    public int dropNow(int kind, int rank) {
+        List<Endpoint> eps = policy.dropKind(kind, rank);
+        if (!eps.isEmpty() && session != null) session.rememberDropped(hash, eps);
+        return eps.size();
+    }
+
+    /** Removes a source and never asks it again for this file (connected or not). */
+    public void forbid(Endpoint ep) {
+        forbidden.add(ep);
+        for (PeerConnection c : new ArrayList<>(connections)) {
+            if (ep.equals(c.getEndpoint())) c.close(ErrorCode.CHANNEL_CLOSED);
+        }
+        policy.remove(ep);
+    }
+
+    /** Sources dropped as useless a moment ago, with the time left (ms) before they may come back. */
+    public java.util.Map<Endpoint, Long> droppedSources() {
+        return session == null ? java.util.Collections.<Endpoint, Long>emptyMap() : session.droppedFor(hash);
     }
 
     /** One connection per client: A4AF sources go to the file chosen for them, and never twice. */
     boolean mayConnect(Peer p) {
+        if (forbidden.contains(p.getEndpoint())) return false;
         if (session == null) return true;
         if (session.hasConnectionTo(p.getEndpoint())) return false;
         Transfer owner = session.a4afOwner(p.getEndpoint());
@@ -370,7 +404,7 @@ public class Transfer {
     void disconnectAll(BaseErrorCode ec) {
         if (session != null && Time.currentTime() >= nextDropCheck) {
             nextDropCheck = Time.currentTime() + Time.seconds(10);
-            List<Endpoint> dropped = policy.dropUseless(Time.currentTime(), session.settings);
+            List<Endpoint> dropped = policy.dropUseless(Time.currentTime(), session.settings, dropNoNeededMinutes);
             if (!dropped.isEmpty()) session.rememberDropped(hash, dropped);
         }
 

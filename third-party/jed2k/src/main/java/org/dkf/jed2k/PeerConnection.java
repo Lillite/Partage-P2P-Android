@@ -954,7 +954,7 @@ public class PeerConnection extends Connection {
                 // eMule's "no needed parts": asked again 29 minutes later, dropped after a while
                 if (peer != null) {
                     if (peer.noNeededSince == 0) peer.noNeededSince = Time.currentTime();
-                    peer.setNextConnection(Time.currentTime() + QueuedSources.REASK);
+                    peer.setNextConnection(Time.currentTime() + QueuedSources.reaskAfter());
                 }
                 // A corrupt part of ours waits for AICH recovery data, and this client can send it:
                 // keep the link a minute (the request goes out from the client extension).

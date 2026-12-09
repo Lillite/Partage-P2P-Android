@@ -1136,6 +1136,16 @@ public class Session extends Thread {
         for (Endpoint e : eps) m.put(e, until);
     }
 
+    /** Dropped sources of a file still kept out, with the time (ms) left before they may come back. */
+    java.util.Map<Endpoint, Long> droppedFor(Hash h) {
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) return java.util.Collections.emptyMap();
+        long now = Time.currentTime();
+        Map<Endpoint, Long> out = new HashMap<>();
+        for (Map.Entry<Endpoint, Long> e : m.entrySet()) if (e.getValue() >= now) out.put(e.getKey(), e.getValue() - now);
+        return out;
+    }
+
     boolean wasDropped(Hash h, Endpoint ep) {
         Map<Endpoint, Long> m = dropped.get(h);
         if (m == null) return false;

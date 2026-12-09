@@ -342,6 +342,8 @@ class Ed2kEngine(
     private var lastServer: String? = null
     private var diskWarnedAt = 0L
 
+    private val MAX_FORBIDDEN = 500
+    private val GRAPH_POINTS = 360
     /** Clients met this session, and our private notes on them. */
     val metClients = MetClients(dataDir)
     /** What we sent to and received from [userHash], all sessions (clients.met). */
@@ -877,8 +879,42 @@ class Ed2kEngine(
             t.autoPriority = m.autoPriority
             t.a4afAuto = m.a4af
             t.setOrder(m.sequential, m.firstLast)
+            t.maxSources = m.maxSources.coerceAtLeast(0)
+            t.dropNoNeededMinutes = m.dropNoNeeded.coerceAtLeast(-1)
+            m.forbidden.mapNotNull { endpointOf(it) }.forEach { t.forbidden.add(it) }
         }
     }
+
+    private fun endpointOf(s: String): Endpoint? = runCatching {
+        val host = s.substringBeforeLast(':')
+        val port = s.substringAfterLast(':').toInt()
+        Endpoint(InetSocketAddress(InetAddress.getByName(host), port))
+    }.getOrNull()
+
+    /** This file's own settings: most sources (0: global), "no needed part" delay (-1: global, 0: never). */
+    fun setFileSettings(id: String, maxSources: Int, dropNoNeeded: Int) =
+        updateMeta(id) { it.copy(maxSources = maxSources.coerceAtLeast(0), dropNoNeeded = dropNoNeeded.coerceAtLeast(-1)) }
+
+    /** Drops now every unconnected source of one kind (Transfer.DROP_*); returns how many went. */
+    fun dropSources(id: String, kind: Int, rank: Int = 0): Int = handle(id)?.with { t -> t.dropNow(kind, rank) } ?: 0
+
+    /** Removes a source from a file and never asks it again for that file. */
+    fun forbidSource(id: String, host: String, port: Int) {
+        val key = "$host:$port"
+        updateMeta(id) { if (key in it.forbidden) it else it.copy(forbidden = (it.forbidden + key).takeLast(MAX_FORBIDDEN)) }
+        val ep = endpointOf(key) ?: return
+        handle(id)?.with { t -> t.forbid(ep) }
+    }
+
+    fun unforbidSources(id: String) {
+        updateMeta(id) { it.copy(forbidden = emptyList()) }
+        handle(id)?.with { t -> t.forbidden.clear() }
+    }
+
+    /** Sources dropped as useless a moment ago: address and minutes before they may come back. */
+    fun droppedSources(id: String): List<Pair<String, Int>> = handle(id)?.with { t ->
+        t.droppedSources().map { (ep, left) -> "${Utils.int2Address(ep.ip).hostAddress}:${ep.port}" to ((left + 59_999) / 60_000).toInt() }
+    }.orEmpty().sortedByDescending { it.second }
 
     private fun updateMeta(id: String, f: (DownloadMeta) -> DownloadMeta) {
         val old = metas[id] ?: handle(id)?.let { h -> DownloadMeta(id, h.file?.name ?: id, size = h.size) } ?: return
@@ -1101,7 +1137,9 @@ class Ed2kEngine(
         File(resumeDir, "$id.bak").delete()
         sourceSaver.delete(id)
         val now = System.currentTimeMillis()
-        val done = m.copy(finishedAt = now, path = dest.absolutePath, size = h.size, name = dest.name, status = DownloadStatus.ACTIVE)
+        val problems = runCatching { FileCheck.check(dest, h.size) }.getOrElse { emptyList() }
+        if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${dest.name} : " + problems.joinToString(" ; ") { it.label })
+        val done = m.copy(finishedAt = now, path = dest.absolutePath, size = h.size, name = dest.name, status = DownloadStatus.ACTIVE, warnings = problems.map { it.name })
         metas[id] = done
         store.save(done)
         val e = HistoryEntry(id, dest.name, h.size, m.added, now, m.category, dest.absolutePath)
@@ -1110,7 +1148,7 @@ class Ed2kEngine(
         lastFinishedCategory = m.category
         Journal.i(TAG, "Téléchargement terminé : ${dest.name} → ${dir.path}")
         stats.fileFinished()
-        _events.tryEmit(Ed2kEvent.Finished(dest.name))
+        _events.tryEmit(Ed2kEvent.Finished(dest.name, problems.map { it.label }))
         runCatching { onFinished(dest, cat) }
         scope.launch(Dispatchers.IO) { shared.rescan() }
     }
@@ -1171,6 +1209,7 @@ class Ed2kEngine(
                 parts = parts.toList(), availability = avail.toList(),
                 added = m.added, finishedAt = 0, etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
                 previewable = parts.isNotEmpty() && parts[0] == 2.toByte(), path = h.file?.absolutePath,
+                maxSources = m.maxSources, dropNoNeeded = m.dropNoNeeded, forbiddenCount = m.forbidden.size,
             )
         }
         for (m in metas.values.filter { it.finishedAt > 0 }) {
@@ -1180,6 +1219,7 @@ class Ed2kEngine(
                 sequential = m.sequential, firstLast = m.firstLast, a4af = false, sources = 0, activeSources = 0, queuedSources = 0, bestRank = 0,
                 parts = emptyList(), availability = emptyList(), added = m.added, finishedAt = m.finishedAt, etaSeconds = null,
                 previewable = m.path?.let { File(it).isFile } == true, path = m.path,
+                warnings = m.warnings.mapNotNull { w -> runCatching { FileCheck.Problem.valueOf(w).label }.getOrNull() },
             )
         }
         _downloads.value = list.sortedWith(compareBy<Ed2kDownload> { it.finished }.thenBy { it.added })
@@ -1266,6 +1306,8 @@ class Ed2kEngine(
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 25 == 21) watchPublicAddress(s)
+                if (tick % 50 == 9) sampleGraphs()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1656,6 +1698,47 @@ class Ed2kEngine(
     }
 
     /** How Kad users can reach us: open TCP (Kad test or server high ID), UDP callback, buddy, or not at all. */
+    private val graphs = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<GraphPoint>>()
+
+    private fun sampleGraphs() {
+        val now = System.currentTimeMillis()
+        val live = _downloads.value.filter { !it.finished }
+        graphs.keys.retainAll(live.map { it.id }.toSet())
+        for (d in live) {
+            val q = graphs.getOrPut(d.id) { ArrayDeque() }
+            synchronized(q) {
+                q.addLast(GraphPoint(now, d.sources, d.activeSources, d.downRate))
+                while (q.size > GRAPH_POINTS) q.removeFirst()
+            }
+        }
+    }
+
+    /** Sources and speed of a download over the last hour (Scar's source graph). */
+    fun graph(id: String): List<GraphPoint> = graphs[id]?.let { q -> synchronized(q) { q.toList() } }.orEmpty()
+
+    @Volatile private var lastPublic: String? = null
+
+    /**
+     * Wi-Fi to mobile data and back: our public address changes, and the sources whose queue
+     * we wait in no longer recognise us. They are asked again (TCP, 10 min after the last ask at
+     * the earliest), and the directory profile and Kad sources are published again.
+     */
+    private fun watchPublicAddress(s: Session) {
+        val now = s.clientId.takeIf { Ed2kState.isHighId(it) }?.let { Utils.int2Address(it).hostAddress }
+            ?: kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
+            ?: return
+        val before = lastPublic
+        lastPublic = now
+        if (before == null || before == now) return
+        Journal.i(TAG, "Adresse publique changée : les sources en file sont relancées")
+        s.post {
+            val n = s.queued.onAddressChanged(org.dkf.jed2k.Time.currentTime())
+            Journal.debug(TAG) { "$n source(s) en file relancée(s) après le changement d'adresse" }
+        }
+        kadPublisher.resetSources()
+        directory.republishSoon()
+    }
+
     /** Our address for the directory profile: Kad's view, else the server's high ID, else the router's. */
     private fun directoryMe(): DirectoryMe? {
         val s = session ?: return null

@@ -31,6 +31,18 @@ public class QueuedSources {
     public static final long REASK_DEFAULT = Time.minutes(29);
     /** Wait between two asks; tests shorten it. */
     public static volatile long REASK = REASK_DEFAULT;
+    /**
+     * Spread Request (ScarAngel, StulleMule): each reask waits 29 min plus up to 2 random minutes,
+     * so that hundreds of sources are not asked in the same second. Never sooner than eMule.
+     */
+    public static final long SPREAD = Time.minutes(2);
+    /** eMule's MIN_REQUESTTIME: never ask a source twice within 10 minutes. */
+    public static final long MIN_REQUEST = Time.minutes(10);
+
+    public static long reaskAfter() {
+        return REASK + java.util.concurrent.ThreadLocalRandom.current().nextLong(SPREAD);
+    }
+
     /** Wait for an OP_REASKACK before trying again. */
     private static final long UDP_WAIT = Time.seconds(30);
     private static final int UDP_TRIES = 3;
@@ -95,7 +107,7 @@ public class QueuedSources {
         e.rank = rank;
         e.tries = 0;
         e.waiting = false;
-        e.nextReask = now + REASK;
+        e.nextReask = now + reaskAfter();
         e.peer = c.getPeer();
         // no new TCP connection before the next reask
         if (e.peer != null) {
@@ -137,6 +149,24 @@ public class QueuedSources {
 
     public int size() { return entries.size(); }
 
+    /**
+     * Our public address changed (Wi-Fi to mobile data): a source knows us by our old address,
+     * so a UDP reask from the new one finds nothing. Every source is asked again over TCP, as
+     * StulleMule and eMule's "reask sources after IP change" do, but not before 10 minutes
+     * since the last ask (else mods ban for asking too often). Returns how many sources.
+     */
+    public synchronized int onAddressChanged(long now) {
+        int n = 0;
+        for (Entry e : entries.values()) {
+            if (e.kept != null) { e.kept.closeQuietly(); e.kept = null; }
+            long lastAsk = e.nextReask - REASK - SPREAD;
+            e.nextReask = Math.max(now, Math.min(e.nextReask, lastAsk + MIN_REQUEST + SPREAD));
+            e.tries = UDP_TRIES;
+            n++;
+        }
+        return n;
+    }
+
     /** About once a second. */
     synchronized void tick(long now) {
         Iterator<Entry> it = entries.values().iterator();
@@ -154,7 +184,7 @@ public class QueuedSources {
                     // reask over the open connection: the source answers with our new rank
                     e.kept.reaskOverTcp();
                     e.tcpReasks++;
-                    e.nextReask = now + REASK;
+                    e.nextReask = now + reaskAfter();
                     continue;
                 }
                 e.kept = null;
@@ -207,7 +237,7 @@ public class QueuedSources {
                 }
                 e.tries = 0;
                 e.waiting = false;
-                e.nextReask = now + REASK;
+                e.nextReask = now + reaskAfter();
                 e.lastAck = now;
                 e.acks++;
                 if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
@@ -218,7 +248,7 @@ public class QueuedSources {
                 if (e.peer != null) e.peer.queueFull = true;
                 e.tries = 0;
                 e.waiting = false;
-                e.nextReask = now + REASK;
+                e.nextReask = now + reaskAfter();
                 return true;
             case OP_FILENOTFOUND:
                 entries.remove(e.userHash);

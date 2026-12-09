@@ -296,6 +296,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kRemoveHistory(md4: String) = background { engines.ed2k.removeHistory(md4) }
     fun ed2kClearHistory() = background { engines.ed2k.clearHistory() }
     fun ed2kAddSources(id: String, list: List<String>) = background { engines.ed2k.addSources(id, list) }
+    fun ed2kFileSettings(id: String, maxSources: Int, dropNoNeeded: Int) = background { engines.ed2k.setFileSettings(id, maxSources, dropNoNeeded) }
+    fun ed2kDropSources(id: String, kind: Int, rank: Int = 0) = background {
+        val n = engines.ed2k.dropSources(id, kind, rank)
+        _message.value = if (n == 0) "Aucune source de ce genre à retirer" else "$n source(s) retirée(s) ; elles pourront revenir dans 45 min"
+    }
+    fun ed2kForbidSource(id: String, host: String, port: Int) = background { engines.ed2k.forbidSource(id, host, port) }
+    fun ed2kUnforbidSources(id: String) = background { engines.ed2k.unforbidSources(id) }
+    fun ed2kDroppedSources(id: String): List<Pair<String, Int>> = engines.ed2k.droppedSources(id)
+    fun ed2kGraph(id: String): List<fr.lillite.partage.ed2k.GraphPoint> = engines.ed2k.graph(id)
 
     suspend fun ed2kSources(id: String): List<fr.lillite.partage.ed2k.SourceInfo> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.sources(id) }.getOrDefault(emptyList()) }
