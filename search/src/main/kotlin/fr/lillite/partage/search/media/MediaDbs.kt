@@ -57,6 +57,22 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
             page = show.s("url"),
         )
     }
+
+    /** Every episode of a show with its broadcast time (series follow-up, CF-44). No key. */
+    suspend fun episodes(showId: Int): List<fr.lillite.partage.core.search.Series.Episode> {
+        SitePolicy.pace("api.tvmaze.com", name, careful = false, delayMs = 500)
+        return parseEpisodes(Http.get(client, "$base/shows/$showId/episodes", APP_UA))
+    }
+
+    fun parseEpisodes(json: String): List<fr.lillite.partage.core.search.Series.Episode> = parse(json).arr().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        fr.lillite.partage.core.search.Series.Episode(
+            season = o.i("season") ?: return@mapNotNull null,
+            number = o.i("number") ?: return@mapNotNull null,
+            name = o.s("name").orEmpty(),
+            airedAt = fr.lillite.partage.core.search.Published.parse(o.s("airstamp")),
+        )
+    }
 }
 
 /** AniList: anime with their Japanese, romaji and English titles, and their MyAnimeList number. No key. */

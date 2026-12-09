@@ -67,6 +67,7 @@ class TorznabSource(
                 sources = maxOf(seeders, peers),
                 completeSources = seeders,
                 pageUrl = item.selectFirst("comments")?.text() ?: item.selectFirst("guid")?.text()?.takeIf { it.startsWith("http") },
+                published = fr.lillite.partage.core.search.Published.parse(item.selectFirst("pubDate")?.text() ?: attrs["publishdate"]),
             )
         }
     }
