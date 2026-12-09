@@ -145,6 +145,12 @@ data class EmuleSettings(
     val messagesFriendsOnly: Boolean = true,
     /** Strangers copy a few letters before their first message reaches us (eMule's chat captcha). */
     val chatCaptcha: Boolean = true,
+    // ---- Partage P2P directory (voluntary; each field is the user's choice) ----
+    val directoryEnabled: Boolean = false,
+    val directoryPseudo: String = "",
+    val directoryShowFiles: Boolean = true,
+    val directoryShowCountry: Boolean = false,
+    val directoryOpenList: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
     // ---- Notifications (step 8) ----

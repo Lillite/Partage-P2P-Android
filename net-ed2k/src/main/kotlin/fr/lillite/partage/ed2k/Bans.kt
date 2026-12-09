@@ -119,4 +119,5 @@ data class SecurityConfig(
     val corruptBanHours: Int = 3,
     val antiLeech: AntiLeechConfig = AntiLeechConfig(),
     val community: CommunityConfig = CommunityConfig(),
+    val directory: DirectoryConfig = DirectoryConfig(),
 )

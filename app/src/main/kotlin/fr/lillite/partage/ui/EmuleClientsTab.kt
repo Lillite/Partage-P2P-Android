@@ -95,6 +95,8 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             )
         }
         items(friends, key = { "f" + it.key }) { f -> FriendRow(vm, f, onChat = { newChat = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") } }
+        item { SectionTitle("Annuaire Partage P2P") }
+        item { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
         item {
             Row(Modifier.fillMaxWidth().clickable { metOpen = !metOpen }, verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Clients rencontrés (${met.size}, ${met.count { it.connected }} connectés)" + if (metOpen) "" else " ▸")

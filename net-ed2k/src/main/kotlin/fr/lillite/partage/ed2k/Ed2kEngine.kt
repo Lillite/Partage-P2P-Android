@@ -352,6 +352,8 @@ class Ed2kEngine(
         private set
 
     /** Publishes our shared files on Kad (keywords, sources, notes). */
+    /** The Partage P2P directory (voluntary profiles on Kad). */
+    val directory = Directory({ kad }, ::directoryMe)
     val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe)
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
@@ -1248,7 +1250,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) refresh(s)
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
-                if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick() }
+                if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
                 if (tick % 30 == 8) { links.config = linksConfig(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -1456,6 +1458,8 @@ class Ed2kEngine(
         aich.corruptBanHours = c.corruptBanHours
         antiLeech.config = c.antiLeech
         community.config = c.community
+        directory.config = c.directory
+        directory.minContacts = kadPublisher.minContacts
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
         kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         val k = kadConfig()
@@ -1652,6 +1656,23 @@ class Ed2kEngine(
     }
 
     /** How Kad users can reach us: open TCP (Kad test or server high ID), UDP callback, buddy, or not at all. */
+    /** Our address for the directory profile: Kad's view, else the server's high ID, else the router's. */
+    private fun directoryMe(): DirectoryMe? {
+        val s = session ?: return null
+        val host = kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
+            ?: s.clientId.takeIf { Ed2kState.isHighId(it) }?.let { Utils.int2Address(it).hostAddress }
+            ?: _state.value.externalAddress
+            ?: return null
+        return DirectoryMe(userHash(), host, options.tcpPort, shared.files.value.size, !kadTcpOpen())
+    }
+
+    /** Lists the Partage P2P directory members on Kad (40 s at most). */
+    suspend fun directoryRefresh(): List<DirectoryEntry> {
+        awaitSession()
+        val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
+        return directory.refresh({ key -> kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(key, l) } } }, KadId(userHash()).toString().lowercase())
+    }
+
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
         if (kadTcpOpen()) return KadReach.Open

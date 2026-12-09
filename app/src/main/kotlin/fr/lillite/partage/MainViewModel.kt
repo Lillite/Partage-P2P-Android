@@ -898,6 +898,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val clientNotes get() = engines.ed2k.metClients.notes
     fun setClientNote(key: String, text: String) = background { engines.ed2k.metClients.setNote(key, text) }
     fun clearMetClients() = background { engines.ed2k.metClients.clear() }
+    val directoryMembers get() = engines.ed2k.directory.members
+    val directoryState get() = engines.ed2k.directory.state
+    fun directoryRefresh() {
+        app.io.launch {
+            runCatching { engines.ed2k.directoryRefresh() }
+                .onSuccess { if (it.isEmpty()) _message.value = "Personne dans l'annuaire pour l'instant" }
+                .onFailure { _message.value = "Annuaire : " + (it.message ?: "erreur") }
+        }
+    }
+    fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
     fun clientCredit(userHash: String): fr.lillite.partage.ed2k.Credit = engines.ed2k.creditOf(userHash)
     val remoteFiles get() = engines.ed2k.community.browse
 

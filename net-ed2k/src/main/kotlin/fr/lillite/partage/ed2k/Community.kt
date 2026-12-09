@@ -67,6 +67,10 @@ data class CommunityConfig(
     val friendsOnly: Boolean = false,
     /** A stranger's first message is shown only once he typed back a captcha (eMule 0.49+). */
     val captcha: Boolean = true,
+    /** Our directory profile opens our file list to other Partage P2P users. */
+    val directoryOpen: Boolean = false,
+    /** We are in the directory: other Partage P2P users may write to us even with "friends only". */
+    val directoryMember: Boolean = false,
 )
 
 /**
@@ -204,7 +208,9 @@ class Community(
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
         val friend = friendOf(u, ip, c.remotePoint().port)
-        if (!cfg.messages || (cfg.friendsOnly && friend == null)) { spamBlocked++; return }
+        // A directory member may write to the other members: that is what the directory is for.
+        val member = cfg.directoryMember && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
+        if (!cfg.messages || (cfg.friendsOnly && friend == null && !member)) { spamBlocked++; return }
         val known = _chats.value.firstOrNull { it.key == u }
         var text = raw
         if (friend == null && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
@@ -369,7 +375,7 @@ class Community(
             2 -> true
             1 -> friendOf(u, ip, c.remotePoint().port) != null
             else -> false
-        }
+        } || (config.directoryOpen && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         val files = shared().take(MAX_LISTED)
         val parts = files.map { f ->

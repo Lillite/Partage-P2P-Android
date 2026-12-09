@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -784,7 +785,7 @@ private fun Legend() {
 @Composable
 private fun MyNoteEditor(vm: MainViewModel, md4: String) {
     val saved = remember(md4) { vm.myNote(md4) }
-    var rating by remember(md4) { mutableStateOf(saved?.first ?: 0) }
+    var rating by remember(md4) { mutableIntStateOf(saved?.first ?: 0) }
     var comment by remember(md4) { mutableStateOf(saved?.second ?: "") }
     val changed = rating != (saved?.first ?: 0) || comment.trim() != (saved?.second ?: "")
     Text("Ma note et mon commentaire", fontWeight = FontWeight.SemiBold)

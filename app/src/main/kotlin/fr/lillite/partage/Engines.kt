@@ -260,6 +260,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             community = fr.lillite.partage.ed2k.CommunityConfig(
                 showShared = e.showShared.coerceIn(0, 2), messages = e.messages, spamFilter = e.spamFilter,
                 spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly, captcha = e.chatCaptcha,
+                directoryOpen = e.directoryEnabled && e.directoryOpenList, directoryMember = e.directoryEnabled,
+            ),
+            directory = fr.lillite.partage.ed2k.DirectoryConfig(
+                enabled = e.directoryEnabled, pseudo = e.directoryPseudo.ifBlank { e.nickname },
+                showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
+                country = java.util.Locale.getDefault().country,
             ),
         )
     }
