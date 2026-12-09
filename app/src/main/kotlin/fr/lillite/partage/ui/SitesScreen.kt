@@ -55,6 +55,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
     var web by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(url) }
+    val agent = remember { arrayOf(fr.lillite.partage.search.Http.BROWSER_UA) }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -71,7 +72,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                         val w = web
                         val page = w?.url ?: current
                         CookieManager.getInstance().flush()
-                        onDone(page, CookieManager.getInstance().getCookie(page), w?.settings?.userAgentString ?: fr.lillite.partage.search.Http.BROWSER_UA)
+                        onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
                     }) { Text("J'ai fini") }
                 }
                 Text(
@@ -86,13 +87,16 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                             // Cloudflare's check and captchas are JavaScript: without it nothing can be passed.
                             // The page gets nothing else: no bridge to the app, no files, no content:// links,
                             // no plain HTTP inside HTTPS, and Safe Browsing stays on.
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowContentAccess = false
-                            settings.allowFileAccess = false
-                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.safeBrowsingEnabled = true
-                            settings.setGeolocationEnabled(false)
+                            // Explicit setter calls (not Kotlin properties) so that code analysis sees them.
+                            val ws = getSettings()
+                            ws.setAllowContentAccess(false)
+                            ws.setAllowFileAccess(false)
+                            ws.setJavaScriptEnabled(true)
+                            ws.setDomStorageEnabled(true)
+                            ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW)
+                            ws.setSafeBrowsingEnabled(true)
+                            ws.setGeolocationEnabled(false)
+                            agent[0] = ws.getUserAgentString()
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
