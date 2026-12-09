@@ -10,6 +10,7 @@
     <ID>BackingPropertyNaming:Community.kt:Community$_chats</ID>
     <ID>BackingPropertyNaming:Ed2kEngine.kt:Ed2kEngine$_rates</ID>
     <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_kad</ID>
+    <ID>BlankLineBetweenWhenConditions:AddTorrentScreen.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:AlertJournal.kt:AlertJournal$ </ID>
     <ID>BlankLineBetweenWhenConditions:BtSettings.kt:BtSettings.Companion$ </ID>
     <ID>BlankLineBetweenWhenConditions:BtSettings.kt:RawSettings$ </ID>
@@ -57,6 +58,7 @@
     <ID>BlankLineBetweenWhenConditions:Organizer.kt:Organizer$ </ID>
     <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$ </ID>
     <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$// NOT_AUTHORIZED</ID>
+    <ID>BlankLineBetweenWhenConditions:QbittorrentClient.kt:QbittorrentClient$ </ID>
     <ID>BlankLineBetweenWhenConditions:RarExtension.kt:RarExtension$ </ID>
     <ID>BlankLineBetweenWhenConditions:RarService.kt:RarService.&lt;no name provided&gt;$ </ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:CrossLimit$ </ID>
@@ -68,6 +70,7 @@
     <ID>BlankLineBetweenWhenConditions:SearchExpr.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:SearchExpr.kt:Parser$ </ID>
     <ID>BlankLineBetweenWhenConditions:SearchScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:SeedboxUi.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:ServerList.kt:ServerList.Companion$ </ID>
     <ID>BlankLineBetweenWhenConditions:ServerNatT.kt:ServerNatT$ </ID>
     <ID>BlankLineBetweenWhenConditions:ServerNatT.kt:ServerNatT.Companion$ </ID>
@@ -80,7 +83,12 @@
     <ID>BlankLineBetweenWhenConditions:TorrentDetailScreen.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:TorrentEngine.kt:TorrentEngine$ </ID>
     <ID>BlankLineBetweenWhenConditions:TorrentEngine.kt:TorrentEngine.&lt;no name provided&gt;$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFileActions.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFiles.kt:TorrentFiles$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFiles.kt:TorrentFiles.Reader$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFilesModel.kt:TorrentFilesModel$ </ID>
     <ID>BlankLineBetweenWhenConditions:TransferNotifications.kt:TransferNotifications$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TransmissionClient.kt:TransmissionClient$ </ID>
     <ID>BlankLineBetweenWhenConditions:UpdateScreen.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:Updater.kt:InstallResult$ </ID>
     <ID>BlankLineBetweenWhenConditions:VpnForward.kt:VpnForward$ </ID>
@@ -128,6 +136,7 @@
     <ID>ComplexCondition:PartMet.kt:PartMet.Companion$tagName != null &amp;&amp; tagName.length &gt; 1 &amp;&amp; (gapMark == FT_GAPSTART || gapMark == FT_GAPEND) &amp;&amp; num != null</ID>
     <ID>ComplexCondition:ReportContext.kt:ReportContext$pa != null &amp;&amp; pb != null &amp;&amp; !pa.isString &amp;&amp; !pb.isString</ID>
     <ID>ComplexCondition:SearchScreen.kt:settings.searchEmule &amp;&amp; settings.ed2k &amp;&amp; link == fr.lillite.partage.Link.MOBILE &amp;&amp; !settings.emule.runsOnMobile()</ID>
+    <ID>ComplexCondition:SeedboxStore.kt:SeedboxStore$known != null &amp;&amp; (known.first == c.secret || (known.first.isEmpty() &amp;&amp; c.secret.isEmpty()))</ID>
     <ID>ComplexCondition:ServerIpv6.kt:ServerIpv6$!st.offered || st.stopped || st.status != IPV6ST_VERIFIED || loginAddress() == null</ID>
     <ID>ComplexCondition:ServerList.kt:ServerList$a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress</ID>
     <ID>ComplexCondition:ServerList.kt:ServerList$b0 == 0 || b0 &gt;= 240 || (b0 == 100 &amp;&amp; b1 in 64..127)</ID>
@@ -135,6 +144,7 @@
     <ID>ComplexCondition:ServerNatT.kt:ServerNatT$!st.holePunch || !isLowId(st.clientId) || lowId == st.clientId || lowId == 0</ID>
     <ID>ComplexCondition:SharedIndex.kt:SharedIndex$offset !in 0..1_000_000 || limit !in 1..PAGE || text.isBlank() || text.length &gt; MAX_TEXT</ID>
     <ID>ComplexCondition:Template.kt:Template$i &lt; s.length &amp;&amp; !s[i].isWhitespace() &amp;&amp; s[i] != '(' &amp;&amp; s[i] != ')'</ID>
+    <ID>ComplexCondition:TorrentFilesModel.kt:TorrentFilesModel$personal &amp;&amp; !warned &amp;&amp; goal != Goal.SAVE &amp;&amp; goal != Goal.SEEDBOX</ID>
     <ID>CyclomaticComplexMethod:ActionsTest.kt:ActionsTest$@Test fun previewSkippedFileQueueDuplicateAndExport</ID>
     <ID>CyclomaticComplexMethod:Aich.kt:Aich$fun recoveryData: ByteArray?</ID>
     <ID>CyclomaticComplexMethod:Aich.kt:Aich$fun verifyRecovery: List&lt;ByteArray&gt;?</ID>
@@ -223,6 +233,7 @@
     <ID>CyclomaticComplexMethod:PartMet.kt:PartMet.Companion$fun parse: PartMet</ID>
     <ID>CyclomaticComplexMethod:PortMapper.kt:PortMapper$private fun discover: Igd</ID>
     <ID>CyclomaticComplexMethod:PublicSources.kt:RssParser$fun parse: List&lt;RssItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:QbittorrentClient.kt:QbittorrentClient$private suspend fun request: String</ID>
     <ID>CyclomaticComplexMethod:RarContract.kt:RarContract$fun describe: String</ID>
     <ID>CyclomaticComplexMethod:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun describe: String</ID>
@@ -254,6 +265,7 @@
     <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun startCrawler</ID>
     <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun stateOf: TransferState</ID>
     <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$suspend fun fetchMetadata: TorrentPreview?</ID>
+    <ID>CyclomaticComplexMethod:TorrentFiles.kt:TorrentFiles$fun complete: ByteArray</ID>
     <ID>CyclomaticComplexMethod:TransferNotifications.kt:TransferNotifications$fun update</ID>
     <ID>CyclomaticComplexMethod:TransferService.kt:TransferService$override fun onCreate</ID>
     <ID>CyclomaticComplexMethod:TransferService.kt:TransferService$private fun update</ID>
@@ -329,10 +341,12 @@
     <ID>ImportOrdering:RssScreen.kt:import</ID>
     <ID>ImportOrdering:SearchPagingTest.kt:import</ID>
     <ID>ImportOrdering:SearchScreen.kt:import</ID>
+    <ID>ImportOrdering:Seedbox.kt:import</ID>
     <ID>ImportOrdering:ServerList.kt:import</ID>
     <ID>ImportOrdering:SettingsScreen.kt:import</ID>
     <ID>ImportOrdering:TorrentDetailScreen.kt:import</ID>
     <ID>ImportOrdering:TorrentEngine.kt:import</ID>
+    <ID>ImportOrdering:TorrentFilesTest.kt:import</ID>
     <ID>ImportOrdering:TorznabSource.kt:import</ID>
     <ID>ImportOrdering:UnifiedSearch.kt:import</ID>
     <ID>ImportOrdering:UnifiedSearchTest.kt:import</ID>
@@ -453,6 +467,8 @@
     <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$200 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;u:GetExternalIPAddressResponse xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1"&gt;&lt;NewExternalIPAddress&gt;192.0.2.44&lt;/NewExternalIPAddress&gt;&lt;/u:GetExternalIPAddressResponse&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
     <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$500 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;s:Fault&gt;&lt;detail&gt;&lt;UPnPError xmlns="urn:schemas-upnp-org:control-1-0"&gt;&lt;errorCode&gt;725&lt;/errorCode&gt;&lt;/UPnPError&gt;&lt;/detail&gt;&lt;/s:Fault&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
     <ID>MaxLineLength:RssScreen.kt:Text(listOf("contient « ${r.mustContain} »", r.mustNotContain.takeIf { it.isNotBlank() }?.let { "sauf « $it »" }, r.episodeFilter.takeIf { it.isNotBlank() }?.let { "épisodes $it" }).filterNotNull().joinToString(" · "), style = MaterialTheme.typography.bodySmall)</ID>
+    <ID>MaxLineLength:SeedboxTest.kt:SeedboxTest$ok("&lt;?xml version=\"1.0\"?&gt;&lt;methodResponse&gt;&lt;fault&gt;&lt;value&gt;&lt;struct&gt;&lt;member&gt;&lt;name&gt;faultCode&lt;/name&gt;&lt;value&gt;&lt;i4&gt;-503&lt;/i4&gt;&lt;/value&gt;&lt;/member&gt;&lt;member&gt;&lt;name&gt;faultString&lt;/name&gt;&lt;value&gt;&lt;string&gt;Could not find info-hash.&lt;/string&gt;&lt;/value&gt;&lt;/member&gt;&lt;/struct&gt;&lt;/value&gt;&lt;/fault&gt;&lt;/methodResponse&gt;")</ID>
+    <ID>MaxLineLength:SeedboxUi.kt:"3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films). Le certificat auto-signé livré avec DSM est refusé : installez un certificat valide (Let's Encrypt, dans DSM) ou utilisez l'adresse http:// du réseau local."</ID>
     <ID>MaxLineLength:SettingsScreen.kt:Text(forced ?: RawSettings.valueOf(pack, e), style = MaterialTheme.typography.bodySmall, color = if (forced != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
     <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastRss &gt;= 60_000 &amp;&amp; rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } }</ID>
     <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastSaved &gt;= 60_000 &amp;&amp; savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() } } finally { savedRunning.set(false) } } }</ID>
@@ -462,6 +478,7 @@
     <ID>MixedConditionOperators:Classifier.kt:Classifier$m</ID>
     <ID>MixedConditionOperators:Irc.kt:IrcClient.Companion$it</ID>
     <ID>MixedConditionOperators:SearchScreen.kt:Filters$"</ID>
+    <ID>MixedConditionOperators:TorrentFileActions.kt:l</ID>
     <ID>MultilineLoop:ApiTrackers.kt:PassThePopcorn$for</ID>
     <ID>MultilineLoop:Captcha.kt:Captcha$for</ID>
     <ID>MultilineLoop:Directory.kt:Directory.Companion$when</ID>
@@ -592,6 +609,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:StreamServer.kt:StreamServer$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:ToolsTest.kt:ToolsTest$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:TorrentEngine.kt:TorrentEngine$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:TorrentFiles.kt:TorrentFiles$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:WebUiServer.kt:WebUiServer$ </ID>
     <ID>SpacingBetweenDeclarationsWithComments:AmuleInteropTest.kt:AmuleInteropTest$// aMule's Asio bug (see AmuleStallWatch) can freeze one connection under load: when that</ID>
     <ID>SpacingBetweenDeclarationsWithComments:AntiLeech.kt:AntiLeech$/**</ID>
@@ -610,6 +628,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Community.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Friend$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ConfigImport.kt:ConfigImport$// eMule writes 65535 for "unlimited"; aMule 0</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:DelugeClient.kt:DelugeClient$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich.Peer$/**</ID>
@@ -672,6 +691,9 @@
     <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Hashes are 32, 40 or 64 hex digits; any longer run (glued to other digits) goes as a whole.</ID>
     <ID>SpacingBetweenDeclarationsWithComments:SavedSearches.kt:SavedSearches$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Seedbox.kt:SendResult.AddedWithoutLabel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Seedbox.kt:SendResult.Duplicate$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SeedboxStore.kt:SeedboxStore$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ServerIpv6.kt:ServerIpv6.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ServerList.kt:ServerList$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ServerMet.kt:ServerMet$/**</ID>
@@ -691,7 +713,15 @@
     <ID>SpacingBetweenDeclarationsWithComments:SitePolicy.kt:DownloadSource$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamServer$// Players open a few connections at a time (seeking): 64 leaves plenty of room, and another</ID>
     <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SynologyClient.kt:SynologyClient$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:TorrentEngine.kt:TorrentEngine$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel$// What the open picker is for: kept apart from the step so that the picker opens only once.</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Save$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.SaveMany$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Seedbox$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Share$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Warn$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:TransferService.kt:TransferService$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:Merger$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SearchSnapshot$/**</ID>
@@ -787,6 +817,11 @@
     <ID>StringShouldBeRawString:RssAutomation.kt:RssAutomation.Companion$"(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,4})\\b|\\b(\\d{1,2})x(\\d{1,4})\\b"</ID>
     <ID>StringShouldBeRawString:SearchDownloads.kt:SearchDownloads$"magnet:\\?xt=urn:bt[im]h:[^\"'&lt;\\s]+"</ID>
     <ID>StringShouldBeRawString:SecurityTest.kt:SecurityTest$"Anti P2P corp:9.9.9.0-9.9.9.255\n# commentaire\nAutre:8.8.0.0-8.8.255.255\n"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"&lt;string&gt;d.custom1.set=\"a\\\\\\\"b\"&lt;/string&gt;"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"&lt;string&gt;d.directory.set=\"C:\\\\dl\\\\\"&lt;/string&gt;"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"name=\"" + name + "\"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r]*)\r\n"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"name=\"torrents\"; filename=\"a.torrent\""</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"{\"films\":{\"name\":\"films\",\"savePath\":\"/data/films\"}}"</ID>
     <ID>StringShouldBeRawString:ServerSourcesTest.kt:ServerSourcesTest$"\uFEFF# liste\n176.123.5.89:4725\n\n85.17.116.222:6082 ; ed2k-rust\nn'importe quoi\n1.2.3.4:99999\n"</ID>
     <ID>StringShouldBeRawString:SettingsScreen.kt:"\n\n==========\n\n"</ID>
     <ID>StringShouldBeRawString:SharedFiles.kt:SharedFiles$"$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n"</ID>
@@ -807,19 +842,28 @@
     <ID>StringTemplate:Format.kt:Format$ min </ID>
     <ID>StringTemplate:Format.kt:Format$${</ID>
     <ID>SwallowedException:CardigannSource.kt:CardigannSource$e: Exception</ID>
+    <ID>SwallowedException:DelugeClient.kt:DelugeClient$e: RpcError</ID>
     <ID>SwallowedException:Ed2kTags.kt:Ed2kTags$e: BufferUnderflowException</ID>
     <ID>SwallowedException:Engines.kt:Engines$e: Exception</ID>
     <ID>SwallowedException:Extractor.kt:Extractor$e: PasswordRequiredException</ID>
     <ID>SwallowedException:FallbackDns.kt:FallbackDns$e: UnknownHostException</ID>
     <ID>SwallowedException:FuzzTest.kt:FuzzTest$e: java.io.IOException</ID>
     <ID>SwallowedException:NatTraversal.kt:NatTraversal$e: IOException</ID>
+    <ID>SwallowedException:Seedbox.kt:Seedboxes$e: IOException</ID>
     <ID>SwallowedException:ServerUdp.kt:ServerUdp$e: SocketException</ID>
     <ID>ThrowsCount:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>ThrowsCount:DelugeClient.kt:DelugeClient$private suspend fun raw: JsonElement</ID>
+    <ID>ThrowsCount:DelugeClient.kt:DelugeClient$private suspend fun ready</ID>
     <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun external: Target?</ID>
     <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun file</ID>
+    <ID>ThrowsCount:FloodClient.kt:FloodClient$private suspend fun login</ID>
     <ID>ThrowsCount:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
     <ID>ThrowsCount:PublicSources.kt:YtsSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>ThrowsCount:QbittorrentClient.kt:QbittorrentClient$private suspend fun login</ID>
+    <ID>ThrowsCount:RtorrentClient.kt:RtorrentClient$private suspend fun call: String</ID>
+    <ID>ThrowsCount:Seedbox.kt:Seedboxes$internal suspend fun call: Pair&lt;Response, String&gt;</ID>
     <ID>ThrowsCount:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
+    <ID>ThrowsCount:SynologyClient.kt:SynologyClient$private suspend fun login</ID>
     <ID>TooGenericExceptionCaught:CardigannCatalog.kt:CardigannCatalog$e: Exception</ID>
     <ID>TooGenericExceptionCaught:CardigannSource.kt:CardigannSource$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Directory.kt:Directory$e: Exception</ID>
@@ -840,6 +884,7 @@
     <ID>TooGenericExceptionCaught:ServerList.kt:ServerList.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerUdp.kt:ServerUdp$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SharedFiles.kt:SharedFiles$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TorrentFilesModel.kt:TorrentFilesModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UnifiedSearch.kt:UnifiedSearch$e: Exception</ID>
     <ID>TooManyFunctions:BugReport.kt:BugReport</ID>
     <ID>TooManyFunctions:CardigannCatalog.kt:CardigannCatalog</ID>
@@ -877,6 +922,8 @@
     <ID>TooManyFunctions:SharedFiles.kt:SharedFiles</ID>
     <ID>TooManyFunctions:Template.kt:Template</ID>
     <ID>TooManyFunctions:TorrentEngine.kt:TorrentEngine : TransferEngine</ID>
+    <ID>TooManyFunctions:TorrentFiles.kt:TorrentFiles</ID>
+    <ID>TooManyFunctions:TorrentFilesModel.kt:TorrentFilesModel : AndroidViewModel</ID>
     <ID>TooManyFunctions:Updater.kt:Updater</ID>
     <ID>TooManyFunctions:WebUiServer.kt:WebUiServer : AutoCloseable</ID>
     <ID>TrailingCommaOnCallSite:AlertJournal.kt:AlertJournal$)</ID>
