@@ -1323,7 +1323,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removePreset(name: String) = updateEmule { e -> e.copy(addPresets = e.addPresets.filterNot { it.name == name }) }
 
     /** Free space where downloads land, bytes. */
-    fun freeSpace(): Long = runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L)
+    fun freeSpace(): Long = runCatching {
+        // what Android can really give, clearable caches included
+        val sm = app.getSystemService(android.os.storage.StorageManager::class.java)
+        sm.getAllocatableBytes(sm.getUuidForPath(engines.downloadRoot))
+    }.getOrElse { runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L) }
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
     fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }

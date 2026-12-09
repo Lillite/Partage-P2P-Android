@@ -144,7 +144,7 @@ private fun PermissionsStep() {
     if (LocalNetwork.required()) Permission(
         "Réseau local", "Pour ouvrir le port sur ta box (UPnP) et trouver les appareils de la maison : sans elle, moins de sources.", state[1],
     ) { ask.launch(LocalNetwork.PERMISSION) }
-    Permission(
+    if (Build.VERSION.SDK_INT >= 30) Permission(
         "Tous les fichiers", "Pour partager ou enregistrer n'importe où sur le téléphone, pas seulement dans le dossier de l'appli.", state[2],
     ) { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, ("package:" + ctx.packageName).toUri())) } }
     Permission(
