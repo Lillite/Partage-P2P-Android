@@ -31,4 +31,5 @@ include(
     ":net-bittorrent",
     ":net-ed2k",
     ":third-party:jed2k",
+    ":fuzz",
 )

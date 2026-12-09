@@ -22,6 +22,13 @@ object ArchiveRecovery {
     private const val LOCAL = 0x04034b50
     private const val MAX_ENTRY = 2L shl 30
 
+    /**
+     * An entry is rebuilt in memory: a quarter of the app's heap at most. Without it, a ZIP from
+     * the network that declares (or inflates to) gigabytes — a "zip bomb" in a fake file — would
+     * use up the memory and bring down the app, downloads included. Larger entries are skipped.
+     */
+    private val maxInMemory: Long get() = minOf(MAX_ENTRY, Runtime.getRuntime().maxMemory() / 4)
+
     /** [have] says whether the byte range [from, to) is downloaded and checked. */
     fun recoverZip(src: File, size: Long, have: (Long, Long) -> Boolean, out: File): RecoveryResult {
         var seen = 0
@@ -83,7 +90,7 @@ object ArchiveRecovery {
                         continue
                     }
                     // ZIP64 or stored with sizes after the data: the entry cannot be bounded, look further
-                    if (flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize > MAX_ENTRY || usize > MAX_ENTRY) {
+                    if (flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize > maxInMemory || usize > maxInMemory) {
                         pos = nextHeader(raf, size, pos + 4, have) ?: break
                         continue
                     }
@@ -142,6 +149,7 @@ object ArchiveRecovery {
         val inf = Inflater(true)
         try {
             val out = java.io.ByteArrayOutputStream()
+            val limit = maxInMemory
             val inBuf = ByteArray(64 * 1024)
             val outBuf = ByteArray(64 * 1024)
             var pos = start
@@ -157,7 +165,7 @@ object ArchiveRecovery {
                 val r = inf.inflate(outBuf)
                 if (r == 0 && inf.needsDictionary()) error("dictionnaire")
                 out.write(outBuf, 0, r)
-                require(out.size() <= MAX_ENTRY) { "trop grand" }
+                require(out.size() <= limit) { "trop grand" }
             }
             return out.toByteArray() to inf.bytesRead
         } finally {
