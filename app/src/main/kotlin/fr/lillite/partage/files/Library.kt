@@ -115,7 +115,7 @@ object Library {
         val folders = items.groupBy { it.file.parentFile?.relativeTo(e.downloadRoot)?.path?.split(File.separator)?.take(3)?.joinToString("/").orEmpty() }
             .map { (k, v) -> Usage(k.ifEmpty { "(racine)" }, v.sumOf { it.size }, v.size) }
             .sortedByDescending { it.bytes }.take(30)
-        return Space(parts, folders, leftovers(e, busy, e.files.extractedFolders()), trash.bytes, e.downloadRoot.usableSpace, e.downloadRoot.totalSpace)
+        return Space(parts, folders, leftovers(e, busy, e.files.extractedFolders()), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace)
     }
 
     /**

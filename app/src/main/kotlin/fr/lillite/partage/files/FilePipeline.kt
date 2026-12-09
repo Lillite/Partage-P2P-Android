@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import fr.lillite.partage.Engines
 import fr.lillite.partage.FinishedFiles
 import fr.lillite.partage.MainActivity
@@ -104,7 +105,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         synchronized(done) {
             val set = done.getStringSet("torrents", emptySet()).orEmpty()
             if (id in set) return
-            done.edit().putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()).apply()
+            done.edit { putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()) }
         }
         scope.launch {
             val s = settings
@@ -158,10 +159,17 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         }
     }
 
+    /** What Android can really give in [dir], clearable caches included. */
+    @android.annotation.SuppressLint("UsableSpace") // only the fallback when StorageManager fails
+    fun freeBytes(dir: File): Long = runCatching {
+        val sm = context.getSystemService(android.os.storage.StorageManager::class.java)
+        sm.getAllocatableBytes(sm.getUuidForPath(dir))
+    }.getOrElse { runCatching { dir.usableSpace }.getOrDefault(0L) }
+
     /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). */
     suspend fun extract(f: File, password: CharArray?): Extractor.Result = extracting.withLock {
         _work.value = Work(f.name, 0)
-        val free = f.parentFile?.usableSpace ?: 0L
+        val free = f.parentFile?.let { freeBytes(it) } ?: 0L
         val r = runCatching {
             Extractor.extract(f, password = password, limits = Extractor.Limits(maxBytes = (free - 200L * 1024 * 1024).coerceAtLeast(0)),
                 progress = { b -> if (b - (_work.value?.bytes ?: 0) > 4L * 1024 * 1024) _work.value = Work(f.name, b) })
@@ -172,7 +180,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 Journal.i(TAG, "Extrait : ${f.name} → ${r.dir.name} (${r.files} fichiers)")
                 synchronized(done) {
                     val set = done.getStringSet("extraits", emptySet()).orEmpty()
-                    done.edit().putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()).apply()
+                    done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
                 if (settings.deleteArchive) trash.put(f)

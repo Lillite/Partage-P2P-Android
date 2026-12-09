@@ -1,6 +1,7 @@
 package fr.lillite.partage.files
 
 import android.content.Context
+import androidx.core.content.edit
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferEngine
@@ -33,7 +34,7 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
         scope.launch { while (true) { delay(30_000); runCatching { tick() } } }
     }
 
-    private fun save(l: List<Schedule>) { _list.value = l; prefs.edit().putString("liste", json.encodeToString(l)).apply() }
+    private fun save(l: List<Schedule>) { _list.value = l; prefs.edit { putString("liste", json.encodeToString(l)) } }
 
     @Synchronized fun set(s: Schedule) {
         engines().firstOrNull { it.network == s.network }?.pause(s.id)

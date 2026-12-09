@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -465,7 +466,7 @@ fun SpaceScreen(vm: MainViewModel) {
 fun FingerprintScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<MainViewModel.Prints?>(null) }
-    var done by remember { mutableStateOf(-1L) }
+    var done by remember { mutableLongStateOf(-1L) }
     var error by remember { mutableStateOf<String?>(null) }
     var expected by remember { mutableStateOf("") }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->

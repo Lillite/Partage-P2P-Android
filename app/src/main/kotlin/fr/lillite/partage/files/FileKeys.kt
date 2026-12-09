@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import android.content.Context
 import android.util.Base64
+import androidx.core.content.edit
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.core.Journal
 
@@ -18,7 +19,7 @@ class FileKeys(context: Context) {
         set(v) {
             cached = v?.trim()?.takeIf { it.isNotEmpty() }
             val k = cached
-            if (k == null || sealer == null) prefs.edit().remove("virustotal").apply()
-            else prefs.edit().putString("virustotal", Base64.encodeToString(sealer.seal(k.toByteArray()), Base64.NO_WRAP)).apply()
+            if (k == null || sealer == null) prefs.edit { remove("virustotal") }
+            else prefs.edit { putString("virustotal", Base64.encodeToString(sealer.seal(k.toByteArray()), Base64.NO_WRAP)) }
         }
 }
