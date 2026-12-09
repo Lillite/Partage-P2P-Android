@@ -127,12 +127,12 @@ object Extractor {
                 Kind.ZIP -> unzip(archive, out)
                 Kind.SEVEN_Z -> un7z(archive, volumes, password, out)
                 Kind.TAR -> untar(BufferedInputStream(archive.inputStream()), out)
-                Kind.TAR_GZ -> untar(GzipCompressorInputStream(BufferedInputStream(archive.inputStream()), true), out)
+                Kind.TAR_GZ -> untar(gunzip(archive), out)
                 Kind.TAR_BZ2 -> untar(BZip2CompressorInputStream(BufferedInputStream(archive.inputStream()), true), out)
-                Kind.TAR_XZ -> untar(XZCompressorInputStream(BufferedInputStream(archive.inputStream()), true), out)
-                Kind.GZ -> single(GzipCompressorInputStream(BufferedInputStream(archive.inputStream()), true), archive.name.replace(Regex("(?i)\\.gz$"), ""), out)
+                Kind.TAR_XZ -> untar(unxz(archive), out)
+                Kind.GZ -> single(gunzip(archive), archive.name.replace(Regex("(?i)\\.gz$"), ""), out)
                 Kind.BZ2 -> single(BZip2CompressorInputStream(BufferedInputStream(archive.inputStream()), true), archive.name.replace(Regex("(?i)\\.bz2$"), ""), out)
-                Kind.XZ -> single(XZCompressorInputStream(BufferedInputStream(archive.inputStream()), true), archive.name.replace(Regex("(?i)\\.xz$"), ""), out)
+                Kind.XZ -> single(unxz(archive), archive.name.replace(Regex("(?i)\\.xz$"), ""), out)
                 Kind.RAR -> error("non atteint")
             }
             if (out.files == 0) { work.deleteRecursively(); return Result.Failed("l'archive est vide") }
@@ -211,8 +211,14 @@ object Extractor {
         }
     }
 
+    private fun gunzip(f: File): InputStream =
+        GzipCompressorInputStream.builder().setInputStream(BufferedInputStream(f.inputStream())).setDecompressConcatenated(true).get()
+
+    private fun unxz(f: File): InputStream =
+        XZCompressorInputStream.builder().setInputStream(BufferedInputStream(f.inputStream())).setDecompressConcatenated(true).get()
+
     private fun untar(input: InputStream, out: Writer) {
-        TarArchiveInputStream(input).use { t -> entries(t, out) { e -> (e as? org.apache.commons.compress.archivers.tar.TarArchiveEntry)?.let { it.isSymbolicLink || it.isLink } == true } }
+        TarArchiveInputStream(input).use { t -> entries(t, out) { e -> e.isSymbolicLink || e.isLink } }
     }
 
     private fun <E : ArchiveEntry> entries(s: ArchiveInputStream<E>, out: Writer, skip: (E) -> Boolean) {

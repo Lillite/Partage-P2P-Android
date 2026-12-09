@@ -197,7 +197,7 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
 // CF-46 and CF-47: « Mes fichiers », with « Annuler » after a deletion and the trash.
 // ---------------------------------------------------------------------------------------------
 
-private enum class Sort(val label: String) { RECENT("Les plus récents"), NAME("Nom"), SIZE("Taille") }
+private enum class LibrarySort(val label: String) { RECENT("Les plus récents"), NAME("Nom"), SIZE("Taille") }
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
@@ -206,7 +206,7 @@ fun LibraryScreen(vm: MainViewModel) {
     val items by produceState<List<Library.Item>?>(null, reload) { value = vm.library() }
     var type by remember { mutableStateOf<Library.Type?>(null) }
     var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(Sort.RECENT) }
+    var sort by remember { mutableStateOf(LibrarySort.RECENT) }
     var menu by remember { mutableStateOf<Library.Item?>(null) }
     var undo by remember { mutableStateOf<Trash.Item?>(null) }
     var page by remember { mutableStateOf<String?>(null) }
@@ -233,7 +233,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 var sortMenu by remember { mutableStateOf(false) }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
-                    DropdownMenu(sortMenu, { sortMenu = false }) { Sort.entries.forEach { s -> DropdownMenuItem({ Text(s.label) }, { sort = s; sortMenu = false }) } }
+                    DropdownMenu(sortMenu, { sortMenu = false }) { LibrarySort.entries.forEach { s -> DropdownMenuItem({ Text(s.label) }, { sort = s; sortMenu = false }) } }
                 }
                 TextButton({ page = "espace" }) { Text("Place") }
                 TextButton({ page = "corbeille" }) { Text("Corbeille") }
@@ -242,7 +242,7 @@ fun LibraryScreen(vm: MainViewModel) {
             if (items == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
             val q = fr.lillite.partage.core.normalize(query)
             val shown = all.filter { (type == null || it.type == type) && (q.isEmpty() || fr.lillite.partage.core.normalize(it.name).contains(q)) }
-                .let { l -> when (sort) { Sort.RECENT -> l.sortedByDescending { it.modified }; Sort.NAME -> l.sortedBy { it.name.lowercase() }; Sort.SIZE -> l.sortedByDescending { it.size } } }
+                .let { l -> when (sort) { LibrarySort.RECENT -> l.sortedByDescending { it.modified }; LibrarySort.NAME -> l.sortedBy { it.name.lowercase() }; LibrarySort.SIZE -> l.sortedByDescending { it.size } } }
             if (items != null && shown.isEmpty()) Text("Aucun fichier terminé ici pour l'instant.", Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown.take(3_000), key = { it.file.path }) { item ->
