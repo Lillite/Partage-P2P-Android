@@ -81,6 +81,13 @@ jobs:
           last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq 'sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)
           [ -n "$last" ] && gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
           python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Ce qui pèse le plus dans le code (paquets Kotlin/Java), pour expliquer un écart de taille.
+          for apk in "$new" "$RUNNER_TEMP"/ref/*.apk; do
+            [ -f "$apk" ] || continue
+            echo "Code le plus lourd de $(basename "$apk") (octets par paquet, 25 premiers) :"
+            "$ANDROID_HOME"/cmdline-tools/latest/bin/apkanalyzer dex packages --defined-only "$apk" 2>/dev/null \
+              | awk '$1 == "P" { print $5, $6 }' | sort -rn | awk '$2 ~ /^[^.]+(\.[^.]+){0,2}$/' | head -25 || true
+          done
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
   # une version à chaque étiquette v* (par ex. v1.0.0).
