@@ -1,0 +1,41 @@
+# Veille du SDK Android : Dependabot ne suit pas compileSdk/targetSdk. Chaque lundi, ce robot
+# regarde la dernière plateforme Android publiée et ouvre un ticket si elle dépasse la nôtre.
+# Pas de mise à jour automatique : changer targetSdk change le comportement de l'appli
+# (permissions, arrière-plan…), il faut l'adapter et la tester.
+name: Veille SDK Android
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  veille:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Comparer avec la dernière plateforme
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sdkm="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # Plateformes stables seulement (android-37, android-37.1…), pas les aperçus.
+          latest=$("$sdkm" --list 2>/dev/null | sed -n 's/^ *platforms;android-\([0-9][0-9.]*\)[ |].*/\1/p' | sort -V -u | tail -1)
+          ours=$(sed -n 's/.*release(\([0-9]*\)) { minorApiLevel = \([0-9]*\).*/\1.\2/p' app/build.gradle.kts | head -1)
+          [ -z "$ours" ] && ours=$(sed -n 's/.*release(\([0-9]*\)).*/\1/p' app/build.gradle.kts | head -1)
+          target=$(sed -n 's/.*targetSdk = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          echo "Dernière plateforme : $latest ; compileSdk : $ours ; targetSdk : $target"
+          [ -n "$latest" ] && [ -n "$ours" ] || { echo "::warning::lecture impossible"; exit 0; }
+          if [ "$(printf '%s\n%s\n' "$ours" "$latest" | sort -V | tail -1)" = "$ours" ]; then
+            echo "À jour."; exit 0
+          fi
+          title="SDK Android $latest disponible (compileSdk actuel : $ours)"
+          if gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "Ticket déjà ouvert."; exit 0
+          fi
+          gh issue create --title "$title" --body "La plateforme Android **$latest** est publiée. L'appli compile avec **$ours** et cible **$target**.
+
+          À faire : monter \`compileSdk\` (app, net-bittorrent, net-ed2k), lire les changements de comportement de la nouvelle version avant de monter \`targetSdk\`, puis tester sur le téléphone.
+
+          _Ouvert par le robot « Veille SDK Android »._"
