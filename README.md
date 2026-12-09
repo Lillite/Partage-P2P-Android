@@ -64,7 +64,7 @@ Prérequis : JDK 17 ou plus récent, et le SDK Android (plateforme 36).
 ./gradlew :app:assembleDebug # APK dans app/build/outputs/apk/debug/
 ```
 
-Un APK par architecture (arm64-v8a, armeabi-v7a, x86_64), plus un APK universel. Android 8.0 ou plus récent.
+Un APK par architecture (arm64-v8a, armeabi-v7a, x86_64), plus un APK universel. Android 9 ou plus récent.
 
 ## Licences
 

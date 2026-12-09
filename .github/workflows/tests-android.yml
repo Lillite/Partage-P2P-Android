@@ -2,7 +2,7 @@
 # - l'appli est installée, lancée et manipulée (onglets, rotation, lien ed2k venu d'une autre appli) ;
 # - LeakCanary fait échouer un test si un écran reste en mémoire après sa fermeture (fuite) ;
 # - puis un « singe » tape au hasard des milliers de fois dans l'appli pour débusquer les plantages.
-# Deux Android : le plus ancien accepté (8.0, API 26) et le plus récent (17, API 37, celui du téléphone).
+# Deux Android : le plus ancien accepté (9, API 28) et le plus récent (17, API 37, celui du téléphone).
 # L'émulateur est en mode avion : aucun test ne touche aux vrais réseaux P2P.
 # Ce contrôle n'est pas obligatoire pour fusionner (les mises à jour Dependabot ne l'attendent pas).
 name: Tests sur Android
@@ -26,8 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api: 26
-            nom: '8.0'
+          - api: 28
+            nom: '9'
             image: default
           - api: 37
             nom: '17'

@@ -57,10 +57,10 @@ def main() -> None:
             r = (v - ref) / ref
             ecart = f"{r:+.0%}"
             if r > SEUIL:
-                ecart += " ⚠️"
+                ecart += " (dégradé)"
                 print(f"::warning::{SUIVIES[metrique]} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%})", file=sys.stderr)
             elif r < -SEUIL:
-                ecart += " ✅"
+                ecart += " (mieux)"
         print(f"| {SUIVIES[metrique]} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {ecart} |")
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))

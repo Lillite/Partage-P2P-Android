@@ -23,7 +23,9 @@ android {
 
     defaultConfig {
         applicationId = "fr.lillite.partage"
-        minSdk = 26
+        // Android 9 minimum : le moteur BitTorrent (libtorrent4j) appelle aligned_alloc, absent
+        // avant Android 9 ; sur Android 8 l'appli plantait au lancement (trouvé par le test « singe »).
+        minSdk = 28
         // Tests sur Android (workflow tests-android.yml) : lanceur qui surveille aussi les fuites de mémoire.
         testInstrumentationRunner = "fr.lillite.partage.PartageTestRunner"
         // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
