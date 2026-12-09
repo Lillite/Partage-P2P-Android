@@ -485,6 +485,37 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    // ---- IPv6 firewall of the box (P-3) ----
+
+    val ipv6Firewall = fr.lillite.partage.core.net.Ipv6Firewall(
+        fr.lillite.partage.core.net.PortMapper(gateway = { gateway() }, log = { Journal.i("Réseaux", it) }),
+        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) },
+    )
+
+    /**
+     * Opens, renews or closes the holes in the box's IPv6 firewall for BitTorrent (TCP and UDP)
+     * and eMule's IPv6 links (TCP). Called every minute by the service and when the network
+     * changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
+     */
+    fun syncIpv6Firewall() {
+        val s = prefs.settings.value
+        val ports = buildSet {
+            if (s.ipv6Firewall && started && link == Link.WIFI) {
+                torrent.listenPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it); add(fr.lillite.partage.core.net.MapProtocol.UDP to it) }
+                if (s.emule.linkIpv6) ed2k.runningTcpPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it) }
+            }
+        }
+        runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
+            .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
+    }
+
+    /** IPv6 router of the active network (a link-local address, from Android's routing table). */
+    private fun gateway6(): java.net.InetAddress? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet6Address && !it.gateway!!.isAnyLocalAddress }?.gateway
+    }.getOrNull()
+
     /** Retries the networks that failed to start (called every minute by the service). */
     @Synchronized fun retryFailed() {
         if (!started) return
@@ -524,6 +555,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
+        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() } }
         applyI2p()
         runCatching { irc.disconnect() }; ircApplied = null
     }
@@ -575,6 +607,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyEd2kLink()
         applyLanCast()
         applyIrc()
+        scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
 
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
@@ -1183,13 +1216,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val e = prefs.settings.value.emule
         if (!force && (!e.flags || link != Link.WIFI)) return
         val age = System.currentTimeMillis() - ed2k.geoIp.updated
-        if (!force && ed2k.geoIp.size > 0 && age < 35 * 24 * 3_600_000L) return
+        if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && age < 35 * 24 * 3_600_000L) return
         // A second tap while it downloads: one download is enough.
         if (!geoUpdating.compareAndSet(false, true)) { done(Result.failure(IllegalStateException("téléchargement déjà en cours"))); return }
         scope.launch(Dispatchers.IO) {
           try {
             if (ed2k.geoIp.size == 0) runCatching { ed2k.geoIp.load() }
-            if (!force && ed2k.geoIp.size > 0 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
+            if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
             val r = runCatching { ed2k.geoIp.update() }
             r.onSuccess { Journal.i("eMule", "Base des pays à jour : $it plages") }
                 .onFailure { Journal.w("eMule", "Base des pays : ${it.message}") }

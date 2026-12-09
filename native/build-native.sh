@@ -26,7 +26,7 @@ if [ ! -d "libtorrent-$LT" ]; then
   git clone -q --depth 1 --branch "v$LT" --recurse-submodules --shallow-submodules \
     https://github.com/arvidn/libtorrent "libtorrent-$LT"
 fi
-# Our fixes to libtorrent (native/patches/libtorrent), each one measured; applied once.
+# Our fixes to libtorrent (native/patches/libtorrent), each one backed by a test; applied once.
 for p in "$here"/patches/libtorrent/*.patch; do
   [ -e "$p" ] || continue
   git -C "libtorrent-$LT" apply --reverse --check "$p" 2>/dev/null && continue

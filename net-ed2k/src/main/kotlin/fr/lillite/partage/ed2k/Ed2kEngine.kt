@@ -180,6 +180,9 @@ class Ed2kEngine(
 
     /** Ports and switches; the ports change when a VPN forwards other ones (restartOnPorts). */
     @Volatile private var options: Ed2kOptions = options
+
+    /** eD2k TCP port while the engine runs (also the port of the IPv6 links), else 0. */
+    val runningTcpPort: Int get() = if (session != null) options.tcpPort else 0
     val currentOptions: Ed2kOptions get() = options
 
     /**

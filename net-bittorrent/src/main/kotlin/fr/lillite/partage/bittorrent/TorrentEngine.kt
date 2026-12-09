@@ -85,6 +85,9 @@ class TorrentEngine(
     /** Port actually used this session (differs from the setting when it is 0 or random). */
     @Volatile private var sessionPort: Int = 0
 
+    /** Port libtorrent listens on (TCP and UDP, IPv4 and IPv6), or 0 while stopped. */
+    val listenPort: Int get() = if (session.isRunning) sessionPort else 0
+
     private val _status = MutableStateFlow(EngineStatus(false, "BitTorrent arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
     val meta = MetaStore(File(dataDir, "meta.json"))
@@ -245,6 +248,7 @@ class TorrentEngine(
         Journal.i(TAG, "Arrêt demandé")
         ticker?.cancel()
         ticker = null
+        ftpSeeds.stopAll()
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
         // ask every torrent for its resume data and wait for the answers before closing.
         synchronized(alertLock) { closing = true }
@@ -960,8 +964,19 @@ class TorrentEngine(
         }.sortedByDescending { it.downRate + it.upRate }
         val now = System.currentTimeMillis() / 1000
         val trackers = runCatching { h.trackers() }.getOrDefault(emptyList()).map { t ->
-            val ihs = t.endpoints().flatMap { e -> listOfNotNull(runCatching { e.infohashV1() }.getOrNull(), runCatching { e.infohashV2() }.getOrNull()) }
-            val next = ihs.mapNotNull { runCatching { it.swig().get_next_announce() }.getOrNull() }.filter { it > 0 }.minOrNull()
+            // Only the slots of the hash versions this torrent has: an unused slot reads as
+            // "due since forever" and would hide the real wait.
+            val ihs = t.endpoints().flatMap { e ->
+                listOfNotNull(
+                    if (hashes.has_v1()) runCatching { e.infohashV1() }.getOrNull() else null,
+                    if (hashes.has_v2()) runCatching { e.infohashV2() }.getOrNull() else null,
+                )
+            }
+            // next_announce is on libtorrent's clock: the binding gives the time left directly.
+            // One entry per listen interface: one still announcing reads as "now", so it only
+            // counts when every interface is.
+            val next = ihs.filterNot { it.updating() }.mapNotNull { runCatching { it.swig().get_next_announce_in() }.getOrNull() }.minOrNull()
+                ?: if (ihs.isNotEmpty()) 0L else null
             TrackerRow(
                 url = t.url(),
                 tier = t.tier(),
@@ -969,7 +984,7 @@ class TorrentEngine(
                 updating = ihs.any { it.updating() },
                 message = ihs.map { it.message() }.firstOrNull { it.isNotBlank() }.orEmpty(),
                 fails = ihs.maxOfOrNull { it.fails().toInt() } ?: 0,
-                nextAnnounceIn = next?.let { (it - now).coerceAtLeast(0) },
+                nextAnnounceIn = next?.let { (it / 1000).coerceAtLeast(0) },
             )
         }
         val seeds = runCatching { h.swig().get_url_seeds() }.getOrNull()?.let { v -> (0 until v.size).map { v.get(it) } }.orEmpty()
@@ -1133,6 +1148,7 @@ class TorrentEngine(
                     if (n % 600 == 300) saveSessionState()
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
+                    if (n % 5 == 2) runCatching { ftpSeeds.step() }
                 }
             }
             n++
@@ -1288,7 +1304,13 @@ class TorrentEngine(
         h.forceLSDAnnounce()
         // Private trackers warn or ban clients that announce before the interval they set:
         // for them the announce is asked again, but at the moment the tracker allows.
-        if (isPrivate) h.forceReannounce() else h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+        if (isPrivate) { h.forceReannounce(); return }
+        // A tracker that answered with an error waits for the delay it asked for (BEP 31 « retry in »,
+        // patch 0003) or for libtorrent's back-off: only the others are asked again right now.
+        h.trackers().forEachIndexed { i, t ->
+            val failing = runCatching { t.endpoints().any { e -> listOfNotNull(e.infohashV1(), e.infohashV2()).any { it.fails() > 0 } } }.getOrDefault(false)
+            if (!failing) h.forceReannounce(0, i, TorrentHandle.IGNORE_MIN_INTERVAL)
+        }
     }
 
     /**
@@ -1419,6 +1441,43 @@ class TorrentEngine(
 
     /** Test hooks: save now, and end the session the way a crash would (no resume data, no state). */
     internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    // ---- FTP web seeds (BEP 19, P-2) ----
+
+    internal val ftpSeeds = FtpSeeds(scope, object : FtpSeeds.Host {
+        override fun ftpTorrents(): List<FtpSeeds.Layout> = synchronized(sessionLock) {
+            if (!session.isRunning) return emptyList()
+            buildList {
+                forEachHandle { h ->
+                    val urls = h.urlSeeds().filter { it.startsWith("ftp://", ignoreCase = true) }.distinct()
+                    if (urls.isEmpty()) return@forEachHandle
+                    val st = h.status()
+                    if (st.state() != TorrentStatus.State.DOWNLOADING || st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+                    val ti = h.torrentFile() ?: return@forEachHandle
+                    val fs = ti.files()
+                    add(FtpSeeds.Layout(
+                        id = idOf(h), urls = urls, name = ti.name(), multiFile = (0 until fs.numFiles()).any { fs.filePath(it).contains("/") },
+                        files = (0 until fs.numFiles()).map { FtpSeeds.FileEntry(fs.filePath(it), fs.fileOffset(it), fs.fileSize(it), fs.padFileAt(it)) },
+                        pieceLength = fs.pieceLength(), totalSize = fs.totalSize(),
+                    ))
+                }
+            }
+        }
+
+        override fun piecesToFetch(id: String): List<Int> = synchronized(sessionLock) {
+            val h = handle(id) ?: return emptyList()
+            val prios = h.piecePriorities()
+            val busy = runCatching { h.downloadQueue.map { it.pieceIndex() }.toSet() }.getOrDefault(emptySet())
+            prios.indices.filter { prios[it] != org.libtorrent4j.Priority.IGNORE && it !in busy && !h.havePiece(it) }
+                // most wanted first; among equals from the end, where peers (rarest first or in
+                // order from the start) are least likely to be
+                .sortedWith(compareByDescending<Int> { prios[it].swig() }.thenByDescending { it })
+        }
+
+        override fun deliver(id: String, piece: Int, data: ByteArray) {
+            synchronized(sessionLock) { handle(id)?.addPiece(piece, data) }
+        }
+    })
+
     internal fun havePieces(id: String): BooleanArray? = synchronized(sessionLock) {
         handle(id)?.let { h -> val n = h.torrentFile()?.numPieces() ?: return null; BooleanArray(n) { h.havePiece(it) } }
     }

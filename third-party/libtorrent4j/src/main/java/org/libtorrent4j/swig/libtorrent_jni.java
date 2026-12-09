@@ -926,6 +926,7 @@ public class libtorrent_jni {
   public final static native boolean announce_infohash_triggered_manually_get(long jarg1, announce_infohash jarg1_);
   public final static native long announce_infohash_get_next_announce(long jarg1, announce_infohash jarg1_);
   public final static native long announce_infohash_get_min_announce(long jarg1, announce_infohash jarg1_);
+  public final static native long announce_infohash_get_next_announce_in(long jarg1, announce_infohash jarg1_);
   public final static native void delete_announce_infohash(long jarg1);
   public final static native long new_announce_endpoint();
   public final static native void announce_endpoint_local_endpoint_set(long jarg1, announce_endpoint jarg1_, long jarg2, tcp_endpoint jarg2_);

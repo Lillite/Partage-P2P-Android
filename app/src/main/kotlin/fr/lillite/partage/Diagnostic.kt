@@ -40,6 +40,7 @@ object Diagnostic {
                 w.write("$n : ${s.headline} (en marche : ${s.running})\n"); s.details.forEach { w.write("    $it\n") }
             }
             runCatching { w.write("Index DHT : ${e.torrent.crawl.value}\n") }
+            runCatching { w.write("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}\n") }
 
             section("Transferts")
             e.transfers.value.forEach { t ->

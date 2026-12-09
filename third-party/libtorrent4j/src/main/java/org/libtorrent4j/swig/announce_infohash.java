@@ -137,4 +137,8 @@ public class announce_infohash {
     return libtorrent_jni.announce_infohash_get_min_announce(swigCPtr, this);
   }
 
+  public long get_next_announce_in() {
+    return libtorrent_jni.announce_infohash_get_next_announce_in(swigCPtr, this);
+  }
+
 }

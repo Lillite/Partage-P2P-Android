@@ -87,6 +87,10 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         Section("Connexion")
         Toggle("Wi-Fi uniquement (met en pause sur données mobiles)", settings.wifiOnly) { v -> vm.update { it.copy(wifiOnly = v) } }
         Toggle("Connexion instable : un téléchargement à la fois, moins de connexions", settings.poorLink) { v -> vm.update { it.copy(poorLink = v) } }
+        Toggle("Ouvrir le pare-feu IPv6 de la box (UPnP, PCP) : ${vm.engines.ipv6Firewall.status}", settings.ipv6Firewall) { v ->
+            vm.update { it.copy(ipv6Firewall = v) }
+            vm.background { vm.engines.syncIpv6Firewall() }
+        }
 
         Section("Sécurité")
         val bt = vm.btSettings()

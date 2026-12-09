@@ -158,7 +158,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** "🇫🇷 " for an IPv4 address, or "" (flags off, no base, unknown address). */
+    /** "🇫🇷 " for an IPv4 or IPv6 address, or "" (flags off, no base, unknown address). */
     fun flag(ip: String?): String =
         if (!settings.value.emule.flags) "" else fr.lillite.partage.ed2k.GeoIp.flag(engines.ed2k.geoIp.country(ip)).let { if (it.isEmpty()) "" else "$it " }
 

@@ -3531,6 +3531,9 @@ SWIGINTERN std::int64_t libtorrent_announce_infohash_get_next_announce(libtorren
 SWIGINTERN std::int64_t libtorrent_announce_infohash_get_min_announce(libtorrent::announce_infohash *self){
         return lt::total_milliseconds(self->min_announce.time_since_epoch());
     }
+SWIGINTERN std::int64_t libtorrent_announce_infohash_get_next_announce_in(libtorrent::announce_infohash *self){
+        return lt::total_milliseconds(self->next_announce - lt::clock_type::now());
+    }
 SWIGINTERN libtorrent::announce_infohash libtorrent_announce_endpoint_get_infohash_v1(libtorrent::announce_endpoint *self){
         return self->info_hashes[lt::protocol_version::V1];
     }
@@ -29208,6 +29211,31 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_announce_1in
   {
     try {
       result = (std::int64_t)libtorrent_announce_infohash_get_min_announce(arg1);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return 0;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return 0;
+    }
+  }
+  jresult = (jlong)result; 
+  return jresult;
+}
+
+
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_announce_1infohash_1get_1next_1announce_1in(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
+  jlong jresult = 0 ;
+  libtorrent::announce_infohash *arg1 = 0 ;
+  std::int64_t result;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::announce_infohash **)&jarg1; 
+  {
+    try {
+      result = (std::int64_t)libtorrent_announce_infohash_get_next_announce_in(arg1);
     } catch (std::exception& e) {
       SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
       return 0;

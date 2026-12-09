@@ -19,6 +19,13 @@ namespace libtorrent {
     {
         return lt::total_milliseconds($self->min_announce.time_since_epoch());
     }
+
+    // Milliseconds until the next announce (negative when due): next_announce is on libtorrent's
+    // own clock, whose epoch Java cannot see.
+    std::int64_t get_next_announce_in()
+    {
+        return lt::total_milliseconds($self->next_announce - lt::clock_type::now());
+    }
 }
 
 %extend announce_endpoint

@@ -337,6 +337,8 @@ data class UserSettings(
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
     val lowBatteryPercent: Int = 0,
+    /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
+    val ipv6Firewall: Boolean = true,
     /** Start the transfer service when the phone boots: transfers go on after a restart. */
     val startOnBoot: Boolean = true,
     /** Remote control page for a computer on the same network. */
