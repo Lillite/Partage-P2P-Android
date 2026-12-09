@@ -914,7 +914,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // Server links feed the eMule server list (eMule does the same), whether eMule runs or not.
         when (link) {
             is fr.lillite.partage.core.ParsedLink.Ed2kServer -> return kotlinx.coroutines.withContext(Dispatchers.IO) {
-                val e = fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port)
+                val e = fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port, ipv6 = link.ipv6.orEmpty())
                 val added = ed2kServers.merge(listOf(e), fr.lillite.partage.ed2k.ServerOrigin.LINK) > 0
                 ed2kServers.save()
                 if (added || ed2kServers.get(e.id) != null) "serveur ${e.id}" else error("Serveur refusé (adresse locale, bloquée ou invalide)")

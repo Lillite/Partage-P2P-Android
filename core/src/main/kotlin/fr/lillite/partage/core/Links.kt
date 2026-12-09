@@ -22,9 +22,12 @@ sealed interface ParsedLink {
         val aichRoot: String?,
         /** p= : MD4 of every 9.28 MB part, so the download does not wait for a source's hash set. */
         val partHashes: List<String> = emptyList(),
+        /** s6= (eMule Qt): IPv6 sources, the address without brackets and the port. */
+        val sourcesV6: List<Pair<String, Int>> = emptyList(),
     ) : ParsedLink
 
-    data class Ed2kServer(val host: String, val port: Int) : ParsedLink
+    /** [ipv6]: the v6= field of a dual-stack server link (eMule Qt), reached on the same port. */
+    data class Ed2kServer(val host: String, val port: Int, val ipv6: String? = null) : ParsedLink
     data class Ed2kServerList(val url: String) : ParsedLink
     /** ed2k://|nodeslist|URL|/ : a Kad nodes.dat to join Kad with. */
     data class Ed2kNodesList(val url: String) : ParsedLink
@@ -139,17 +142,26 @@ object Links {
                 val sources = rest.filter { it.startsWith("sources,", true) }
                     .flatMap { it.substringAfter(',').split(',') }
                     .mapNotNull { sourceOf(it) }
+                val sourcesV6 = rest.filter { it.startsWith("s6=", true) }
+                    .flatMap { it.substring(3).split(',') }
+                    .mapNotNull { ipv6SourceOf(it) }
+                    .distinct()
+                    .take(MAX_LINK_SOURCES)
                 val aich = rest.firstOrNull { it.startsWith("h=", true) }?.substring(2)
                     ?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
                 val partHashes = rest.firstOrNull { it.startsWith("p=", true) }?.substring(2)
                     ?.split(':')?.map { it.lowercase() }?.takeIf { l -> l.isNotEmpty() && l.all { ContentId.HEX32.matches(it) } }
                     .orEmpty()
-                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich, partHashes)
+                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich, partHashes, sourcesV6)
             }
             "server" -> {
                 if (parts.size < 3) return null
                 val port = parts[2].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-                ParsedLink.Ed2kServer(parts[1], port)
+                val host = serverHost(parts[1]) ?: return null
+                // v6= after the closing « / » (the first one; a bad one drops only the hint)
+                val v6 = if (':' in host) null else parts.drop(3).firstOrNull { it.startsWith("v6=", true) }
+                    ?.substring(3)?.let { v6Hint(it, port) }
+                ParsedLink.Ed2kServer(host, port, v6)
             }
             "serverlist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?.let { ParsedLink.Ed2kServerList(it) }
@@ -173,13 +185,19 @@ object Links {
      * eMule's full link: part hashes (p=), AICH root (h=) and sources ("ip:port", our own when
      * we share the file), each only when given.
      */
-    fun ed2kLink(name: String, size: Long, hash: String, aich: String?, parts: List<String>, sources: List<String>): String = buildString {
+    fun ed2kLink(
+        name: String, size: Long, hash: String, aich: String?, parts: List<String>, sources: List<String>,
+        /** IPv6 sources, "[address]:port": s6= after the « / » and before « sources, » (stock eMule never reads it). */
+        sourcesV6: List<String> = emptyList(),
+    ): String = buildString {
         append("ed2k://|file|").append(java.net.URLEncoder.encode(name.replace("|", "_"), "UTF-8").replace("+", "%20"))
         append('|').append(size).append('|').append(hash.lowercase()).append('|')
         if (parts.size > 1) append("p=").append(parts.joinToString(":") { it.uppercase() }).append('|')
         if (!aich.isNullOrBlank()) append("h=").append(aich.uppercase()).append('|')
         append('/')
-        if (sources.isNotEmpty()) append("|sources,").append(sources.joinToString(",")).append("|/")
+        if (sourcesV6.isNotEmpty()) append("|s6=").append(sourcesV6.joinToString(","))
+        if (sources.isNotEmpty()) append("|sources,").append(sources.joinToString(","))
+        if (sources.isNotEmpty() || sourcesV6.isNotEmpty()) append("|/")
     }
 
     fun friendLink(name: String, host: String, port: Int): String =
@@ -222,6 +240,60 @@ object Links {
         if (p.size < 2) return null
         val port = p[1].toIntOrNull() ?: return null
         return if (p[0].isNotEmpty() && port in 1..65535) p[0] to port else null
+    }
+
+    /** IPv6 sources taken from one link (eMule Qt caps a link at 64). */
+    const val MAX_LINK_SOURCES = 64
+
+    private val V6_LITERAL = Regex("^[0-9A-Fa-f:.]+$")
+
+    /** An IPv6 literal, never a host name (no DNS here); null otherwise. */
+    fun ipv6Literal(s: String): String? {
+        val t = s.trim()
+        if (t.count { it == ':' } < 2 || !V6_LITERAL.matches(t)) return null
+        return runCatching { java.net.InetAddress.getByName(t) as? java.net.Inet6Address }.getOrNull()
+            ?.hostAddress?.substringBefore('%')
+    }
+
+    /**
+     * One entry of s6=: "[v6]:port", "[v6]" (port 4662) or a bare literal, taken whole (never
+     * split at its last colon: 2001:db8::1:4662 is an address). Anything else is skipped.
+     */
+    private fun ipv6SourceOf(s: String): Pair<String, Int>? {
+        val t = s.trim()
+        if (t.startsWith("[")) {
+            val end = t.indexOf(']').takeIf { it > 1 } ?: return null
+            val a = ipv6Literal(t.substring(1, end)) ?: return null
+            val tail = t.substring(end + 1)
+            val port = when {
+                tail.isEmpty() -> 4662
+                tail.startsWith(":") -> tail.substring(1).toIntOrNull() ?: return null
+                else -> return null
+            }
+            return if (port in 1..65535) a to port else null
+        }
+        return ipv6Literal(t)?.let { it to 4662 }
+    }
+
+    /** A server address: bracketed or bare IPv6 (stored bare), else a name or IPv4 without colon. */
+    private fun serverHost(s: String): String? {
+        val t = s.trim()
+        if (t.isEmpty()) return null
+        if (t.startsWith("[") && t.endsWith("]")) return ipv6Literal(t.substring(1, t.length - 1))
+        if (':' in t) return ipv6Literal(t) // « host:1234 » pasted in the address field: refused
+        return t
+    }
+
+    /** v6= of a server link: "[v6]", "[v6]:port" (only the link's port) or a bare literal. */
+    private fun v6Hint(s: String, port: Int): String? {
+        val t = s.trim()
+        if (t.startsWith("[")) {
+            val end = t.indexOf(']').takeIf { it > 1 } ?: return null
+            val tail = t.substring(end + 1)
+            if (tail.isNotEmpty() && tail != ":$port") return null
+            return ipv6Literal(t.substring(1, end))
+        }
+        return ipv6Literal(t)
     }
 
     private fun decode(s: String): String = try {

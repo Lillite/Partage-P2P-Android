@@ -1,5 +1,7 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.readUpTo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -85,16 +87,23 @@ object ServerSources {
         }.distinctBy { it.id }
     }
 
-    private val LINK = Regex("""ed2k://\|server\|([^|\s]+)\|(\d{1,5})\|/?""", RegexOption.IGNORE_CASE)
+    private val LINK = Regex("""ed2k://\|server\|([^|\s]+)\|(\d{1,5})\|/?(?:\|v6=[^|\s]+\|?/?)?""", RegexOption.IGNORE_CASE)
     private val HOST_PORT = Regex("""^\s*([A-Za-z0-9.-]+):(\d{1,5})\s*(?:[,;#\s].*)?$""")
+    /** "[2001:db8::1]:4661", eMule Qt's way to write an IPv6 server with its port. */
+    private val V6_PORT = Regex("""^\s*\[([0-9A-Fa-f:.]+)]:(\d{1,5})\s*(?:[,;#\s].*)?$""")
 
     /** ed2k://|server| links anywhere in the text, else one "host:port" per line. */
     fun readText(text: String, origin: ServerOrigin): List<ServerEntry> {
-        val links = LINK.findAll(text).mapNotNull { m -> entry(m.groupValues[1], m.groupValues[2], origin) }.toList()
+        val links = LINK.findAll(text).mapNotNull { m ->
+            // bracketed IPv6 and the dual-stack v6= field are read by the link parser
+            val l = Links.parseEd2k(m.value) as? ParsedLink.Ed2kServer ?: return@mapNotNull null
+            entry(l.host, l.port.toString(), origin)?.copy(ipv6 = l.ipv6.orEmpty())
+        }.toList()
         if (links.isNotEmpty()) return links.distinctBy { it.id }
         return text.lineSequence().take(100_000).mapNotNull { line ->
             if (line.isBlank() || line.trimStart().startsWith("#")) return@mapNotNull null
             HOST_PORT.matchEntire(line)?.let { entry(it.groupValues[1], it.groupValues[2], origin) }
+                ?: V6_PORT.matchEntire(line)?.let { m -> Links.ipv6Literal(m.groupValues[1])?.let { entry(it, m.groupValues[2], origin) } }
         }.toList().distinctBy { it.id }
     }
 

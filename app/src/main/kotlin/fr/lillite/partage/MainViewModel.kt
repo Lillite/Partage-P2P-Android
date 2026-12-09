@@ -74,7 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
         if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
         background {
-            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port))
+            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port, ipv6 = link.ipv6.orEmpty()))
             engines.ed2kServers.save()
             _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
         }

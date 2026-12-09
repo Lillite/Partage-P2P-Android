@@ -96,7 +96,8 @@ class ServerList(
         var added = 0
         _servers.update { list ->
             val byId = LinkedHashMap<String, ServerEntry>().apply { list.forEach { put(it.id, it) } }
-            for (e in entries) {
+            for (raw in entries) {
+                val e = withValidIpv6(raw)
                 if (!acceptable(e, origin)) continue
                 val old = byId[e.id]
                 if (old == null) {
@@ -114,6 +115,7 @@ class ServerList(
                         maxUsers = maxOf(old.maxUsers, e.maxUsers),
                         version = e.version.ifEmpty { old.version },
                         udpFlags = if (e.udpFlags != 0L) e.udpFlags else old.udpFlags,
+                        ipv6 = old.ipv6.ifEmpty { e.ipv6 },
                         origin = if (trustedNow) origin else old.origin,
                     )
                 }
@@ -157,6 +159,19 @@ class ServerList(
     /** The user uses a server despite the quarantine (or stops forcing it). */
     fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
 
+    /**
+     * The server told its own IPv6 (CT_MOD_SVR_IP_V6): kept beside its IPv4 in one entry, and an
+     * IPv6-only entry of the same server on the same port is absorbed (eMule Qt §4.3). A hostname
+     * entry keeps resolving through DNS.
+     */
+    fun setIpv6(id: String, v6: String) = edit { list ->
+        val e = list.firstOrNull { it.id == id } ?: return@edit list
+        if (e.ipv6Only || !e.host.all { c -> c.isDigit() || c == '.' } || e.ipv6 == v6) return@edit list
+        if (e.ipv6.isNotEmpty() && e.ipv6 != v6) return@edit list // already paired with another address
+        list.filterNot { it.ipv6Only && it.host == v6 && it.port == e.port && it.origin != ServerOrigin.USER && !it.static }
+            .map { if (it.id == id) it.copy(ipv6 = v6) else it }
+    }
+
     fun onDescription(id: String, name: String?, description: String?, version: String?) = change(id) {
         it.copy(
             name = if (it.origin == ServerOrigin.USER || name.isNullOrBlank()) it.name else name.trim().take(120),
@@ -193,6 +208,8 @@ class ServerList(
     }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }
             .thenBy { if (it.static) 0 else 1 }
+            // an IPv6 session always gives a low ID (the high ID is the IPv4): IPv4 first
+            .thenBy { if (it.ipv6Only) 1 else 0 }
             .thenBy { it.fails }
             .thenBy { if (it.lastSeen > 0) 0 else 1 }
             .thenByDescending { it.users }
@@ -231,10 +248,23 @@ class ServerList(
             val b0 = a.address[0].toInt() and 0xFF
             val b1 = a.address[1].toInt() and 0xFF
             if (b0 == 0 || b0 >= 240 || (b0 == 100 && b1 in 64..127)) return false
+        } else if (':' in e.host) {
+            // an IPv6 server (eMule Qt's extension): global unicast only, as for IPv6 sources
+            val a = runCatching { InetAddress.getByName(e.host) as? java.net.Inet6Address }.getOrNull() ?: return false
+            if (origin == ServerOrigin.USER) return !a.isAnyLocalAddress && !a.isMulticastAddress
+            return Ipv6Rules.isGlobalUnicast(a)
         } else if (!e.host.matches(HOST_NAME)) {
             return false
         }
         return true
+    }
+
+    /** The IPv6 beside an IPv4 entry, kept only when it is a global unicast literal. */
+    private fun withValidIpv6(e: ServerEntry): ServerEntry {
+        if (e.ipv6.isEmpty()) return e
+        val ok = !e.ipv6Only && runCatching { InetAddress.getByName(e.ipv6) as? java.net.Inet6Address }.getOrNull()
+            ?.let { Ipv6Rules.isGlobalUnicast(it) } == true && ':' in e.ipv6
+        return if (ok) e else e.copy(ipv6 = "")
     }
 
     private fun change(id: String, f: (ServerEntry) -> ServerEntry) = edit { list -> list.map { if (it.id == id) f(it) else it } }

@@ -1228,6 +1228,8 @@ public class Session extends Thread {
 
     /** LowID to LowID NAT traversal through servers that coordinate it; null: off. */
     public volatile ServerNatTHook serverNatT = null;
+    /** eMule Qt's IPv6 extension on the server link; null: off. */
+    public volatile ServerIpv6Hook serverIpv6 = null;
 
     private final java.util.Map<Integer, Long> serverCallbacks = new java.util.HashMap<>();
     private long serverCallbackWindow = 0;
@@ -1253,17 +1255,16 @@ public class Session extends Thread {
         return true;
     }
 
-    /** Low ID source from an exchange while we are low ID on its server: a server-coordinated punch. */
+    /** Low ID source from an exchange while we are low ID on its server: IPv6 callback or punch. */
     boolean requestLowToLow(Endpoint server, int lowId, Hash h) {
-        final ServerNatTHook natt = serverNatT;
-        if (natt == null || server == null || server.getIP() == 0) return false;
+        if ((serverNatT == null && serverIpv6 == null) || server == null || server.getIP() == 0) return false;
         List<ServerConnection> all = new ArrayList<>(secondaryServers);
         if (serverConection != null) all.add(0, serverConection);
         for (ServerConnection sc : all) {
             Endpoint se = sc.serverEndpoint();
             if (se != null && se.getIP() == server.getIP() && sc.isHandshakeCompleted()
                     && sc.getClientId() != 0 && Utils.isLowId(sc.getClientId())) {
-                return natt.lowToLow(sc, lowId, h);
+                return sc.lowToLow(lowId, h);
             }
         }
         return false;

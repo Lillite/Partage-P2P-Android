@@ -451,6 +451,23 @@ class Ed2kEngine(
         blocked = { a -> peerFilter.blocked(a) },
     )
 
+    /**
+     * eMule Qt's IPv6 extension on servers (SE-18): our IPv6 in the login, IPv6 sources dialled
+     * directly through Partage's IPv6 link, the server's verdict and the IPv6 callback.
+     */
+    val serverIpv6 = ServerIpv6(
+        ours = { links.ipv6Address() },
+        reach = { file, at, hash, crypt -> links.reachIpv6(file, at, hash, crypt) },
+        callBack = { at, obfuscate -> links.ipv6ForUpload(at, obfuscate) },
+        blocked = { a -> peerFilter.blocked(a) },
+        onServerAddress = { sc, v6 -> serverList.setIpv6(sc.identifier, v6.hostAddress.substringBefore('%')) },
+        fallback = { sc, lowId, file -> serverNatT.lowToLow(sc, lowId, file) },
+    )
+
+    init {
+        srv.ipv6Sources = { hash, list -> serverIpv6.udpSources(Hash.fromBytes(hash), list) }
+    }
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     /** Partage clients on the same local network (off unless [setLanCast]). */
@@ -789,6 +806,7 @@ class Ed2kEngine(
         s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.serverNatT = serverNatT
+        s.serverIpv6 = serverIpv6
         val bind = bindAddress()
         s.bindAddress = bind
         boundTo = bind?.hostAddress
@@ -879,6 +897,7 @@ class Ed2kEngine(
         s.peerFilter = null
         s.clientExtension = null
         s.serverNatT = null
+        s.serverIpv6 = null
         bans.save()
         uploads.sessionRef = null
         shared.stop()
@@ -930,6 +949,8 @@ class Ed2kEngine(
             if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
         }
         addLinkSources(s, hash, f.sources)
+        // s6= (eMule Qt): IPv6 sources, dialled directly whatever our IPv4 ID
+        if (f.sourcesV6.isNotEmpty()) serverIpv6.linkSources(hash, f.sourcesV6)
         aich.trustLink(f.hash.hex, f.aichRoot)
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.

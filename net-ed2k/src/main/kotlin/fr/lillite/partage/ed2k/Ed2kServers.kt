@@ -82,6 +82,9 @@ internal class Ed2kServers(
     @Volatile private var userStopped = false
 
     val primary: ServerSlot? get() = slots.values.firstOrNull { it.primary }
+    /** IPv6 sources from servers' UDP answers (eMule Qt's extension), dialled directly. */
+    @Volatile var ipv6Sources: ((hash: ByteArray, sources: List<InetSocketAddress>) -> Unit)? = null
+
     val secondaries: List<ServerSlot> get() = slots.values.filter { !it.primary }.sortedBy { it.entry.name.lowercase() }
     /** Last messages of the servers (MOTD, warnings), newest last. */
     val serverMessages: List<String> get() = messages.toList()
@@ -183,7 +186,13 @@ internal class Ed2kServers(
                 val found = a.servers.mapNotNull { ep ->
                     runCatching { ep.toInetSocketAddress() }.getOrNull()?.let { ServerEntry(it.address.hostAddress, it.address.hostAddress, it.port) }
                 }
-                list.merge(found, ServerOrigin.SERVER)
+                // and the optional IPv6 block of eMule Qt's extension (IPv6-only entries, dialled last)
+                val found6 = a.serversV6.mapNotNull { v ->
+                    val ip = runCatching { java.net.InetAddress.getByAddress(v.address) as? java.net.Inet6Address }.getOrNull()
+                    ip?.takeIf { v.port in 1..65535 && Ipv6Rules.isGlobalUnicast(it) }?.hostAddress?.substringBefore('%')
+                        ?.let { h -> ServerEntry(h, h, v.port) }
+                }
+                list.merge(found + found6, ServerOrigin.SERVER)
                 // New servers get a status request soon, which fills their name and figures.
             }
             is ServerConectionClosed -> {
@@ -357,6 +366,10 @@ internal class Ed2kServers(
 
         override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
             searchListeners.forEach { it(serverId, entries) }
+        }
+
+        override fun onSourcesV6(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {
+            ipv6Sources?.invoke(hash, sources)
         }
 
         override fun onSources(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {

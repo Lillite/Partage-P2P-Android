@@ -125,6 +125,11 @@ public class ServerConnection extends Connection {
         login.properties.add(tag(Tag.CT_NAME, null, session.settings.clientName));
         login.properties.add(tag(Tag.CT_EMULE_VERSION, null, versionClient));
         if (udpPort > 0) login.properties.add(tag(Tag.CT_EMULE_UDPPORTS, null, ((udpPort & 0xFFFF) << 16) | (udpPort & 0xFFFF)));
+        // eMule Qt's IPv6 extension: our public IPv6 (old tag format, as every login tag), so the
+        // server can probe it, publish us as an IPv6 source and give us its IPv6 sources inline
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        final byte[] ours = v6 == null ? null : v6.loginAddress();
+        if (ours != null && ours.length == 16) login.properties.add(tag(CT_MOD_IP_V6, null, Hash.fromBytes(ours)));
         log.debug("login {}\nVERSION {} SERVER_FLAGS {} EMULE_VERSION {}"
                 , login
                 , version
@@ -182,12 +187,47 @@ public class ServerConnection extends Connection {
             }
             natt.onServerIdent(this, token, proof);
         }
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        if (v6 != null) {
+            int status = -1, callback = -1;
+            byte[] serverIp = null, serverIpAlt = null, yourIp = null;
+            for (final Tag t : value.properties) {
+                try {
+                    final byte id = t.getId();
+                    if (id == ST_IPV6_STATUS && t.isNumberTag()) status = t.asIntValue() & 0xFF;
+                    else if (id == ST_IPV6_CALLBACK && t.isNumberTag()) callback = t.asIntValue() & 0xFF;
+                    else if (id == CT_MOD_SVR_IP_V6 && t.isHashTag()) serverIp = t.hashValue().getValue();
+                    else if (id == CT_MOD_IP_V6 && t.isHashTag()) serverIpAlt = t.hashValue().getValue();
+                    else if (id == CT_MOD_YOUR_IP && t.isHashTag()) yourIp = t.hashValue().getValue();
+                } catch (JED2KException e) {
+                    log.debug("server ident tag {} unreadable", t);
+                }
+            }
+            v6.onIdent(this, status, callback, serverIp != null ? serverIp : serverIpAlt, yourIp);
+        }
     }
 
     @Override
     public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
         final ServerNatTHook natt = session.serverNatT;
-        if (natt == null || value.protocol != (byte) 0xE3 || value.payload == null) return;
+        if (value.protocol != (byte) 0xE3 || value.payload == null) return;
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        if (value.opcode == OP_CALLBACKREQUESTED_IPV6 && v6 != null && value.payload.length >= 18) {
+            final ByteBuffer b = ByteBuffer.wrap(value.payload).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            final byte[] a = new byte[16];
+            b.get(a);
+            final int port = b.getShort() & 0xFFFF;
+            int crypt = 0;
+            byte[] hash = null;
+            if (b.remaining() >= 17) {
+                crypt = b.get() & 0xFF;
+                hash = new byte[16];
+                b.get(hash);
+            }
+            v6.onCallback(this, new Ipv6Source(a, port, crypt, hash));
+            return;
+        }
+        if (natt == null) return;
         if (value.opcode == OP_NATT_WAKE || value.opcode == OP_HOLEPUNCH_INFO || value.opcode == OP_HOLEPUNCH_FAIL) {
             natt.onServerPacket(this, value.opcode, value.payload);
         }
@@ -196,8 +236,9 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerList(ServerList value) throws JED2KException {
         log.debug("server list {}", value);
-        if (value.getList() != null && !value.getList().isEmpty()) {
-            session.pushAlert(new ServerListAlert(identifier, new ArrayList<Endpoint>(value.getList())));
+        final List<Endpoint> v4 = value.getList() != null ? new ArrayList<Endpoint>(value.getList()) : new ArrayList<Endpoint>();
+        if (!v4.isEmpty() || !value.ipv6.isEmpty()) {
+            session.pushAlert(new ServerListAlert(identifier, v4, new ArrayList<>(value.ipv6)));
         }
     }
 
@@ -258,6 +299,8 @@ public class ServerConnection extends Connection {
         handshakeCompleted = false;
         final ServerNatTHook natt = session.serverNatT;
         if (natt != null) natt.onClosed(this);
+        final ServerIpv6Hook v6hook = session.serverIpv6;
+        if (v6hook != null) v6hook.onClosed(this);
         if (!primary) {
             session.onSecondaryServerClosed(this);
             session.pushAlert(new ServerConectionClosed(identifier, ec));
@@ -338,6 +381,7 @@ public class ServerConnection extends Connection {
     public void onFoundFileSourcesObfu(FoundFileSourcesObfu value) throws JED2KException {
         Transfer transfer = session.transfers.get(value.hash);
         if (transfer == null) return;
+        ipv6Sources(value.hash, value.ipv6);
         for (FoundFileSourcesObfu.Source src : value.sources) {
             Endpoint endpoint = src.endpoint;
             if (Utils.isLowId(endpoint.getIP())) {
@@ -358,6 +402,7 @@ public class ServerConnection extends Connection {
             throws JED2KException {
         Transfer transfer = session.transfers.get(value.hash);
         if (transfer != null) {
+            ipv6Sources(value.hash, value.ipv6);
             log.debug("onFoundSources {}", value.sources.size());
             log.debug("session: {}", Utils.isLowId(session.clientId)?"LOW":"HI");
             for(final Endpoint endpoint: value.sources) {
@@ -386,7 +431,9 @@ public class ServerConnection extends Connection {
 
     @Override
     public void onCallbackRequestFailed(CallbackRequestFailed value) throws JED2KException {
-        log.debug("callback request failed {}" + value);
+        log.debug("callback request failed target {} reason {}", value.target, value.reason);
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        if (v6 != null) v6.onCallbackFailed(this, value.target, value.reason);
     }
 
     @Override
@@ -427,6 +474,8 @@ public class ServerConnection extends Connection {
         super.secondTick(currentSessionTime);
         final ServerNatTHook natt = session.serverNatT;
         if (natt != null && handshakeCompleted) natt.onTick(this, Time.currentTime());
+        final ServerIpv6Hook v6hook = session.serverIpv6;
+        if (v6hook != null && handshakeCompleted) v6hook.onTick(this, Time.currentTime());
 
         if (session.settings.serverPingTimeout > 0) {
             // server ping enabled + server connection timeout verification
@@ -465,13 +514,23 @@ public class ServerConnection extends Connection {
     /** The server's address as an eD2k endpoint (null before connecting). */
     Endpoint serverEndpoint() {
         InetSocketAddress a = getAddress();
-        return a == null || a.getAddress() == null ? null : Endpoint.fromInet(a);
+        // an IPv6 server has no eD2k (IPv4) endpoint: nothing to compare with source exchange
+        return a == null || !(a.getAddress() instanceof java.net.Inet4Address) ? null : Endpoint.fromInet(a);
     }
 
     /** LowID source on this server while we are LowID too: the application may have it punch. */
-    private void lowToLow(final int lowId, final Hash file) {
+    boolean lowToLow(final int lowId, final Hash file) {
+        if (!Utils.isLowId(clientId) || clientId == 0) return false;
+        // the IPv6 callback first (eMule Qt §4.5: tried before the NAT rendezvous)
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        if (v6 != null && v6.lowToLow(this, lowId, file)) return true;
         final ServerNatTHook natt = session.serverNatT;
-        if (natt != null && Utils.isLowId(clientId) && clientId != 0) natt.lowToLow(this, lowId, file);
+        return natt != null && natt.lowToLow(this, lowId, file);
+    }
+
+    private void ipv6Sources(final Hash file, final List<Ipv6Source> list) {
+        final ServerIpv6Hook v6 = session.serverIpv6;
+        if (v6 != null && !list.isEmpty()) v6.onSources(this, file, list);
     }
 
     /** The server's TCP flags from OP_IDCHANGE. */
@@ -514,6 +573,16 @@ public class ServerConnection extends Connection {
     public static final byte OP_HOLEPUNCH_REQUEST = 0x60;
     public static final byte OP_HOLEPUNCH_INFO = 0x61;
     public static final byte OP_HOLEPUNCH_FAIL = 0x62;
+    /** eMule Qt's IPv6 extension (ipv6-spec.md §1). */
+    public static final int SRV_TCPFLG_IPV6 = 0x4000;
+    static final byte CT_MOD_IP_V6 = (byte) 0xAE;
+    static final byte CT_MOD_SVR_IP_V6 = (byte) 0xAF;
+    static final byte CT_MOD_YOUR_IP = (byte) 0xAD;
+    static final byte ST_IPV6_STATUS = (byte) 0xAB;
+    static final byte ST_IPV6_CALLBACK = (byte) 0xAA;
+    public static final byte OP_CALLBACKREQUESTED_IPV6 = 0x26;
+    public static final byte OP_IPV6_CALLBACK_REQUEST = 0x64;
+    public static final byte OP_IPV6_CALLBACK_OPTIN = 0x65;
 
     /**
      * Publishes our files on this server (OP_OFFERFILES), as eMule does: servers that

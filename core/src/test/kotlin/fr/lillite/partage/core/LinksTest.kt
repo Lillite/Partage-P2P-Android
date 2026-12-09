@@ -93,4 +93,33 @@ class LinksTest {
         val l = Links.parse("ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|/|sources,1.2.3.4:4662:128:0123456789ABCDEF0123456789ABCDEF,host.example.org:4662|/") as ParsedLink.Ed2kFile
         assertEquals(listOf("1.2.3.4" to 4662, "host.example.org" to 4662), l.sources)
     }
+
+    @Test fun ipv6SourcesOfEmuleQt() {
+        val h = "0123456789ABCDEF0123456789ABCDEF"
+        val l = Links.parse("ed2k://|file|test.mp3|12345|$h|/|s6=[2a01:4f8::1]:4662,[2a01:4f8::2],2a01:4f8::3:4662,1.2.3.4:4662,[nope]:1,[2a01:4f8::5]:99999|sources,5.6.7.8:4662|/") as ParsedLink.Ed2kFile
+        // bracketed with port, bracketed without (4662), a bare literal taken whole, never split
+        assertEquals(listOf("2a01:4f8:0:0:0:0:0:1" to 4662, "2a01:4f8:0:0:0:0:0:2" to 4662, "2a01:4f8:0:0:0:0:3:4662" to 4662), l.sourcesV6)
+        assertEquals(listOf("5.6.7.8" to 4662), l.sources)
+        // emission: after the « / », before « sources, », so stock eMule never reads it
+        val out = Links.ed2kLink("a.bin", 10, h, null, emptyList(), listOf("1.2.3.4:4662"), listOf("[2a01:4f8::1]:4662"))
+        assertTrue(out.endsWith("|/|s6=[2a01:4f8::1]:4662|sources,1.2.3.4:4662|/"))
+        assertTrue(out.indexOf("s6=") < out.indexOf("sources"))
+        val only6 = Links.ed2kLink("a.bin", 10, h, null, emptyList(), emptyList(), listOf("[2a01:4f8::1]:4662"))
+        assertTrue(!only6.contains("sources"))
+        assertEquals(1, (Links.parse(only6) as ParsedLink.Ed2kFile).sourcesV6.size)
+    }
+
+    @Test fun ipv6ServerLinks() {
+        assertEquals(ParsedLink.Ed2kServer("2001:db8:0:0:0:0:0:1", 4661), Links.parse("ed2k://|server|[2001:db8::1]|4661|/"))
+        assertEquals(ParsedLink.Ed2kServer("2001:db8:0:0:0:0:0:1", 4661), Links.parse("ed2k://|server|2001:db8::1|4661|/"))
+        // « host:1234 » pasted in the address field is refused
+        assertNull(Links.parse("ed2k://|server|host:1234|4661|/"))
+        val dual = Links.parse("ed2k://|server|203.0.113.7|4661|/|v6=[2001:db8::7]|/") as ParsedLink.Ed2kServer
+        assertEquals("203.0.113.7", dual.host)
+        assertEquals("2001:db8:0:0:0:0:0:7", dual.ipv6)
+        // a hint with another port, or an IPv4, drops only the hint
+        assertNull((Links.parse("ed2k://|server|203.0.113.7|4661|/|v6=[2001:db8::7]:4662|/") as ParsedLink.Ed2kServer).ipv6)
+        assertNull((Links.parse("ed2k://|server|203.0.113.7|4661|/|V6=1.2.3.4|/") as ParsedLink.Ed2kServer).ipv6)
+        assertEquals("2001:db8:0:0:0:0:0:7", (Links.parse("ed2k://|server|203.0.113.7|4661|/|v6=[2001:db8::7]:4661|/") as ParsedLink.Ed2kServer).ipv6)
+    }
 }
