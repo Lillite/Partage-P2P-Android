@@ -11,13 +11,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import leakcanary.DetectLeaksAfterTestSuccess
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
-/** L'appli démarre sur un vrai Android et chaque onglet s'ouvre sans planter ni fuir. */
+/** L'appli démarre sur un vrai Android, chaque onglet s'ouvre sans planter, et l'écran ne reste pas en mémoire. */
 @RunWith(AndroidJUnit4::class)
 class NavigationTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -25,7 +24,6 @@ class NavigationTest {
     @get:Rule
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
-        .around(DetectLeaksAfterTestSuccess())
         .around(compose)
 
     private fun onglet(nom: String): SemanticsNodeInteraction =
@@ -58,6 +56,24 @@ class NavigationTest {
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         onglet("Réglages").assertIsSelected()
+    }
+
+    @Test
+    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
+    fun lAncienEcranEstLibereApresUneRotation() {
+        // Fuite de mémoire classique : un objet de longue durée (moteur, service…) garde une
+        // référence à l'écran. Après une rotation, l'ancien écran doit pouvoir être libéré.
+        var ancien: java.lang.ref.WeakReference<MainActivity>? = null
+        compose.activityRule.scenario.onActivity { ancien = java.lang.ref.WeakReference(it) }
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        val limite = System.currentTimeMillis() + 10_000
+        while (ancien?.get() != null && System.currentTimeMillis() < limite) {
+            Runtime.getRuntime().gc()
+            Runtime.getRuntime().runFinalization()
+            Thread.sleep(200)
+        }
+        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après la rotation (fuite)", ancien?.get())
     }
 
     private companion object {

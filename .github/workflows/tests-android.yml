@@ -1,6 +1,6 @@
 # Tests sur un vrai Android (émulateur) à chaque PR vers main et à chaque fusion :
 # - l'appli est installée, lancée et manipulée (onglets, rotation, lien ed2k venu d'une autre appli) ;
-# - LeakCanary fait échouer un test si un écran reste en mémoire après sa fermeture (fuite) ;
+# - un test vérifie que l'écran principal est bien libéré de la mémoire après une rotation (fuite) ;
 # - puis un « singe » tape au hasard des milliers de fois dans l'appli pour débusquer les plantages.
 # Deux Android : le plus ancien accepté (9, API 28) et le plus récent (17, API 37, celui du téléphone).
 # L'émulateur est en mode avion : aucun test ne touche aux vrais réseaux P2P.

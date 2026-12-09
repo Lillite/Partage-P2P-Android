@@ -44,6 +44,10 @@ if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt; the
   echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${SEED}). Détails : artefact, fichier singe.txt."
   grep -iA40 -E '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt | head -80
   status=1
+elif grep -q 'System appears to have crashed' emulateur/singe.txt; then
+  # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
+  echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
+  tail -3 emulateur/singe.txt
 else
   tail -3 emulateur/singe.txt
 fi

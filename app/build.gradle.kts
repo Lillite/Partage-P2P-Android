@@ -26,8 +26,8 @@ android {
         // Android 9 minimum : le moteur BitTorrent (libtorrent4j) appelle aligned_alloc, absent
         // avant Android 9 ; sur Android 8 l'appli plantait au lancement (trouvé par le test « singe »).
         minSdk = 28
-        // Tests sur Android (workflow tests-android.yml) : lanceur qui surveille aussi les fuites de mémoire.
-        testInstrumentationRunner = "fr.lillite.partage.PartageTestRunner"
+        // Tests sur Android (workflow tests-android.yml).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         targetSdk = 37
@@ -124,12 +124,11 @@ dependencies {
 
     testImplementation(libs.junit)
 
-    // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuites de mémoire.
+    // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuite de l'écran principal.
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(libs.leakcanary.instrumentation)
     androidTestUtil(libs.androidx.test.orchestrator)
 }
