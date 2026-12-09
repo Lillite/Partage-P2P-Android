@@ -43,7 +43,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -120,8 +119,7 @@ fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit, close: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = close, sheetState = state) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Autres pages", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
