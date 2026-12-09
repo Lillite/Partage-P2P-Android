@@ -145,7 +145,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
         },
+        // Names, folders, archives and checks first (lot F), then the copy above.
+        onFinishedDownload = { id, file, cat -> files.ed2kFinished(id, file, cat?.folder) },
     )
+
+    /** Transfers started later, at a time or on Wi-Fi (CF-48). */
+    val schedules by lazy { fr.lillite.partage.files.StartSchedules(context, { engines }, { link == Link.WIFI }) }
+
+    /** Keys of the file tools (VirusTotal), sealed by the keystore. */
+    val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
+
+    /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
+    val files: fr.lillite.partage.files.FilePipeline by lazy {
+        fr.lillite.partage.files.FilePipeline(
+            context, this,
+            fr.lillite.partage.files.Trash(downloadRoot) { prefs.settings.value.files.trashDays },
+            fr.lillite.partage.search.VirusTotal({ if (prefs.settings.value.files.virusTotal) fileKeys.virusTotal else null }),
+        ).also { p -> torrent.onTorrentFinished = p::torrentFinished }
+    }
 
     private fun sourceConfig(): fr.lillite.partage.ed2k.SourceConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.SourceConfig(
@@ -441,6 +458,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         try {
             val s = prefs.settings.value
             Journal.i("Réseaux", "Démarrage · BitTorrent ${s.bittorrent} · eD2k ${s.ed2k} · Kad ${s.kad} · lien $link")
+            // Finished-file processing must listen before the first torrent finishes.
+            files.hashCode()
+            schedules.hashCode()
             if (s.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
             applyServerRules()
             if (ed2kAllowed()) {
