@@ -43,6 +43,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Image d'émulateur
+        id: image
+        env:
+          NIVEAU: ${{ matrix.api }}
+          CIBLE: ${{ matrix.image }}
+        run: .github/scripts/image-emulateur.sh "$NIVEAU" "$CIBLE"
       - name: Accélération matérielle (KVM) pour l'émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -55,7 +61,7 @@ jobs:
         env:
           SEED: ${{ github.run_number }}
         with:
-          api-level: ${{ matrix.api }}
+          api-level: ${{ steps.image.outputs.api }}
           target: ${{ matrix.image }}
           arch: x86_64
           ram-size: 4096M

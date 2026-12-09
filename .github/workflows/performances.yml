@@ -3,7 +3,7 @@
 # 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
 # 3. compare aux mesures de la dernière version de main et prévient (sans jamais bloquer)
 #    si quelque chose se dégrade de plus de 25 %.
-# Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
+# Émulateur Android 17 (API 37). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
 on:
@@ -34,6 +34,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Image d'émulateur
+        id: image
+        run: .github/scripts/image-emulateur.sh 37 google_apis
       - name: Accélération matérielle (KVM) pour l'émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,7 +53,7 @@ jobs:
       - name: Profil de démarrage et mesures sur l'émulateur
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 36
+          api-level: ${{ steps.image.outputs.api }}
           target: google_apis
           arch: x86_64
           ram-size: 4096M
