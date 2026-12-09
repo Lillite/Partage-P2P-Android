@@ -647,6 +647,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             kotlinx.coroutines.delay(2_000)
         }
     }
+    val friendHashes = vm.friends.collectAsState().value.mapNotNull { it.userHash }.toSet()
     val sorted = sources.sortedWith(compareByDescending<fr.lillite.partage.ed2k.SourceInfo> { it.downRate }.thenByDescending { it.connected }.thenBy { if (it.queueRank > 0) it.queueRank else Int.MAX_VALUE })
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -681,10 +682,12 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
         if (sources.isEmpty()) item { Text(if (d.finished) "Fichier terminé : plus de sources." else "Aucune source pour l'instant. Elles arrivent des serveurs, de Kad et des autres clients.", Modifier.padding(16.dp)) }
         items(sorted, key = { it.address + ":" + it.port }) { s ->
             Column(Modifier.fillMaxWidth().clickable { picked = s }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                val friend = s.userHash != null && s.userHash in friendHashes
                 Text(
-                    listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
+                    (if (friend) "★ " else "") + listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
                         " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (friend) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
                 )
                 val state = when {
                     s.downRate > 0 -> "envoie ↓ " + Format.rate(s.downRate)

@@ -171,6 +171,7 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
     var period by rememberSaveable { mutableStateOf(Period.HOUR) }
     var metric by rememberSaveable { mutableStateOf(Metric.RATES) }
     var software by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var traffic by remember { mutableStateOf<List<fr.lillite.partage.ed2k.SoftwareTraffic>?>(null) }
     var logCat by rememberSaveable { mutableIntStateOf(0) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -178,6 +179,8 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
         Text("En ce moment", fontWeight = FontWeight.SemiBold)
         Text("Réception ${Format.rate(state.downRate)} · envoi ${Format.rate(state.upRate)} · ${state.transfers} téléchargement(s)", style = MaterialTheme.typography.bodySmall)
         Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        val load = remember(tick) { runCatching { vm.appLoad() }.getOrNull() }
+        load?.let { (mem, cpu) -> Text("Appli : $mem Mo de mémoire · processeur $cpu % d'un cœur", style = MaterialTheme.typography.bodySmall) }
         if (snap != null) {
             Totals("Cette session", snap.session, showSessions = false)
             Totals("Depuis toujours", snap.total, showSessions = true)
@@ -205,12 +208,18 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
 
         Text("Clients par logiciel", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
         val sw = software
-        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Compter les sources et la file") }
+        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Compter les sources et la file") }
         else if (sw.isEmpty()) Text("Aucun client pour l'instant.", style = MaterialTheme.typography.bodySmall)
         else {
             val total = sw.values.sum()
             sw.entries.take(20).forEach { (k, n) -> Text("$k : $n (${n * 100 / total.coerceAtLeast(1)} %)", style = MaterialTheme.typography.bodySmall) }
-            TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Actualiser") }
+            TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Actualiser") }
+        }
+        traffic?.takeIf { it.isNotEmpty() }?.let { list ->
+            Text("Échanges par logiciel (clients rencontrés cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+            list.take(20).forEach { t ->
+                Text("${t.software} : ${t.clients} client(s) · envoyé ${Format.size(t.uploaded)} · reçu ${Format.size(t.downloaded)}", style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Text("Journal eMule", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)

@@ -8,6 +8,9 @@ import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
 import java.io.File
 
+/** Clients of one software family, and the data exchanged with them. */
+data class SoftwareTraffic(val software: String, val clients: Int, val uploaded: Long, val downloaded: Long)
+
 /** A client met this session (eMule's "Clients connus" list). */
 data class MetClient(
     /** User hash in hex, or "ip:port" for a client that never told it. */

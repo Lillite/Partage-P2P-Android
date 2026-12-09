@@ -375,6 +375,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Full eMule backup as one zip: settings (reglages-emule.json), friends, credits, known
+     * files, notes, bans, categories, history, server list, statistics, and the identity.
+     */
+    fun exportBackup(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val files = engines.ed2k.backupFiles()
+                app.contentResolver.openOutputStream(uri, "wt")!!.use { os ->
+                    java.util.zip.ZipOutputStream(os).use { z ->
+                        z.putNextEntry(java.util.zip.ZipEntry("reglages-emule.json")); z.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()); z.closeEntry()
+                        files.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry("emule/$n")); z.write(b); z.closeEntry() }
+                    }
+                }
+                files.size
+            }.onSuccess { _message.value = "Sauvegarde complète faite ($it fichiers). Elle contient ton identité : garde-la privée" }
+                .onFailure { _message.value = "Sauvegarde impossible : ${it.message}" }
+        }
+    }
+
+    fun importBackup(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val files = HashMap<String, ByteArray>()
+                var settings: String? = null
+                app.contentResolver.openInputStream(uri)!!.use { input ->
+                    java.util.zip.ZipInputStream(input).use { z ->
+                        var total = 0L
+                        while (true) {
+                            val e = z.nextEntry ?: break
+                            val bytes = z.readUpTo(64 * 1024 * 1024)
+                            total += bytes.size
+                            require(total < 256L * 1024 * 1024) { "sauvegarde trop grosse" }
+                            when {
+                                e.name == "reglages-emule.json" -> settings = String(bytes)
+                                e.name.startsWith("emule/") && !e.name.contains("..") -> files[e.name.removePrefix("emule/")] = bytes
+                            }
+                        }
+                    }
+                }
+                require(settings != null || files.isNotEmpty()) { "ce n'est pas une sauvegarde eMule de Partage P2P" }
+                val wasRunning = engines.ed2k.state.value.running
+                if (wasRunning) engines.ed2k.stop()
+                val n = engines.ed2k.restoreFiles(files)
+                settings?.let { t -> val next = EmuleProfile.import(t, app.prefs.settings.value.emule); app.prefs.update { it.copy(emule = next) } }
+                engines.applySettings()
+                n
+            }.onSuccess { _message.value = "Sauvegarde restaurée ($it fichiers). Redémarre l'appli pour tout recharger" }
+                .onFailure { _message.value = "Restauration impossible : ${it.message}" }
+        }
+    }
+
     fun importEmuleSettings(uri: android.net.Uri) {
         background {
             runCatching {
@@ -980,6 +1032,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun clientSoftware(): Map<String, Int> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.clientSoftware() }.getOrDefault(emptyMap()) }
+
+    suspend fun softwareTraffic(): List<fr.lillite.partage.ed2k.SoftwareTraffic> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { engines.ed2k.softwareTraffic() }.getOrDefault(emptyList()) }
+
+    private var lastCpu = 0L to 0L
+
+    /** The app's memory (Java + native, MiB) and CPU use (% of one core) since the last call. */
+    fun appLoad(): Pair<Long, Int> {
+        val rt = Runtime.getRuntime()
+        val mem = (rt.totalMemory() - rt.freeMemory() + android.os.Debug.getNativeHeapAllocatedSize()) / 1_048_576
+        val cpu = android.os.Process.getElapsedCpuTime()
+        val wall = android.os.SystemClock.elapsedRealtime()
+        val (c0, w0) = lastCpu
+        lastCpu = cpu to wall
+        val pct = if (w0 == 0L || wall <= w0) 0 else ((cpu - c0) * 100 / (wall - w0)).toInt().coerceAtLeast(0)
+        return mem to pct
+    }
 
     /** The latest eMule lines of the app's log (all categories). */
     fun emuleLog(): List<String> = fr.lillite.partage.core.Journal.recent().filter { it.contains("] eMule") }

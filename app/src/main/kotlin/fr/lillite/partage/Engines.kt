@@ -811,6 +811,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             slots = e.uploadSlots.coerceAtLeast(0),
             maxQueue = e.maxQueue.coerceAtLeast(0),
             compression = e.uploadCompression,
+            compressionLevel = e.compressionLevel.coerceIn(1, 9),
             credits = e.credits,
             shareIncomplete = e.shareIncomplete,
             powerShare = e.powerShare,
@@ -867,6 +868,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() } }
+
+    init { ed2k.mediaExtractor = ::mediaInfoOf }
+
+    /** Length, bitrate and tags of a shared media file, published on Kad with its keywords (as eMule does). */
+    private fun mediaInfoOf(f: fr.lillite.partage.ed2k.KnownFile): fr.lillite.partage.ed2k.MediaInfo? {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            if (f.path.startsWith("content://")) r.setDataSource(context, android.net.Uri.parse(f.path)) else r.setDataSource(f.path)
+            fun key(k: Int) = runCatching { r.extractMetadata(k) }.getOrNull()?.trim().orEmpty()
+            val mime = key(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+            fr.lillite.partage.ed2k.MediaInfo(
+                lengthSec = ((key(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0) / 1000).toInt(),
+                bitrateKbps = ((key(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE).toLongOrNull() ?: 0) / 1000).toInt(),
+                codec = when {
+                    mime.contains("mpeg") && mime.startsWith("audio") -> "mp3"
+                    mime.contains("flac") -> "flac"
+                    else -> ""
+                },
+                artist = key(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = key(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                title = key(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
+            )
+        } catch (e: Exception) {
+            null
+        } finally {
+            runCatching { r.release() }
+        }
+    }
 
     /** Why eMule is paused, for the eMule tab; null when it may run. */
     @Volatile var ed2kPauseReason: String? = null

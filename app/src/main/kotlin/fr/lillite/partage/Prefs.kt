@@ -100,6 +100,7 @@ data class EmuleSettings(
     val uploadSlots: Int = 0,
     val maxQueue: Int = 5_000,
     val uploadCompression: Boolean = true,
+    val compressionLevel: Int = 6,
     /** eMule credits (clients.met): who sent us data moves up our queue. */
     val credits: Boolean = true,
     // ---- Mods (step 8) ----

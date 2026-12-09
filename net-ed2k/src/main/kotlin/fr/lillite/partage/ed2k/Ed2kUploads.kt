@@ -28,6 +28,8 @@ data class UploadConfig(
     val slotRate: Long = 10 * 1024,
     val maxQueue: Int = 5_000,
     val compression: Boolean = true,
+    /** zlib level 1 (fast, less battery) to 9 (smallest); eMule uses 9, we default to 6. */
+    val compressionLevel: Int = 6,
     /** Official credit system; off only in expert mode. */
     val credits: Boolean = true,
     /** Share the verified parts of files still downloading. */
@@ -224,6 +226,7 @@ class Ed2kUploads(
     private var rateWindowBytes = 0L
     private var rateWindowStart = 0L
     private val deflater = Deflater(6)
+    private var deflaterLevel = 6
 
     /** Times each 180 KiB block of a file was sent in full (spread bars, ED-49); per MD4 hex. */
     private val spread = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
@@ -804,6 +807,8 @@ class Ed2kUploads(
         // Whole range at once when compressing: the client inflates one stream per range.
         if (r[2] == begin && config.compression && c.supportsCompression() && compressible(slot.file.name)) {
             val data = read(ch, begin, (end - begin).toInt())
+            val level = config.compressionLevel.coerceIn(1, 9)
+            if (level != deflaterLevel) { deflater.setLevel(level); deflaterLevel = level }
             deflater.reset(); deflater.setInput(data); deflater.finish()
             val out = ByteArray(data.size + 64)
             val n = deflater.deflate(out)

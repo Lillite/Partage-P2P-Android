@@ -49,6 +49,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val finishedPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
     val settingsExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { vm.exportEmuleSettings(it) } }
     val settingsImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importEmuleSettings(it) } }
+    val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it) } }
+    val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
     val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importEmuleConfig(uris) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -58,6 +60,14 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
             TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
+        }
+        Text(
+            "Sauvegarde complète : réglages, amis, crédits, fichiers connus, notes, bannis, catégories, historique, serveurs, statistiques et identité, dans un seul fichier .zip (à garder privé : il contient ta clé).",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ backupExport.launch("sauvegarde-emule.zip") }) { Text("Tout sauvegarder") }
+            TextButton({ backupImport.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restaurer") }
         }
         Clickable(
             "Importer depuis eMule ou aMule",
@@ -148,6 +158,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(uploadSlots = v) } }
         Clickable("Taille de la file d'attente", "${e.maxQueue} clients au plus") { editing = "queue" }
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
+        if (e.uploadCompression) Count(
+            "Niveau de compression",
+            "1 : rapide, moins de batterie ; 9 : le plus petit (eMule). 6 est un bon compromis",
+            e.compressionLevel, max = 9,
+        ) { v -> vm.updateEmule { it.copy(compressionLevel = v.coerceIn(1, 9)) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
         Heading("Débits")

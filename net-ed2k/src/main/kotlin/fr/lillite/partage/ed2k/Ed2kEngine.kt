@@ -345,11 +345,28 @@ class Ed2kEngine(
     private var diskWarnedAt = 0L
 
     private val MAX_FORBIDDEN = 500
+    /** Files of a full backup (configuration only: small, and nothing that a new phone could not use). */
+    private val BACKUP_FILES = listOf(
+        "amis.txt", "clients.met", "known.met", "fakes.txt", "notes-clients.tsv", "notes-en-cours.tsv", "bans.tsv",
+        "categories.properties", "history.tsv", "server.met", "stats.txt", "aich-trusted.tsv",
+    )
     private val GRAPH_POINTS = 360
     /** Enforce Ratio never holds the download below this (a start needs some data to share). */
     private val ENFORCE_FLOOR = 10 * 1024L
     /** Clients met this session, and our private notes on them. */
     val metClients = MetClients(dataDir)
+    /**
+     * Per software (family: first word, "eMule", "aMule", a mod name…), among the clients met
+     * this session: how many, and what we sent to them and got from them (all sessions).
+     */
+    fun softwareTraffic(): List<SoftwareTraffic> = metClients.clients.value
+        .groupBy { (it.software ?: "inconnu").substringBefore(' ').ifBlank { "inconnu" } }
+        .map { (name, list) ->
+            var up = 0L; var down = 0L
+            list.forEach { c -> if (c.key.length == 32) credits.get(c.key).let { up += it.uploaded; down += it.downloaded } }
+            SoftwareTraffic(name, list.size, up, down)
+        }.sortedByDescending { it.uploaded + it.downloaded + it.clients }
+
     /** What we sent to and received from [userHash], all sessions (clients.met). */
     fun creditOf(userHash: String): Credit = credits.get(userHash)
     val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
@@ -360,7 +377,11 @@ class Ed2kEngine(
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
     val directory = Directory({ kad }, ::directoryMe)
-    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe)
+    /** Media details of shared files (length, bitrate…), published with the keywords. */
+    val mediaInfo = MediaInfoStore(dataDir)
+    /** Set by the app: reads a file's media details (Android's MediaMetadataRetriever). */
+    @Volatile var mediaExtractor: ((KnownFile) -> MediaInfo?)? = null
+    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe, media = mediaInfo::get)
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
     val buddy = Ed2kBuddy(
@@ -1317,6 +1338,7 @@ class Ed2kEngine(
                 if (tick % 1500 == 19) stats.save()
                 if (tick % 5 == 1) { completeFinished(s); manageQueue() }
                 if (tick % 3000 == 7) scope.launch(Dispatchers.IO) { shared.rescan() }
+                if (tick % 3000 == 60) mediaExtractor?.let { ex -> scope.launch(Dispatchers.IO) { runCatching { mediaInfo.fill(shared.files.value.map { it.known }, ex) } } }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
                 if (tick % 300 == 299) sampleKad()
@@ -1529,6 +1551,46 @@ class Ed2kEngine(
         buddy.serve = k.serveBuddy
         kad?.guard?.maxPerSubnetBucket = k.perSubnet
         if (c.ipFilterLevel != ipFilter.level) { ipFilter.level = c.ipFilterLevel; scope.launch(Dispatchers.IO) { ipFilter.reapply() } }
+    }
+
+    /**
+     * Full backup (ScarAngel, eMule AI): every small file of eMule's configuration, by name,
+     * plus the identity as text ("identite.txt", the RSA key in clear: the backup is secret).
+     * Downloads in progress, Kad state and caches are not in it.
+     */
+    fun backupFiles(): Map<String, ByteArray> {
+        runCatching { saveSmallState() }
+        val out = LinkedHashMap<String, ByteArray>()
+        BACKUP_FILES.forEach { n -> File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { out[n] = it.readBytes() } }
+        out["identite.txt"] = exportIdentity().toByteArray()
+        return out
+    }
+
+    /** Puts back a [backupFiles] set; eMule must be stopped (its files are replaced). Returns how many files. */
+    fun restoreFiles(files: Map<String, ByteArray>): Int {
+        check(session == null) { "Arrête eMule avant la restauration" }
+        var n = 0
+        files.forEach { (name, bytes) ->
+            when {
+                name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
+                name in BACKUP_FILES -> {
+                    val f = File(dataDir, name)
+                    val tmp = File(dataDir, "$name.restore")
+                    tmp.writeBytes(bytes)
+                    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                    n++
+                }
+            }
+        }
+        cachedHash = null
+        Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
+        return n
+    }
+
+    private fun saveSmallState() {
+        credits.save()
+        bans.save()
+        stats.save()
     }
 
     /**
