@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -44,6 +45,20 @@ class PremierLancementTest {
         compose.waitForIdle()
         assertTrue("« Passer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
         compose.onNode(hasText("Recherche") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).assertIsDisplayed()
+    }
+
+    @Test
+    fun uneToucheDuClavierNeFaitPasPlanterLAssistant() {
+        // Le singe (graine 20, Android 9) a fait planter l'appli d'une touche au premier lancement :
+        // « Cannot obtain node coordinator » en quittant le mode tactile. Clavier, manette, télécommande :
+        // les touches de direction et Entrée doivent marcher dès l'assistant.
+        compose.onNodeWithText("Passer").assertIsDisplayed()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_A).forEach {
+            instrumentation.sendKeyDownUpSync(it)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Passer").assertIsDisplayed()
     }
 
     @Test

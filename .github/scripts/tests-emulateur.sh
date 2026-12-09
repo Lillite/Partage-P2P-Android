@@ -65,7 +65,9 @@ adb shell monkey -p "$pkg" -s "$SEED" --throttle 50 --pct-syskeys 0 --pct-appswi
   --ignore-security-exceptions -v 3000 > emulateur/singe.txt 2>&1 || true
 if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt; then
   echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${SEED}). Détails : artefact, fichier singe.txt."
-  grep -iA40 -E '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt | head -80
+  grep -iA150 -E '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt | head -220
+  echo "--- Pile complète (journal des plantages d'Android) ---"
+  adb logcat -b crash -d | tail -150 || true
   status=1
 elif grep -q 'System appears to have crashed' emulateur/singe.txt; then
   # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
