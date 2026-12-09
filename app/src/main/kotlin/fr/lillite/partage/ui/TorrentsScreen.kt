@@ -130,6 +130,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         .sortedWith(sort.comparator())
     val ids = selected.intersect(torrents.map { it.id }.toSet())
+    val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
 
     Box(modifier.fillMaxSize()) {
@@ -151,6 +152,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             DropdownMenuItem({ Text("Haut de la file") }, { vm.background { ids.forEach { vm.bt.queueTop(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Bas de la file") }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
+                            DropdownMenuItem({ Text("Enregistrer les fichiers .torrent…") }, { torrentFiles.manyTransfers(ids); moreMenu = false })
                         }
                     }
                 }

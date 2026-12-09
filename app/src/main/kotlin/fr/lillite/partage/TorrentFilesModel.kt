@@ -1,0 +1,259 @@
+package fr.lillite.partage
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.search.SearchDownloads
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * « Enregistrer le .torrent », « Partager le .torrent » and « Copier le magnet » for any torrent the
+ * user touches: a search result, a feed item, a link opened from another app, the add screen, a
+ * torrent of the list. Only additions: downloading in the app works exactly as before.
+ *
+ * A magnet has no file: its metadata is asked to peers (DHT, trackers), exactly like the add screen
+ * does, then the .torrent is written with the magnet's trackers and web seeds.
+ *
+ * Held by its own view model (one per activity) so that every screen and the host in the root share
+ * it without touching the main view model.
+ */
+class TorrentFilesModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as PartageApp
+    private val engines get() = app.engines
+
+    enum class Goal { SAVE, SHARE, MAGNET }
+
+    /** A .torrent ready to be written somewhere. */
+    class Ready(val bytes: ByteArray, val info: TorrentFiles.Info)
+
+    sealed interface Step {
+        /** Getting the file: from the site, or from peers for a magnet ([fromPeers]). */
+        data class Fetching(val label: String, val fromPeers: Boolean) : Step
+        /** A private torrent about to leave the device: the user confirms first. */
+        class Warn(val ready: Ready?, val magnet: String?, val goal: Goal, val label: String) : Step
+        /** The host opens the system's « Enregistrer sous » picker, then calls [write]. */
+        class Save(val ready: Ready) : Step
+        /** The host opens Android's share sheet with this file. */
+        class Share(val file: File, val info: TorrentFiles.Info) : Step
+        /** The host opens the folder picker, then calls [writeMany]. */
+        class SaveMany(val ids: List<String>) : Step
+    }
+
+    private val _step = MutableStateFlow<Step?>(null)
+    val step: StateFlow<Step?> = _step.asStateFlow()
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+    private var job: Job? = null
+    // What the open picker is for: kept apart from the step so that the picker opens only once.
+    private var picking: Ready? = null
+    private var pickingMany: List<String>? = null
+
+    fun messageShown() { _message.value = null }
+
+    /** A link as found on any screen: magnet, .torrent address, or a result's page on a site. */
+    fun fromLink(link: String, label: String?, goal: Goal) {
+        val l = link.trim()
+        val magnet = (Links.parse(l) as? ParsedLink.Magnet)
+        // Copying a magnet needs nothing from the network.
+        if (goal == Goal.MAGNET && magnet != null) {
+            if (magnet.trackers.any(TorrentFiles::isPersonalTracker)) _step.value = Step.Warn(null, magnet.raw, goal, label ?: magnet.name.orEmpty())
+            else copy(magnet.raw, sensitive = false)
+            return
+        }
+        run(label ?: magnet?.name ?: "Torrent", fromPeers = magnet != null, goal) { bytesOf(l) }
+    }
+
+    /** A .torrent already in hand (the add screen once its file list is known). [magnet]: its trackers are added. */
+    fun fromBytes(bytes: ByteArray, magnet: String?, goal: Goal) {
+        run("Torrent", fromPeers = false, goal) { withMagnetTrackers(bytes, magnet) }
+    }
+
+    /** A torrent of the list, from the file the engine keeps (or rebuilds from its resume data). */
+    fun fromTransfer(id: String, label: String, goal: Goal) {
+        run(label, fromPeers = false, goal) {
+            engines.torrent.exportTorrent(id)
+                ?: error("Le fichier .torrent n'est pas encore disponible : la liste des fichiers n'a pas encore été reçue des pairs")
+        }
+    }
+
+    /** Several torrents of the list at once, into a folder the user picks. */
+    fun manyTransfers(ids: Collection<String>) {
+        if (ids.isNotEmpty()) _step.value = Step.SaveMany(ids.toList())
+    }
+
+    private fun run(label: String, fromPeers: Boolean, goal: Goal, get: suspend () -> ByteArray) {
+        job?.cancel()
+        _step.value = Step.Fetching(label, fromPeers)
+        job = viewModelScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { get() }
+                val ready = Ready(bytes, TorrentFiles.inspect(bytes))
+                proceed(ready, goal, warned = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Journal.w(TAG, "Fichier .torrent impossible pour « $label » : ${e.message}")
+                _step.value = null
+                _message.value = "Fichier .torrent impossible : " + (e.message ?: "erreur")
+            }
+        }
+    }
+
+    private fun proceed(ready: Ready, goal: Goal, warned: Boolean) {
+        val personal = ready.info.isPersonal
+        if (personal && !warned && goal != Goal.SAVE) {
+            _step.value = Step.Warn(ready, null, goal, ready.info.name)
+            return
+        }
+        when (goal) {
+            Goal.SAVE -> _step.value = Step.Save(ready)
+            Goal.MAGNET -> { _step.value = null; copy(ready.info.magnet(), personal) }
+            Goal.SHARE -> viewModelScope.launch {
+                runCatching { withContext(Dispatchers.IO) { shareFile(ready) } }
+                    .onSuccess { _step.value = Step.Share(it, ready.info) }
+                    .onFailure { _step.value = null; _message.value = "Partage impossible : " + (it.message ?: "erreur") }
+            }
+        }
+    }
+
+    /** The user read the private-torrent warning and goes on. */
+    fun confirmWarning() {
+        val w = _step.value as? Step.Warn ?: return
+        when {
+            w.ready != null -> proceed(w.ready, w.goal, warned = true)
+            w.magnet != null -> { _step.value = null; copy(w.magnet, sensitive = true) }
+            else -> _step.value = null
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        _step.value = null
+    }
+
+    /** The share sheet was opened (or could not be). */
+    fun shared() { _step.value = null }
+
+    /** The host opened the picker of the current step: its result comes to [write] or [writeMany]. */
+    fun pickerOpened() {
+        when (val s = _step.value) {
+            is Step.Save -> picking = s.ready
+            is Step.SaveMany -> pickingMany = s.ids
+            else -> return
+        }
+        _step.value = null
+    }
+
+    /** Called with the place the user picked in « Enregistrer sous ». */
+    fun write(uri: Uri?) {
+        val ready = picking ?: (_step.value as? Step.Save)?.ready ?: return
+        picking = null
+        if (_step.value is Step.Save) _step.value = null
+        if (uri == null) return
+        viewModelScope.launch {
+            _message.value = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: app.contentResolver.openOutputStream(uri, "w") ?: error("emplacement refusé")
+                    out.use { it.write(ready.bytes) }
+                }
+            }.fold(
+                {
+                    "Fichier .torrent enregistré : " + ready.info.fileName +
+                        if (ready.info.isPersonal) ". Torrent privé : il contient votre clé personnelle, ne le donnez à personne." else ""
+                },
+                { "Enregistrement impossible : " + (it.message ?: "erreur") },
+            )
+        }
+    }
+
+    /** Called with the folder the user picked for several torrents. */
+    fun writeMany(tree: Uri?) {
+        val ids = pickingMany ?: (_step.value as? Step.SaveMany)?.ids ?: return
+        pickingMany = null
+        if (_step.value is Step.SaveMany) _step.value = null
+        if (tree == null) return
+        viewModelScope.launch {
+            val (ok, failed) = withContext(Dispatchers.IO) {
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                var ok = 0
+                val failed = mutableListOf<String>()
+                ids.forEach { id ->
+                    runCatching {
+                        val bytes = engines.torrent.exportTorrent(id) ?: error("pas encore de liste de fichiers")
+                        val name = TorrentFiles.inspect(bytes).fileName
+                        val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error("dossier refusé")
+                        app.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
+                    }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + it.message + ")" }
+                }
+                ok to failed
+            }
+            _message.value = "$ok fichier(s) .torrent enregistré(s)" +
+                if (failed.isNotEmpty()) " ; ${failed.size} impossible(s) : " + failed.take(3).joinToString() else ""
+        }
+    }
+
+    private suspend fun bytesOf(link: String): ByteArray {
+        if (SearchDownloads.handles(link)) {
+            return when (val r = SearchDownloads.resolve(link)) {
+                is SearchDownloads.Result.Torrent -> r.bytes
+                is SearchDownloads.Result.Magnet -> bytesOf(r.uri)
+            }
+        }
+        return when (val p = Links.parse(link)) {
+            is ParsedLink.Magnet -> {
+                TransferService.start(app)
+                if (!engines.started) engines.start()
+                val preview = engines.torrent.fetchMetadata(p.raw, timeoutSeconds = 120)
+                    ?: error("aucun pair n'a encore envoyé la liste des fichiers. Réessayez plus tard, ou copiez le magnet")
+                TorrentFiles.complete(preview.torrentBytes, p.trackers, p.webSeeds)
+            }
+            is ParsedLink.TorrentUrl -> engines.torrent.fetchTorrent(p.url)
+            else -> error("ce lien n'est pas un torrent")
+        }
+    }
+
+    private fun withMagnetTrackers(bytes: ByteArray, magnet: String?): ByteArray {
+        val m = magnet?.let { Links.parse(it) as? ParsedLink.Magnet } ?: return bytes
+        return TorrentFiles.complete(bytes, m.trackers, m.webSeeds)
+    }
+
+    private fun shareFile(ready: Ready): File {
+        val dir = File(app.cacheDir, "partage/torrents").apply { mkdirs() }
+        // Only the last shared files are kept: the share target has read them by then.
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
+        return File(dir, ready.info.fileName).apply { writeBytes(ready.bytes) }
+    }
+
+    /** [sensitive]: the magnet holds a personal key, hidden from the clipboard preview (Android 13+). */
+    private fun copy(magnet: String, sensitive: Boolean) {
+        val clip = ClipData.newPlainText("magnet", magnet)
+        if (sensitive && android.os.Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        _message.value = "Lien magnet copié"
+    }
+
+    companion object {
+        const val MIME = "application/x-bittorrent"
+        private const val TAG = "Torrent"
+    }
+}

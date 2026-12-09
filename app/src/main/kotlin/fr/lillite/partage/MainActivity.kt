@@ -203,6 +203,8 @@ private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Uni
 @Composable
 private fun Root(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
+    // Saving or sharing a .torrent from any screen: picker, share sheet, private-torrent warning.
+    fr.lillite.partage.ui.TorrentFilesHost(vm)
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
     // Back on another tab returns to the opening tab before leaving the app (CF-57).
     BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
