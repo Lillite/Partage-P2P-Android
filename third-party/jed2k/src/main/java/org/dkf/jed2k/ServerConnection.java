@@ -115,10 +115,16 @@ public class ServerConnection extends Connection {
         login.point.setIP(0);
         login.point.setPort((short)session.settings.listenPort);
 
+        // LowID to LowID through the server (Lugdunum 0x1000 + ed2k-server's extension 0x100000),
+        // announced only when the application can punch: the server then wakes us for requesters.
+        final ServerNatTHook natt = session.serverNatT;
+        final int udpPort = natt == null ? 0 : natt.clientUdpPort();
+        if (udpPort > 0) capability |= SRVCAP_NATTRAVERSAL | SRVCAP_HOLEPUNCH_EXT;
         login.properties.add(tag(Tag.CT_VERSION, null, version));
         login.properties.add(tag(Tag.CT_SERVER_FLAGS, null, capability));
         login.properties.add(tag(Tag.CT_NAME, null, session.settings.clientName));
         login.properties.add(tag(Tag.CT_EMULE_VERSION, null, versionClient));
+        if (udpPort > 0) login.properties.add(tag(Tag.CT_EMULE_UDPPORTS, null, ((udpPort & 0xFFFF) << 16) | (udpPort & 0xFFFF)));
         log.debug("login {}\nVERSION {} SERVER_FLAGS {} EMULE_VERSION {}"
                 , login
                 , version
@@ -151,6 +157,8 @@ public class ServerConnection extends Connection {
         boolean first = !handshakeCompleted;
         handshakeCompleted = true;
         session.pushAlert(new ServerIdAlert(identifier, value.clientId));
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt != null) natt.onLogin(this, value.clientId, value.tcpFlags, value.seenTcpPort != 0);
         if (first) {
             for(final Transfer t: session.transfers.values()) t.requestSourcesFrom(this);
         }
@@ -160,6 +168,29 @@ public class ServerConnection extends Connection {
     public void onServerInfo(ServerInfo value) throws JED2KException {
         log.debug("server info {}", value);
         session.pushAlert(new ServerInfoAlert(identifier, value));
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt != null) {
+            byte[] token = null;
+            boolean proof = false;
+            for (final Tag t : value.properties) {
+                try {
+                    if (t.getId() == ST_NATT_TOKEN && t.isHashTag()) token = t.hashValue().getValue();
+                    else if (t.getId() == ST_NATT_PROOF && t.isNumberTag()) proof = t.asIntValue() == 1;
+                } catch (JED2KException e) {
+                    log.debug("server ident tag {} unreadable", t);
+                }
+            }
+            natt.onServerIdent(this, token, proof);
+        }
+    }
+
+    @Override
+    public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt == null || value.protocol != (byte) 0xE3 || value.payload == null) return;
+        if (value.opcode == OP_NATT_WAKE || value.opcode == OP_HOLEPUNCH_INFO || value.opcode == OP_HOLEPUNCH_FAIL) {
+            natt.onServerPacket(this, value.opcode, value.payload);
+        }
     }
 
     @Override
@@ -225,6 +256,8 @@ public class ServerConnection extends Connection {
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
         handshakeCompleted = false;
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt != null) natt.onClosed(this);
         if (!primary) {
             session.onSecondaryServerClosed(this);
             session.pushAlert(new ServerConectionClosed(identifier, ec));
@@ -311,6 +344,8 @@ public class ServerConnection extends Connection {
                 if (!Utils.isLowId(clientId) && !session.callbacks.containsKey(endpoint.getIP())) {
                     sendCallbackRequest(endpoint.getIP());
                     session.callbacks.put(endpoint.getIP(), value.hash);
+                } else {
+                    lowToLow(endpoint.getIP(), value.hash);
                 }
             } else {
                 transfer.addPeer(endpoint, PeerInfo.SERVER, src.userHash, src.cryptOptions);
@@ -333,6 +368,8 @@ public class ServerConnection extends Connection {
                         log.debug("send callback request to {} for hash {}", endpoint, value.hash);
                         sendCallbackRequest(endpoint.getIP());
                         session.callbacks.put(endpoint.getIP(), value.hash);
+                    } else {
+                        lowToLow(endpoint.getIP(), value.hash);
                     }
                 } else {
                     log.debug("to getHash {} added endpoint {}", value.hash, endpoint);
@@ -354,7 +391,13 @@ public class ServerConnection extends Connection {
 
     @Override
     public void onCallbackRequestIncoming(CallbackRequestIncoming value) throws JED2KException {
-        log.debug("incoming callback request ", value.point);
+        // A high ID client wants something from us (we are low ID here): connect to it, as eMule
+        // does (ServerSocket.cpp, OP_CALLBACKREQUESTED), obfuscated when it gave its user hash.
+        log.debug("incoming callback request {}", value.point);
+        if (!session.acceptServerCallback(value.point)) return;
+        final boolean crypt = value.userHash != null && session.obfuscationMode > 0
+                && (value.cryptOptions & 0x01) != 0;
+        session.connectForUpload(value.point, crypt ? value.userHash : null);
     }
 
     @Override
@@ -382,6 +425,8 @@ public class ServerConnection extends Connection {
     @Override
     void secondTick(long currentSessionTime) {
         super.secondTick(currentSessionTime);
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt != null && handshakeCompleted) natt.onTick(this, Time.currentTime());
 
         if (session.settings.serverPingTimeout > 0) {
             // server ping enabled + server connection timeout verification
@@ -423,6 +468,20 @@ public class ServerConnection extends Connection {
         return a == null || a.getAddress() == null ? null : Endpoint.fromInet(a);
     }
 
+    /** LowID source on this server while we are LowID too: the application may have it punch. */
+    private void lowToLow(final int lowId, final Hash file) {
+        final ServerNatTHook natt = session.serverNatT;
+        if (natt != null && Utils.isLowId(clientId) && clientId != 0) natt.lowToLow(this, lowId, file);
+    }
+
+    /** The server's TCP flags from OP_IDCHANGE. */
+    public int getTcpFlags() { return tcpFlags; }
+
+    /** Writes a raw server packet (protocol 0xE3), e.g. OP_LOWID_HOLEPUNCH_REQUEST. Session thread. */
+    public void sendRaw(final byte opcode, final byte[] payload) {
+        write(new org.dkf.jed2k.protocol.RawPacket((byte) 0xE3, opcode, payload));
+    }
+
     void sendCallbackRequest(final int clientId) {
         write(new CallbackRequest(clientId));
     }
@@ -442,6 +501,19 @@ public class ServerConnection extends Connection {
     static final int SRV_TCPFLG_COMPRESSION = 0x01;
     static final int SRV_TCPFLG_LARGEFILES = 0x100;
     static final int SRV_TCPFLG_TCPOBFUSCATION = 0x400;
+    /** Client to server (CT_SERVER_FLAGS) and server to client (OP_IDCHANGE): Lugdunum's NAT callback. */
+    public static final int SRVCAP_NATTRAVERSAL = 0x1000;
+    /** ed2k-server: it coordinates LowID to LowID hole punches (0x60 accepted). */
+    public static final int SRV_TCPFLG_LOWID_HOLEPUNCH = 0x20000;
+    /** ed2k-server's hole-punch extension (both clients and the server set it). */
+    public static final int SRVCAP_HOLEPUNCH_EXT = 0x100000;
+    static final byte ST_NATT_TOKEN = (byte) 0xAC;
+    static final byte ST_NATT_PROOF = (byte) 0xA9;
+    /** Lugdunum's wake-up (TCP), the hole-punch endpoints and failure (ed2k-server). */
+    public static final byte OP_NATT_WAKE = 0x37;
+    public static final byte OP_HOLEPUNCH_REQUEST = 0x60;
+    public static final byte OP_HOLEPUNCH_INFO = 0x61;
+    public static final byte OP_HOLEPUNCH_FAIL = 0x62;
 
     /**
      * Publishes our files on this server (OP_OFFERFILES), as eMule does: servers that

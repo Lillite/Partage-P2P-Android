@@ -217,6 +217,15 @@ class Ed2kEngine(
     private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
     private val kadPeers = KadPeerBootstrap({ kad })
+    /**
+     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum). Silent until the
+     * UDP punch transport is connected ([ServerNatT.udpSend], [ServerNatT.transport]).
+     */
+    val serverNatT = ServerNatT(
+        userHash = { session?.settings?.userAgent?.value },
+        udpPort = { if (kad?.isUdpOpen == true) session?.kadPort ?: 0 else 0 },
+        cryptMode = { session?.obfuscationMode ?: 0 },
+    )
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
@@ -779,6 +788,7 @@ class Ed2kEngine(
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
         s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
+        s.serverNatT = serverNatT
         val bind = bindAddress()
         s.bindAddress = bind
         boundTo = bind?.hostAddress
@@ -868,6 +878,7 @@ class Ed2kEngine(
         s.uploadHandler = null
         s.peerFilter = null
         s.clientExtension = null
+        s.serverNatT = null
         bans.save()
         uploads.sessionRef = null
         shared.stop()
