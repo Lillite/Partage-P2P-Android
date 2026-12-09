@@ -140,7 +140,7 @@ class CrashReports(private val context: Context) {
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         // Always written (now when Android lists no exit yet): the next start is no longer the first.
-        prefs.edit().putLong("derniereSortie", infos.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())).apply()
+        prefs.edit { putLong("derniereSortie", infos.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())) }
     }
 
     private fun signalName(n: Int): String = when (n) {
