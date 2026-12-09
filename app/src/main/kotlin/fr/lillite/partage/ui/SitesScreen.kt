@@ -125,16 +125,25 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
 
 /** Search options › Sites: the sites read through definitions, switched on or off, and the accesses kept. */
 @Composable
-fun SitesDialog(vm: MainViewModel, close: () -> Unit) {
+fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> Unit) {
     val catalog = vm.siteCatalog
     val state by catalog.state.collectAsState()
     val accesses by vm.siteAccesses.collectAsState()
     var filter by rememberSaveable { mutableStateOf("") }
     var onlyOn by rememberSaveable { mutableStateOf(false) }
+    // private trackers: the sites that need the user's account (sign-in on the site, or a key from their profile)
+    var onlyAccounts by rememberSaveable { mutableStateOf(accountsFirst) }
+    val secrets by catalog.secrets.collectAsState()
     val enabled = catalog.enabledIds(state)
     val sites = remember(state) { catalog.sites() }
+    fun hostOf(u: String?) = u?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")
+    /** Signed in on the site (an access kept), or a key of it entered. */
+    fun connected(s: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): Boolean {
+        val hosts = s.links.mapNotNull(::hostOf).toSet()
+        return accesses.any { it.host.removePrefix("www.") in hosts } || secrets[s.id].orEmpty().values.any { it.isNotBlank() }
+    }
     val shown = sites.filter { s ->
-        (!onlyOn || s.id in enabled) &&
+        (!onlyOn || s.id in enabled) && (!onlyAccounts || s.needsAccount) &&
             (filter.isBlank() || s.name.contains(filter, true) || s.description.contains(filter, true) || s.language.contains(filter, true))
     }
     AlertDialog(
@@ -148,15 +157,23 @@ fun SitesDialog(vm: MainViewModel, close: () -> Unit) {
                         (if (state.updatedAt == 0L) "jamais" else java.text.DateFormat.getDateInstance().format(java.util.Date(state.updatedAt))),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (onlyAccounts) Text(
+                    "Ajouter un compte de tracker privé : 1. tape le nom du tracker dans « Filtrer ». " +
+                        "2. « Se connecter » ouvre le site dans l'appli : connecte-toi comme d'habitude, l'accès est gardé chiffré sur le téléphone " +
+                        "(l'appli ne voit jamais ton mot de passe). Pour un tracker à clé, « Réglages » explique où trouver la clé API ou la passkey et où la coller. " +
+                        "3. Active l'interrupteur. Le tracker est alors cherché avec prudence (peu de pages, pauses), pour ne jamais te faire bannir.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(filter, { filter = it }, Modifier.weight(1f), singleLine = true, label = { Text("Filtrer") })
                     FilterChip(onlyOn, { onlyOn = !onlyOn }, label = { Text("Actifs") }, modifier = Modifier.padding(start = 6.dp))
+                    FilterChip(onlyAccounts, { onlyAccounts = !onlyAccounts }, label = { Text("Avec compte") }, modifier = Modifier.padding(start = 6.dp))
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(shown, key = { it.id }) { s ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(s.name + if (s.needsAccount) " · compte" else "", style = MaterialTheme.typography.bodyMedium)
+                                Text(s.name + if (s.needsAccount) (if (connected(s)) " · compte connecté" else " · compte") else "", style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                     listOf(s.description, s.language).filter { it.isNotBlank() }.joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,

@@ -620,6 +620,8 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
     var showFakes by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
     if (showSites) SitesDialog(vm) { showSites = false }
+    var showAccounts by rememberSaveable { mutableStateOf(false) }
+    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,
@@ -629,6 +631,10 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Sites de recherche (Prowlarr, Jackett…)", Modifier.weight(1f))
                     TextButton({ showSites = true }) { Text("Choisir") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Trackers privés (tes comptes)", Modifier.weight(1f))
+                    TextButton({ showAccounts = true }) { Text("Ajouter") }
                 }
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
                 Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)

@@ -61,6 +61,8 @@ private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnkno
 fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var trackers by rememberSaveable { mutableStateOf(false) }
+    if (trackers) SitesDialog(vm, accountsFirst = true) { trackers = false }
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
     BackHandler(enabled = page != null) { page = null }
@@ -139,6 +141,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { trackers = true }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             HorizontalDivider()
