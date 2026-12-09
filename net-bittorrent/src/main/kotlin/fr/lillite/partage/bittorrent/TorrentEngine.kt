@@ -150,6 +150,7 @@ class TorrentEngine(
                     if (h.isValid && idOf(h) !in fetching) {
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
+                        if (h.torrentFile() != null) applyFirstLast(h)
                         addWebTorrentTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -173,7 +174,10 @@ class TorrentEngine(
                 }
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
-                    if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) keepPrivateTrackersOnly(h)
+                    if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) {
+                        keepPrivateTrackersOnly(h)
+                        if (idOf(h) !in fetching) applyFirstLast(h)
+                    }
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -209,6 +213,7 @@ class TorrentEngine(
         session.applySettings(effectivePack())
         statsBase = runCatching { statsJson.decodeFromString(BtStats.serializer(), statsFile.readText()) }.getOrDefault(BtStats())
         applyIpFilter()
+        applyPeerClasses()
         restoreTorrents()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         scope.launch(Dispatchers.IO) {
@@ -263,8 +268,10 @@ class TorrentEngine(
     private fun applyLocked(newSettings: BtSettings) {
         val portChanged = newSettings.listenPort != settings.listenPort && newSettings.listenPort != 0
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
+        val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         settings = newSettings
         if (filterChanged && session.isRunning) applyIpFilter()
+        if (lanChanged && session.isRunning) applyPeerClasses()
         if (portChanged) sessionPort = newSettings.listenPort
         if (session.isRunning) {
             session.applySettings(effectivePack())
@@ -408,6 +415,25 @@ class TorrentEngine(
         session.swig().set_ip_filter(f)
     }
 
+    /**
+     * Which peers the speed limits cover. libtorrent puts local-network peers in a class of
+     * their own with no limit; with [BtSettings.limitLanPeers] every address shares the global
+     * class instead. The default layout below is libtorrent's own (session_impl.cpp).
+     */
+    private fun applyPeerClasses() = runCatching {
+        val f = org.libtorrent4j.swig.ip_filter()
+        fun rule(a: String, b: String, cls: Int) {
+            val ec = error_code()
+            val x = org.libtorrent4j.swig.address.from_string(a, ec)
+            val y = org.libtorrent4j.swig.address.from_string(b, ec)
+            if (ec.value() == 0) f.add_rule(x, y, 1L shl cls)
+        }
+        rule("0.0.0.0", "255.255.255.255", GLOBAL_PEER_CLASS)
+        rule("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", GLOBAL_PEER_CLASS)
+        if (!settings.limitLanPeers) for ((a, b) in LOCAL_RANGES) rule(a, b, LOCAL_PEER_CLASS)
+        session.swig().set_peer_class_filter(f)
+    }
+
     // ---- Streaming ----
 
     /** Engine side of the stream server: file layout, pieces we have, urgent pieces. */
@@ -490,6 +516,25 @@ class TorrentEngine(
     private fun applyPerTorrent(h: TorrentHandle) {
         h.swig().set_max_connections(settings.connectionsPerTorrent)
         h.swig().set_max_uploads(settings.uploadSlotsPerTorrent)
+    }
+
+    /**
+     * Top priority for the first and last pieces of every wanted file ([firstLastPieces]).
+     * Changing file priorities resets piece priorities, so this runs again after each change.
+     */
+    private fun applyFirstLast(h: TorrentHandle) {
+        if (!settings.firstLastPiecesFirst) return
+        val fs = h.torrentFile()?.files() ?: return
+        val files = (0 until fs.numFiles()).map { FileSpan(fs.fileOffset(it), fs.fileSize(it), fs.padFileAt(it)) }
+        val wanted = h.filePriorities().map { it != org.libtorrent4j.Priority.IGNORE }
+        val pieces = firstLastPieces(files, wanted, fs.pieceLength(), fs.numPieces())
+        if (pieces.isEmpty()) return
+        val prios = h.piecePriorities()
+        var changed = false
+        for (p in pieces) if (p < prios.size && prios[p] != org.libtorrent4j.Priority.TOP_PRIORITY) {
+            prios[p] = org.libtorrent4j.Priority.TOP_PRIORITY; changed = true
+        }
+        if (changed) h.prioritizePieces(prios)
     }
 
     private fun forEachHandle(block: (TorrentHandle) -> Unit) {
@@ -903,7 +948,10 @@ class TorrentEngine(
     fun renameFile(id: String, index: Int, newPath: String) { withHandle(id) { it.renameFile(index, newPath) } }
 
     fun setFilePriorities(id: String, priorities: List<FilePriority>) {
-        withHandle(id) { it.prioritizeFiles(priorities.map { p -> org.libtorrent4j.Priority.fromSwig(p.value) }.toTypedArray()) }
+        withHandle(id) {
+            it.prioritizeFiles(priorities.map { p -> org.libtorrent4j.Priority.fromSwig(p.value) }.toTypedArray())
+            applyFirstLast(it)
+        }
     }
 
     fun filePriorities(id: String): List<FilePriority> =
@@ -1260,6 +1308,9 @@ class TorrentEngine(
 
     /** Test hooks: save now, and end the session the way a crash would (no resume data, no state). */
     internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    internal fun havePieces(id: String): BooleanArray? = synchronized(sessionLock) {
+        handle(id)?.let { h -> val n = h.torrentFile()?.numPieces() ?: return null; BooleanArray(n) { h.havePiece(it) } }
+    }
     internal fun rawState(id: String): String? = synchronized(sessionLock) { handle(id)?.status()?.state()?.name }
     internal fun saveStateNow() = synchronized(sessionLock) { saveSessionState() }
     internal fun abandonLikeACrash() = synchronized(sessionLock) {
@@ -1346,3 +1397,14 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** libtorrent's built-in peer classes (session_handle.hpp). */
+private const val GLOBAL_PEER_CLASS = 0
+private const val LOCAL_PEER_CLASS = 2
+
+/** Local networks that libtorrent leaves out of the speed limits by default. */
+private val LOCAL_RANGES = listOf(
+    "10.0.0.0" to "10.255.255.255", "172.16.0.0" to "172.31.255.255", "192.168.0.0" to "192.168.255.255",
+    "169.254.0.0" to "169.254.255.255", "127.0.0.0" to "127.255.255.255",
+    "fc00::" to "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "fe80::" to "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "::1" to "::1",
+)

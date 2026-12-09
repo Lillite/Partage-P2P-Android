@@ -15,6 +15,8 @@ import org.libtorrent4j.SettingsPack
 class EverySettingActsTest {
     /** Settings applied by the app, not by the settings pack, and where. */
     private val appliedByTheApp = mapOf(
+        "firstLastPiecesFirst" to "TorrentEngine.applyFirstLast : priorité des morceaux",
+        "limitLanPeers" to "TorrentEngine.applyPeerClasses : filtre des classes de pairs",
         "randomPortOnStart" to "TorrentEngine.start : port tiré au hasard",
         "showNatErrors" to "notifications de l'appli",
         "connectionsPerTorrent" to "TorrentEngine.addParamsRaw / applyPerTorrent",

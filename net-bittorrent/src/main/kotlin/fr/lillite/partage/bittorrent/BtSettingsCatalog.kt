@@ -141,6 +141,7 @@ object BtSettingsCatalog {
         num("altUploadLimit", S.RATES, "Vitesse réduite : envoi", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altUploadLimit }, { b, v -> b.copy(altUploadLimit = v) }, scale = 1024)
         bool("schedule", S.RATES, "Planificateur", "Active la vitesse réduite sur une plage horaire (écran Outils pour les jours et heures).", { it.schedule.enabled }, { b, v -> b.copy(schedule = b.schedule.copy(enabled = v)) })
         bool("rateLimitIpOverhead", S.RATES, "Compter le surcoût du protocole", "Les limites incluent les en-têtes TCP/IP.", { it.rateLimitIpOverhead }, { b, v -> b.copy(rateLimitIpOverhead = v) })
+        bool("limitLanPeers", S.RATES, "Limiter aussi le réseau local", "Par défaut, les échanges avec les appareils de votre propre réseau (même box, même Wi-Fi) ne sont pas bridés. Activez pour que les limites de vitesse s'appliquent à eux aussi.", { it.limitLanPeers }, { b, v -> b.copy(limitLanPeers = v) })
         choice("choker", S.RATES, "Algorithme d'envoi (téléchargement)", "Par débit : récompense les pairs qui nous envoient vite.", Choker.entries.toTypedArray(), listOf("Nombre fixe d'envois", "Par débit"), { it.choker }, { b, v -> b.copy(choker = v) })
         choice("seedChoker", S.RATES, "Algorithme d'envoi (partage)", "", SeedChoker.entries.toTypedArray(), listOf("Tourniquet", "Envoi le plus rapide", "Anti-sangsue"), { it.seedChoker }, { b, v -> b.copy(seedChoker = v) })
 
@@ -158,6 +159,7 @@ object BtSettingsCatalog {
         num("wholePiecesThreshold", S.QUEUE, "Seuil de pièces entières", "Un pair qui envoie une pièce plus vite que ce délai la reçoit en entier.", "s", 1, 600, { it.wholePiecesThreshold }, { b, v -> b.copy(wholePiecesThreshold = v) })
         num("maxOutRequestQueue", S.QUEUE, "File de requêtes par pair", "Plus grand = meilleur débit sur les liaisons rapides.", "", 10, 10000, { it.maxOutRequestQueue }, { b, v -> b.copy(maxOutRequestQueue = v) })
         bool("autoSequential", S.QUEUE, "Séquentiel automatique", "Passe en séquentiel quand l'essaim est très bien fourni.", { it.autoSequential }, { b, v -> b.copy(autoSequential = v) })
+        bool("firstLastPiecesFirst", S.QUEUE, "Premiers et derniers morceaux d'abord", "Télécharge d'abord le début et la fin de chaque fichier voulu (environ 1 %) : aperçu d'une vidéo et lecture du sommaire d'une archive bien plus tôt. Le reste suit l'ordre « le plus rare d'abord ».", { it.firstLastPiecesFirst }, { b, v -> b.copy(firstLastPiecesFirst = v) })
         num("maxPeerlistSize", S.QUEUE, "Pairs mémorisés par torrent", "", "", 100, 100_000, { it.maxPeerlistSize }, { b, v -> b.copy(maxPeerlistSize = v) })
         num("peerTurnover", S.QUEUE, "Rotation des pairs", "Part des pairs remplacés à chaque intervalle quand le torrent n'atteint pas son débit, pour en essayer de plus rapides.", "%", 0, 100, { it.peerTurnover }, { b, v -> b.copy(peerTurnover = v) })
         num("peerTurnoverCutoff", S.QUEUE, "Rotation : seuil", "Pas de rotation au-dessus de ce pourcentage du débit maximal.", "%", 0, 100, { it.peerTurnoverCutoff }, { b, v -> b.copy(peerTurnoverCutoff = v) })

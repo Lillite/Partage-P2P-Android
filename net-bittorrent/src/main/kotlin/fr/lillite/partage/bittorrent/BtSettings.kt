@@ -169,6 +169,8 @@ data class BtSettings(
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,
     val rateLimitIpOverhead: Boolean = false,
+    /** Speed limits also cover peers on the local network (by default they are left free). */
+    val limitLanPeers: Boolean = false,
     /** Alternative limits ("turtle"), on by hand or on a timetable. Bytes per second, 0 = unlimited. */
     val altSpeed: Boolean = false,
     val altDownloadLimit: Int = 1024 * 1024,
@@ -191,6 +193,12 @@ data class BtSettings(
     val wholePiecesThreshold: Int = 20,
     val maxOutRequestQueue: Int = 1500,
     val autoSequential: Boolean = true,
+    /**
+     * First and last pieces of each wanted file before the others (as qBittorrent's option):
+     * a video can be previewed and an archive's index read early. About 1 % of each file,
+     * so the rarest-first order that keeps swarms healthy still drives everything else.
+     */
+    val firstLastPiecesFirst: Boolean = true,
     val maxPeerlistSize: Int = 8000,
     /** Peer turnover: share of peers replaced (%) when the torrent is below [peerTurnoverCutoff] % of its rate cap. */
     val peerTurnover: Int = 4,
