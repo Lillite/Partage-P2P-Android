@@ -162,5 +162,73 @@ class EmuleAiNatTTest {
         assertEquals(1L, gotIn.count)
     }
 
+    /**
+     * eMuleAI 1.6 (UtpSocket.cpp on_accept): a SYN that arrives before the relayed rendezvous is
+     * acknowledged by libutp, then closed; our first data gets a RESET. We open a new stream.
+     */
+    @Test fun opensANewStreamWhenTheSourceResetsAnEarlySyn() {
+        val a = InetSocketAddress(InetAddress.getByName("203.0.113.1"), 4672)
+        val b = InetSocketAddress(InetAddress.getByName("203.0.113.2"), 5672)
+        val pool = Executors.newScheduledThreadPool(2).also { p -> closers += { p.shutdownNow() } }
+        val outs = CopyOnWriteArrayList<UtpConnection>()
+        val accepted = AtomicReference<UtpConnection>()
+        val gotSecond = CountDownLatch(2)
+        val na = AtomicReference<EmuleAiNatT>()
+        val target = UtpEndpoint(
+            send = { _, pk -> pool.execute { na.get().onNatFrame(EmuleAiNatT.FRAME_UTP, pk, b) } },
+            accept = { { c -> accepted.set(c) } },
+        )
+        closers += { target.close() }
+        pool.scheduleWithFixedDelay({ target.tick() }, 10, 10, TimeUnit.MILLISECONDS)
+        var firstId = -1
+        fun reply(type: Int, id: Int, seq: Int, ack: Int) {
+            val h = ByteBuffer.allocate(20)
+            h.put(((type shl 4) or 1).toByte()).put(0).putShort(id.toShort()).putInt(0).putInt(0)
+                .putInt(1 shl 20).putShort(seq.toShort()).putShort(ack.toShort())
+            pool.execute { na.get().onNatFrame(EmuleAiNatT.FRAME_UTP, h.array(), b) }
+        }
+        val fakeSource: (ByteArray) -> Unit = { p ->
+            val type = (p[0].toInt() and 0xFF) ushr 4
+            val id = ByteBuffer.wrap(p).getShort(2).toInt() and 0xFFFF
+            synchronized(this) {
+                when {
+                    type == UtpEndpoint.ST_SYN && (firstId == -1 || id == firstId) -> {
+                        firstId = id
+                        reply(UtpEndpoint.ST_STATE, id, 1000, ByteBuffer.wrap(p).getShort(16).toInt() and 0xFFFF)
+                    }
+                    firstId != -1 && (id == ((firstId + 1) and 0xFFFF)) -> reply(UtpEndpoint.ST_RESET, id, 0, 0)
+                    else -> target.onPacket(a, p)
+                }
+            }
+        }
+        na.set(EmuleAiNatT(
+            sendClientUdp = { _, _, _ -> true },
+            sendFrame = { type, p, _ -> if (type == EmuleAiNatT.FRAME_UTP) fakeSource(p); true },
+            userHash = { hashA },
+            cryptOptions = { 0x03 },
+            publicIp = { a.address },
+            kadPort = { a.port },
+            firewalled = { true },
+            blocked = { false },
+            onOutgoing = { c, _, _ ->
+                outs += c
+                gotSecond.countDown()
+                Thread { runCatching { c.output.write(byteArrayOf(0xE3.toByte(), 7, 7)); c.output.flush() } }.start()
+            },
+            onIncoming = { _, _ -> },
+        ).also { n -> closers += { n.close() } })
+        assertTrue(na.get().rendezvous(Hash.fromBytes(hashB), file, b, InetSocketAddress(InetAddress.getByName("198.51.100.50"), 4672), buddyId))
+        assertTrue("a second stream after the RESET", gotSecond.await(15, TimeUnit.SECONDS))
+        assertTrue("the first stream was reset", outs[0].closed)
+        val got = ByteArray(3)
+        var at = 0
+        val deadline = System.currentTimeMillis() + 10_000
+        while (accepted.get() == null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        val cb = assertNotNullAndGet(accepted.get())
+        while (at < 3) at += cb.input.read(got, at, 3 - at)
+        assertArrayEquals(byteArrayOf(0xE3.toByte(), 7, 7), got)
+        assertEquals(2, na.get().state().opened)
+    }
+
     private fun <T> assertNotNullAndGet(v: T?): T { assertNotNull(v); return v!! }
 }

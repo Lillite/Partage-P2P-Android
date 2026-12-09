@@ -75,6 +75,8 @@ class EmuleAiNatT(
         /** Ports tried on [ip]; a new one (hole punch, hint) gets its own uTP SYN. */
         val ports: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
         @Volatile var done: Boolean = false,
+        /** New streams opened after the source reset one it had not taken yet. */
+        @Volatile var resets: Int = 0,
     )
 
     /** Target side: a rendezvous relayed by our buddy, waiting for the requester's SYN. */
@@ -187,9 +189,25 @@ class EmuleAiNatT(
             a.done = true
             attempts.remove(hex(a.user), a)
             opened++
+            c.whenReset = { retryAfterReset(a, port, c) }
             Journal.i(TAG, "NAT-T eMuleAI : connexion uTP ouverte vers ${to.address.hostAddress}:${to.port}")
             runCatching { onOutgoing(c, a.user, a.file) }.onFailure { c.close() }
         }
+    }
+
+    /**
+     * A SYN that reaches eMuleAI before the relayed rendezvous is acknowledged by libutp, then
+     * closed by eMuleAI (no expected peer yet): the next packet gets a RESET. The source then
+     * waits for us, so we open a new stream (new connection ID) on the same port.
+     */
+    private fun retryAfterReset(a: Attempt, port: Int, c: UtpConnection) {
+        if (c.gotData || a.resets >= MAX_RESETS || a.until < clock()) return
+        a.resets++
+        a.done = false
+        a.ports.remove(port)
+        attempts.putIfAbsent(hex(a.user), a)
+        Journal.d(TAG, "NAT-T eMuleAI : flux uTP refusé avant le rendez-vous, nouvel essai (${a.resets}/$MAX_RESETS)")
+        timer.schedule({ tryPort(a, port) }, RESET_RETRY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun attemptAt(ip: InetAddress): Attempt? = attempts.values.firstOrNull { !it.done && it.ip == ip }
@@ -343,5 +361,7 @@ class EmuleAiNatT(
         /** eMuleAI accepts a SYN from a nearby port (NATs that shift ports); so do we. */
         const val PORT_WINDOW = 16
         const val SWEEP = 4
+        const val MAX_RESETS = 3
+        const val RESET_RETRY_MS = 1_000L
     }
 }

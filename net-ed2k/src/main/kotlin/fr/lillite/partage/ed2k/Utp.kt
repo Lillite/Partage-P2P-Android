@@ -136,6 +136,11 @@ class UtpConnection internal constructor(
         private set
     @Volatile var closed = false
         private set
+    /** True once the peer sent us payload: a RESET before that means it never took the stream. */
+    @Volatile var gotData = false
+        private set
+    /** Called when the peer resets the stream (eMuleAI resets a SYN that came before the rendezvous). */
+    @Volatile var whenReset: (() -> Unit)? = null
 
     private val lock = ReentrantLock()
     private val readable = lock.newCondition()
@@ -217,6 +222,7 @@ class UtpConnection internal constructor(
     internal fun onReset() {
         lock.withLock { fail("refusée par le pair (RESET)") }
         finishConnect(null)
+        whenReset?.let { runCatching { it() } }
     }
 
     internal fun onPacket(p: ByteArray, off: Int, len: Int) {
@@ -270,7 +276,7 @@ class UtpConnection internal constructor(
                             if (nextSeq == peerFin) { ackNr = nextSeq; eof = true; break }
                             val data = outOfOrder.remove(nextSeq) ?: break
                             ackNr = nextSeq
-                            if (data.isNotEmpty()) { rx.addLast(data); rxBytes += data.size; delivered = true }
+                            if (data.isNotEmpty()) { rx.addLast(data); rxBytes += data.size; delivered = true; gotData = true }
                         }
                         if (delivered || eof) readable.signalAll()
                     }
