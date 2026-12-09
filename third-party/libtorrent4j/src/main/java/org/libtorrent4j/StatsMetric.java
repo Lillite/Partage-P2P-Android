@@ -25,6 +25,12 @@ public final class StatsMetric {
     public static final int NET_RECV_BYTES_COUNTER_INDEX = LibTorrent.findMetricIdx(NET_RECV_BYTES_COUNTER_NAME);
     public static final int NET_RECV_IP_OVERHEAD_BYTES_COUNTER_INDEX = LibTorrent.findMetricIdx(NET_RECV_IP_OVERHEAD_BYTES_COUNTER_NAME);
 
+    // traffic with trackers (announces and scrapes, UDP and HTTP), counted by libtorrent
+    public static final String NET_SENT_TRACKER_BYTES_COUNTER_NAME = "net.sent_tracker_bytes";
+    public static final String NET_RECV_TRACKER_BYTES_COUNTER_NAME = "net.recv_tracker_bytes";
+    public static final int NET_SENT_TRACKER_BYTES_COUNTER_INDEX = LibTorrent.findMetricIdx(NET_SENT_TRACKER_BYTES_COUNTER_NAME);
+    public static final int NET_RECV_TRACKER_BYTES_COUNTER_INDEX = LibTorrent.findMetricIdx(NET_RECV_TRACKER_BYTES_COUNTER_NAME);
+
     public static final String DHT_NODES_GAUGE_NAME = "dht.dht_nodes";
     public static final int DHT_NODES_GAUGE_INDEX = LibTorrent.findMetricIdx(DHT_NODES_GAUGE_NAME);
 

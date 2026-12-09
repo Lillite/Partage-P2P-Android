@@ -43,6 +43,15 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   et rien n'est réannoncé, alors que `replace_trackers` remet tout à zéro et réannonce partout.
   Sert à la mise au repos par torrent des trackers publics (TrackerRest). Test :
   `test_tracker_list.cpp` (test_remove), passé sur libtorrent 2.1.3 + correctifs 0001 à 0005.
+  `0007-bep28-tracker-exchange.patch` : échange de trackers entre pairs (BEP 28, extension
+  `lt_tex` de libtorrent 0.16 à 1.1, retirée depuis), greffon par défaut. Envoie les trackers du
+  .torrent et ceux qui ont répondu (au plus 100 par message, premier envoi 5 s après la poignée de
+  main, puis les ajouts chaque minute). Jamais pour un torrent privé, ni avec disable_pex, ni pour
+  un torrent I2P sans mode mixte. Les adresses reçues sont contrôlées (udp/http/https, port, pas
+  d'identifiants, 300 caractères) et mises en file (`pop_tex_trackers()`, liaison
+  `pop_tex_trackers_ex`) : jamais ajoutées au torrent, l'appli les teste avant tout usage.
+  Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
+  = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.

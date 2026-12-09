@@ -3646,6 +3646,7 @@ public class libtorrent_jni {
   public final static native void add_i2p_dht_peer_ex(long jarg1, torrent_handle jarg1_, long jarg2, byte_vector jarg2_);
   public final static native void add_i2p_tracker_peer_ex(long jarg1, torrent_handle jarg1_, long jarg2, byte_vector jarg2_);
   public final static native void remove_tracker_ex(long jarg1, torrent_handle jarg1_, String jarg2);
+  public final static native long pop_tex_trackers_ex();
   public final static native long torrent_alert_SWIGUpcast(long jarg1);
   public final static native long peer_alert_SWIGUpcast(long jarg1);
   public final static native long tracker_alert_SWIGUpcast(long jarg1);

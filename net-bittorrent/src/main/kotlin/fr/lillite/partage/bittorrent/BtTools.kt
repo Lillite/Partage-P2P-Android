@@ -211,6 +211,9 @@ data class BtStats(
     val diskReadQueue: Long = 0,
     val diskWriteQueue: Long = 0,
     val altSpeedActive: Boolean = false,
+    /** Bytes exchanged with trackers this session (announces, scrapes): the cost of the public trackers. */
+    val trackerSent: Long = 0,
+    val trackerReceived: Long = 0,
 ) {
     val allTimeRatio: Double get() = if (allTimeDownload == 0L) 0.0 else allTimeUpload.toDouble() / allTimeDownload
 }

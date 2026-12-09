@@ -294,6 +294,7 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Pairs connectés", s.peers.toString())
         Stat("Nœuds DHT", s.dhtNodes.toString())
         Stat("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
+        Stat("Trafic des trackers (session)", "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
         HorizontalDivider()
         Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
@@ -339,6 +340,8 @@ fun PublicTrackersScreen(vm: MainViewModel) {
             if (s.listsRead > 0) Stat("Listes lues", s.listsRead.toString() + if (s.listsFailed.isNotEmpty()) " (${s.listsFailed.size} injoignable(s))" else "")
             Stat("Trackers récoltés", "${s.harvestedAlive} en service sur ${s.harvested}")
             Stat("En pause sur ce téléphone", s.paused.toString())
+            val st by vm.stats.collectAsState()
+            Stat("Trafic des trackers (session)", "↓ ${Format.size(st.trackerReceived)} · ↑ ${Format.size(st.trackerSent)}")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
