@@ -768,7 +768,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "Test de pare-feu Kad lancé"
     }
 
-    /** Our rating (0 to 5) and comment of a shared file, published on Kad. */
+    /** Our note (rating, comment) of a file, shared or still downloading. */
+    fun myNote(md4Hex: String): Pair<Int, String>? = engines.ed2k.myNote(md4Hex)
+
+    /** Our rating (0 to 5) and comment of a file (shared or downloading), sent to other clients. */
     fun setNote(md4Hex: String, rating: Int, comment: String) {
         background { engines.ed2k.setNote(md4Hex, rating, comment) }
     }
@@ -899,6 +902,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
     fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
     fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
+
+    /** Bans an eMule client (by user hash and address) for [hours]: no exchange at all with it. */
+    fun ed2kBanClient(userHash: String?, address: String?, name: String, hours: Int) {
+        if (userHash == null && address == null) return
+        background {
+            engines.ed2k.bans.ban(userHash, address, name, "banni à la main", hours * 3_600_000L)
+            _message.value = "$name banni pendant $hours h"
+        }
+    }
     fun markRead(key: String) = engines.ed2k.community.markRead(key)
     fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
     fun spamBlocked(): Int = engines.ed2k.community.spamBlocked

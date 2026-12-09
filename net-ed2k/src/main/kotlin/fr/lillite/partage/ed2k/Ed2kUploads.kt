@@ -261,10 +261,9 @@ class Ed2kUploads(
         val name = f.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
         c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, buf(16 + 2 + name.size) { put(hashBytes(f)).putShort(name.size.toShort()).put(name) }))
         // our rating and comment, to clients that read them (eMule sends them right after the name)
-        f.entry?.known?.let { k ->
-            if ((k.rating > 0 || k.comment.isNotBlank()) && c.remote().acceptsComments()) {
-                c.send(packet(EMULE, Community.OP_FILEDESC, Community.fileDesc(k.rating, k.comment)))
-            }
+        // (a part file too: the note given while downloading it)
+        shared.noteFor(f.hex)?.let { (rating, comment) ->
+            if (c.remote().acceptsComments()) c.send(packet(EMULE, Community.OP_FILEDESC, Community.fileDesc(rating, comment)))
         }
         return true
     }

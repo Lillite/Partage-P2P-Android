@@ -162,7 +162,7 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
 }
 
 @Composable
-private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?, close: () -> Unit) {
+internal fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = close,
@@ -196,7 +196,7 @@ private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.Chat
 }
 
 @Composable
-private fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
+internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Fichiers de ${b.name}") },

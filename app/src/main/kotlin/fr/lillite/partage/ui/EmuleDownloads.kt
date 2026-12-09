@@ -597,6 +597,7 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
 private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     var sources by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.SourceInfo>>(emptyList()) }
     var sx by remember { mutableStateOf<fr.lillite.partage.ed2k.SxStats?>(null) }
+    var picked by remember { mutableStateOf<fr.lillite.partage.ed2k.SourceInfo?>(null) }
     var adding by remember { mutableStateOf(false) }
     WhileVisible(d.id) {
         while (true) {
@@ -624,7 +625,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
         }
         if (sources.isEmpty()) item { Text(if (d.finished) "Fichier terminé : plus de sources." else "Aucune source pour l'instant. Elles arrivent des serveurs, de Kad et des autres clients.", Modifier.padding(16.dp)) }
         items(sorted, key = { it.address + ":" + it.port }) { s ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { picked = s }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(
                     listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
                         " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
@@ -650,12 +651,71 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             HorizontalDivider()
         }
     }
+    picked?.let { s -> SourceDialog(vm, s) { picked = null } }
     if (adding) {
         TextDialog("Ajouter des sources", "IP:port, séparées par des virgules", "", { t ->
             vm.ed2kAddSources(d.id, t.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() })
             adding = false
         }) { adding = false }
     }
+}
+
+/**
+ * One source of a download, with what eMule and its mods let one do with it: message, browse
+ * its shared files, add it as a friend, ban it. A low ID source can only be reached through
+ * its server or Kad buddy, so the message may not get through.
+ */
+@Composable
+private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInfo, close: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val name = s.client?.takeIf { it.isNotBlank() } ?: s.address
+    val chats by vm.conversations.collectAsState()
+    val browse by vm.remoteFiles.collectAsState()
+    var chatting by remember { mutableStateOf(false) }
+    var banning by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOfNotNull(
+                    "Logiciel : " + (s.software ?: "pas encore connu"),
+                    "Adresse : " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
+                    "Origine : " + s.origins.joinToString(", ") { it.label },
+                    s.parts?.let { "Parties : $it sur ${s.totalParts}" },
+                    if (s.downloaded > 0) "Reçu de lui : " + Format.size(s.downloaded) else null,
+                    if (s.queueRank > 0) "Ton rang dans sa file : ${s.queueRank}" else null,
+                    if (s.obfuscation) "Connexion chiffrée" else null,
+                    s.userHash?.let { "Empreinte : $it" },
+                ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (s.lowId) Text("ID basse : il n'est joignable que par son serveur ou par Kad ; un message peut ne pas arriver.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton({ chatting = true }) { Text("Envoyer un message") }
+                TextButton({ vm.askShared(s.address, s.port, name) }) { Text("Voir ses fichiers partagés") }
+                TextButton({ vm.addFriend(name, s.address, s.port); vm.copyMessage("$name ajouté à tes amis") }) { Text("Ajouter en ami") }
+                TextButton({
+                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("ed2k", fr.lillite.partage.core.Links.friendLink(name, s.address, s.port)))
+                    vm.copyMessage("Lien ami copié")
+                }) { Text("Copier son lien ami") }
+                TextButton({ banning = true }) { Text("Bannir…", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+    if (chatting) {
+        val existing = chats.firstOrNull { it.host == s.address && it.port == s.port }
+        ChatDialog(name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(s.address, s.port, name, it) }, onForget = null) { chatting = false }
+    }
+    browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+    if (banning) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { banning = false },
+        title = { Text("Bannir $name ?") },
+        text = { Text("Plus aucun échange avec lui : ni envoi, ni téléchargement de ses parties. Si c'est la seule source d'un fichier rare, ce fichier s'arrête.") },
+        confirmButton = {
+            TextButton({ vm.ed2kBanClient(s.userHash, s.address, name, 24); banning = false; close() }) { Text("Bannir 24 h") }
+        },
+        dismissButton = { TextButton({ banning = false }) { Text("Annuler") } },
+    )
 }
 
 @Composable
@@ -707,6 +767,32 @@ private fun Legend() {
     }
 }
 
+/**
+ * Our own rating and comment of a file being downloaded: eMule sends it to the clients that
+ * take parts of it from us, and it is published on Kad once the file is complete.
+ */
+@Composable
+private fun MyNoteEditor(vm: MainViewModel, md4: String) {
+    val saved = remember(md4) { vm.myNote(md4) }
+    var rating by remember(md4) { mutableStateOf(saved?.first ?: 0) }
+    var comment by remember(md4) { mutableStateOf(saved?.second ?: "") }
+    val changed = rating != (saved?.first ?: 0) || comment.trim() != (saved?.second ?: "")
+    Text("Ma note et mon commentaire", fontWeight = FontWeight.SemiBold)
+    Text("Visibles par ceux qui téléchargent ce fichier chez toi, puis publiés dans Kad quand il sera terminé.", style = MaterialTheme.typography.bodySmall)
+    fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
+        Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.RadioButton(rating == i, { rating = i })
+            Text(label)
+        }
+    }
+    androidx.compose.material3.OutlinedTextField(
+        comment, { comment = it.take(fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT) },
+        Modifier.fillMaxWidth(), label = { Text("Commentaire") }, singleLine = true,
+        supportingText = { Text("${comment.length}/${fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT}") },
+    )
+    TextButton({ vm.setNote(md4, rating, comment.trim()); vm.copyMessage("Note enregistrée") }, enabled = changed) { Text("Enregistrer ma note") }
+}
+
 @Composable
 private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
     var notes by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.KadNote>?>(null) }
@@ -730,6 +816,8 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
         }
+        MyNoteEditor(vm, d.id)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Notes et commentaires publiés dans Kad par ceux qui ont ce fichier.", style = MaterialTheme.typography.bodySmall)
         TextButton({ load() }, enabled = !loading) { Text(if (loading) "Recherche dans Kad… (jusqu'à 40 s)" else "Chercher à nouveau") }
         val list = notes

@@ -577,11 +577,18 @@ class Ed2kEngine(
         while (kadSearches.size > 20) kadSearches.removeLast()
     }
 
-    /** Our rating (0 to 5) and comment of a shared file; published on Kad right away. */
+    /**
+     * Our rating (0 to 5) and comment of a file, shared or still downloading. A shared one is
+     * published on Kad right away; a part file's note is sent to the clients that download it
+     * from us, and published once the file is complete.
+     */
     fun setNote(md4Hex: String, rating: Int, comment: String) {
         shared.setNote(md4Hex, rating, comment)
-        kadPublisher.touch(md4Hex)
+        if (shared.get(md4Hex.lowercase()) != null) kadPublisher.touch(md4Hex)
     }
+
+    /** Our note of a file (shared or downloading): rating and comment, or null. */
+    fun myNote(md4Hex: String): Pair<Int, String>? = shared.noteFor(md4Hex)
 
     /**
      * Notes (rating 1 to 5 and comment) other users published on Kad for a file, as
