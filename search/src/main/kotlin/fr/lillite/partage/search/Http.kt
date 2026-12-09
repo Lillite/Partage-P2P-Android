@@ -64,6 +64,38 @@ object Http {
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(json.toRequestBody("application/json".toMediaType())).build())
 
+    /** A request with a raw [body] of [contentType] (IGDB's query language, logins…) and the site's [headers]. */
+    suspend fun postText(client: OkHttpClient, url: String, body: String, contentType: String, headers: Map<String, String>): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+            .post(body.toRequestBody(contentType.toMediaType())).build())
+
+    /**
+     * Downloads a big file (data dumps) straight to [target], through a temporary file so a cut
+     * download never replaces a good copy. Returns the bytes written.
+     */
+    suspend fun download(client: OkHttpClient, url: String, target: java.io.File, headers: Map<String, String> = emptyMap(), maxBytes: Long = 2L shl 30): Long =
+        withContext(Dispatchers.IO) {
+            val b = Request.Builder().url(url).header("User-Agent", "PartageP2P")
+            headers.forEach { (k, v) -> b.header(k, v) }
+            client.newCall(b.build()).execute().use { r ->
+                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                target.parentFile?.mkdirs()
+                val tmp = java.io.File(target.path + ".part")
+                var n = 0L
+                r.body.byteStream().use { input -> tmp.outputStream().buffered().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val k = input.read(buf); if (k < 0) break
+                        n += k
+                        if (n > maxBytes) { tmp.delete(); throw IOException("Fichier trop volumineux") }
+                        out.write(buf, 0, k)
+                    }
+                } }
+                if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException("Impossible d'enregistrer ${target.name}") }
+                n
+            }
+        }
+
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
             .post(json.toRequestBody("application/json".toMediaType())).build())
