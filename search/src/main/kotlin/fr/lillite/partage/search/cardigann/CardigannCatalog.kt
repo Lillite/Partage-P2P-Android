@@ -160,6 +160,15 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         }
     }
 
+    /** The source of one enabled site (its latest uploads feed an RSS « site:<id> »); null when off or unknown. */
+    fun sourceFor(id: String): fr.lillite.partage.core.PagedSearchSource? {
+        val s = _state.value
+        if (id !in enabledIds(s) || id in BLOCKED) return null
+        NativeTrackers.get(id)?.let { t -> return t.source((s.config[t.id].orEmpty() + _secrets.value[t.id].orEmpty()), s.mirrors[t.id], client) }
+        val d = definition(id) ?: return null
+        return runCatching { CardigannSource(d, s.config[id].orEmpty() + _secrets.value[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
+    }
+
     // ---- network ----
 
     private suspend fun fetchList(): List<Site> {

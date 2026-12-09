@@ -76,14 +76,18 @@ abstract class NativeTracker : SiteInfo {
             request(url, "JSON", listOf("" to json), headers)
 
         private suspend fun request(url: String, method: String, form: List<Pair<String, String>>, headers: Map<String, String>): String {
-            SitePolicy.pace(tracker.id, tracker.name, tracker.type != "public", tracker.delayMs)
-            val (body, finalUrl) = try {
-                if (method == "JSON") Http.postJsonWith(client, url, form.single().second, headers) to url
-                else Http.fetch(client, url, method, form, headers)
-            } catch (e: java.io.IOException) {
-                SitePolicy.failed(tracker.id, tracker.type != "public", e)
-                if (tracker.needsSession && (e.message.orEmpty().startsWith("HTTP 401") || e.message.orEmpty().startsWith("HTTP 403"))) sessionLost()
-                throw e
+            val careful = tracker.type != "public"
+            // One request at a time per site with an account (search, live feed and RSS included).
+            val (body, finalUrl) = SitePolicy.exclusive(tracker.id, careful) {
+                SitePolicy.pace(tracker.id, tracker.name, careful, tracker.delayMs)
+                try {
+                    (if (method == "JSON") Http.postJsonWith(client, url, form.single().second, headers) to url
+                    else Http.fetch(client, url, method, form, headers)).also { SitePolicy.succeeded(tracker.id) }
+                } catch (e: java.io.IOException) {
+                    SitePolicy.failed(tracker.id, careful, e)
+                    if (tracker.needsSession && (e.message.orEmpty().startsWith("HTTP 401") || e.message.orEmpty().startsWith("HTTP 403"))) sessionLost()
+                    throw e
+                }
             }
             if (tracker.needsSession && finalUrl != url && finalUrl.substringBefore('?').endsWith(tracker.loginPath.substringBefore('?'))) sessionLost()
             return body

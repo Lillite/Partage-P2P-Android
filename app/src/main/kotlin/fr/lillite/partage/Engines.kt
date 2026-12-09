@@ -961,12 +961,49 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 
+    init {
+        // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
+        scope.launch(Dispatchers.IO) {
+            runCatching { KeystoreSealer("partage-flux-prives") }.getOrNull()?.let { k -> rss.initSecrets(k::seal, k::open) }
+        }
+    }
+
+    /** Activities on screen (the app is « open »). */
+    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
+    val appVisible: Boolean get() = visibleActivities.get() > 0
+
+    init {
+        (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { visibleActivities.incrementAndGet() }
+            override fun onActivityStopped(a: android.app.Activity) { visibleActivities.updateAndGet { maxOf(0, it - 1) } }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
+            override fun onActivityResumed(a: android.app.Activity) = Unit
+            override fun onActivityPaused(a: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(a: android.app.Activity) = Unit
+        })
+    }
+
+    /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
+    suspend fun siteRecent(id: String): List<fr.lillite.partage.search.RssItem>? {
+        val source = sites.sourceFor(id) as? fr.lillite.partage.core.RecentSource ?: return null
+        return source.recent().map { h ->
+            val magnet = h.link.takeIf { it.startsWith("magnet:") }
+            fr.lillite.partage.search.RssItem(
+                title = h.title, guid = h.id?.key ?: h.link, magnet = magnet,
+                torrentUrl = h.link.takeIf { magnet == null && (it.startsWith("https://") || it.startsWith("http://")) },
+                infoHash = (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex, size = h.size,
+                seeders = h.sources, leechers = 0, page = h.pageUrl, published = null,
+            )
+        }
+    }
+
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
-        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) { rss.refresh(force = force) }
+        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) { rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent) }
         for (m in matches) {
             val link = m.link ?: continue
             val opts = fr.lillite.partage.bittorrent.AddOptions(

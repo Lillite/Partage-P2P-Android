@@ -211,13 +211,19 @@ class CardigannSource(
         for (r in requests(query, page)) {
             val key = def.id + "\u0000" + r.method + r.url + r.form
             SitePolicy.cached(key)?.let { out += it; continue }
-            pace()
-            val (body, finalUrl) = try {
-                Http.fetch(client, r.url, r.method, r.form, r.headers, charset)
-            } catch (e: java.io.IOException) {
-                SitePolicy.failed(def.id, careful, e)
-                throw e
+            val fetched = SitePolicy.exclusive(def.id, careful) {
+                // Another request may have answered the same thing while this one waited its turn.
+                SitePolicy.cached(key)?.let { return@exclusive null }
+                pace()
+                try {
+                    Http.fetch(client, r.url, r.method, r.form, r.headers, charset).also { SitePolicy.succeeded(def.id) }
+                } catch (e: java.io.IOException) {
+                    SitePolicy.failed(def.id, careful, e)
+                    throw e
+                }
             }
+            if (fetched == null) { out += SitePolicy.cached(key).orEmpty(); continue }
+            val (body, finalUrl) = fetched
             if (def.login != null && looksLikeLogin(finalUrl)) {
                 SiteAccess.forget(host(site))
                 throw NeedsVerification(finalUrl, "${def.name} : la session a expiré, reconnectez-vous")

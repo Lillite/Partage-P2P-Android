@@ -17,10 +17,14 @@ object SitePolicy {
     const val CAREFUL_BUDGET = 30
     const val BUDGET_WINDOW_MS = 10 * 60_000L
     const val COOLDOWN_MS = 30 * 60_000L
+    /** The longest pause after repeated « slow down » answers (the pause doubles each time). */
+    const val MAX_COOLDOWN_MS = 24 * 60 * 60_000L
     const val CACHE_MS = 15 * 60_000L
 
     private val lastRequest = ConcurrentHashMap<String, Long>()
     private val cooldown = ConcurrentHashMap<String, Long>()
+    private val strikes = ConcurrentHashMap<String, Int>()
+    private val locks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     private val budget = ConcurrentHashMap<String, java.util.ArrayDeque<Long>>()
     private val answers = object : LinkedHashMap<String, Pair<Long, List<SearchHit>>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<SearchHit>>>?) = size > 300
@@ -33,11 +37,31 @@ object SitePolicy {
 
     fun remember(key: String, hits: List<SearchHit>) = synchronized(answers) { answers[key] = System.currentTimeMillis() to hits }
 
-    /** A failed request: a site that asks to slow down is left alone for a while. */
-    fun failed(site: String, careful: Boolean, e: Throwable) {
+    /**
+     * A failed request: a site that asks to slow down (429, 503) is left alone for [COOLDOWN_MS],
+     * twice as long at each new « slow down » in a row, up to [MAX_COOLDOWN_MS].
+     */
+    fun failed(site: String, careful: Boolean, e: Throwable, now: Long = System.currentTimeMillis()) {
         val m = e.message.orEmpty()
-        if (careful && (m.startsWith("HTTP 429") || m.startsWith("HTTP 503"))) cooldown[site] = System.currentTimeMillis() + COOLDOWN_MS
+        if (careful && (m.startsWith("HTTP 429") || m.startsWith("HTTP 503"))) {
+            val n = strikes.merge(site, 1, Int::plus) ?: 1
+            cooldown[site] = now + minOf(MAX_COOLDOWN_MS, COOLDOWN_MS shl (n - 1).coerceAtMost(10))
+        }
     }
+
+    /** A request that went through: the next « slow down » starts again from the shortest pause. */
+    fun succeeded(site: String) { strikes.remove(site) }
+
+    /** Minutes left before the site may be asked again; 0 when it may. */
+    fun pausedMinutes(site: String, now: Long = System.currentTimeMillis()): Long =
+        cooldown[site]?.let { until -> if (until > now) (until - now + 59_999) / 60_000 else 0 } ?: 0
+
+    /**
+     * Runs [block] alone for this site when [careful]: two requests to a site with an account are
+     * never in flight at once (a search, the live feed and an RSS check wait for each other).
+     */
+    suspend fun <T> exclusive(site: String, careful: Boolean, block: suspend () -> T): T =
+        if (!careful) block() else locks.getOrPut(site) { kotlinx.coroutines.sync.Mutex() }.let { l -> l.lock(); try { block() } finally { l.unlock() } }
 
     /** Waits for the site's turn; throws when the care rules say to stop for now. */
     suspend fun pace(site: String, name: String, careful: Boolean, delayMs: Long = 0) {

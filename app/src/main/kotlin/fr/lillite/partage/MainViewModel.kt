@@ -1137,6 +1137,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val rss get() = engines.rss
 
+    /** Whether the user is signed in on [site] (an access kept in the app's page) or entered one of its keys. */
+    fun siteConnected(site: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): Boolean {
+        fun hostOf(u: String?) = u?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")
+        val hosts = site.links.mapNotNull(::hostOf).toSet()
+        return siteAccesses.value.any { it.host.removePrefix("www.") in hosts } ||
+            engines.sites.secrets.value[site.id].orEmpty().values.any { it.isNotBlank() }
+    }
+
+    /** Sites with an account that are on, with whether the user is connected: their latest uploads can become a feed. */
+    fun accountSitesForRss(): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
+        val on = engines.sites.enabledIds()
+        return engines.sites.sites().filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
+    }
+
     fun refreshRss() {
         ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {

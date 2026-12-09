@@ -712,7 +712,14 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     WhileVisible { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
     val counts = remember(items) { items.groupingBy { it.origin }.eachCount() }
-    val shown = remember(items, hidden) { items.filter { it.origin.name !in hidden } }
+    // One site only (the sites' and private trackers' latest uploads), or every one.
+    var site by rememberSaveable { mutableStateOf<String?>(null) }
+    var siteMenu by remember { mutableStateOf(false) }
+    val siteCounts = remember(items) {
+        items.filter { it.origin == fr.lillite.partage.core.FeedOrigin.SITES || it.origin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS }
+            .groupingBy { it.hit.origin }.eachCount().toList().sortedBy { it.first.lowercase() }
+    }
+    val shown = remember(items, hidden, site) { items.filter { it.origin.name !in hidden && (site == null || it.hit.origin == site) } }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -732,10 +739,19 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                         FilterChip(o.name !in hidden, { hidden = if (o.name in hidden) hidden - o.name else hidden + o.name }, label = { Text("${o.label} (${counts[o] ?: 0})") })
                     }
                 }
-                Row(Modifier.padding(horizontal = 4.dp)) {
-                    TextButton({ hidden = emptySet() }) { Text("Tout") }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+                    TextButton({ hidden = emptySet(); site = null }) { Text("Tout") }
                     TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.DHT.name }) { Text("DHT seule") }
                     TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.KAD.name }) { Text("Kad seul") }
+                    Box {
+                        TextButton({ siteMenu = true }, enabled = siteCounts.isNotEmpty()) { Text("Site : " + (site ?: "tous") + " ▾") }
+                        androidx.compose.material3.DropdownMenu(siteMenu, { siteMenu = false }) {
+                            androidx.compose.material3.DropdownMenuItem({ Text("Tous les sites") }, { site = null; siteMenu = false })
+                            siteCounts.forEach { (name, n) ->
+                                androidx.compose.material3.DropdownMenuItem({ Text("$name ($n)") }, { site = name; siteMenu = false })
+                            }
+                        }
+                    }
                 }
                 val above by remember(shown) { androidx.compose.runtime.derivedStateOf {
                     shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }

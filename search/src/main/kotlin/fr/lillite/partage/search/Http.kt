@@ -57,6 +57,10 @@ object Http {
     /** Sites that only answer browsers (HTML pages behind a CDN) get a browser identity. */
     const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
+    /** A path for the log: long keys in it (UNIT3D's « /rss/12.<key> », passkeys) are masked. */
+    internal fun maskPath(path: String): String = PATH_KEY.replace(path, "***")
+    private val PATH_KEY = Regex("[A-Za-z0-9]{24,}")
+
     suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P"): String =
         execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").build())
@@ -186,7 +190,7 @@ object Http {
     ): String {
         // Reading the body is network I/O: never on the caller's thread (it may be the main thread).
         return withContext(Dispatchers.IO) { response.use { r ->
-            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${request.url.encodedPath} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
+            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${maskPath(request.url.encodedPath)} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
             if (!r.isSuccessful) fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "${request.method} ${request.url.host} → HTTP ${r.code}",
                 "hote" to request.url.host, "code" to r.code, "ms" to System.currentTimeMillis() - t0)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")
