@@ -238,6 +238,41 @@ class Ed2kLinks(
         bridge.incoming(stream, jed2kAddress(), userHash.toString().lowercase())
     }
 
+    /** Our IPv6 that other clients can dial (we listen there), or null. */
+    fun ipv6Address(): InetAddress? = if (!allowed) null else ipv6.advertised()?.let { Ipv6Link.parse(it)?.first }
+
+    /**
+     * An IPv6 source of [file] from eMule Qt's extension (a server's source list, a link's `s6=`):
+     * dialled directly and handed to jed2k through the bridge, whatever our IPv4 ID.
+     */
+    fun reachIpv6(file: Hash, at: String, userHash: ByteArray?, cryptOptions: Int) {
+        if (!allowed || Ipv6Link.parse(at) == null) return
+        val key = "v6:$at/$file"
+        if (bridged.putIfAbsent(key, System.currentTimeMillis()) != null) return
+        val hash = userHash?.takeIf { h -> h.size == 16 && h.any { it != 0.toByte() } }
+        work.execute {
+            val open = { ipv6.connect(at) }
+            val first = open()
+            if (first == null) {
+                bridged.remove(key)
+                return@execute
+            }
+            val local = bridge.outgoing(first.kind, first.remote, hash?.let { Hash.fromBytes(it).toString().lowercase() }, first, open = open)
+            session()?.addPeer(file, Endpoint.fromInet(local), PEER_SERVER, hash, if (hash != null) cryptOptions and 0x07 else 0)
+        }
+    }
+
+    /** A server asks us to call a requester back on its IPv6 (0x26): connect for it to download. */
+    fun ipv6ForUpload(at: String, obfuscate: ByteArray?) {
+        if (!allowed || Ipv6Link.parse(at) == null) return
+        work.execute {
+            val open = { ipv6.connect(at) }
+            val first = open() ?: return@execute
+            val local = bridge.outgoing(first.kind, first.remote, obfuscate?.let { Hash.fromBytes(it).toString().lowercase() }, first, open = open)
+            session()?.let { s -> s.post { s.connectForUpload(Endpoint.fromInet(local), obfuscate) } }
+        }
+    }
+
     /** For tests: our NAT traversal (null while off). */
     internal fun natTraversal(): NatTraversal? = nat
 
@@ -297,6 +332,7 @@ class Ed2kLinks(
         const val TAG_NAT = "PPnt"
         const val VERSION = 1
         private const val PEER_DHT: Byte = 0x04 // PeerInfo.DHT
+        private const val PEER_SERVER: Byte = 0x02 // PeerInfo.SERVER
         private const val PUNCH_MS = 20_000L
         private const val RETRY_MS = 10 * 60_000L
 

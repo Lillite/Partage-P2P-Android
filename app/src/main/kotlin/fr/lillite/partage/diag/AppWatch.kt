@@ -1,0 +1,251 @@
+package fr.lillite.partage.diag
+
+import android.app.ActivityManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Debug
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.Process
+import android.os.StrictMode
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.TransferState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * The Android side of the log (JR-20, 22, 27, 30, 31, 35 to 42): main thread watchdog,
+ * StrictMode in debuggable builds, memory trend, battery and power events, and the anomaly
+ * detectors that look at transfers, networks and storage once a minute. Everything is
+ * sampled (no wake-up of its own: it runs only while the process already runs) and only writes
+ * to the local log.
+ */
+object AppWatch {
+    private const val TAG = "Appli"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var installed = false
+
+    fun install(app: PartageApp) {
+        if (installed) return
+        installed = true
+        val debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debuggable) strictMode()
+        Watchdog.start()
+        system(app)
+        scope.launch { memory() }
+        scope.launch { delay(60_000); Health(app).run() }
+    }
+
+    /** Time from process start to the first screen drawn (JR-22). */
+    @Volatile private var drawn = false
+
+    fun firstFrame() {
+        if (drawn) return
+        drawn = true
+        val ms = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+        Journal.event(Journal.Level.INFO, "Interface", "Premier écran affiché $ms ms après le lancement", "ms" to ms)
+        if (ms > 5_000) Journal.anomaly("démarrage lent", "appli", "L'appli a mis ${ms / 1000} s à afficher son premier écran")
+    }
+
+    // ---- StrictMode (JR-30): debuggable builds only, noted in the log, never a crash ----
+
+    private fun strictMode() {
+        if (Build.VERSION.SDK_INT < 28) return
+        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "strictmode").apply { isDaemon = true } }
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
+                .penaltyListener(exec) { v -> Journal.log(Journal.Level.DEBUG, "StrictMode", "Fil principal : ${v.javaClass.simpleName}", v, emptyMap()) }
+                .build(),
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
+                .detectFileUriExposure().detectCleartextNetwork()
+                .penaltyListener(exec) { v ->
+                    Journal.log(Journal.Level.WARN, "StrictMode", "Fuite ou mauvaise pratique : ${v.javaClass.simpleName}", v, emptyMap())
+                    Journal.anomaly("StrictMode", v.javaClass.simpleName, "Android signale « ${v.javaClass.simpleName} » (ressource non fermée ou fuite)")
+                }
+                .build(),
+        )
+    }
+
+    // ---- Memory trend (JR-31) ----
+
+    private suspend fun memory() {
+        val samples = ArrayDeque<Long>()
+        while (scope.isActive) {
+            val rt = Runtime.getRuntime()
+            val heap = rt.totalMemory() - rt.freeMemory()
+            val native = Debug.getNativeHeapAllocatedSize()
+            Journal.event(Journal.Level.DEBUG, "Appli", "Mémoire", "tas" to heap / 1048576, "natif" to native / 1048576, "max" to rt.maxMemory() / 1048576)
+            samples.addLast(heap + native)
+            while (samples.size > 12) samples.removeFirst()
+            // One hour of growth at every sample and +50 % overall: probably a leak.
+            if (samples.size == 12 && samples.zipWithNext().all { (a, b) -> b >= a } && samples.last() > samples.first() * 3 / 2) {
+                Journal.anomaly("mémoire qui monte", "appli",
+                    "La mémoire utilisée n'a fait que monter pendant une heure : ${samples.first() / 1048576} → ${samples.last() / 1048576} Mio")
+            }
+            if (heap > rt.maxMemory() * 9 / 10) Journal.anomaly("mémoire presque pleine", "appli", "Le tas Java est à plus de 90 % (${heap / 1048576} / ${rt.maxMemory() / 1048576} Mio)")
+            delay(5 * 60_000)
+        }
+    }
+
+    // ---- System (JR-20) ----
+
+    private fun system(app: PartageApp) {
+        val pm = app.getSystemService(PowerManager::class.java)
+        val am = app.getSystemService(ActivityManager::class.java)
+        runCatching {
+            val restricted = if (Build.VERSION.SDK_INT >= 28) am.isBackgroundRestricted else false
+            val bucket = if (Build.VERSION.SDK_INT >= 28) app.getSystemService(android.app.usage.UsageStatsManager::class.java).appStandbyBucket else -1
+            Journal.event(Journal.Level.INFO, "Batterie", "État au lancement",
+                "economie" to pm.isPowerSaveMode, "doze" to pm.isDeviceIdleMode,
+                "sansOptimisation" to pm.isIgnoringBatteryOptimizations(app.packageName),
+                "arrierePlanRestreint" to restricted, "seau" to bucket)
+            if (restricted) Journal.anomaly("arrière-plan restreint", "appli", "Android limite l'appli en arrière-plan : les transferts s'arrêtent écran éteint")
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_LOW); addAction(Intent.ACTION_BATTERY_OKAY)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED); addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            addAction(Intent.ACTION_DEVICE_STORAGE_LOW)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    val what = when (i.action) {
+                        Intent.ACTION_POWER_CONNECTED -> "Chargeur branché"
+                        Intent.ACTION_POWER_DISCONNECTED -> "Chargeur débranché"
+                        Intent.ACTION_BATTERY_LOW -> "Batterie faible"
+                        Intent.ACTION_BATTERY_OKAY -> "Batterie de nouveau suffisante"
+                        PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> "Économie d'énergie " + if (pm.isPowerSaveMode) "activée" else "désactivée"
+                        PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> "Veille profonde (Doze) " + if (pm.isDeviceIdleMode) "commencée" else "terminée"
+                        else -> "Stockage presque plein"
+                    }
+                    Journal.event(Journal.Level.INFO, "Batterie", what, "niveau" to battery(app))
+                }
+            }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
+            pm.addThermalStatusListener(app.mainExecutor) { s ->
+                Journal.event(if (s >= PowerManager.THERMAL_STATUS_SEVERE) Journal.Level.WARN else Journal.Level.INFO, "Batterie", "Température du téléphone : niveau $s", "thermique" to s)
+                if (s >= PowerManager.THERMAL_STATUS_SEVERE) Journal.anomaly("téléphone chaud", "thermique", "Le téléphone chauffe (niveau $s) : Android peut ralentir l'appli")
+            }
+        }
+    }
+
+    fun battery(c: Context): Int = runCatching { c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrDefault(-1)
+
+    // ---- Main thread watchdog (JR-27) ----
+
+    private object Watchdog : Runnable {
+        private val main = Handler(Looper.getMainLooper())
+        @Volatile private var tick = 0L
+        override fun run() { tick = SystemClock.uptimeMillis() }
+
+        fun start() {
+            Thread({
+                var reported = 0L
+                while (true) {
+                    val sent = SystemClock.uptimeMillis()
+                    main.post(this)
+                    runCatching { Thread.sleep(2_000) }
+                    if (tick < sent) {
+                        // Blocked for 2 s: note where, once per freeze.
+                        if (reported != sent) {
+                            reported = sent
+                            val stack = Looper.getMainLooper().thread.stackTrace.joinToString("\n") { "    at $it" }
+                            Journal.log(Journal.Level.WARN, "Interface", "Fil principal bloqué depuis plus de 2 s\n$stack", null, emptyMap())
+                            val top = Looper.getMainLooper().thread.stackTrace.firstOrNull { it.className.startsWith("fr.lillite") }
+                            Journal.anomaly("écran figé", top?.let { "${it.className.substringAfterLast('.')}.${it.methodName}" } ?: "inconnu",
+                                "L'écran n'a pas répondu pendant plus de 2 s" + (top?.let { " (dans ${it.className.substringAfterLast('.')}.${it.methodName})" } ?: ""))
+                        }
+                        // Wait for the main thread before the next check.
+                        while (tick < sent) runCatching { Thread.sleep(500) }
+                        val ms = tick - sent
+                        Journal.event(Journal.Level.WARN, "Interface", "Fil principal libéré après $ms ms", "ms" to ms)
+                    }
+                }
+            }, "veilleur").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        }
+    }
+
+    // ---- Anomaly detectors, once a minute (JR-35, 38, 40, 41, 42) ----
+
+    private class Health(private val app: PartageApp) {
+        private val zeroSince = HashMap<String, Long>()
+        private val stateSince = HashMap<String, Pair<TransferState, Long>>()
+        private var kadEmptySince = 0L
+        private var idleServiceSince = 0L
+        private var lastFree = -1L
+        private var lastFreeAt = 0L
+
+        suspend fun run() {
+            while (scope.isActive) {
+                runCatching { check() }.onFailure { Journal.w(TAG, "Détecteurs d'anomalies", it) }
+                delay(60_000)
+            }
+        }
+
+        private fun check() {
+            val now = System.currentTimeMillis()
+            val e = app.engines
+            val transfers = e.transfers.value
+            val ids = transfers.map { it.id }.toSet()
+            zeroSince.keys.retainAll(ids); stateSince.keys.retainAll(ids)
+            for (t in transfers) {
+                val key = t.id.take(8)
+                // JR-35: no speed although sources are connected, for 5 minutes.
+                if (t.state == TransferState.DOWNLOADING && t.downRate == 0L && (t.peers > 0 || t.seeds > 0) && t.doneBytes < t.totalBytes) {
+                    val since = zeroSince.getOrPut(t.id) { now }
+                    if (now - since > 5 * 60_000) Journal.anomaly("débit nul", key,
+                        "${t.network.label} : aucun débit depuis ${(now - since) / 60_000} min avec ${t.peers} pairs et ${t.seeds} sources connectés")
+                } else zeroSince.remove(t.id)
+                // JR-38: stuck in a state.
+                val limit = when (t.state) { TransferState.CHECKING -> 60 * 60_000L; TransferState.METADATA -> 30 * 60_000L; else -> 0L }
+                val prev = stateSince[t.id]
+                if (prev == null || prev.first != t.state) stateSince[t.id] = t.state to now
+                else if (limit > 0 && now - prev.second > limit) Journal.anomaly("état figé", key,
+                    "${t.network.label} : bloqué en « ${t.state.name.lowercase()} » depuis ${(now - prev.second) / 60_000} min")
+            }
+            // JR-40: Kad without contacts for 10 minutes while eMule runs.
+            val kad = runCatching { e.ed2k.state.value.kad }.getOrNull()
+            if (e.ed2kStatus.value.running && kad != null && kad.contacts == 0) {
+                if (kadEmptySince == 0L) kadEmptySince = now
+                else if (now - kadEmptySince > 10 * 60_000) Journal.anomaly("Kad vide", "emule", "Kad n'a aucun contact depuis ${(now - kadEmptySince) / 60_000} min")
+            } else kadEmptySince = 0L
+            // JR-41: free space falling fast.
+            // UsableSpace: the space downloads can really use (the download folder is not app cache).
+            @android.annotation.SuppressLint("UsableSpace")
+            val free = runCatching { app.engines.downloadRoot.usableSpace }.getOrDefault(-1L)
+            if (free >= 0) {
+                if (lastFree >= 0 && now > lastFreeAt) {
+                    val perMin = (lastFree - free) * 60_000 / (now - lastFreeAt)
+                    if (perMin > 0 && free / perMin < 30) Journal.anomaly("espace qui baisse vite", "stockage",
+                        "L'espace libre baisse de ${perMin / 1048576} Mio par minute : plein dans moins de 30 min")
+                }
+                lastFree = free; lastFreeAt = now
+            }
+            // JR-42: service kept alive without anything to do for an hour.
+            val busy = transfers.any { it.state in setOf(TransferState.DOWNLOADING, TransferState.SEEDING, TransferState.CHECKING, TransferState.METADATA, TransferState.QUEUED, TransferState.STALLED) }
+            // eMule shares files without any transfer showing: only BitTorrent alone counts here.
+            if (e.started && !busy && !e.ed2kStatus.value.running) {
+                if (idleServiceSince == 0L) idleServiceSince = now
+                else if (now - idleServiceSince > 60 * 60_000) Journal.anomaly("service sans transfert", "service",
+                    "Les réseaux tournent depuis plus d'une heure sans aucun transfert : la batterie s'use pour rien")
+            } else idleServiceSince = 0L
+        }
+    }
+}

@@ -269,6 +269,14 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                     }
                     androidx.compose.material3.Switch(release, { vm.setReleaseBonus(k.md4Hex, it) })
                 }
+                var friendsOnly by remember(k.md4Hex) { mutableStateOf(vm.isFriendsOnly(k.md4Hex)) }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Amis seulement", fontWeight = FontWeight.SemiBold)
+                        Text("Ni serveurs ni Kad : seuls tes amis le voient et le téléchargent", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(friendsOnly, { friendsOnly = it; vm.setFriendsOnly(k.md4Hex, it) })
+                }
                 val spread = remember(k.md4Hex) { vm.spreadOf(k.md4Hex) }
                 Text("Diffusion (cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                 if (spread == null) Text("Rien envoyé depuis le démarrage.", style = MaterialTheme.typography.bodySmall)

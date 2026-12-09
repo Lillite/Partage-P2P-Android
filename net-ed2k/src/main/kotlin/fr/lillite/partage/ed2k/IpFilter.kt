@@ -48,8 +48,11 @@ class IpFilter(private val dir: File) {
     /** Replaces the list with [bytes] (any supported format, compressed or not) and saves it. */
     fun replace(bytes: ByteArray, from: String?): Int {
         val text = unpack(bytes)
-        val n = apply(text)
-        require(n > 0) { "Aucune plage reconnue" }
+        // Checked before anything is installed: a page of HTML instead of the list must not
+        // empty the filter in use.
+        val parsed = parse(text, level)
+        require(parsed.isNotEmpty()) { "Aucune plage reconnue" }
+        val n = apply(parsed)
         dir.mkdirs()
         val tmp = File(dir, "ipfilter.dat.tmp")
         tmp.writeBytes(text)
@@ -59,8 +62,20 @@ class IpFilter(private val dir: File) {
         return n
     }
 
-    /** Downloads from [url]: eMule-Security's list by default. */
-    fun update(url: String): Int = replace(ServerList.download(url, MAX_DOWNLOAD), url)
+    /**
+     * Downloads from [url]: eMule-Security's list by default. When the default list does not
+     * answer or is unreadable, the mirrors in [FALLBACK_URLS] are tried; when all fail, the
+     * list already installed stays as it is (nothing is cleared).
+     */
+    fun update(url: String): Int {
+        val tries = if (url == DEFAULT_URL || url == DEFAULT_URL.replace("http://", "https://")) listOf(url) + FALLBACK_URLS else listOf(url)
+        var last: Throwable? = null
+        for (u in tries) {
+            runCatching { return replace(ServerList.download(u, MAX_DOWNLOAD), u) }
+                .onFailure { last = it; if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}") }
+        }
+        throw last ?: IllegalStateException("Aucune adresse")
+    }
 
     /** Applies the current level again (the raw list is kept on disk). */
     fun reapply() { runCatching { if (file.isFile) apply(file.readBytes()) } }
@@ -101,8 +116,9 @@ class IpFilter(private val dir: File) {
     }
 
     /** Parses and installs; returns the number of ranges kept. */
-    private fun apply(text: ByteArray): Int {
-        val parsed = parse(text, level)
+    private fun apply(text: ByteArray): Int = apply(parse(text, level))
+
+    private fun apply(parsed: List<Triple<Long, Long, String>>): Int {
         // Sort, then merge overlapping ranges (the first description wins).
         val order = parsed.indices.sortedBy { parsed[it].first }
         val ss = ArrayList<Long>(order.size); val ee = ArrayList<Long>(order.size); val rr = ArrayList<String>(order.size)
@@ -124,6 +140,14 @@ class IpFilter(private val dir: File) {
         /** eMule's default: ranges with a level below 127 are blocked. */
         const val DEFAULT_LEVEL = 127
         const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"
+        /**
+         * Used only when the default list fails, in this order: emuling.gitlab.io's copy, then
+         * DavidMoore's daily build on GitHub (both listed in eMuleBB's IP filter guide).
+         */
+        val FALLBACK_URLS = listOf(
+            "https://emuling.gitlab.io/ipfilter.zip",
+            "https://github.com/DavidMoore/ipfilter/releases/download/lists/ipfilter.zip",
+        )
         private const val MAX_DOWNLOAD = 64 * 1024 * 1024
         private const val MAX_TEXT = 256 * 1024 * 1024
 

@@ -21,6 +21,7 @@ dependencies {
     api(project(":core"))
     api(project(":third-party:jed2k"))
     implementation(libs.coroutines.android)
+    implementation(libs.serialization.json)
     testImplementation(libs.junit)
 }
 

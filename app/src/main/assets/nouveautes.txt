@@ -1,0 +1,30 @@
+# Messagerie instantanée et anti-spam
+- Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
+- Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
+- Pièces jointes partagées avec le seul destinataire, téléchargées toutes seules de la part d'un ami.
+- Réponse directe depuis la notification, compteur de messages non lus sur l'onglet eMule.
+- Bloquer un expéditeur, « C'est un spam », filtre qui apprend, pièges des spammeurs reconnus.
+- Amis en ligne, favoris, groupes, QR code de ton lien ami ; annuaire avec présentation, intérêts, tri et salons.
+- Fichiers partagés avec tes amis seulement.
+
+# Accueil, assistant et aide
+- Nouvel onglet Accueil : débits, transferts en cours, messages, état des réseaux et espace libre d'un coup d'œil.
+- Une seule recherche trouve un réglage, un transfert, un ami, un fichier partagé ou une conversation.
+- Assistant de premier lancement : réseaux, dossier, autorisations expliquées, test du port.
+- Glossaire et boutons d'aide pour comprendre chaque mot (ID basse, ratio, DHT, Kad…).
+- Un lien magnet ou ed2k copié ailleurs est proposé au retour dans l'appli.
+- Glisser une ligne eMule pour la mettre en pause ou la reprendre ; préréglages d'ajout nommés.
+- Onglet d'ouverture et ordre des onglets au choix, pastilles sur les onglets, geste retour partout.
+- Vraie icône (adaptée aux icônes à thème) et écran de démarrage.
+
+# Notifications, widgets et mises à jour
+- Une notification par téléchargement avec sa progression, et les boutons Pause et Ouvrir ; progression en direct sur Android 16.
+- Heures calmes : aucune sonnerie la nuit, un résumé au réveil. Écran verrouillé discret : aucun nom de fichier ni de correspondant.
+- Widgets aux couleurs du téléphone : transferts en cours, messages non lus, barre de recherche.
+- Tuiles des réglages rapides : débits réduits, eMule, BitTorrent, ajouter le lien copié.
+- Appui long sur l'icône : les onglets et tes dernières conversations.
+- « Télécharger avec Partage P2P » dans le menu Partager des autres applis (.torrent, collections, liens).
+- Assistant « Garder l'appli active » si le téléphone l'arrête en arrière-plan, et avertissement quand il l'a fait.
+- Mises à jour intégrées : nouvelle version vérifiée (fichier et signature) puis installée sans passer par le navigateur.
+- Signaler un bug en un geste : rapport nettoyé de tout ce qui est personnel, montré avant l'envoi.
+- Santé de l'appli : ce qui marche mal sans planter, expliqué, avec quoi faire ; journal plus complet et filtrable.

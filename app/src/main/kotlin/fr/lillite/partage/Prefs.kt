@@ -23,6 +23,16 @@ data class Indexer(
 const val AUTO_LIMIT = -1
 
 /** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
+/** One named way of adding ed2k links (CF-35). [priority]: an Ed2kPriority name, null = automatic. */
+@Serializable
+data class AddPreset(
+    val name: String,
+    val category: Int? = null,
+    val priority: String? = null,
+    val paused: Boolean = false,
+    val sequential: Boolean = false,
+)
+
 @Serializable
 data class EmuleSettings(
     /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
@@ -52,6 +62,8 @@ data class EmuleSettings(
     val udpSources: Boolean = true,
     val updateListOnStart: Boolean = true,
     val listUrls: List<String> = fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS,
+    /** Default list addresses already offered to this install (see [withSources]). */
+    val offeredListUrls: List<String> = emptyList(),
     /** Unix time (ms) of the last list update, shown on the Servers screen. */
     val lastListUpdate: Long = 0,
     val addAnnouncedServers: Boolean = true,
@@ -153,6 +165,8 @@ data class EmuleSettings(
     val antiLeechNickThief: Boolean = true,
     val antiLeechFakeMods: Boolean = true,
     val antiLeechSxAbuse: Boolean = true,
+    /** Strict SDC leecher lists (Chinese mods' DLP): off by default, catches some normal mods. */
+    val antiLeechSdc: Boolean = false,
     /** Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. */
     val antiLeechListUrl: String = "",
     val antiLeechOnline: List<String> = emptyList(),
@@ -195,6 +209,39 @@ data class EmuleSettings(
     val directoryOpenList: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
+    // ---- Instant messaging (lot M) ----
+    /** Tell other Partage P2P users when we read their messages. */
+    val readReceipts: Boolean = true,
+    /** The spam filter learns from "spam" / "not spam". */
+    val spamLearning: Boolean = true,
+    /** Disguised letters, short links, waves of one text… */
+    val spamTraps: Boolean = true,
+    /** Days a held message stays in the Spam folder, 0: kept until deleted. */
+    val spamDays: Int = 30,
+    /** Spammers reported by several directory members are held at once (shares our reports too). */
+    val sharedSpamList: Boolean = false,
+    /** One notification a day that sums up the held messages (none by default). */
+    val spamDigest: Boolean = false,
+    /** Automatic answer while away (off by default: it writes to people). */
+    val away: Boolean = false,
+    val awayText: String = "Je ne suis pas disponible pour le moment, je te réponds dès que possible.",
+    /** Attachments from friends and trusted senders download on their own. */
+    val autoAttachments: Boolean = true,
+    /** Friends are tried every 10 min to know who is online. */
+    val probeFriends: Boolean = true,
+    /** Quick answers shown above the message field. */
+    val quickReplies: List<String> = listOf("D'accord", "Merci !", "Je regarde ça", "Plus tard"),
+    /** Short introduction and interests in the directory profile. */
+    val directoryBio: String = "",
+    val directoryInterests: List<String> = emptyList(),
+    /** Discussion rooms joined (directory members only). */
+    val directoryRooms: List<String> = emptyList(),
+    /** Directory members hidden by the user (user hashes). */
+    val directoryHidden: List<String> = emptyList(),
+    /** Spammers the user reported (user hashes), shared only with [sharedSpamList]. */
+    val spamReports: List<String> = emptyList(),
+    /** Named add presets for ed2k links: category (and its folder), priority, paused, in order (CF-35). */
+    val addPresets: List<AddPreset> = emptyList(),
     // ---- Notifications (step 8) ----
     val notifyFinished: Boolean = true,
     val notifyHighIdLost: Boolean = true,
@@ -229,6 +276,8 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
+    /** Default nodes.dat addresses already offered to this install (see [withSources]). */
+    val offeredNodesUrls: List<String> = emptyList(),
     /** ED-17: keep every keyword answer for offline searches (local index). */
     val localIndex: Boolean = true,
     // ---- Downloads and sources (step 6) ----
@@ -319,6 +368,23 @@ data class EmuleSettings(
         )
     }
 
+    /**
+     * Lists of server and nodes.dat addresses with what a new version adds (once: an address
+     * the user removed later stays removed) and the retired nodes.dat addresses taken out.
+     */
+    fun withSources(): EmuleSettings {
+        val lists = fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS
+        val nodes = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS
+        if (offeredListUrls == lists && offeredNodesUrls == nodes &&
+            kadNodesUrls.none { it in fr.lillite.partage.ed2k.Ed2kEngine.RETIRED_NODES_URLS }) return this
+        return copy(
+            listUrls = fr.lillite.partage.ed2k.ServerList.withNewDefaults(listUrls, offeredListUrls),
+            kadNodesUrls = fr.lillite.partage.ed2k.Ed2kEngine.withNewNodesDefaults(kadNodesUrls, offeredNodesUrls),
+            offeredListUrls = (offeredListUrls + lists).distinct(),
+            offeredNodesUrls = (offeredNodesUrls + nodes).distinct(),
+        )
+    }
+
     /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
     fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
 }
@@ -336,6 +402,8 @@ data class UserSettings(
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
      */
     val keepAwake: Boolean = true,
+    /** Lock screen: messages and file names hidden in notifications (CF-71). */
+    val privateLockScreen: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
@@ -386,6 +454,32 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    // ---- Lot S (socle) ----
+    /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
+    val clipboardLinks: Boolean = true,
+    /** Tab shown when the app opens (CF-57): one of [Tabs.ALL]. */
+    val startTab: String = "search",
+    /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
+    val tabOrder: List<String> = Tabs.ALL,
+    /** The first-launch assistant was completed or skipped (CF-55). */
+    val onboardingDone: Boolean = false,
+    /** Titles of the « Nouveautés » sections already shown (CF-60). */
+    val newsSeen: List<String> = emptyList(),
+    // ---- Lot N (notifications et Android) ----
+    /** One notification per running download, with progress, Pause and Open (CF-32). */
+    val transferNotifications: Boolean = true,
+    /** Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). */
+    val liveUpdates: Boolean = true,
+    /** Quiet hours (CF-70): notifications silent between [quietFrom] and [quietTo] (minutes of the day), a summary after. */
+    val quietHours: Boolean = false,
+    val quietFrom: Int = 23 * 60,
+    val quietTo: Int = 7 * 60,
+    /** Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. */
+    val autoUpdateCheck: Boolean = true,
+    /** Offer test versions (pre-releases) too: every published version is one until v1.0.0. */
+    val preReleases: Boolean = true,
+    /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
+    val autoDownloadUpdate: Boolean = true,
     /**
      * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
      * ([maxed]); 2 once the DHT routers added that day were given to them.
@@ -413,7 +507,22 @@ data class UserSettings(
 }
 
 /** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
-fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited()).maxed()
+fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
+
+/** Bottom tabs, by stable id (CF-57). */
+object Tabs {
+    const val HOME = "home"
+    const val SEARCH = "search"
+    const val TORRENTS = "torrents"
+    const val EMULE = "emule"
+    const val SETTINGS = "settings"
+    val ALL = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    fun label(id: String) = when (id) {
+        HOME -> "Accueil"; SEARCH -> "Recherche"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
+    }
+    /** The saved order, cleaned: unknown ids dropped, new tabs appended. */
+    fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+}
 
 /** User settings, stored as one JSON document in private app storage. */
 class Prefs(context: Context) {

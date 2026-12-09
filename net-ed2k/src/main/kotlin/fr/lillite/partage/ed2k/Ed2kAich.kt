@@ -134,8 +134,9 @@ class Ed2kAich(
 
     override fun onPieceCorrupted(t: Transfer, pieceIndex: Int, writers: Array<Endpoint?>): Boolean {
         corrupt.incrementAndGet()
-        if (!enabled) return false
         val md4 = hexOf(t.hash.getValue())
+        Journal.tooOften("parties corrompues", md4.take(8), "Parties corrompues en série sur le fichier ${md4.take(8)} : disque défaillant ou source empoisonnée", 5, 3_600_000)
+        if (!enabled) return false
         val master = trusted(md4) ?: run { Journal.i(TAG, "Partie $pieceIndex corrompue, pas de hachage AICH de confiance : tout est retéléchargé"); return false }
         val partSize = minOf(Ed2kHasher.PART_SIZE, t.size() - pieceIndex * Ed2kHasher.PART_SIZE)
         if (partSize <= Ed2kHasher.EMBLOCK_SIZE) return false

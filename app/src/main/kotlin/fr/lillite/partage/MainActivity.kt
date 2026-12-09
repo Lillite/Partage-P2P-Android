@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,9 +14,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,16 +34,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
-import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.SearchScreen
+import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
 class MainActivity : ComponentActivity() {
@@ -52,6 +55,13 @@ class MainActivity : ComponentActivity() {
         if (result[LocalNetwork.PERMISSION] == true) vm.onLocalNetworkGranted()
         vm.refreshLocalNetwork()
         vm.refreshFolders()
+    }
+
+    private var clipboardAsked = false
+
+    companion object {
+        /** Set by the « Ajouter le lien copié » tile (CF-73). */
+        const val EXTRA_CLIPBOARD = "presse-papiers"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +88,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refreshLocalNetwork() // the user may have changed it in the system settings
         vm.refreshFolders() // all files access may just have been granted
+        window.decorView.post { fr.lillite.partage.diag.AppWatch.firstFrame() }
+    }
+
+    /** Android lets an app read the clipboard only while it has the focus: checked each time it comes back (CF-31). */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
+        val text = runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this) }.getOrNull()
+        vm.checkClipboard(text, clipboardAsked)
+        clipboardAsked = false
     }
 
     /** Asked again from the Networks screen after a refusal. */
@@ -92,6 +113,14 @@ class MainActivity : ComponentActivity() {
     /** magnet:, ed2k: links and .torrent files opened from other apps. */
     private fun handle(intent: Intent?) {
         intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
+        // A message notification: its conversation opens, not the home screen.
+        intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
+        // « Ouvrir » on a download's notification: its network's tab (CF-32).
+        intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
+        if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.openSettings("update"); return }
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
@@ -106,6 +135,8 @@ class MainActivity : ComponentActivity() {
                         is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${it.host}:${it.port}"
                         is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> "Liste de serveurs eD2k"
                         is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> "Contacts Kad (nodes.dat)"
+                        // a friend's QR code read by the phone's camera (CF-24)
+                        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> "Ajouter l'ami ${it.name} (${it.host}:${it.port})"
                         else -> null
                     }
                 } ?: return
@@ -113,6 +144,39 @@ class MainActivity : ComponentActivity() {
             }
             // A cloud provider (Drive…) downloads the file while it is read: never on the main thread.
             "content" -> vm.openAddUri(uri)
+        }
+    }
+
+    /** Files or text shared from another app (CF-26): files go to a friend, links to the add screen. */
+    @Suppress("DEPRECATION")
+    private fun shared(intent: Intent) {
+        val uris = buildList {
+            if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
+            } else {
+                intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { add(it) }
+            }
+        }
+        // « Télécharger avec Partage P2P » in the share menu (CF-75): a .torrent or a collection is added, not sent to a friend.
+        if (intent.component?.className?.endsWith(".TelechargerPartage") == true && uris.size == 1) {
+            val u = uris.first()
+            val name = runCatching {
+                contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull().orEmpty().lowercase()
+            when {
+                name.endsWith(".emulecollection") -> { vm.openCollection(u); return }
+                name.endsWith(".torrent") || intent.type == "application/x-bittorrent" -> { vm.openAddUri(u); return }
+            }
+        }
+        if (uris.isNotEmpty()) { vm.proposeShare(uris); return }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
+        val link = Regex("(magnet:\\?\\S+|ed2k://\\S+)", RegexOption.IGNORE_CASE).find(text)?.value
+        when {
+            link == null -> vm.copyMessage("Aucun lien magnet ou ed2k dans le texte partagé")
+            link.startsWith("magnet:", ignoreCase = true) -> vm.openAddLink(link)
+            else -> vm.propose(MainViewModel.Pending.Link(link, fr.lillite.partage.core.Links.parse(link).let {
+                (it as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k"
+            }))
         }
     }
 }
@@ -131,7 +195,14 @@ private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Uni
 
 @Composable
 private fun Root(vm: MainViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val prefs by vm.settings.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
+    // Back on another tab returns to the opening tab before leaving the app (CF-57).
+    BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
+    val goTab by vm.goTab.collectAsState()
+    LaunchedEffect(goTab) { goTab?.let { tab = it; vm.tabShown() } }
+    // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
+    LaunchedEffect(tab) { fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab)) }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
@@ -139,7 +210,7 @@ private fun Root(vm: MainViewModel) {
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
-    LaunchedEffect(goSearch) { if (goSearch > 0) tab = 0 }
+    LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
     pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
@@ -155,23 +226,74 @@ private fun Root(vm: MainViewModel) {
     verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
     val siteSettings by vm.siteSettings.collectAsState()
     siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
+    val openChat by vm.openChat.collectAsState()
+    openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
+    val shareTo by vm.shareToFriend.collectAsState()
+    if (shareTo.isNotEmpty()) fr.lillite.partage.ui.ShareToFriendDialog(vm, shareTo)
+    val webLink by vm.webLink.collectAsState()
+    webLink?.let { w ->
+        val ctx = LocalContext.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::closeWebLink,
+            title = { Text("Ouvrir ce lien ?") },
+            text = { Text("Site réel : " + w.host + "\n\n" + w.url) },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    vm.closeWebLink()
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, w.url.toUri())) }
+                }) { Text("Ouvrir") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text("Annuler") } },
+        )
+    }
+    val clip by vm.clipLink.collectAsState()
+    clip?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
+    val conversations by vm.conversations.collectAsState()
+    val unread = conversations.sumOf { it.unread }
+    val transfers by vm.transfers.collectAsState()
+    // badges (CF-57): unread messages on eMule, transfers in error on their network
+    val btErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.state == fr.lillite.partage.core.TransferState.ERROR }
+    val ed2kErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.ED2K && it.state == fr.lillite.partage.core.TransferState.ERROR }
+    if (!prefs.onboardingDone) fr.lillite.partage.ui.OnboardingScreen(vm)
+    else {
+        fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
+        fr.lillite.partage.ui.CrashOfferDialog(vm)
+        fr.lillite.partage.ui.ExternalStopDialog(vm)
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("eMule") })
-                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
+                Tabs.order(prefs.tabOrder).forEach { id ->
+                    val badge = when (id) {
+                        Tabs.EMULE -> unread + ed2kErrors
+                        Tabs.TORRENTS -> btErrors
+                        else -> 0
+                    }
+                    NavigationBarItem(tab == id, { tab = id }, {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            if (badge > 0) androidx.compose.material3.Badge { Text(if (badge > 99) "99+" else badge.toString()) }
+                        }) { Icon(tabIcon(id), null) }
+                    }, label = { Text(Tabs.label(id)) })
+                }
             }
         },
     ) { padding ->
         val m = Modifier.padding(padding)
         when (tab) {
-            0 -> SearchScreen(vm, m)
-            1 -> TorrentsScreen(vm, m)
-            2 -> EmuleScreen(vm, m)
+            Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+            Tabs.SEARCH -> SearchScreen(vm, m)
+            Tabs.TORRENTS -> TorrentsScreen(vm, m)
+            Tabs.EMULE -> EmuleScreen(vm, m)
             else -> SettingsScreen(vm, m)
         }
     }
+}
+
+private fun tabIcon(id: String) = when (id) {
+    Tabs.HOME -> Icons.Default.Home
+    Tabs.SEARCH -> Icons.Default.Search
+    Tabs.TORRENTS -> Icons.Default.Download
+    Tabs.EMULE -> Icons.Default.Hub
+    else -> Icons.Default.Settings
 }

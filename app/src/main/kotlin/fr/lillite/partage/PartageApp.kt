@@ -8,6 +8,7 @@ import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -24,6 +25,7 @@ class PartageApp : Application() {
     lateinit var engines: Engines
         private set
     lateinit var crashes: CrashReports
+    lateinit var updater: fr.lillite.partage.update.Updater
         private set
 
     /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
@@ -36,7 +38,9 @@ class PartageApp : Application() {
         super.onCreate()
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
-        Journal.open(java.io.File(filesDir, "journal"))
+        // UsableSpace: the log only needs the space really free now, not clearable caches.
+        @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
+        Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
@@ -49,6 +53,28 @@ class PartageApp : Application() {
         engines = Engines(this, prefs)
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
+        crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
+        fr.lillite.partage.diag.AppWatch.install(this)
+        updater = fr.lillite.partage.update.Updater(this)
+        // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.
+        io.launch {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                if (updater.due()) {
+                    val r = updater.check(auto = true)
+                    if (r is fr.lillite.partage.update.Updater.State.Available && prefs.settings.value.autoDownloadUpdate && link.value == Link.WIFI) {
+                        updater.download(r.release, r.asset)
+                    }
+                }
+                kotlinx.coroutines.delay(3600_000L)
+            }
+        }
+        // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.privateLockScreen }.distinctUntilChanged()) { c, d -> c to d }
+                .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
+                .launchIn(scope)
+        }
         watchNetwork()
     }
 
@@ -57,6 +83,8 @@ class PartageApp : Application() {
         else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrDefault("")
 
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */
+    @Volatile private var lastVpn: Boolean? = null
+
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -68,6 +96,12 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                // JR-40: a VPN that drops while something downloads.
+                if (lastVpn == true && !vpn && engines.transfers.value.any { it.state == fr.lillite.partage.core.TransferState.DOWNLOADING }) {
+                    Journal.anomaly("VPN coupé", "vpn", "Le VPN s'est coupé pendant un téléchargement : le trafic passe maintenant sans lui")
+                }
+                lastVpn = vpn
                 if (_link.value != l) {
                     Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l

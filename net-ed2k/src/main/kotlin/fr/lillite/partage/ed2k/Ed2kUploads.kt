@@ -142,6 +142,11 @@ class Ed2kUploads(
         var udpVersion: Int = 0,
         /** Server the client is logged on: the callback for a low ID goes through it. */
         var server: Endpoint? = null,
+        /**
+         * No callback before this time: our connection to this low ID just closed, and the
+         * client may not have torn its end down yet (see [CALLBACK_SETTLE_MS]).
+         */
+        var settleUntil: Long = 0,
     )
 
     private fun udpOf(w: Waiting, c: PeerConnection) {
@@ -177,6 +182,9 @@ class Ed2kUploads(
         var reason: String? = null,
         /** Since when the slot runs below the slow rate (0: it does not). */
         var slowSince: Long = 0,
+        /** Reached through a server callback: when it was last asked, and how many times. */
+        var callbackAt: Long = 0,
+        var callbacks: Int = 0,
     ) {
         val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
         /** Ranges already sent: eMule asks again for its pending blocks with every request. */
@@ -279,7 +287,7 @@ class Ed2kUploads(
 
     override fun onFileRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         tag(c).lastFile = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
         (hash as? org.dkf.jed2k.protocol.client.FileRequest)?.let { r ->
@@ -302,7 +310,7 @@ class Ed2kUploads(
 
     override fun onFileStatusRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         tag(c).lastFile = f.hex
         val have = visibleParts(f, user(c))
         val body = if (have == null || have.all { it }) {
@@ -365,7 +373,7 @@ class Ed2kUploads(
 
     override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         if (f.parts.isEmpty()) return false
         c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
         return true
@@ -373,6 +381,8 @@ class Ed2kUploads(
 
     /** True for a friend with a friend slot: served at once, outside the queue and the slot count. */
     @Volatile var friendSlot: (String) -> Boolean = { false }
+    /** May this client (user hash) get this file (MD4 hex)? Files shared with some people only (CF-25, attachments). */
+    @Volatile var mayGet: (String, String) -> Boolean = { _, _ -> true }
     /** Opens a Partage P2P link (IPv6, NAT traversal) to a low ID client nobody can call back. */
     @Volatile var reachLowId: (user: String, obfuscate: ByteArray?) -> Boolean = { _, _ -> false }
 
@@ -385,7 +395,7 @@ class Ed2kUploads(
         val s = sessionOf(c) ?: return
         if (slots[user(c)] == null && leechCheck(c)) { queue.remove(user(c)); return }
         val hex = hash?.let { hexOf(it) } ?: tag(c).lastFile ?: return
-        val f = served(s, hash ?: Hash.fromString(hex.uppercase())) ?: run {
+        val f = served(s, hash ?: Hash.fromString(hex.uppercase()))?.takeIf { mayGet(user(c), it.hex) } ?: run {
             c.send(org.dkf.jed2k.protocol.RawPacket(EDONKEY, OP_FILEREQANSNOFIL, Hash.fromString(hex.uppercase()).getValue()))
             return
         }
@@ -484,7 +494,7 @@ class Ed2kUploads(
         val slot = slots[user(c)] ?: return // no slot: eMule ignores such requests
         if (slot.file.hash != hash) {
             val s = sessionOf(c) ?: return
-            switchFile(slot, served(s, hash) ?: return)
+            switchFile(slot, served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return)
         }
         slot.conn = c
         slot.lastData = now()
@@ -513,7 +523,7 @@ class Ed2kUploads(
         val tg = c.uploadTag as? Tag
         val got = c.statistics().totalPayloadDownload() - (tg?.countedDown ?: 0)
         if (got > 0) { credits.addDownloaded(u, got); tg?.countedDown = c.statistics().totalPayloadDownload() }
-        queue[u]?.let { if (it.conn === c) it.conn = null }
+        queue[u]?.let { if (it.conn === c) { it.conn = null; settle(it) } }
         val slot = slots[u] ?: return
         if (slot.conn === c) {
             slot.conn = null
@@ -524,6 +534,7 @@ class Ed2kUploads(
             // or it no longer wants the file): it leaves; it asks again if it needs more. Requeued
             // anyway, a finished client took the slot back again and again (eMule drops it too).
             endSlot(slot, requeue = !slot.acceptSent || slot.ranges.isNotEmpty())
+            queue[u]?.let { settle(it) }
         }
     }
 
@@ -551,6 +562,13 @@ class Ed2kUploads(
             }
             if ((slot.ranges.isNotEmpty() || (slot.conn?.pendingBytes() ?: 0) > 0) && idle >= 10_000 && idle % 10_000 < elapsed)
                 Journal.debug(TAG) { "Envoi à ${slot.name} à l'arrêt depuis ${idle / 1000} s : " + (slot.conn?.ioState() ?: "pas de connexion") + " · " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } }
+            // A callback can still get lost (the client was busy closing a socket, the server
+            // dropped it): ask once more before giving the slot up.
+            if (slot.callbacks in 1 until CALLBACK_TRIES && !slot.acceptSent && slot.conn == null && now - slot.callbackAt >= CALLBACK_RETRY_MS) {
+                slot.callbackAt = now
+                slot.callbacks++
+                if (s.requestUploadCallback(slot.server, slot.point.ip)) Journal.debug(TAG) { "Rappel de ${slot.name} redemandé (essai ${slot.callbacks})" }
+            }
             val unanswered = !slot.acceptSent && now - maxOf(slot.granted, slot.reachAt) > GRANT_TIMEOUT
             val stale = idle > IDLE_TIMEOUT
             val slow = config.recycleSlowSlots && slot.acceptSent && slot.slowSince > 0 && now - slot.slowSince > SLOW_TIME &&
@@ -680,7 +698,7 @@ class Ed2kUploads(
 
     private fun best(now: Long): Waiting? {
         bestReason = null
-        val all = queue.values.filter { it.retryAt <= now }
+        val all = queue.values.filter { it.retryAt <= now && it.settleUntil <= now }
         if (all.isEmpty()) return null
         // Fair Play: a file holding half the slots waits, unless nothing else is asked for
         val ready = all.filter { !crowded(it.file) }.ifEmpty { all }
@@ -739,6 +757,7 @@ class Ed2kUploads(
             slot.reachAt = now + DIRECT_TRY_MS
             s.connectForUpload(Endpoint(w.ip, w.point.port), key)
         } else if (callback) {
+            if (serverCallback) { slot.callbackAt = now; slot.callbacks = 1 }
             Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé" }
         } else {
             // Call back obfuscated when the client said it supports it (its user hash keys RC4).
@@ -762,6 +781,16 @@ class Ed2kUploads(
             queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, live, slot.name, slot.software,
                 ip = slot.ip, udpPort = slot.udpPort, udpVersion = slot.udpVersion, server = slot.server)
         }
+    }
+
+    /**
+     * A low ID's connection with us just closed. A callback sent right now can reach it before
+     * it has handled the close: eMule and aMule (CUpDownClient::TryToConnect) then still see the
+     * old socket as connected, "reuse" it and never connect back, and the slot is lost for
+     * minutes. The next callback waits until the client has surely dropped that socket.
+     */
+    private fun settle(w: Waiting) {
+        if (!Ed2kState.isHighId(w.point.ip) || w.point.port == 0) w.settleUntil = now() + CALLBACK_SETTLE_MS
     }
 
     /** Bytes we may still send before the next tick (the rate limit; unlimited = Long.MAX_VALUE). */
@@ -982,6 +1011,11 @@ class Ed2kUploads(
         /** A saved queue entry older than this is not restored. */
         const val QUEUE_KEEP = 3L * 24 * 3_600_000L
         const val GRANT_TIMEOUT = 60_000L
+        /** Delay between our connection to a low ID closing and a callback to it. */
+        const val CALLBACK_SETTLE_MS = 10_000L
+        /** A server callback left unanswered this long is asked again, [CALLBACK_TRIES] times in all. */
+        const val CALLBACK_RETRY_MS = 20_000L
+        const val CALLBACK_TRIES = 2
         /** How long a direct try at a low ID without server may take before the next way. */
         const val DIRECT_TRY_MS = 10_000L
         const val IDLE_TIMEOUT = 90_000L

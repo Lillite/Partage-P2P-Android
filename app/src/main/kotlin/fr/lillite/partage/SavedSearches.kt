@@ -125,14 +125,16 @@ class SavedSearches(private val context: Context, private val file: File) {
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_SAVED, s.id)
         val pi = PendingIntent.getActivity(context, s.id.toInt(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val settings = (context.applicationContext as? PartageApp)?.prefs?.settings?.value
+        val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("« ${s.text} » : ${titles.size} nouveau(x) résultat(s)")
             .setContentText(titles.first())
             .setStyle(NotificationCompat.InboxStyle().also { st -> titles.take(5).forEach { st.addLine(it) } })
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
+        if (settings != null) QuietHours.apply(context, settings, b, "alerte(s) de recherche")
+        val n = b.build()
         nm.notify(NOTIFY_BASE + (s.id % 1000).toInt(), n)
     }.onFailure { Journal.w(TAG, "Notification impossible : ${it.message}") }
 

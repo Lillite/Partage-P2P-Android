@@ -1,0 +1,34 @@
+# Relais des rapports de bug de Partage P2P (JR-56 à 58).
+# Il reçoit un rapport déjà nettoyé par l'appli, le nettoie une seconde fois, puis crée un ticket
+# « rapport-auto » sur le dépôt, ou ajoute un commentaire au ticket qui a la même signature.
+# Il ne garde rien : aucun stockage, aucun journal d'exécution.
+name = "partage-rapports"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[vars]
+DEPOT = "Lillite/Partage-P2P-Android"
+# Empreintes SHA-256 (hex) d'adresses bloquées, séparées par des virgules.
+BLOCAGE = ""
+
+# 1 rapport par minute et par adresse, 20 par minute pour tout le monde (par point de présence).
+[[ratelimits]]
+name = "PAR_ADRESSE"
+namespace_id = "7301"
+  [ratelimits.simple]
+  limit = 1
+  period = 60
+
+[[ratelimits]]
+name = "GLOBAL"
+namespace_id = "7302"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# Secret à ajouter une fois : GITHUB_TOKEN (jeton fin, dépôt Partage-P2P-Android seulement,
+# permission « Issues : lecture et écriture »). Voir README.md.

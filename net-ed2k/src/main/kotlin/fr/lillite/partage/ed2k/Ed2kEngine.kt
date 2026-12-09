@@ -248,6 +248,17 @@ class Ed2kEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var session: Session? = null
     private var kad: DhtTracker? = null
+    /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
+    private val kadPeers = KadPeerBootstrap({ kad })
+    /**
+     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum). Silent until the
+     * UDP punch transport is connected ([ServerNatT.udpSend], [ServerNatT.transport]).
+     */
+    val serverNatT = ServerNatT(
+        userHash = { session?.settings?.userAgent?.value },
+        udpPort = { if (kad?.isUdpOpen == true) session?.kadPort ?: 0 else 0 },
+        cryptMode = { session?.obfuscationMode ?: 0 },
+    )
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
@@ -420,6 +431,8 @@ class Ed2kEngine(
     /** What we sent to and received from [userHash], all sessions (clients.met). */
     fun creditOf(userHash: String): Credit = credits.get(userHash)
     val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
+    /** Attachments we send: copied here by the app, shared with their recipient only. */
+    val attachmentDir = File(dataDir, "pieces-jointes")
     /** Address the sockets are bound to (VPN), null when not bound. */
     @Volatile var boundTo: String? = null
         private set
@@ -449,7 +462,7 @@ class Ed2kEngine(
         kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
-    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe, media = mediaInfo::get)
+    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known }.filterNot { community.privateFiles.isPrivate(it.md4Hex) } }, ::kadMe, media = mediaInfo::get)
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
     val buddy = Ed2kBuddy(
@@ -484,6 +497,23 @@ class Ed2kEngine(
         onOutgoing = { c, user, file -> links.bridgeSource(c, user, file, overKad = true) },
         onIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
     )
+
+    /**
+     * eMule Qt's IPv6 extension on servers (SE-18): our IPv6 in the login, IPv6 sources dialled
+     * directly through Partage's IPv6 link, the server's verdict and the IPv6 callback.
+     */
+    val serverIpv6 = ServerIpv6(
+        ours = { links.ipv6Address() },
+        reach = { file, at, hash, crypt -> links.reachIpv6(file, at, hash, crypt) },
+        callBack = { at, obfuscate -> links.ipv6ForUpload(at, obfuscate) },
+        blocked = { a -> peerFilter.blocked(a) },
+        onServerAddress = { sc, v6 -> serverList.setIpv6(sc.identifier, v6.hostAddress.substringBefore('%')) },
+        fallback = { sc, lowId, file -> serverNatT.lowToLow(sc, lowId, file) },
+    )
+
+    init {
+        srv.ipv6Sources = { hash, list -> serverIpv6.udpSources(Hash.fromBytes(hash), list) }
+    }
 
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
@@ -820,8 +850,10 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, emuleAiNatT))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers, emuleAiNatT))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
+        s.serverNatT = serverNatT
+        s.serverIpv6 = serverIpv6
         val bind = bindAddress()
         s.bindAddress = bind
         boundTo = bind?.hostAddress
@@ -846,6 +878,9 @@ class Ed2kEngine(
         uploads.leechCheck = antiLeech::onSlotRequest
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
+        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
+        community.members = { directory.members.value }
+        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
         uploads.onSxAbuse = antiLeech::sxAbuse
         antiLeech.myNick = { options.nickname }
         antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
@@ -882,6 +917,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
             drain(s)
@@ -911,6 +947,8 @@ class Ed2kEngine(
         s.uploadHandler = null
         s.peerFilter = null
         s.clientExtension = null
+        s.serverNatT = null
+        s.serverIpv6 = null
         bans.save()
         uploads.sessionRef = null
         shared.stop()
@@ -962,6 +1000,8 @@ class Ed2kEngine(
             if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
         }
         addLinkSources(s, hash, f.sources)
+        // s6= (eMule Qt): IPv6 sources, dialled directly whatever our IPv4 ID
+        if (f.sourcesV6.isNotEmpty()) serverIpv6.linkSources(hash, f.sourcesV6)
         aich.trustLink(f.hash.hex, f.aichRoot)
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.
@@ -1502,6 +1542,11 @@ class Ed2kEngine(
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 25 == 6) {
+                    community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
+                    community.reportedByMembers = Directory.reported(directory.members.value)
+                    community.tick()
+                }
                 if (tick % 25 == 21) watchPublicAddress(s)
                 if (tick % 50 == 9) sampleGraphs()
                 if (tick % 150 == 77) { val f = shared.files.value; rarity.apply(f); scope.launch(Dispatchers.IO) { runCatching { rarity.tick(f) } } }
@@ -1654,6 +1699,53 @@ class Ed2kEngine(
         return names.map { it.ifBlank { "inconnu" } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.associate { it.key to it.value }
     }
 
+    // ---- messages with attachments (CF-26, instant messaging between Partage P2P) ----
+
+    /**
+     * Sends [files] with a message: each is copied to [attachmentDir] by the app, hashed here,
+     * shared with this contact only, then the message goes through the outbox. In a room
+     * ([room] not null) the files are open to the room's members.
+     */
+    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null): Long = withContext(Dispatchers.IO) {
+        val atts = files.filter { it.isFile }.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { f ->
+            val h = java.nio.channels.FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length()) }
+            val md4 = h.md4.joinToString("") { "%02x".format(it) }
+            fr.lillite.partage.core.chat.Attachment(f.name, f.length(), md4, mimeOf(f.name))
+        }
+        if (room != null) {
+            val members = directory.members.value.filter { Directory.word(room) in it.rooms }.map { it.userHash }
+            atts.forEach { community.privateFiles.allow(it.hash, members) }
+        } else {
+            val key = community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
+                ?: community.friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
+                ?: directory.members.value.firstOrNull { it.host == host && it.port == port }?.userHash
+            // an unknown user hash: the file stays private until it connects and asks (allowed by address below)
+            atts.forEach { community.privateFiles.allow(it.hash, listOfNotNull(key?.takeIf { k -> k.length == 32 })) }
+        }
+        shared.rescan()
+        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts)
+    }
+
+    /** Fetches an attachment from the one who sent it (it is a source from the start). */
+    suspend fun downloadAttachment(host: String, port: Int, a: fr.lillite.partage.core.chat.Attachment): String {
+        val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 && host.isNotBlank()) host to port else null), null)
+        return add(link, AddOptions())
+    }
+
+    /** Shares [md4] with friends only (CF-25) or with everybody again. */
+    fun setFriendsOnly(md4: String, on: Boolean) {
+        community.privateFiles.setFriendsOnly(md4, on)
+        offerWanted = true
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"; "heic" -> "image/heic"
+        "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "webm" -> "video/webm"; "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "ogg", "opus" -> "audio/ogg"; "flac" -> "audio/flac"
+        "pdf" -> "application/pdf"; "zip" -> "application/zip"; "txt" -> "text/plain"
+        else -> ""
+    }
+
     // ---- sharing ----
 
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
@@ -1661,7 +1753,9 @@ class Ed2kEngine(
         val skip = activePaths
         val own = ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip)
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
-        return (own + extra).distinctBy { it.path }
+        // attachments: private to their recipients (never published, see Community.privateFiles)
+        val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
+        return (own + extra + attached).distinctBy { it.path }
     }
 
     /** Publishes our files on the servers: at login, and at most once a minute after a change. */
@@ -1672,7 +1766,8 @@ class Ed2kEngine(
         offerWanted = false
         lastOffer = t
         val max = maxOffered().coerceAtLeast(0)
-        val complete = shared.files.value.map { e ->
+        // files for some people only (attachments, files for friends) are never published
+        val complete = shared.files.value.filterNot { community.privateFiles.isPrivate(it.known.md4Hex) }.map { e ->
             val k = e.known
             org.dkf.jed2k.OfferedFile(Hash.fromString(k.md4Hex.uppercase()), k.size, k.name, fileType(k.name), true)
         }
@@ -1795,6 +1890,22 @@ class Ed2kEngine(
         }
         byName["server.met"]?.let { b -> step("server.met") { "${serverList.import(b)} serveur(s) ajouté(s)" } }
         byName["nodes.dat"]?.let { b -> step("nodes.dat") { "${kadImportNodes(b)} contact(s) Kad" } }
+        byName["staticservers.dat"]?.let { b ->
+            step("staticservers.dat") {
+                val l = ConfigImport.staticServers(String(b, Charsets.UTF_8))
+                l.forEach { e -> if (!serverList.add(e)) serverList.setStatic(e.id, true) }
+                "${l.size} serveur(s) statique(s)"
+            }
+        }
+        val listUrls = byName["addresses.dat"]?.let { ConfigImport.addresses(String(it, Charsets.UTF_8)) }.orEmpty()
+        if ("addresses.dat" in byName) lines += "addresses.dat : ${listUrls.size} adresse(s) de liste de serveurs"
+        byName["emfriends.met"]?.let { b ->
+            step("emfriends.met") {
+                val f = ConfigImport.friends(b)
+                f.forEach { runCatching { community.addFriend(it.name, it.host, it.port, it.userHash) } }
+                "${f.size} ami(s)"
+            }
+        }
         byName["clients.met"]?.let { b -> step("clients.met") { "${credits.importMerge(Credits.read(b))} client(s) et leurs crédits" }; credits.save() }
         byName["known.met"]?.let { b -> step("known.met") { "statistiques de ${shared.importStats(KnownMet.read(b))} fichier(s) (reprises une fois chaque fichier haché ici)" } }
         (byName["ipfilter.dat"] ?: byName["guarding.p2p"] ?: byName["ipfilter_static.dat"])?.let { b ->
@@ -1826,7 +1937,7 @@ class Ed2kEngine(
             synchronized(this) { stop(); start() }
         }
         Journal.i(TAG, "Import de configuration : " + lines.joinToString(" ; "))
-        return ConfigImportReport(lines, settings, identity)
+        return ConfigImportReport(lines, settings, identity, listUrls)
     }
 
     /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */
@@ -2211,7 +2322,11 @@ class Ed2kEngine(
     private fun fetchNodes(): ByteArray? {
         for (url in kadConfig().nodesUrls) {
             val b = runCatching { ServerList.download(url, 1 shl 20) }.getOrNull() ?: continue
-            val ok = runCatching { KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }.contacts.isNotEmpty() }.getOrDefault(false)
+            // A bootstrap nodes.dat (version 3) holds its contacts in bootstrapEntries only.
+            val ok = runCatching {
+                KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }
+                    .let { it.contacts.isNotEmpty() || !it.bootstrapEntries?.list.isNullOrEmpty() }
+            }.getOrDefault(false)
             if (ok) return b
             Journal.w(TAG, "nodes.dat refusé (vide ou illisible) : $url")
         }
@@ -2304,12 +2419,30 @@ class Ed2kEngine(
 
     companion object {
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
-        /** Where Kad finds contacts when it has none: eMule Security first, then fallbacks. */
+        /**
+         * Where Kad finds contacts when it has none (eMule sources report, 9 Dec. 2026):
+         * eMule Security (updated almost daily, aMule's default), then Emule-Mods.it (by hand,
+         * older, but a few live contacts are enough to join Kad).
+         */
         val DEFAULT_NODES_URLS = listOf(
             NODES_URL,
             "http://upd.emule-security.org/nodes.dat",
-            "http://www.nodes-dat.com/dl.php?load=nodes",
+            "https://emulemods.altervista.org/download/nodes.dat",
         )
+
+        /**
+         * Former defaults that never give a nodes.dat, taken out of saved lists once:
+         * nodes-dat.com answers this address with its HTML page (the file needs a "trace"
+         * value that changes), checked on 9 Dec. 2026. It can still be imported by hand.
+         */
+        val RETIRED_NODES_URLS = listOf("http://www.nodes-dat.com/dl.php?load=nodes")
+
+        /** A saved list of nodes.dat addresses with the new defaults added once and the retired ones gone. */
+        fun withNewNodesDefaults(saved: List<String>, offered: List<String>): List<String> {
+            val out = saved.filterNot { it in RETIRED_NODES_URLS }.toMutableList()
+            for (u in DEFAULT_NODES_URLS) if (u !in offered && u !in out) out += u
+            return out
+        }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
         private const val KAD_SEARCH_WAIT = 40_000L

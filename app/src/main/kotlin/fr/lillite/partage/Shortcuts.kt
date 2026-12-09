@@ -1,0 +1,51 @@
+package fr.lillite.partage
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import fr.lillite.partage.ed2k.Conversation
+
+/**
+ * Shortcuts of the app icon (CF-74): a long press shows Search, Torrents, eMule and the last
+ * conversations. In discreet mode (CF-71) conversations are not listed, since the icon can be
+ * long-pressed with the phone locked on some launchers.
+ */
+object Shortcuts {
+    private const val MAX_CHATS = 3
+
+    private fun tab(context: Context, id: String, label: String, icon: Int) = ShortcutInfoCompat.Builder(context, "onglet-$id")
+        .setShortLabel(label)
+        .setIcon(IconCompat.createWithResource(context, icon))
+        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, id))
+        .build()
+
+    @Volatile private var last: List<String> = emptyList()
+
+    fun update(context: Context, conversations: List<Conversation>, discreet: Boolean) {
+        val chats = if (discreet) emptyList() else conversations.filter { it.messages.isNotEmpty() }
+            .sortedByDescending { it.messages.last().time }.take(MAX_CHATS)
+        val signature = chats.map { it.key + it.name } + "discret=$discreet"
+        if (signature == last) return
+        last = signature
+        val list = buildList {
+            add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
+            add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
+            add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
+            chats.forEach { c ->
+                add(
+                    ShortcutInfoCompat.Builder(context, "conversation-${c.key.hashCode()}")
+                        .setShortLabel(c.name.take(24).ifBlank { "Conversation" })
+                        .setLongLabel("Écrire à ${c.name}".take(40))
+                        .setIcon(IconCompat.createWithResource(context, android.R.drawable.stat_notify_chat))
+                        .setLongLived(true)
+                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(MessageActions.EXTRA_CHAT, c.key))
+                        .build(),
+                )
+            }
+        }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
+            .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }
+    }
+}

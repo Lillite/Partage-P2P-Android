@@ -10,6 +10,13 @@ import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.RawPacket
+import fr.lillite.partage.core.chat.Attachment
+import fr.lillite.partage.core.chat.ChatCodec
+import fr.lillite.partage.core.chat.MessageIds
+import fr.lillite.partage.core.chat.MessageState
+import fr.lillite.partage.core.chat.Outbox
+import fr.lillite.partage.core.chat.SpamLearner
+import fr.lillite.partage.core.chat.SpamTraps
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -25,13 +32,60 @@ data class Friend(
     val friendSlot: Boolean = false,
     val lastSeen: Long = 0,
     val added: Long = 0,
+    /** Group chosen by the user (CF-23), empty: none. */
+    val group: String = "",
+    /** Shown first (CF-23). */
+    val favorite: Boolean = false,
+    /** Our own name for this friend (CF-23), empty: its nickname. */
+    val alias: String = "",
+    /** A notification when this friend connects (CF-21). */
+    val notifyOnline: Boolean = false,
+    /** Its shared files are asked again now and then, new ones are announced (CF-22). */
+    val watchFiles: Boolean = false,
 ) {
     val key: String get() = userHash ?: "$host:$port"
+    /** The name to show: ours, or its nickname. */
+    val shown: String get() = alias.ifBlank { name }
+    /** Seen in the last [ONLINE_WINDOW] (CF-20). */
+    fun online(now: Long): Boolean = lastSeen > 0 && now - lastSeen < ONLINE_WINDOW
+
+    companion object { const val ONLINE_WINDOW = 15 * 60_000L }
 }
 
-data class ChatMessage(val incoming: Boolean, val text: String, val time: Long)
+/**
+ * One message. [time] is when it was written (ours) or arrived (theirs); [sentAt] is the
+ * sender's own clock (the "heure d'envoi" shown under a message from another Partage P2P).
+ * [id] is 0 for a message of a plain eMule client (no receipts possible).
+ */
+data class ChatMessage(
+    val incoming: Boolean,
+    val text: String,
+    val time: Long,
+    val id: Long = 0,
+    /** Ours: QUEUED → SENT → RECEIVED → READ (or FAILED). Theirs: RECEIVED, then READ once we read it. */
+    val state: MessageState = if (incoming) MessageState.RECEIVED else MessageState.SENT,
+    val attachments: List<Attachment> = emptyList(),
+    val sentAt: Long = time,
+    /** Who wrote it, in a room (several senders). */
+    val from: String = "",
+)
 
-/** A conversation with one client (ED-67). */
+/**
+ * A message the filters held back: never thrown away in silence, kept in the Spam folder where
+ * the user can read it, answer it, or say it is not spam (the sender is then trusted).
+ */
+data class SpamMessage(
+    val key: String,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val text: String,
+    val time: Long,
+    /** Why it was held, shown under the message. */
+    val reason: String,
+)
+
+/** A conversation with one client (ED-67), or a room of the directory (CF-30). */
 data class Conversation(
     val key: String,
     val name: String,
@@ -43,6 +97,10 @@ data class Conversation(
     val captcha: ByteArray? = null,
     /** Where our captcha answer stands, shown under the conversation. */
     val captchaNote: String? = null,
+    /** The other side is Partage P2P: receipts, attachments, send time. */
+    val partage: Boolean = false,
+    /** A room of the directory ([key] = "salon:" + its name). */
+    val room: Boolean = false,
 )
 
 /** Files another client shows us (ED-66). */
@@ -71,6 +129,23 @@ data class CommunityConfig(
     val directoryOpen: Boolean = false,
     /** We are in the directory: other Partage P2P users may write to us even with "friends only". */
     val directoryMember: Boolean = false,
+    /** Tell another Partage P2P when we read its messages (CF-3). Received is always told. */
+    val readReceipts: Boolean = true,
+    /** The filter learns from "spam" / "not spam" (CF-12). */
+    val learning: Boolean = true,
+    /** Disguised letters, short links, waves of the same text… (CF-13). */
+    val traps: Boolean = true,
+    /** Days a held message stays in the Spam folder (CF-16), 0: kept until deleted. */
+    val spamDays: Int = 30,
+    /** Users reported by several directory members are held at their first message (CF-19). */
+    val sharedSpamList: Boolean = false,
+    /** Automatic answer while away (CF-10), sent at most once every 12 h to each person. */
+    val away: Boolean = false,
+    val awayText: String = "",
+    /** Attachments from friends and trusted senders download on their own. */
+    val autoAttachments: Boolean = true,
+    /** Friends are tried now and then to know who is online (CF-20). */
+    val probeFriends: Boolean = true,
 )
 
 /**
@@ -92,7 +167,8 @@ class Community(
     private val _friends = MutableStateFlow(loadFriends())
     val friends: StateFlow<List<Friend>> = _friends.asStateFlow()
 
-    private val _chats = MutableStateFlow<List<Conversation>>(emptyList())
+    private val store = ChatStore(File(dataDir, "conversations.tsv"))
+    private val _chats = MutableStateFlow(store.load())
     val conversations: StateFlow<List<Conversation>> = _chats.asStateFlow()
 
     private val _browse = MutableStateFlow<RemoteFiles?>(null)
@@ -105,19 +181,80 @@ class Community(
     @Volatile var spamBlocked = 0
         private set
 
+    private val spamFile = File(dataDir, "spam.tsv")
+    private val _spam = MutableStateFlow(loadSpam())
+    /** The Spam folder: held messages, newest first (kept between launches, 300 at most). */
+    val spam: StateFlow<List<SpamMessage>> = _spam.asStateFlow()
+
+    private val trustedFile = File(dataDir, "confiance.txt")
+    /** Senders the user marked "not spam": no filter, no captcha, even with "friends only". */
+    private val trusted: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
+        runCatching { if (trustedFile.isFile) trustedFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) } }
+    }
+    private val _trustedList = MutableStateFlow(trusted.toSet())
+    /** The trusted senders, for the screen that edits the lists (CF-15). */
+    val trustedList: StateFlow<Set<String>> = _trustedList.asStateFlow()
+
+    private val blockedFile = File(dataDir, "bloques.txt")
+    private val _blocked = MutableStateFlow(readSet(blockedFile))
+    /** Blocked senders (CF-8): their messages go to the Spam folder; file exchanges go on. */
+    val blocked: StateFlow<Set<String>> = _blocked.asStateFlow()
+
+    /** Files shared with some people only: attachments, files for friends (CF-25). */
+    val privateFiles = PrivateFiles(File(dataDir, "fichiers-prives.tsv"))
+
+    private val outbox = Outbox(File(dataDir, "envois.tsv"), now)
+    private val learner = SpamLearner(File(dataDir, "filtre-appris.tsv"))
+    private val waves = SpamTraps.Waves(now)
+
+    private val statsFile = File(dataDir, "spam-stats.tsv")
+    private val _spamStats = MutableStateFlow(loadStats())
+    /** Held messages by reason, and the user's corrections (CF-18), all time. */
+    val spamStats: StateFlow<Map<String, Int>> = _spamStats.asStateFlow()
+
+    /** Users reported by several directory members (CF-19), set by the engine. */
+    @Volatile var reportedByMembers: Set<String> = emptySet()
+    /** Directory members, set by the engine: rooms and new addresses of contacts. */
+    @Volatile var members: () -> List<DirectoryEntry> = { emptyList() }
+    /** Rooms we joined (CF-30), set by the engine from the directory settings. */
+    @Volatile var rooms: Set<String> = emptySet()
+
     /** Called for each message that got through (notification by the app). */
     @Volatile var onMessage: (Conversation, String) -> Unit = { _, _ -> }
+    /** A friend with [Friend.notifyOnline] just connected (CF-21). */
+    @Volatile var onFriendOnline: (Friend) -> Unit = {}
+    /** A watched friend shares new files (CF-22). */
+    @Volatile var onFriendFiles: (Friend, List<RemoteFile>) -> Unit = { _, _ -> }
+    /** An attachment to fetch (CF-26 and messages): the engine starts the download. */
+    @Volatile var onAttachment: (conversation: Conversation, attachment: Attachment, auto: Boolean) -> Unit = { _, _, _ -> }
 
     /** Packets waiting for a connection to a client, by "ip:port" (session thread only). */
     private val pending = HashMap<String, MutableList<RawPacket>>()
+    /** Outbox messages waiting for a connection, by "ip:port" (session thread only). */
+    private val pendingIds = HashMap<String, MutableSet<Long>>()
     private val recent = HashMap<String, ArrayDeque<Long>>()
+    /** Partage P2P clients seen this session (their Hello carries our version tag). */
+    private val partageUsers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val awayAnswered = HashMap<String, Long>()
+    /** Silent list requests of watched friends, by user key. */
+    private val watchAsked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val watchFile = File(dataDir, "fichiers-amis.tsv")
+    private val watched: MutableMap<String, Set<String>> = loadWatched()
 
     /** Captchas we sent, by user hash: the text expected, the message held back, tries. */
-    private class Challenge(var text: String, var held: String, var tries: Int)
+    private class Challenge(var text: String, var held: String, var tries: Int, var id: Long = 0, var sentAt: Long = 0, var attachments: List<Attachment> = emptyList())
     private val challenges = HashMap<String, Challenge>()
     /** Strangers who solved our captcha or got our notice (session only, like eMule). */
     private val passed = HashSet<String>()
     private val noticed = HashSet<String>()
+
+    init {
+        // Messages that were on their way when the app stopped: the outbox tries them again.
+        val waiting = outbox.all().map { it.id }.toSet()
+        if (_chats.value.any { c -> c.messages.any { !it.incoming && it.state == MessageState.QUEUED && it.id !in waiting } }) {
+            _chats.update { l -> l.map { c -> c.copy(messages = c.messages.map { if (!it.incoming && it.state == MessageState.QUEUED && it.id !in waiting) it.copy(state = MessageState.FAILED) else it }) } }
+        }
+    }
 
     // ---- friends ----
 
@@ -127,7 +264,9 @@ class Community(
             val p = line.split('\t')
             if (p.size < 3) return@mapNotNull null
             Friend(p[0], p[1], p[2].toIntOrNull() ?: return@mapNotNull null, p.getOrNull(3)?.ifBlank { null },
-                p.getOrNull(4) == "1", p.getOrNull(5)?.toLongOrNull() ?: 0, p.getOrNull(6)?.toLongOrNull() ?: 0)
+                p.getOrNull(4) == "1", p.getOrNull(5)?.toLongOrNull() ?: 0, p.getOrNull(6)?.toLongOrNull() ?: 0,
+                group = p.getOrNull(7).orEmpty(), favorite = p.getOrNull(8) == "1", alias = p.getOrNull(9).orEmpty(),
+                notifyOnline = p.getOrNull(10) == "1", watchFiles = p.getOrNull(11) == "1")
         }
     }.getOrElse { Journal.w(TAG, "amis.txt illisible : ${it.message}"); emptyList() }
 
@@ -137,7 +276,9 @@ class Community(
             friendsFile.parentFile?.mkdirs()
             val tmp = File(dataDir, "amis.txt.tmp")
             tmp.writeText(list.joinToString("") {
-                listOf(it.name.replace('\t', ' '), it.host, it.port, it.userHash.orEmpty(), if (it.friendSlot) "1" else "0", it.lastSeen, it.added).joinToString("\t") + "\n"
+                listOf(it.name.replace('\t', ' '), it.host, it.port, it.userHash.orEmpty(), if (it.friendSlot) "1" else "0", it.lastSeen, it.added,
+                    it.group.replace('\t', ' '), if (it.favorite) "1" else "0", it.alias.replace('\t', ' '), if (it.notifyOnline) "1" else "0", if (it.watchFiles) "1" else "0",
+                ).joinToString("\t") + "\n"
             })
             if (!tmp.renameTo(friendsFile)) { friendsFile.delete(); tmp.renameTo(friendsFile) }
         }.onFailure { Journal.w(TAG, "Amis non enregistrés : ${it.message}") }
@@ -153,20 +294,34 @@ class Community(
     fun removeFriend(key: String) = saveFriends(_friends.value.filterNot { it.key == key })
     fun setFriendSlot(key: String, on: Boolean) = saveFriends(_friends.value.map { if (it.key == key) it.copy(friendSlot = on) else it })
 
+    /** Group, favourite, our name for it, alerts (CF-21 to CF-23). */
+    fun editFriend(key: String, f: (Friend) -> Friend) = saveFriends(_friends.value.map {
+        if (it.key == key) f(it).copy(name = it.name, host = it.host, port = it.port, userHash = it.userHash).let { n -> n.copy(group = n.group.take(40), alias = n.alias.take(60)) } else it
+    })
+
     fun friendOf(userHash: String?, ip: String?, port: Int): Friend? =
         _friends.value.firstOrNull { (userHash != null && it.userHash == userHash) || (it.userHash == null && it.host == ip && it.port == port) }
 
     /** True when [userHash] is a friend with a friend slot (asked by the upload queue). */
     fun hasFriendSlot(userHash: String): Boolean = _friends.value.any { it.friendSlot && it.userHash == userHash }
 
+    fun isFriend(userHash: String): Boolean = _friends.value.any { it.userHash == userHash }
+
     // ---- client events ----
 
     override fun onHelloDone(c: PeerConnection) {
+        val u = user(c)
+        if (Ed2kLinks.isPartage(c)) partageUsers.add(u)
         seen(c)
         val ip = c.socketAddress()?.address?.hostAddress
         // what we wanted to tell this client once connected
         val key = "${ip ?: return}:${c.getEndpoint().port}"
         pending.remove(key)?.forEach { c.send(it) }
+        // messages waiting for it: by address, and by user hash wherever it connects from now
+        val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
+        ids.forEach { id -> outbox.all().firstOrNull { it.id == id }?.let { deliver(c, it) } }
+        // read receipts we owe it
+        if (partage(c)) owedReads(u).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
     }
 
     /** A friend shows up: learn its user hash and nickname. */
@@ -176,10 +331,15 @@ class Community(
         val port = c.remotePoint().port
         friendOf(u, ip, port)?.let { f ->
             val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: f.name
-            if (f.userHash != u || f.name != name || now() - f.lastSeen > 60_000) {
-                saveFriends(_friends.value.map { if (it === f) it.copy(userHash = u, name = name, lastSeen = now()) else it })
+            val t = now()
+            if (f.userHash != u || f.name != name || t - f.lastSeen > 60_000) {
+                val wasOnline = f.online(t)
+                saveFriends(_friends.value.map { if (it === f) it.copy(userHash = u, name = name, lastSeen = t) else it })
+                if (!wasOnline && f.notifyOnline) runCatching { onFriendOnline(f.copy(userHash = u, name = name, lastSeen = t)) }
             }
         }
+        // a contact we write to may have moved: later tries go to where it is now
+        if (ip != null) outbox.readdress(u, ip, port)
     }
 
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) {
@@ -193,6 +353,7 @@ class Community(
                 protocol == EMULE && opcode == OP_FILEDESC -> onComment(c, payload)
                 protocol == EMULE && opcode == OP_CHATCAPTCHAREQ -> onCaptchaRequest(c, payload)
                 protocol == EMULE && opcode == OP_CHATCAPTCHARES -> onCaptchaResult(c, payload)
+                protocol == EMULE && opcode == OP_PPCHAT -> if (partage(c)) onPartageChat(c, payload)
             }
         }.onFailure { Journal.debug(TAG) { "Paquet communautaire illisible (${opcode.toInt() and 0xFF}) : ${it.message}" } }
     }
@@ -204,33 +365,106 @@ class Community(
         val len = b.short.toInt() and 0xFFFF
         val raw = String(p, 2, minOf(len, p.size - 2), Charsets.UTF_8).take(MAX_MESSAGE).trim()
         if (raw.isEmpty()) return
+        incoming(c, raw, 0, now(), emptyList())
+    }
+
+    /** A message between two Partage P2P (CF-3): id, send time, attachments, receipts, rooms. */
+    private fun onPartageChat(c: PeerConnection, p: ByteArray) {
+        val f = ChatCodec.decode(p) ?: return
+        when (f.kind) {
+            ChatCodec.KIND_MESSAGE -> {
+                // received, whatever the filters do with it: the sender stops retrying
+                c.send(chat(ChatCodec.receipt(ChatCodec.KIND_RECEIVED, listOf(f.id))))
+                val text = f.text.take(ChatCodec.MAX_TEXT_BYTES).trim()
+                if (text.isEmpty() && f.attachments.isEmpty()) return
+                if (f.room.isNotEmpty()) onRoomMessage(c, f.room, f.id, f.sentAt, text, f.attachments)
+                else incoming(c, text, f.id, f.sentAt, f.attachments)
+            }
+            ChatCodec.KIND_RECEIVED -> advance(user(c), f.ids, MessageState.RECEIVED)
+            ChatCodec.KIND_READ -> advance(user(c), f.ids, MessageState.READ)
+        }
+    }
+
+    /** The filters, then the conversation: every incoming message goes this way. */
+    private fun incoming(c: PeerConnection, raw: String, id: Long, sentAt: Long, attachments: List<Attachment>) {
         val cfg = config
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
         val friend = friendOf(u, ip, c.remotePoint().port)
         // A directory member may write to the other members: that is what the directory is for.
         val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
-        if (!cfg.messages || (cfg.friendsOnly && friend == null && !member)) { spamBlocked++; return }
+        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
+        val port = c.remotePoint().port
+        // a message we already have (sent again because our receipt got lost)
+        if (id != 0L && _chats.value.any { cv -> cv.key == u && cv.messages.any { it.id == id && it.incoming } }) return
+        val shown = raw + attachmentNote(attachments)
+        // Blocked comes first: even a trusted sender or a friend, since the user chose it.
+        if (u in _blocked.value || "$ip:$port" in _blocked.value) { hold(u, name, ip, port, shown, REASON_BLOCKED); return }
+        val trust = u in trusted
+        if (!cfg.messages) { hold(u, name, ip, port, shown, "Messages coupés dans les réglages"); return }
+        if (cfg.friendsOnly && friend == null && !member && !trust) { hold(u, name, ip, port, shown, "Pas un ami (réglage « amis seulement »)"); return }
         val known = _chats.value.firstOrNull { it.key == u }
         var text = raw
-        if (friend == null && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
-            text = captchaGate(c, u, text) ?: return
+        var mid = id; var at = sentAt; var atts = attachments
+        if (friend == null && !trust && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
+            val got = captchaGate(c, u, text, name, ip, port, id, sentAt, attachments) ?: return
+            text = got.held; mid = got.id; at = got.sentAt; atts = got.attachments
         }
-        if (friend == null && cfg.spamFilter && isSpam(u, text, known, cfg)) {
-            spamBlocked++
-            Journal.i(TAG, "Message indésirable filtré de ${c.remoteName() ?: ip}")
-            return
+        if (friend == null && !trust) {
+            val reason = filterReason(u, name, text, known, cfg)
+            if (reason != null) {
+                hold(u, name, ip, port, text + attachmentNote(atts), reason)
+                Journal.i(TAG, "Message indésirable mis dans le dossier Spam : ${c.remoteName() ?: ip}")
+                return
+            }
         }
-        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
-        val msg = ChatMessage(true, text, now())
+        val msg = ChatMessage(true, text, now(), id = mid, sentAt = if (mid != 0L) at else now(), attachments = atts)
         var conv: Conversation? = null
         _chats.update { l ->
             val old = l.firstOrNull { it.key == u }
-            val next = (old ?: Conversation(u, name, ip, c.remotePoint().port)).let { it.copy(name = name, messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1) }
+            val next = (old ?: Conversation(u, name, ip, port)).let {
+                it.copy(name = name, host = ip, port = port, partage = it.partage || partage(c), messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1)
+            }
             conv = next
             listOf(next) + l.filterNot { it.key == u }
         }
-        conv?.let { onMessage(it, text) }
+        saveChats()
+        conv?.let { cv ->
+            onMessage(cv, text.ifEmpty { atts.joinToString { it.name } })
+            atts.forEach { a -> onAttachment(cv, a, cfg.autoAttachments && (friend != null || trust)) }
+            answerAway(cv, friend != null || trust)
+        }
+    }
+
+    /** Every reason to hold a stranger's message, in the order a person would think of them. */
+    private fun filterReason(u: String, name: String, text: String, known: Conversation?, cfg: CommunityConfig): String? {
+        if (cfg.sharedSpamList && u in reportedByMembers) return "Signalé comme spammeur par plusieurs membres de l'annuaire"
+        if (!cfg.spamFilter) return null
+        if (known?.messages?.any { !it.incoming } == true) return null // we talk with them
+        if (cfg.traps) {
+            SpamTraps.disguised(text)?.let { return it }
+            SpamTraps.shortLink(text)?.let { return it }
+            SpamTraps.rawAddress(text)?.let { return it }
+            waves.check(u, name, text)?.let { return it }
+        }
+        if (isSpam(u, text, known, cfg)) return spamReason(text, cfg)
+        if (cfg.learning) learner.score(text)?.takeIf { it >= SpamLearner.THRESHOLD }?.let { return "Le filtre appris le juge indésirable (${(it * 100).toInt()} %)" }
+        return null
+    }
+
+    private fun attachmentNote(a: List<Attachment>) = if (a.isEmpty()) "" else "\n[pièces jointes : " + a.joinToString { "${it.name} (${fr.lillite.partage.core.Format.size(it.size)})" } + "]"
+
+    /** The away answer (CF-10): once every 12 h to each person, never to a held message. */
+    private fun answerAway(c: Conversation, close: Boolean) {
+        val cfg = config
+        if (!cfg.away || cfg.awayText.isBlank() || c.room) return
+        val t = now()
+        val last = awayAnswered[c.key] ?: 0
+        if (t - last < 12 * 3600_000L) return
+        awayAnswered[c.key] = t
+        if (awayAnswered.size > 1_000) awayAnswered.clear()
+        Journal.debug(TAG) { "Réponse d'absence envoyée à ${c.name} (${if (close) "proche" else "inconnu"})" }
+        sendMessage(c.host, c.port, c.name, cfg.awayText.trim())
     }
 
     /**
@@ -238,33 +472,37 @@ class Community(
      * type back; the right answer releases it. A client without captchas gets eMule's notice
      * once. Returns the message to show, or null while it is held or refused.
      */
-    private fun captchaGate(c: PeerConnection, u: String, text: String): String? {
+    private fun captchaGate(c: PeerConnection, u: String, text: String, name: String, ip: String, port: Int, id: Long, sentAt: Long, atts: List<Attachment>): Challenge? {
         val ch = challenges[u]
         if (ch != null) {
             if (Captcha.solves(text, ch.text)) {
                 challenges.remove(u); passed.add(u)
                 c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(0)))
                 Journal.i(TAG, "Captcha résolu par ${c.remoteName() ?: u} : message montré")
-                return ch.held
+                // What waited for the captcha leaves the Spam folder: it is shown in the conversation.
+                _spam.update { l -> l.filterNot { it.key == u && it.reason == REASON_CAPTCHA_WAIT && it.text.startsWith(ch.held) } }
+                saveSpam()
+                return ch
             }
             challenges.remove(u)
             c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(if (ch.tries < 3) 1 else 2)))
-            spamBlocked++
+            hold(u, name, ip, port, text, "Mauvaise réponse au captcha")
             return null // its next message gets a new captcha, up to 3 in all (tries)
         }
         if (!c.remote().supportsCaptcha()) {
             if (noticed.add(u)) c.send(RawPacket(EDONKEY, OP_MESSAGE, message(CAPTCHA_NOTICE)))
-            spamBlocked++
+            hold(u, name, ip, port, text + attachmentNote(atts), "Son logiciel ne sait pas répondre au captcha")
             return null
         }
         val n = tries[u] ?: 0
-        if (n >= 3) { spamBlocked++; return null }
+        if (n >= 3) { hold(u, name, ip, port, text + attachmentNote(atts), "Trois captchas ratés"); return null }
         if (tries.size > 2_000) tries.clear()
         val t = Captcha.newText()
-        challenges[u] = Challenge(t, text, n + 1)
+        challenges[u] = Challenge(t, text, n + 1, id, sentAt, atts)
         tries[u] = n + 1
         if (challenges.size > 500) challenges.remove(challenges.keys.first())
         c.send(RawPacket(EMULE, OP_CHATCAPTCHAREQ, byteArrayOf(0) + Captcha.image(t)))
+        hold(u, name, ip, port, text + attachmentNote(atts), REASON_CAPTCHA_WAIT)
         Journal.debug(TAG) { "Captcha envoyé à ${c.remoteName() ?: u}" }
         return null
     }
@@ -313,8 +551,9 @@ class Community(
     /** A stranger's message we did not answer yet: links, banned words, or a flood. */
     private fun isSpam(u: String, text: String, known: Conversation?, cfg: CommunityConfig): Boolean {
         if (known?.messages?.any { !it.incoming } == true) return false // we talk with them
-        val t = text.lowercase()
+        val t = if (cfg.traps) SpamTraps.fold(text) else text.lowercase()
         if (LINK.containsMatchIn(t)) return true
+        if (SdcDlp.isSpam(text)) return true // known leecher-mod adverts (SDC lists)
         if ((SPAM_WORDS + cfg.spamWords.map { it.lowercase().trim() }).any { it.length >= 3 && t.contains(it) }) return true
         val q = recent.getOrPut(u) { ArrayDeque() }
         val time = now()
@@ -324,26 +563,392 @@ class Community(
     }
 
     /** Sends [text] to a client; connects to it first when needed. */
-    fun sendMessage(host: String, port: Int, name: String, text: String) {
-        val body = text.trim().take(MAX_MESSAGE).toByteArray(Charsets.UTF_8)
-        if (body.isEmpty()) return
-        val packet = RawPacket(EDONKEY, OP_MESSAGE, buf(2 + body.size) { putShort(body.size.toShort()).put(body) })
+    fun sendMessage(host: String, port: Int, name: String, text: String) = send(host, port, name, text, emptyList())
+
+    /**
+     * Sends a message with its attachments (already hashed and shared with this contact by the
+     * engine). It goes through the outbox: written on disk first, then tried until the contact
+     * is there (CF-4). Returns the message id.
+     */
+    fun send(host: String, port: Int, name: String, text: String, attachments: List<Attachment>): Long {
+        val body = text.trim().take(if (attachments.isEmpty()) MAX_MESSAGE else ChatCodec.MAX_TEXT_BYTES)
+        if (body.isEmpty() && attachments.isEmpty()) return 0
         val key = userKey(host, port)
+        val id = MessageIds.next()
+        val t = now()
         _chats.update { l ->
             val old = l.firstOrNull { it.key == key || (it.host == host && it.port == port) }
-            val next = (old ?: Conversation(key, name, host, port)).let { it.copy(messages = (it.messages + ChatMessage(false, text.trim(), now())).takeLast(MAX_HISTORY), unread = 0) }
+            val next = (old ?: Conversation(key, name, host, port)).let {
+                it.copy(messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments)).takeLast(MAX_HISTORY), unread = 0)
+            }
             listOf(next) + l.filterNot { it === old }
         }
-        toClient(host, port, packet)
+        saveChats()
+        val item = Outbox.Item(id, key, host, port, body, attachments, created = t)
+        outbox.add(item)
+        attempt(item)
+        return id
     }
 
-    fun markRead(key: String) = _chats.update { l -> l.map { if (it.key == key) it.copy(unread = 0) else it } }
-    fun forget(key: String) = _chats.update { l -> l.filterNot { it.key == key } }
+    /** Sends again a message that failed (CF-3). */
+    fun resend(key: String, id: Long) {
+        val c = _chats.value.firstOrNull { it.key == key } ?: return
+        val m = c.messages.firstOrNull { it.id == id && !it.incoming } ?: return
+        setState(key, listOf(id), MessageState.QUEUED, force = true)
+        val item = Outbox.Item(id, key, c.host, c.port, m.text, m.attachments, room = if (c.room) c.key.removePrefix(ROOM) else "", created = now())
+        outbox.add(item)
+        if (c.room) roomAttempt(item) else attempt(item)
+    }
+
+    /** One try to deliver [i]: now if connected, else at its next connection. */
+    private fun attempt(i: Outbox.Item) {
+        val s = session() ?: return
+        val addr = runCatching { InetSocketAddress(i.host, i.port) }.getOrNull() ?: return
+        val ip = addr.address?.hostAddress ?: return
+        s.post {
+            val point = Endpoint.fromInet(addr)
+            val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
+            if (live != null) { deliver(live, i); return@post }
+            pendingIds.getOrPut("$ip:${i.port}") { HashSet() }.add(i.id)
+            if (pendingIds.size > 200) pendingIds.remove(pendingIds.keys.first())
+            s.connectForUpload(point)
+        }
+    }
+
+    /** Writes [i] on [c]: our private message to another Partage P2P, eMule's message otherwise. */
+    private fun deliver(c: PeerConnection, i: Outbox.Item) {
+        if (outbox.remove(i.id) == null) return // already gone (sent by another path)
+        // whoever gets the message may fetch its attachments (private files)
+        if (i.attachments.isNotEmpty()) user(c).let { u -> i.attachments.forEach { privateFiles.allow(it.hash, listOf(u)) } }
+        if (partage(c)) {
+            c.send(chat(ChatCodec.message(i.id, i.created, i.text, i.attachments, i.room)))
+        } else {
+            // a plain eMule client: attachments become ed2k links it can open
+            val links = i.attachments.joinToString("") { "\n" + fr.lillite.partage.core.Links.ed2kLink(it.name, it.size, it.hash) }
+            c.send(RawPacket(EDONKEY, OP_MESSAGE, message((i.text + links).take(MAX_MESSAGE * 4))))
+        }
+        if (i.room.isEmpty()) setState(i.contact, listOf(i.id), MessageState.SENT)
+        else setState(ROOM + i.room, listOf(i.id), MessageState.SENT)
+        if (partage(c)) _chats.update { l -> l.map { if (it.key == i.contact && !it.partage) it.copy(partage = true) else it } }
+    }
+
+    /** Receipts from the other side: states only move forward. */
+    private fun advance(u: String, ids: List<Long>, to: MessageState) {
+        if (ids.isEmpty()) return
+        // its receipt also proves it has the message: no more tries
+        ids.forEach { outbox.remove(it) }
+        _chats.update { l -> l.map { c -> if (c.messages.none { !it.incoming && it.id in ids }) c else c.copy(messages = c.messages.map { m -> if (!m.incoming && m.id in ids && m.state.before(to)) m.copy(state = to) else m }) } }
+        saveChats()
+        Journal.debug(TAG) { "${ids.size} message(s) ${to.label} chez $u" }
+    }
+
+    private fun setState(key: String, ids: List<Long>, to: MessageState, force: Boolean = false) {
+        _chats.update { l -> l.map { c -> if (c.key != key) c else c.copy(messages = c.messages.map { m -> if (!m.incoming && m.id in ids && (force || m.state.before(to) || m.state == MessageState.QUEUED)) m.copy(state = to) else m }) } }
+        saveChats()
+    }
+
+    /** Incoming messages read but not yet told to the sender. */
+    private fun owedReads(u: String): List<Long> {
+        if (!config.readReceipts) return emptyList()
+        val c = _chats.value.firstOrNull { it.key == u && !it.room } ?: return emptyList()
+        if (c.unread > 0) return emptyList()
+        return c.messages.filter { it.incoming && it.id != 0L && it.state == MessageState.RECEIVED }.map { it.id }.takeLast(200)
+    }
+
+    fun markRead(key: String) {
+        val c = _chats.value.firstOrNull { it.key == key } ?: return
+        val unreadIds = if (config.readReceipts && c.partage && !c.room) c.messages.filter { it.incoming && it.id != 0L && it.state == MessageState.RECEIVED }.map { it.id } else emptyList()
+        _chats.update { l -> l.map { if (it.key == key) it.copy(unread = 0, messages = it.messages.map { m -> if (m.incoming && m.id in unreadIds) m.copy(state = MessageState.READ) else m }) else it } }
+        saveChats()
+        if (unreadIds.isNotEmpty()) runCatching { toClient(c.host, c.port, chat(ChatCodec.receipt(ChatCodec.KIND_READ, unreadIds.takeLast(200)))) }
+    }
+
+    fun forget(key: String) {
+        _chats.update { l -> l.filterNot { it.key == key } }
+        outbox.removeContact(key)
+        saveChats()
+    }
+
+    /** Messages of all conversations containing [query] (CF-7), newest first. */
+    fun searchMessages(query: String): List<Pair<Conversation, ChatMessage>> {
+        val q = SpamLearner.plain(query.trim())
+        if (q.length < 2) return emptyList()
+        return _chats.value.flatMap { c -> c.messages.filter { m -> SpamLearner.plain(m.text).contains(q) || m.attachments.any { SpamLearner.plain(it.name).contains(q) } }.map { c to it } }
+            .sortedByDescending { it.second.time }.take(500)
+    }
+
+    /** A conversation as plain text, to share or keep (CF-7). */
+    fun export(key: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val c = _chats.value.firstOrNull { it.key == key } ?: return ""
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
+        return buildString {
+            append("Conversation avec ").append(c.name).append('\n').append('\n')
+            c.messages.forEach { m ->
+                append(fmt.format(java.time.Instant.ofEpochMilli(if (m.incoming) m.sentAt else m.time))).append(" - ")
+                append(if (m.incoming) m.from.ifBlank { c.name } else "Moi").append(" : ").append(m.text)
+                m.attachments.forEach { append("\n    pièce jointe : ").append(it.name).append(" (").append(fr.lillite.partage.core.Format.size(it.size)).append(')') }
+                append('\n')
+            }
+        }
+    }
+
+    // ---- block, trust, mark as spam (CF-8, CF-11, CF-15) ----
+
+    /** Blocks [key]: its messages go to the Spam folder, file exchanges go on; no longer trusted. */
+    fun block(key: String) {
+        if (trusted.remove(key)) saveTrusted()
+        _blocked.update { it + key }
+        writeSet(blockedFile, _blocked.value)
+    }
+
+    fun unblock(key: String) { _blocked.update { it - key }; writeSet(blockedFile, _blocked.value) }
+
+    fun setTrusted(key: String, on: Boolean) {
+        if (on) { trusted.add(key); passed.add(key); unblock(key) } else trusted.remove(key)
+        saveTrusted()
+    }
+
+    /**
+     * "This is spam" on a conversation that got through (CF-11): its incoming messages go to the
+     * Spam folder, the filter learns them, the sender is blocked.
+     */
+    fun markSpam(key: String) {
+        val c = _chats.value.firstOrNull { it.key == key } ?: return
+        c.messages.filter { it.incoming }.forEach { m ->
+            hold(key, c.name, c.host, c.port, m.text + attachmentNote(m.attachments), REASON_MARKED, at = m.time)
+            if (config.learning) learner.learn(m.text, true)
+        }
+        count(STAT_MARKED)
+        forget(key)
+        block(key)
+    }
+
+    // ---- Spam folder ----
+
+    private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now()) {
+        if (reason != REASON_CAPTCHA_WAIT) { spamBlocked++; count(reason) }
+        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason)) + l).take(MAX_SPAM) }
+        saveSpam()
+    }
+
+    /** Why the spam filter held [text], in words. */
+    private fun spamReason(text: String, cfg: CommunityConfig): String {
+        val t = if (cfg.traps) SpamTraps.fold(text) else text.lowercase()
+        if (LINK.containsMatchIn(t)) return "Contient un lien (inconnu à qui tu n'as pas répondu)"
+        if (SdcDlp.isSpam(text)) return "Publicité connue d'un mod de profiteur (listes SDC)"
+        val word = (SPAM_WORDS + cfg.spamWords.map { it.lowercase().trim() }).firstOrNull { it.length >= 3 && t.contains(it) }
+        if (word != null) return "Contient « $word »"
+        return "Plus de 3 messages en une minute"
+    }
+
+    /** Moves the held messages of [key] into its conversation (oldest first). */
+    private fun release(key: String): SpamMessage? {
+        val held = _spam.value.filter { it.key == key }.sortedBy { it.time }
+        if (held.isEmpty()) return null
+        _spam.update { l -> l.filterNot { it.key == key } }
+        saveSpam()
+        val last = held.last()
+        _chats.update { l ->
+            val old = l.firstOrNull { it.key == key }
+            val msgs = held.map { ChatMessage(true, it.text, it.time) }
+            val next = (old ?: Conversation(key, last.name, last.host, last.port)).let { it.copy(messages = (it.messages + msgs).sortedBy { m -> m.time }.takeLast(MAX_HISTORY)) }
+            listOf(next) + l.filterNot { it.key == key }
+        }
+        saveChats()
+        if (config.learning) held.forEach { learner.learn(it.text, false) }
+        return last
+    }
+
+    /** "Not spam": the sender is trusted from now on and its messages join its conversation. */
+    fun notSpam(key: String) {
+        trusted.add(key)
+        passed.add(key)
+        unblock(key)
+        saveTrusted()
+        count(STAT_NOT_SPAM)
+        release(key)
+    }
+
+    /** Answers a held message: it joins the conversation, and our answer goes out. */
+    fun replyToSpam(key: String, text: String) {
+        val m = release(key) ?: return
+        count(STAT_NOT_SPAM)
+        sendMessage(m.host, m.port, m.name, text)
+    }
+
+    fun deleteSpam(key: String, time: Long) { _spam.update { l -> l.filterNot { it.key == key && it.time == time } }; saveSpam() }
+    fun clearSpam() { _spam.value = emptyList(); saveSpam() }
+    fun isTrusted(key: String): Boolean = key in trusted
+
+    /** Words the learned filter has seen (CF-12): spam and good messages. */
+    fun learnedCounts(): Pair<Int, Int> = learner.spamMessages to learner.hamMessages
+    fun resetLearning() = learner.reset()
+
+    private fun count(reason: String) {
+        val k = when {
+            reason == STAT_NOT_SPAM || reason == STAT_MARKED -> reason
+            reason.startsWith("Contient un lien") -> "Lien d'un inconnu"
+            reason.startsWith("Contient «") -> "Mot interdit"
+            reason.startsWith("Lettres déguisées") || reason.startsWith("Caractères invisibles") -> "Lettres déguisées"
+            reason.startsWith("Même message") -> "Vague de spam"
+            reason.startsWith("Pseudo changé") -> "Pseudo changeant"
+            reason.startsWith("Le filtre appris") -> "Filtre appris"
+            reason.startsWith("Adresse IP") -> "Adresse IP dans le texte"
+            reason.startsWith("Lien raccourci") -> "Lien raccourci"
+            else -> reason
+        }
+        _spamStats.update { it + (k to ((it[k] ?: 0) + 1)) }
+        runCatching { statsFile.writeText(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }) }
+    }
+
+    private fun loadStats(): Map<String, Int> = runCatching {
+        if (!statsFile.isFile) return@runCatching emptyMap()
+        statsFile.readLines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap()
+    }.getOrDefault(emptyMap())
+
+    private fun loadSpam(): List<SpamMessage> = runCatching {
+        if (!spamFile.isFile) return@runCatching emptyList()
+        spamFile.readLines().mapNotNull { l ->
+            val p = l.split('\t')
+            if (p.size < 7) return@mapNotNull null
+            SpamMessage(p[0], unesc(p[1]), p[2], p[3].toIntOrNull() ?: return@mapNotNull null, unesc(p[4]), p[5].toLongOrNull() ?: 0, unesc(p[6]))
+        }.take(MAX_SPAM)
+    }.getOrDefault(emptyList())
+
+    @Synchronized private fun saveSpam() {
+        runCatching {
+            val tmp = File(dataDir, "spam.tsv.tmp")
+            tmp.writeText(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
+            if (!tmp.renameTo(spamFile)) { spamFile.delete(); tmp.renameTo(spamFile) }
+        }
+    }
+
+    private fun saveTrusted() {
+        _trustedList.value = trusted.toSet()
+        runCatching { trustedFile.writeText(trusted.joinToString("\n", postfix = "\n")) }
+    }
+
+    private fun saveChats() = store.saveSoon { _chats.value }
+
+    /** Writes the conversations now (the engine stops). */
+    fun save() = store.saveNow(_chats.value)
+
+    private fun esc(s: String) = fr.lillite.partage.core.chat.TextEscape.esc(s)
+    private fun unesc(s: String) = fr.lillite.partage.core.chat.TextEscape.unesc(s)
+
+    private fun readSet(f: File): Set<String> = runCatching { if (f.isFile) f.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet() else emptySet() }.getOrDefault(emptySet())
+    private fun writeSet(f: File, s: Set<String>) = runCatching { f.writeText(s.joinToString("\n", postfix = "\n")) }
 
     private fun userKey(host: String, port: Int) =
         _friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
-            ?: _chats.value.firstOrNull { it.host == host && it.port == port }?.key
+            ?: _chats.value.firstOrNull { it.host == host && it.port == port && !it.room }?.key
+            ?: members().firstOrNull { it.host == host && it.port == port }?.userHash
             ?: "$host:$port"
+
+    // ---- every few seconds ----
+
+    private var lastProbe = 0L
+    private var lastWatch = 0L
+
+    /** Retries the outbox, purges old spam, probes friends, asks watched friends' lists. */
+    fun tick() {
+        val t = now()
+        // contacts that moved: the directory knows where they are now
+        val byHash = members().associateBy { it.userHash }
+        outbox.all().forEach { i -> byHash[i.contact]?.let { m -> if (m.host != i.host || m.port != i.port) outbox.readdress(i.contact, m.host, m.port) } }
+        outbox.due().forEach { i -> outbox.tried(i.id); if (i.room.isEmpty()) attempt(i) else roomAttempt(i) }
+        outbox.expired(GIVE_UP).forEach { i -> setState(if (i.room.isEmpty()) i.contact else ROOM + i.room, listOf(i.id), MessageState.FAILED, force = true) }
+        val days = config.spamDays
+        if (days > 0) {
+            val limit = t - days * 86_400_000L
+            if (_spam.value.any { it.time < limit && it.reason != REASON_CAPTCHA_WAIT }) { _spam.update { l -> l.filterNot { it.time < limit && it.reason != REASON_CAPTCHA_WAIT } }; saveSpam() }
+        }
+        if (config.probeFriends && t - lastProbe > PROBE_EVERY) {
+            lastProbe = t
+            _friends.value.filter { !it.online(t) && it.port in 1..65535 }.take(30).forEach { f -> runCatching { connect(f.host, f.port) } }
+        }
+        if (t - lastWatch > WATCH_EVERY) {
+            lastWatch = t
+            _friends.value.filter { it.watchFiles }.take(20).forEach { f ->
+                watchAsked[f.key] = t
+                runCatching { toClient(f.host, f.port, RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0))) }
+            }
+        }
+    }
+
+    private fun connect(host: String, port: Int) {
+        val s = session() ?: return
+        val addr = InetSocketAddress(host, port)
+        if (addr.address == null) return
+        s.post {
+            val point = Endpoint.fromInet(addr)
+            if (s.findPeerConnection(point)?.isClosed == false) return@post
+            s.connectForUpload(point)
+        }
+    }
+
+    // ---- rooms of the directory (CF-30) ----
+
+    /** The conversation of room [name] (created when joined). */
+    fun roomKey(name: String) = ROOM + Directory.word(name)
+
+    /** Posts in a room: to every member of the directory who joined it. */
+    fun sendToRoom(room: String, text: String, attachments: List<Attachment> = emptyList()): Long {
+        val r = Directory.word(room)
+        val body = text.trim().take(ChatCodec.MAX_TEXT_BYTES)
+        if (r.length < 2 || (body.isEmpty() && attachments.isEmpty())) return 0
+        val key = ROOM + r
+        val id = MessageIds.next()
+        val t = now()
+        _chats.update { l ->
+            val old = l.firstOrNull { it.key == key }
+            val next = (old ?: Conversation(key, "Salon $r", "", 0, partage = true, room = true)).let {
+                it.copy(messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments)).takeLast(MAX_HISTORY), unread = 0)
+            }
+            listOf(next) + l.filterNot { it === old }
+        }
+        saveChats()
+        val item = Outbox.Item(id, key, "", 0, body, attachments, room = r, created = t)
+        roomAttempt(item)
+        return id
+    }
+
+    /** A room message goes to each member once (no outbox per member: rooms are live talk). */
+    private fun roomAttempt(i: Outbox.Item) {
+        val list = members().filter { i.room in it.rooms && !it.firewalled }.take(MAX_ROOM_FANOUT)
+        if (list.isEmpty()) { setState(ROOM + i.room, listOf(i.id), MessageState.FAILED, force = true); return }
+        val frame = chat(ChatCodec.message(i.id, i.created, i.text, i.attachments, i.room))
+        i.attachments.forEach { at -> privateFiles.allow(at.hash, list.map { it.userHash }) }
+        list.forEach { m -> runCatching { toClient(m.host, m.port, frame) } }
+        setState(ROOM + i.room, listOf(i.id), MessageState.SENT)
+    }
+
+    private fun onRoomMessage(c: PeerConnection, room: String, id: Long, sentAt: Long, text: String, atts: List<Attachment>) {
+        val r = Directory.word(room)
+        if (r !in rooms) return
+        val u = user(c)
+        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: c.socketAddress()?.address?.hostAddress ?: "?"
+        if (u in _blocked.value) return
+        val cfg = config
+        if (cfg.spamFilter && cfg.traps && u !in trusted && friendOf(u, null, 0) == null) {
+            val reason = SpamTraps.disguised(text) ?: SpamTraps.shortLink(text) ?: waves.check(u, name, text)
+                ?: (if (cfg.learning) learner.score(text)?.takeIf { it >= SpamLearner.THRESHOLD }?.let { "Filtre appris" } else null)
+                ?: (if (cfg.sharedSpamList && u in reportedByMembers) "Signalé par plusieurs membres" else null)
+            if (reason != null) { Journal.debug(TAG) { "Message de salon ignoré ($reason)" }; return }
+        }
+        val key = ROOM + r
+        if (_chats.value.any { cv -> cv.key == key && cv.messages.any { it.id == id && it.incoming } }) return
+        val msg = ChatMessage(true, text, now(), id = id, sentAt = sentAt, attachments = atts, from = name)
+        var conv: Conversation? = null
+        _chats.update { l ->
+            val old = l.firstOrNull { it.key == key }
+            val next = (old ?: Conversation(key, "Salon $r", "", 0, partage = true, room = true)).let { it.copy(messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1) }
+            conv = next
+            listOf(next) + l.filterNot { it.key == key }
+        }
+        saveChats()
+        conv?.let { cv -> onMessage(cv, "$name : " + text.ifEmpty { atts.joinToString { it.name } }) }
+    }
 
     // ---- shared files (ED-66) ----
 
@@ -365,19 +970,40 @@ class Community(
             val name = e.fileName ?: return@repeat
             out += RemoteFile(fr.lillite.partage.core.Links.safeName(name), e.fileSize, e.hash.getValue().joinToString("") { "%02x".format(it) })
         }
-        _browse.value = RemoteFiles(user(c), c.remoteName() ?: _browse.value?.name ?: "?", RemoteFiles.State.DONE, out.sortedBy { it.name.lowercase() })
+        val u = user(c)
+        val sorted = out.sortedBy { it.name.lowercase() }
+        // a watched friend's list (CF-22): what is new since last time
+        val ip = c.socketAddress()?.address?.hostAddress
+        val friend = friendOf(u, ip, c.remotePoint().port)
+        if (friend != null && watchAsked.remove(friend.key) != null) {
+            val before = watched[friend.key]
+            val now = sorted.map { it.md4 }.toSet()
+            watched[friend.key] = now
+            saveWatched()
+            if (before != null) sorted.filter { it.md4 !in before }.takeIf { it.isNotEmpty() }?.let { runCatching { onFriendFiles(friend, it) } }
+            if (_browse.value?.state != RemoteFiles.State.ASKING) return
+        }
+        _browse.value = RemoteFiles(u, c.remoteName() ?: _browse.value?.name ?: "?", RemoteFiles.State.DONE, sorted)
     }
+
+    private fun loadWatched(): MutableMap<String, Set<String>> = java.util.concurrent.ConcurrentHashMap<String, Set<String>>().apply {
+        runCatching { if (watchFile.isFile) watchFile.readLines().forEach { l -> val p = l.split('\t'); if (p.size == 2) put(p[0], p[1].split(',').filter { it.length == 32 }.toSet()) } }
+    }
+
+    private fun saveWatched() = runCatching { watchFile.writeText(watched.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" }) }
 
     private fun answerShared(c: PeerConnection) {
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress
+        val friend = friendOf(u, ip, c.remotePoint().port) != null
         val allowed = when (config.showShared) {
             2 -> true
-            1 -> friendOf(u, ip, c.remotePoint().port) != null
+            1 -> friend
             else -> false
         } || (config.directoryOpen && Ed2kLinks.isPartage(c))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
-        val files = shared().take(MAX_LISTED)
+        // files for some people only are listed to them alone (CF-25, attachments)
+        val files = shared().filter { privateFiles.mayGet(it.known.md4Hex, u) { h -> isFriend(h) } }.take(MAX_LISTED)
         val parts = files.map { f ->
             val k = f.known
             val name = k.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
@@ -431,12 +1057,18 @@ class Community(
         }
     }
 
+    private fun chat(body: ByteArray) = RawPacket(EMULE, OP_PPCHAT, body)
+
+    private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
+
     private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
 
     companion object {
         private const val TAG = "eMule client"
         const val EDONKEY = 0xE3.toByte()
         const val EMULE = 0xC5.toByte()
+        const val MAX_SPAM = 300
+        const val REASON_CAPTCHA_WAIT = "En attente de sa réponse au captcha"
         const val OP_ASKSHAREDFILES = 0x4A.toByte()
         const val OP_ASKSHAREDFILESANSWER = 0x4B.toByte()
         const val OP_MESSAGE = 0x4E.toByte()
@@ -452,7 +1084,20 @@ class Community(
         private const val FT_FILESIZE = 0x02.toByte()
         private const val FT_FILESIZE_HI = 0x3A.toByte()
         const val MAX_MESSAGE = 450
-        const val MAX_HISTORY = 200
+        /** Messages kept per conversation (all of them, up to this guard against memory use). */
+        const val MAX_HISTORY = 5_000
+        /** Our private opcode for messages between Partage P2P (0xE7 is the shared index, 0x8E is ICS). */
+        const val OP_PPCHAT = 0xE8.toByte()
+        const val ROOM = "salon:"
+        const val REASON_BLOCKED = "Expéditeur bloqué par toi"
+        const val REASON_MARKED = "Marqué comme spam par toi"
+        const val STAT_NOT_SPAM = "Corrigé : pas un spam"
+        const val STAT_MARKED = "Corrigé : c'est un spam"
+        /** An unanswered message is tried for 30 days, then marked failed (it can be sent again). */
+        const val GIVE_UP = 30L * 86_400_000L
+        const val PROBE_EVERY = 10 * 60_000L
+        const val WATCH_EVERY = 6 * 3600_000L
+        const val MAX_ROOM_FANOUT = 200
         const val MAX_LISTED = 5_000
         const val MAX_COMMENT_BYTES = 512
         private val LINK = Regex("(https?://|www\\.|\\.(com|net|org|ru|cn|info|biz|xyz)\\b|ed2k://)")

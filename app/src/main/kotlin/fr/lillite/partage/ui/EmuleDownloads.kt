@@ -177,14 +177,18 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { d ->
                         val isSel = d.id in selected
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                                .combinedClickable(
-                                    onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
-                                    onLongClick = { selected = selected + d.id },
-                                ),
-                        ) { DownloadRow(d, categories) }
+                        val paused = d.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || d.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED
+                        // swipe sideways: pause or resume (CF-33)
+                        SwipeToToggle(paused, onSwipe = { if (!d.finished) { if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id)) } }) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .combinedClickable(
+                                        onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
+                                        onLongClick = { selected = selected + d.id },
+                                    ),
+                            ) { DownloadRow(d, categories) }
+                        }
                         HorizontalDivider()
                     }
                 }
@@ -357,6 +361,8 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
     var paused by remember { mutableStateOf(settings.emule.addPaused) }
     var sequential by remember { mutableStateOf(false) }
     var metUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var presetName by remember { mutableStateOf<String?>(null) }
+    var savingPreset by remember { mutableStateOf(false) }
     val links = text.lines().map { it.trim() }.filter { it.startsWith("ed2k://", ignoreCase = true) }
     val opts = AddOptions(category = category, priority = priority, paused = paused, sequential = sequential)
 
@@ -378,6 +384,10 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
         }
     }
 
+    if (savingPreset) SavePresetDialog(presetName.orEmpty(), { n ->
+        vm.savePreset(fr.lillite.partage.AddPreset(n, category, priority?.name, paused, sequential))
+        presetName = n
+    }) { savingPreset = false }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -392,6 +402,23 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Liens ed2k://|file|… (un par ligne)") }, minLines = 3)
                     TextButton({ pickCollection.launch(arrayOf("*/*")) }) { Text("Ouvrir une collection (.emulecollection)…") }
                     collection?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    // named presets (CF-35): one tap fills category, priority, pause and order
+                    Text("Préréglages", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        settings.emule.addPresets.forEach { p ->
+                            FilterChip(presetName == p.name, {
+                                presetName = p.name
+                                category = p.category
+                                priority = p.priority?.let { n -> Ed2kPriority.entries.firstOrNull { it.name == n } }
+                                paused = p.paused
+                                sequential = p.sequential
+                            }, label = { Text(p.name) })
+                        }
+                        TextButton({ savingPreset = true }) { Text("Enregistrer ces choix…") }
+                    }
+                    presetName?.let { n ->
+                        TextButton({ vm.removePreset(n); presetName = null }) { Text("Supprimer le préréglage « $n »") }
+                    }
                     Text("Catégorie", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().clickable { category = null }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(category == null, { category = null }); Text("Automatique (règles des catégories)")
@@ -432,6 +459,23 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
             }
         }
     }
+}
+
+@Composable
+private fun SavePresetDialog(initial: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Nouveau préréglage") },
+        text = {
+            Column {
+                Text("Garde la catégorie (et son dossier), la priorité, la pause et l'ordre choisis, sous un nom.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Nom (ex. Séries, Musique)") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton({ onSave(name.trim()); onClose() }, enabled = name.isNotBlank()) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+    )
 }
 
 // ---------------------------------------------------------------- detail screen

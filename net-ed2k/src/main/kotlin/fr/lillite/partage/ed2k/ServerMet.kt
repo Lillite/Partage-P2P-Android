@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
@@ -15,6 +16,8 @@ enum class ServerPriority(val met: Long, val label: String) {
 enum class ServerOrigin(val label: String) {
     BUNDLED("liste de l'appli"), DIRECTORY("annuaire"), SERVER("annoncé par un serveur"),
     CLIENT("annoncé par un client"), USER("ajouté par toi"), LINK("lien ed2k"),
+    /** A list other than the main ones (see [ServerTrust.isMainList]); appended last, the ordinal is saved. */
+    SECONDARY("liste secondaire"),
 }
 
 /** A server with everything eMule keeps about it (server.met fields). */
@@ -44,8 +47,20 @@ data class ServerEntry(
     /** Static (favourite) servers are never removed automatically. */
     val static: Boolean = false,
     val origin: ServerOrigin = ServerOrigin.DIRECTORY,
+    /** Valid UDP status answers received, at least a minute apart (quarantine, [ServerTrust]). */
+    val answers: Int = 0,
+    /** The user chose to use it although the quarantine checks did not pass. */
+    val forced: Boolean = false,
+    /**
+     * The server's IPv6 beside an IPv4 [host] (eMule Qt's dual-stack entry, `ST_IPV6`), reached on
+     * the same [port]; empty when unknown. An IPv6-only server has its IPv6 in [host] instead.
+     */
+    val ipv6: String = "",
 ) {
-    val id: String get() = "$host:$port"
+    val id: String get() = if (':' in host) "[$host]:$port" else "$host:$port"
+
+    /** Its only address is an IPv6 (dialled last: an IPv6 session always gives a low ID). */
+    val ipv6Only: Boolean get() = ':' in host
     fun toServer() = Ed2kServer(name, host, port, checked = lastSeen > 0 && fails == 0)
 
     val supportsObfuscation: Boolean get() = tcpObfuscationPort != 0 || udpFlags and UDP_FLAG_UDPOBFUSCATION != 0L
@@ -83,10 +98,16 @@ object ServerMet {
     const val ST_UDPKEY = 0x95
     const val ST_TCPPORTOBFUSCATION = 0x97
     const val ST_UDPPORTOBFUSCATION = 0x98
+    /** eMule Qt's IPv6 of the server (16 bytes; header IP 0 for an IPv6-only server). */
+    const val ST_IPV6 = 0x99
     /** Partage P2P's own flag (a named tag other clients ignore): the user marked it static. */
     private const val NAME_STATIC = "pp2p_static"
     /** Partage P2P's own record of where the entry came from ([ServerOrigin] ordinal + 1). */
     private const val NAME_ORIGIN = "pp2p_origin"
+    /** Partage P2P's own count of UDP answers (quarantine). */
+    private const val NAME_ANSWERS = "pp2p_answers"
+    /** Partage P2P's own flag: the user forced a server out of quarantine. */
+    private const val NAME_FORCED = "pp2p_forced"
 
     /** Reads a server.met; entries that cannot be read end the list (what came before is kept). */
     fun read(bytes: ByteArray, origin: ServerOrigin): List<ServerEntry> {
@@ -107,7 +128,11 @@ object ServerMet {
                 fun str(id: Int) = tags.firstOrNull { it.id == id }?.string?.trim()
                 fun named(name: String) = tags.firstOrNull { it.name.equals(name, ignoreCase = true) }?.long
                 val dyn = str(ST_DYNIP)?.takeIf { it.isNotEmpty() }
-                val host = if (ip.all { it.toInt() == 0 }) dyn ?: continue else InetAddress.getByAddress(ip).hostAddress
+                // the first ST_IPV6 only (a second one must not overwrite it), global unicast only
+                val v6 = (tags.firstOrNull { it.id == ST_IPV6 }?.value as? TagValue.Hash16)?.v
+                    ?.let { runCatching { InetAddress.getByAddress(it) as? Inet6Address }.getOrNull() }
+                    ?.takeIf { Ipv6Rules.isGlobalUnicast(it) }?.hostAddress?.substringBefore('%')
+                val host = if (ip.all { it.toInt() == 0 }) dyn ?: v6 ?: continue else InetAddress.getByAddress(ip).hostAddress
                 str(ST_AUXPORTSLIST)?.split(',')?.firstOrNull()?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
                 if (port == 0) continue
                 val version = tags.firstOrNull { it.id == ST_VERSION }?.let { t ->
@@ -135,6 +160,10 @@ object ServerMet {
                     priority = ServerPriority.ofMet(num(ST_PREFERENCE)),
                     static = (named(NAME_STATIC) ?: 0) != 0L,
                     origin = named(NAME_ORIGIN)?.let { o -> ServerOrigin.entries.getOrNull(o.toInt() - 1) } ?: origin,
+                    answers = (named(NAME_ANSWERS) ?: 0).toInt().coerceIn(0, 100),
+                    forced = (named(NAME_FORCED) ?: 0) != 0L,
+                    // a hostname keeps resolving through DNS: the hint is for an IPv4 entry only
+                    ipv6 = if (v6 != null && host != v6 && dyn == null) v6 else "",
                 )
             }
         } catch (_: BufferUnderflowException) {
@@ -151,7 +180,12 @@ object ServerMet {
             val tags = buildList {
                 add(Ed2kTag.of(ST_SERVERNAME, s.name))
                 if (s.description.isNotEmpty()) add(Ed2kTag.of(ST_DESCRIPTION, s.description))
-                if (v4 == null) add(Ed2kTag.of(ST_DYNIP, s.host))
+                val hostV6 = if (s.ipv6Only) runCatching { InetAddress.getByName(s.host) as? Inet6Address }.getOrNull() else null
+                val sideV6 = s.ipv6.takeIf { it.isNotEmpty() && v4 != null }
+                    ?.let { runCatching { InetAddress.getByName(it) as? Inet6Address }.getOrNull() }
+                if (v4 == null && hostV6 == null) add(Ed2kTag.of(ST_DYNIP, s.host))
+                // header IP 0 + ST_IPV6: stock eMule drops the entry instead of misdialling it
+                (hostV6 ?: sideV6)?.let { add(Ed2kTag(ST_IPV6, null, TagValue.Hash16(it.address))) }
                 add(Ed2kTag.of(ST_FAIL, s.fails.toLong()))
                 add(Ed2kTag.of(ST_PREFERENCE, s.priority.met))
                 add(Ed2kTag.named("users", s.users))
@@ -169,6 +203,8 @@ object ServerMet {
                 if (s.udpObfuscationPort != 0) add(Ed2kTag(ST_UDPPORTOBFUSCATION, null, TagValue.U16(s.udpObfuscationPort)))
                 if (s.static) add(Ed2kTag.named(NAME_STATIC, 1))
                 add(Ed2kTag.named(NAME_ORIGIN, s.origin.ordinal + 1L))
+                if (s.answers > 0) add(Ed2kTag.named(NAME_ANSWERS, s.answers.toLong()))
+                if (s.forced) add(Ed2kTag.named(NAME_FORCED, 1))
             }
             Triple(v4?.address ?: ByteArray(4), s.port, tags)
         }

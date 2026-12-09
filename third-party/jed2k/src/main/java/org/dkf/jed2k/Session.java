@@ -1242,6 +1242,50 @@ public class Session extends Thread {
         return false;
     }
 
+    /** LowID to LowID NAT traversal through servers that coordinate it; null: off. */
+    public volatile ServerNatTHook serverNatT = null;
+    /** eMule Qt's IPv6 extension on the server link; null: off. */
+    public volatile ServerIpv6Hook serverIpv6 = null;
+
+    private final java.util.Map<Integer, Long> serverCallbacks = new java.util.HashMap<>();
+    private long serverCallbackWindow = 0;
+    private int serverCallbackCount = 0;
+
+    /**
+     * A server forwards a callback request: connect, unless the address is blocked, was called
+     * back less than 30 s ago, or more than 60 such calls came in the last minute (a server
+     * could otherwise aim our connections at anyone). Session thread.
+     */
+    boolean acceptServerCallback(final Endpoint point) {
+        if (point == null || point.getIP() == 0 || point.getPort() == 0 || Utils.isLowId(point.getIP())) return false;
+        final long now = Time.currentTime();
+        if (now - serverCallbackWindow > 60_000) {
+            serverCallbackWindow = now;
+            serverCallbackCount = 0;
+        }
+        if (++serverCallbackCount > 60) return false;
+        final Long last = serverCallbacks.get(point.getIP());
+        if (last != null && now - last < 30_000) return false;
+        if (serverCallbacks.size() > 2048) serverCallbacks.clear();
+        serverCallbacks.put(point.getIP(), now);
+        return true;
+    }
+
+    /** Low ID source from an exchange while we are low ID on its server: IPv6 callback or punch. */
+    boolean requestLowToLow(Endpoint server, int lowId, Hash h) {
+        if ((serverNatT == null && serverIpv6 == null) || server == null || server.getIP() == 0) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHandshakeCompleted()
+                    && sc.getClientId() != 0 && Utils.isLowId(sc.getClientId())) {
+                return sc.lowToLow(lowId, h);
+            }
+        }
+        return false;
+    }
+
     /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */
     boolean requestCallback(Endpoint server, int lowId, Hash h) {
         if (server == null || server.getIP() == 0 || callbacks.containsKey(lowId)) return false;

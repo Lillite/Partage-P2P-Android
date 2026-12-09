@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +43,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val e = prefs.emule
     var editing by remember { mutableStateOf<String?>(null) }
+    var serverList by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.addShareFolder(it) } }
     val geoImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importGeoIp(it) } }
     val ipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIpFilter(it) } }
@@ -52,6 +55,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it) } }
     val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
     val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importEmuleConfig(uris) }
+
+    if (serverList) ServerListDialog(vm) { serverList = false }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Profil")
@@ -75,7 +80,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { configImport.launch(arrayOf("*/*")) }
         Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
         if (!e.expert) {
-            SimpleEmuleSettings(vm, e, prefs, open = { editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
+            SimpleEmuleSettings(vm, e, prefs, open = { if (it == "serverList") serverList = true else editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
         } else {
         Heading("Connexion")
         Switch2(
@@ -93,6 +98,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Délais", "Ouverture d'une connexion : ${e.connectTimeout} s · client inactif : ${e.idleTimeout} s") { editing = "timeouts" }
 
         Heading("Serveurs")
+        Clickable("Liste des serveurs", SERVER_LIST_HELP) { serverList = true }
         Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
         Switch2("Connexion automatique", "Au démarrage et après une coupure", e.autoConnect) { v -> vm.updateEmule { it.copy(autoConnect = v) } }
         Switch2("Serveurs favoris seulement", "Les connexions TCP n'utilisent que les serveurs statiques", e.favoritesOnly) { v -> vm.updateEmule { it.copy(favoritesOnly = v) } }
@@ -340,6 +346,22 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -> vm.updateEmule { it.copy(chatCaptcha = v) } }
             Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+            Switch2("Accusés de lecture", "Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message (« reçu » reste toujours envoyé). Les autres logiciels eMule ne voient que « envoyé »", e.readReceipts) { v -> vm.updateEmule { it.copy(readReceipts = v) } }
+            Switch2("Filtre qui apprend", "Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts ; il agit après 5 exemples de chaque sorte. Rien ne quitte le téléphone", e.spamLearning) { v -> vm.updateEmule { it.copy(spamLearning = v) } }
+            if (e.spamLearning) {
+                val counts = remember(editing) { vm.learnedCounts() }
+                Clickable("Repartir de zéro", "Appris : ${counts.first} spams, ${counts.second} messages normaux. Appuie pour tout oublier") { vm.resetLearning() }
+            }
+            Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
+            Count("Garder le dossier Spam", "Les messages retenus sont effacés au bout de ${e.spamDays} jours", e.spamDays, max = 365, unit = " j") { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
+            Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
+            Switch2("Résumé du dossier Spam", "Une notification par jour au plus, s'il a reçu de nouveaux messages", e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
+            Switch2("Message d'absence", "Une réponse automatique, une fois par correspondant et par jour. Coupé par défaut : cela écrit à ta place", e.away) { v -> vm.updateEmule { it.copy(away = v) } }
+            if (e.away) Clickable("Texte d'absence", e.awayText) { editing = "awayText" }
+            Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -> vm.updateEmule { it.copy(autoAttachments = v) } }
+            Switch2("Savoir quels amis sont en ligne", "Contacte discrètement tes amis toutes les 10 minutes pour afficher qui est connecté et envoyer les messages en attente", e.probeFriends) { v -> vm.updateEmule { it.copy(probeFriends = v) } }
+            Clickable("Réponses rapides", e.quickReplies.joinToString(" · ").ifEmpty { "Aucune" }) { editing = "quickReplies" }
+            Switch2("Messages cachés sur l'écran verrouillé", "La notification montre « Nouveau message » sans le texte tant que le téléphone est verrouillé", prefs.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
         }
 
         Heading("Chat IRC")
@@ -387,6 +409,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
             Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
             Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Switch2("Listes strictes SDC", "Listes anti-profiteurs des mods chinois (environ 500 noms). Plus strictes : elles visent aussi des mods jugés normaux ailleurs, d'où l'arrêt par défaut. Ne coupe que notre envoi, jamais votre téléchargement", e.antiLeechSdc) { v -> vm.updateEmule { it.copy(antiLeechSdc = v) } }
             Clickable(
                 "Liste anti-leecher en ligne",
                 (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +
@@ -609,6 +632,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "awayText" -> TextEditor("Texte d'absence", "Envoyé une fois par jour à chaque correspondant tant que l'absence est active", e.awayText, { editing = null }) { v ->
+            vm.updateEmule { it.copy(awayText = v.trim().take(fr.lillite.partage.ed2k.Community.MAX_MESSAGE)) }
+        }
+        "quickReplies" -> ListEditor(
+            "Réponses rapides", "Une réponse par ligne, proposée sous la zone de saisie", e.quickReplies, fr.lillite.partage.EmuleSettings().quickReplies, { editing = null },
+        ) { v -> vm.updateEmule { it.copy(quickReplies = v.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.take(20)) } }
         "spamWords" -> ListEditor(
             "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
@@ -809,6 +838,7 @@ private fun SimpleEmuleSettings(
         )
     }
     Heading("Serveurs et Kad")
+    Clickable("Liste des serveurs", SERVER_LIST_HELP) { open("serverList") }
     Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
     Switch2("Mise à jour de la liste au démarrage", "Depuis les annuaires de serveurs, au plus toutes les 6 h", e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
     Switch2("Kad", "Le réseau sans serveur : sources et recherche", prefs.kad) { v -> vm.update { it.copy(kad = v) } }
@@ -850,15 +880,19 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HelpButton("$title $summary")
         Switch(value, onChange)
     }
 }
 
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HelpButton(title)
     }
 }
 
@@ -868,6 +902,7 @@ private fun Count(title: String, summary: String, value: Int, max: Int = 10, uni
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            HelpButton("$title $summary")
             Text("${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -965,4 +1000,28 @@ private fun NumberEditor(title: String, help: String, current: Int, close: () ->
         confirmButton = { TextButton({ value?.let(save); close() }, enabled = value != null) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
+}
+
+private const val SERVER_LIST_HELP =
+    "Tous les serveurs connus, avec utilisateurs, fichiers et ping : connexion, favoris, priorité, ajout et import de server.met " +
+        "(la même liste que l'onglet eMule › Serveurs)"
+
+/** Réglages › eMule › Liste des serveurs: the eMule tab's server window, full screen. */
+@Composable
+private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
+    val state by vm.ed2kState.collectAsState()
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Serveurs eMule", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text("Fermer") }
+                }
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { EmuleServersTab(vm, state) }
+            }
+        }
+    }
 }

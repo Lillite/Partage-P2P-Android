@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import fr.lillite.partage.core.readUpTo
 import android.app.Application
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.core.Category
@@ -42,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectEd2kServers() { background { engines.ed2k.disconnectServers() } }
     fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
+    fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
     fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
 
     /** Favourite on Wi-Fi or on mobile data: tried first on that network. */
@@ -55,6 +57,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Adds a server typed by the user (address and port, or an ed2k://|server| link). */
     fun addServer(text: String) {
         val t = text.trim()
+        // Several servers pasted at once (links from a web page, or one "address:port" per line).
+        val many = runCatching { fr.lillite.partage.ed2k.ServerSources.readText(t, fr.lillite.partage.ed2k.ServerOrigin.USER) }.getOrDefault(emptyList())
+        if (many.size > 1) {
+            background {
+                val n = many.count { engines.ed2kServers.add(it) }
+                engines.ed2kServers.save()
+                _message.value = "$n serveur(s) ajouté(s) sur ${many.size}"
+            }
+            return
+        }
         val raw = if (t.startsWith("ed2k://", true)) t else {
             val host = t.substringBeforeLast(':').trim(); val port = t.substringAfterLast(':', "").trim()
             "ed2k://|server|$host|$port|/"
@@ -62,7 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
         if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
         background {
-            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port))
+            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port, ipv6 = link.ipv6.orEmpty()))
             engines.ed2kServers.save()
             _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
         }
@@ -489,6 +501,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     engines.applySettings()
                 }
+                if (report.listUrls.isNotEmpty()) {
+                    // Addresses of the PC's addresses.dat join the list (http only towards the
+                    // eMule list sites, as anywhere else in the app).
+                    val ok = report.listUrls.filter { u -> u.startsWith("https://", true) || fr.lillite.partage.core.LocalHosts.allowedUrl(u) || runCatching { fr.lillite.partage.core.LocalHosts.isHttpListSite(java.net.URI(u).host) }.getOrDefault(false) }
+                    app.prefs.update { u -> u.copy(emule = u.emule.copy(listUrls = (u.emule.listUrls + ok).distinct())) }
+                }
                 report.lines.joinToString("\n")
             }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }
                 .onFailure { _message.value = "Import impossible : ${it.message}" }
@@ -519,6 +537,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val label: String
         data class Link(val link: String, override val label: String) : Pending
         class Torrent(val bytes: ByteArray, override val label: String) : Pending
+        /** An eMule collection shared from another app (CF-75): its links, added together once confirmed. */
+        class Links(val links: List<String>, override val label: String) : Pending
     }
 
     private val _pending = MutableStateFlow<Pending?>(null)
@@ -533,6 +553,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (p) {
             is Pending.Link -> download(p.link, p.label)
             is Pending.Torrent -> addTorrentFile(p.bytes)
+            is Pending.Links -> p.links.forEach { l -> download(l, (fr.lillite.partage.core.Links.parse(l) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k") }
+        }
+    }
+
+    /** A collection file shared from another app (CF-75): proposed with all its files. */
+    fun openCollection(uri: android.net.Uri) {
+        viewModelScope.launch {
+            readCollection(uri)?.let { c -> propose(Pending.Links(c.files.map { it.link() }, "Collection « ${c.name} » : ${c.files.size} fichier(s)")) }
         }
     }
 
@@ -1022,6 +1050,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val crashes get() = app.crashes
 
+    /** A new bug report (JR-55); built only when the user opens « Signaler un bug ». */
+    fun bugReport() = fr.lillite.partage.diag.BugReport(app)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
@@ -1151,7 +1182,117 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun markRead(key: String) = engines.ed2k.community.markRead(key)
     fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
     fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
+    val spamMessages: kotlinx.coroutines.flow.StateFlow<List<fr.lillite.partage.ed2k.SpamMessage>> get() = engines.ed2k.community.spam
+    fun notSpam(key: String) = background { engines.ed2k.community.notSpam(key) }
+    fun replyToSpam(key: String, text: String) = background { engines.ed2k.community.replyToSpam(key, text) }
+    fun deleteSpam(key: String, time: Long) = background { engines.ed2k.community.deleteSpam(key, time) }
+    fun clearSpam() = background { engines.ed2k.community.clearSpam() }
     fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)
+
+    // ---- Instant messaging (lot M) ----
+
+    private val _openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The conversation shown full screen ("" = the list of conversations), null: none. */
+    val openChat: kotlinx.coroutines.flow.StateFlow<String?> = _openChat
+    fun openChat(key: String?) { _openChat.value = key }
+
+    private val _shareToFriend = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
+    /** Files shared to the app from another one, waiting for the user to pick who gets them (CF-26). */
+    val shareToFriend: kotlinx.coroutines.flow.StateFlow<List<android.net.Uri>> = _shareToFriend
+    fun proposeShare(uris: List<android.net.Uri>) { _shareToFriend.value = uris }
+    fun cancelShare() { _shareToFriend.value = emptyList() }
+
+    /** A web link tapped in a message: its real address is shown and confirmed before the browser opens. */
+    data class WebLink(val url: String, val host: String)
+    private val _webLink = kotlinx.coroutines.flow.MutableStateFlow<WebLink?>(null)
+    val webLink: kotlinx.coroutines.flow.StateFlow<WebLink?> = _webLink
+    fun confirmWebLink(url: String, host: String) { _webLink.value = WebLink(url, host) }
+    fun closeWebLink() { _webLink.value = null }
+
+    val blocked get() = engines.ed2k.community.blocked
+    val trustedList get() = engines.ed2k.community.trustedList
+    val spamStats get() = engines.ed2k.community.spamStats
+    fun learnedCounts(): Pair<Int, Int> = engines.ed2k.community.learnedCounts()
+    fun resetLearning() = background { engines.ed2k.community.resetLearning(); _message.value = "Le filtre appris repart de zéro" }
+    fun block(key: String) = background { engines.ed2k.community.block(key) }
+    fun unblock(key: String) = background { engines.ed2k.community.unblock(key) }
+    fun setTrusted(key: String, on: Boolean) = background { engines.ed2k.community.setTrusted(key, on) }
+    fun markSpam(key: String) = background { engines.ed2k.community.markSpam(key); _message.value = "Mis dans le dossier Spam, expéditeur bloqué" }
+    fun resend(key: String, id: Long) = background { engines.ed2k.community.resend(key, id) }
+    fun searchMessages(q: String) = engines.ed2k.community.searchMessages(q)
+    fun exportConversation(key: String): String = engines.ed2k.community.export(key)
+    fun editFriend(key: String, f: (fr.lillite.partage.ed2k.Friend) -> fr.lillite.partage.ed2k.Friend) = background { engines.ed2k.community.editFriend(key, f) }
+    fun sendToRoom(room: String, text: String) = background { engines.ed2k.community.sendToRoom(room, text) }
+
+    /** Copies the picked files into the attachments folder, then sends them with [text]. */
+    fun sendWithFiles(host: String, port: Int, name: String, text: String, uris: List<android.net.Uri>, room: String? = null) {
+        app.io.launch {
+            runCatching {
+                val dir = engines.ed2k.attachmentDir.apply { mkdirs() }
+                val files = uris.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { u -> copyIn(u, dir) }
+                engines.ed2k.sendWithFiles(host, port, name, text, files, room)
+            }.onFailure { _message.value = "Envoi impossible : " + (it.message ?: "erreur") }
+        }
+    }
+
+    private fun copyIn(u: android.net.Uri, dir: java.io.File): java.io.File {
+        val cr = app.contentResolver
+        val name = cr.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?: u.lastPathSegment?.substringAfterLast('/') ?: "fichier"
+        val safe = fr.lillite.partage.core.chat.ChatCodec.safeName(name)
+        var f = java.io.File(dir, safe)
+        var n = 1
+        while (f.exists()) { f = java.io.File(dir, safe.substringBeforeLast('.') + " ($n)" + (safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" })); n++ }
+        cr.openInputStream(u)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        return f
+    }
+
+    /** Fetches an attachment from its sender (it starts as a source). */
+    fun downloadAttachment(c: fr.lillite.partage.ed2k.Conversation, a: fr.lillite.partage.core.chat.Attachment) {
+        app.io.launch {
+            runCatching { engines.ed2k.downloadAttachment(c.host, c.port, a) }
+                .onSuccess { _message.value = "${a.name} : téléchargement lancé (onglet eMule)" }
+                .onFailure { _message.value = "Pièce jointe : " + (it.message ?: "erreur") }
+        }
+    }
+
+    /** Opens an attachment that is on the phone: one we sent, or one fully downloaded. */
+    fun openAttachment(a: fr.lillite.partage.core.chat.Attachment) {
+        app.io.launch {
+            val sent = engines.ed2k.shared.get(a.hash.lowercase())?.source?.path?.let { java.io.File(it) }?.takeIf { it.isFile }
+            val got = engines.ed2k.downloads.value.firstOrNull { it.id.equals(a.hash, true) && it.finished }?.let { d -> runCatching { engines.ed2k.previewFile(d.id) }.getOrNull() }
+            val f = sent ?: got
+            if (f == null) _message.value = "${a.name} n'est pas encore sur le téléphone : appuie sur « Télécharger »"
+            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+        }
+    }
+
+    /** Where an attachment stands here: on the phone, being downloaded (percent), or not yet. */
+    fun attachmentProgress(a: fr.lillite.partage.core.chat.Attachment): Int? {
+        if (engines.ed2k.shared.get(a.hash.lowercase()) != null) return 100
+        val d = engines.ed2k.downloads.value.firstOrNull { it.id.equals(a.hash, true) } ?: return null
+        return if (d.finished) 100 else if (d.size > 0) (d.done * 100 / d.size).toInt() else 0
+    }
+
+    /** A shared file seen and served by friends only (CF-25). */
+    fun isFriendsOnly(md4: String): Boolean = engines.ed2k.community.privateFiles.allowed(md4)?.contains(fr.lillite.partage.ed2k.PrivateFiles.FRIENDS) == true
+    fun setFriendsOnly(md4: String, on: Boolean) = background { engines.ed2k.setFriendsOnly(md4, on) }
+
+    /** Directory: hide a member, report a spammer (blocked here; shared when the user allows it). */
+    fun hideMember(userHash: String) = updateEmule { it.copy(directoryHidden = (it.directoryHidden + userHash).distinct()) }
+    fun unhideMember(userHash: String) = updateEmule { it.copy(directoryHidden = it.directoryHidden - userHash) }
+    fun reportMember(userHash: String) {
+        updateEmule { it.copy(directoryHidden = (it.directoryHidden + userHash).distinct(), spamReports = (it.spamReports + userHash).distinct().takeLast(fr.lillite.partage.ed2k.Directory.MAX_REPORTS)) }
+        block(userHash)
+        _message.value = "Membre masqué et bloqué" + if (settings.value.emule.sharedSpamList) " ; ton signalement est partagé" else ""
+    }
+    fun joinRoom(name: String) {
+        val r = fr.lillite.partage.ed2k.Directory.word(name)
+        if (r.length < 2) { _message.value = "Nom de salon trop court"; return }
+        updateEmule { it.copy(directoryRooms = (it.directoryRooms + r).distinct().take(fr.lillite.partage.ed2k.Directory.MAX_ROOMS)) }
+        openChat(engines.ed2k.community.roomKey(r))
+    }
+    fun leaveRoom(name: String) = updateEmule { it.copy(directoryRooms = it.directoryRooms - fr.lillite.partage.ed2k.Directory.word(name)) }
 
     /** Reads an eMule collection (binary or text) from a file the user picked (ED-63). */
     suspend fun readCollection(uri: android.net.Uri): fr.lillite.partage.ed2k.Ed2kCollection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1216,7 +1357,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()
 
+    // ---- Lot S (socle) ----
+
+    private val _goTab = MutableStateFlow<String?>(null)
+    /** A tab another screen asked to show (dashboard, universal search). */
+    val goTab: StateFlow<String?> = _goTab.asStateFlow()
+    fun goTo(tab: String) { _goTab.value = tab }
+
+    // Built-in update (lot N).
+    val updater get() = app.updater
+    fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
+    fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        viewModelScope.launch { app.updater.download(r, a) }
+    }
+    fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
+
+    private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
+    /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
+    val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
+    fun openSettings(page: String?, query: String = "") { _settingsPage.value = page to query; goTo(Tabs.SETTINGS) }
+    fun settingsPageShown() { _settingsPage.value = null }
+    fun tabShown() { _goTab.value = null }
+
+    private val clipPrefs by lazy { app.getSharedPreferences("presse-papiers", android.content.Context.MODE_PRIVATE) }
+    private val _clipLink = MutableStateFlow<String?>(null)
+    /** A magnet or ed2k link found in the clipboard, offered once (CF-31). */
+    val clipLink: StateFlow<String?> = _clipLink.asStateFlow()
+
+    /** Looks at the clipboard text when the app comes back to the front; the same text is never offered twice. */
+    fun checkClipboard(text: CharSequence?, force: Boolean = false) {
+        // [force]: asked by the « Ajouter le lien copié » tile (CF-73), even if already offered or the option is off.
+        if ((!force && !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length > 64 * 1024) return
+        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: run { if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"; return }
+        val sig = link.hashCode().toString() + ":" + link.length
+        if (!force && clipPrefs.getString("dernier", null) == sig) return
+        clipPrefs.edit { putString("dernier", sig) }
+        if (fr.lillite.partage.core.Links.parse(link) == null) return
+        _clipLink.value = link
+    }
+    fun dismissClip() { _clipLink.value = null }
+
+    /** Adds the clipboard link: magnet to the add screen, ed2k with a preset (or the add dialog's defaults). */
+    fun acceptClip(preset: AddPreset?) {
+        val link = _clipLink.value ?: return
+        _clipLink.value = null
+        if (link.startsWith("magnet:", ignoreCase = true)) { openAddLink(link); return }
+        val parsed = fr.lillite.partage.core.Links.parse(link)
+        if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kFile) ed2kAdd(listOf(link), optionsOf(preset))
+        else download(link)
+    }
+
+    fun optionsOf(p: AddPreset?): fr.lillite.partage.ed2k.AddOptions =
+        if (p == null) fr.lillite.partage.ed2k.AddOptions()
+        else fr.lillite.partage.ed2k.AddOptions(
+            category = p.category,
+            priority = p.priority?.let { n -> fr.lillite.partage.ed2k.Ed2kPriority.entries.firstOrNull { it.name == n } },
+            paused = p.paused, sequential = p.sequential,
+        )
+
+    fun savePreset(p: AddPreset) = updateEmule { e -> e.copy(addPresets = (e.addPresets.filterNot { it.name == p.name } + p).take(20)) }
+    fun removePreset(name: String) = updateEmule { e -> e.copy(addPresets = e.addPresets.filterNot { it.name == name }) }
+
+    /** Free space where downloads land, bytes. */
+    fun freeSpace(): Long = runCatching {
+        // what Android can really give, clearable caches included
+        val sm = app.getSystemService(android.os.storage.StorageManager::class.java)
+        sm.getAllocatableBytes(sm.getUuidForPath(engines.downloadRoot))
+    }.getOrElse { runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L) }
+    fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
+
+    fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }
+
     private companion object {
+        val CLIP_LINK = Regex("(magnet:\\?[^\\s<>\"]+|ed2k://\\|[^\\s<>\"]+)", RegexOption.IGNORE_CASE)
         const val MAX_SEARCH_TABS = 8
         /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
         const val INITIAL_DEMAND = 60

@@ -62,7 +62,22 @@ object Diagnostic {
             crashes.take(10).forEach { f -> w.write("--- ${f.name}\n"); w.write(f.readText().take(200_000)); w.write("\n") }
 
             section("Journal de l'appli")
-            Journal.files().forEach { f -> w.write("--- ${f.name}\n"); f.bufferedReader().use { r -> r.copyTo(w) } }
+            // Compressed and JSON files are written back as readable lines.
+            Journal.files().forEach { f -> w.write("--- ${f.name}\n"); runCatching { Journal.readable(f).forEach { l -> w.write(l); w.write("\n") } } }
+
+            section("Contexte")
+            runCatching { w.write(fr.lillite.partage.diag.ReportContext.build(app)) }
+
+            section("Anomalies")
+            Journal.anomalies.value.ifEmpty { null }?.forEach { a ->
+                w.write("${a.kind} · ${a.key} · ${a.count} fois · ${a.detail}\n")
+            } ?: w.write("(aucune)\n")
+
+            section("Durées mesurées")
+            Journal.spans().forEach { s -> w.write("${s.name} : ${s.count} fois, moyenne ${if (s.count > 0) s.totalMs / s.count else 0} ms, max ${s.maxMs} ms, ${s.slow} lentes\n") }
+
+            section("Dernières actions")
+            Journal.actions().forEach { w.write(it); w.write("\n") }
 
             section("Journal Android (ce processus)")
             runCatching {

@@ -20,7 +20,16 @@ data class ImportedSettings(
 )
 
 /** What an import did, line by line, and the settings the app may apply. */
-data class ConfigImportReport(val lines: List<String>, val settings: ImportedSettings?, val identityChanged: Boolean)
+data class ConfigImportReport(
+    val lines: List<String>,
+    val settings: ImportedSettings?,
+    val identityChanged: Boolean,
+    /** Server list addresses of addresses.dat, for the app's list of directories. */
+    val listUrls: List<String> = emptyList(),
+)
+
+/** A friend of emfriends.met. */
+data class ImportedFriend(val name: String, val host: String, val port: Int, val userHash: String?)
 
 /** Readers for the configuration files of eMule and aMule. */
 object ConfigImport {
@@ -28,7 +37,59 @@ object ConfigImport {
     val KNOWN = setOf(
         "server.met", "nodes.dat", "clients.met", "cryptkey.dat", "preferences.dat", "known.met",
         "ipfilter.dat", "ipfilter_static.dat", "preferences.ini", "amule.conf", "guarding.p2p",
+        "staticservers.dat", "addresses.dat", "emfriends.met",
     )
+
+    /**
+     * staticservers.dat (eMule and aMule): "host:port,priority,name" per line, "#" comments.
+     * Priority: 0 normal, 1 high, 2 low. The servers become the user's static servers.
+     */
+    fun staticServers(text: String): List<ServerEntry> = text.lineSequence().mapNotNull { raw ->
+        val l = raw.trim()
+        if (l.isEmpty() || l.startsWith("#") || l.startsWith("/")) return@mapNotNull null
+        val parts = l.split(',', limit = 3)
+        val hp = parts[0].trim()
+        val host = hp.substringBeforeLast(':').trim()
+        val port = hp.substringAfterLast(':', "").trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return@mapNotNull null
+        if (host.isEmpty() || host.length > 253) return@mapNotNull null
+        val prio = ServerPriority.ofMet(parts.getOrNull(1)?.trim()?.toLongOrNull())
+        val name = parts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: host
+        ServerEntry(name.take(120), host, port, priority = prio, static = true, origin = ServerOrigin.USER)
+    }.distinctBy { it.id }.toList()
+
+    /** addresses.dat: one server list address per line (http and https only). */
+    fun addresses(text: String): List<String> = text.lineSequence().map { it.trim() }
+        .filter { it.startsWith("https://", true) || it.startsWith("http://", true) }
+        .filter { it.length <= 500 && ' ' !in it }.distinct().toList()
+
+    /**
+     * emfriends.met (eMule): version byte (0x0E), count, then per friend the user hash (16),
+     * last IP (4), last port (2), last seen (4), last chatted (4) and tags (0x01 = name).
+     */
+    fun friends(bytes: ByteArray): List<ImportedFriend> {
+        val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        if (bytes.size < 5) throw TagFormatException("fichier emfriends.met trop court")
+        val version = b.get().toInt() and 0xFF
+        if (version != 0x0E) throw TagFormatException("ce n'est pas un fichier emfriends.met")
+        val n = b.int.toLong() and 0xFFFFFFFFL
+        val out = ArrayList<ImportedFriend>()
+        try {
+            for (i in 0 until minOf(n, 10_000L)) {
+                val hash = ByteArray(16).also { b.get(it) }
+                val ip = ByteArray(4).also { b.get(it) }
+                val port = b.short.toInt() and 0xFFFF
+                b.int; b.int // last seen, last chatted
+                val tags = (0 until (b.int.toLong() and 0xFFFFFFFFL).coerceAtMost(100)).map { Ed2kTags.read(b) }
+                val name = tags.firstOrNull { it.id == 0x01 }?.string?.trim().orEmpty()
+                val host = java.net.InetAddress.getByAddress(ip).hostAddress
+                val hex = hash.takeUnless { h -> h.all { it == 0.toByte() } }?.joinToString("") { "%02x".format(it) }
+                if (port in 1..65535 && !ip.all { it == 0.toByte() }) out += ImportedFriend(name.ifEmpty { host }.take(50), host, port, hex)
+            }
+        } catch (_: java.nio.BufferUnderflowException) {
+        } catch (_: TagFormatException) {
+        }
+        return out
+    }
 
     /** "[section]" then "key=value" lines; keys and sections lowercase. */
     fun parseIni(text: String): Map<String, Map<String, String>> {
