@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.openSettings("update"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return

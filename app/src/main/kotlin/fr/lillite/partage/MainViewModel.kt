@@ -1290,6 +1290,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val goTab: StateFlow<String?> = _goTab.asStateFlow()
     fun goTo(tab: String) { _goTab.value = tab }
 
+    // Built-in update (lot N).
+    val updater get() = app.updater
+    fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
+    fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        viewModelScope.launch { app.updater.download(r, a) }
+    }
+    fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
+
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
     /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
     val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()

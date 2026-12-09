@@ -96,6 +96,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
+            "update" -> UpdateScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
@@ -112,6 +113,7 @@ private fun pageTitle(p: String) = when (p) {
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
     "keepalive" -> "Garder l'appli active"
+    "update" -> "Mises à jour"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -168,6 +170,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
             Entry("Santé de l'appli", "Ce qui marche mal sans planter, expliqué simplement, avec quoi faire") { open("health") }
             Entry("Signaler un bug", "Un rapport nettoyé de tout ce qui est personnel, vu avant l'envoi") { open("bug") }
+            Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }

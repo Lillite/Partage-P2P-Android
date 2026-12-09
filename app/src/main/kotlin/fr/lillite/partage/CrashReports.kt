@@ -28,7 +28,7 @@ class CrashReports(private val context: Context) {
         private set
 
     /** The app's state, joined to every crash (JR-33); set once the engines exist. */
-    @Volatile var context: (() -> String)? = null
+    @Volatile var appState: (() -> String)? = null
 
     /**
      * What surrounds a crash (JR-11, 23, 32): its signature, the state of the app, the user's
@@ -36,7 +36,7 @@ class CrashReports(private val context: Context) {
      */
     private fun around(trace: String): String = buildString {
         appendLine("Signature : ${fr.lillite.partage.core.CrashSignature.of(trace)} · ${fr.lillite.partage.core.CrashSignature.title(trace)}")
-        runCatching { context?.invoke() }.getOrNull()?.let { appendLine(); appendLine("--- Contexte"); append(it) }
+        runCatching { appState?.invoke() }.getOrNull()?.let { appendLine(); appendLine("--- Contexte"); append(it) }
         appendLine(); appendLine("--- Dernières actions")
         fr.lillite.partage.core.Journal.actions().takeLast(30).forEach { appendLine(it) }
         appendLine(); appendLine("--- Dernières lignes du journal")

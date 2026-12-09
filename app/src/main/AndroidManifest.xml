@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- « Garder l'appli active » (CF-76): asks Android, on the user's tap, to stop optimizing the app's battery. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Built-in update: installs the newer APK downloaded from the project's GitHub releases, after checking it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Android 12+ update without asking once this app installed itself (built-in update). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Expert option: create torrents from, and download to, any folder (libtorrent needs real paths). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
@@ -215,5 +219,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Result of the built-in update's PackageInstaller session (only from Android, for our own session). -->
+        <receiver
+            android:name=".update.InstallResult"
+            android:exported="false" />
     </application>
 </manifest>

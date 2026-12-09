@@ -8,6 +8,7 @@ import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -24,6 +25,7 @@ class PartageApp : Application() {
     lateinit var engines: Engines
         private set
     lateinit var crashes: CrashReports
+    lateinit var updater: fr.lillite.partage.update.Updater
         private set
 
     /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
@@ -47,8 +49,22 @@ class PartageApp : Application() {
         engines = Engines(this, prefs)
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
-        crashes.context = { fr.lillite.partage.diag.ReportContext.build(this) }
+        crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
+        updater = fr.lillite.partage.update.Updater(this)
+        // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.
+        io.launch {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                if (updater.due()) {
+                    val r = updater.check(auto = true)
+                    if (r is fr.lillite.partage.update.Updater.State.Available && prefs.settings.value.autoDownloadUpdate && link.value == Link.WIFI) {
+                        updater.download(r.release, r.asset)
+                    }
+                }
+                kotlinx.coroutines.delay(3600_000L)
+            }
+        }
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
             kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.privateLockScreen }.distinctUntilChanged()) { c, d -> c to d }
