@@ -298,6 +298,30 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             "Interface du VPN",
             (e.vpnInterface.ifBlank { "Automatique (le VPN actif)" }) + " · adresse : " + (vm.engines.vpnAddress()?.hostAddress ?: "aucun VPN actif"),
         ) { editing = "vpnIface" }
+        val fwd = fr.lillite.partage.ed2k.VpnForwardMode.entries.getOrElse(e.vpnForward) { fr.lillite.partage.ed2k.VpnForwardMode.NONE }
+        Clickable("Redirection de port du VPN", fwd.label + "\n" + fwd.help + "\nAppuie pour changer") {
+            vm.updateEmule { it.copy(vpnForward = (it.vpnForward + 1) % fr.lillite.partage.ed2k.VpnForwardMode.entries.size) }
+        }
+        if (fwd == fr.lillite.partage.ed2k.VpnForwardMode.NAT_PMP) {
+            Clickable("Passerelle NAT-PMP du VPN", e.vpnGateway.ifBlank { "Celle du VPN actif" } + " (Proton : 10.2.0.1)") { editing = "vpnGw" }
+        }
+        if (fwd == fr.lillite.partage.ed2k.VpnForwardMode.FIXED) {
+            Clickable("Port redirigé (TCP)", if (e.vpnFixedTcp == 0) "À indiquer" else e.vpnFixedTcp.toString()) { editing = "vpnTcp" }
+            Clickable("Port redirigé (UDP)", if (e.vpnFixedUdp == 0) "Le même que TCP" else e.vpnFixedUdp.toString()) { editing = "vpnUdp" }
+        }
+        if (fwd != fr.lillite.partage.ed2k.VpnForwardMode.NONE) {
+            val st = remember(editing, e.vpnForward) { vm.vpnForwardStatus() }
+            Text(
+                when {
+                    !vm.vpnUp() -> "Aucun VPN actif : eMule garde ses ports habituels."
+                    st.ok -> "${st.message} · eMule écoute sur TCP ${st.tcp} et UDP ${st.udp}" + (st.publicAddress?.let { " · adresse publique $it" } ?: "") +
+                        ". Lance le test de port ci-dessous : il doit dire « ouvert »."
+                    st.message.isNotEmpty() -> st.message
+                    else -> "Vérification au prochain passage (toutes les 45 s)."
+                },
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         Heading("Ports")
         val ports = vm.ed2kState.collectAsState().value
@@ -400,6 +424,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "ipUrl" -> TextEditor("Adresse de la liste", "Fichier ipfilter.dat, liste P2P, ou les mêmes en .zip / .gz", e.ipFilterUrl, { editing = null }) { v ->
             if (v.startsWith("http://") || v.startsWith("https://")) vm.updateEmule { it.copy(ipFilterUrl = v) }
         }
+        "vpnGw" -> TextEditor("Passerelle NAT-PMP", "Adresse IPv4 de la passerelle dans le VPN (Proton : 10.2.0.1) ; vide = celle du VPN actif", e.vpnGateway, { editing = null }) { v ->
+            vm.updateEmule { it.copy(vpnGateway = v.trim()) }
+        }
+        "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "vpnUdp" -> NumberEditor("Port redirigé (UDP)", "0 = le même que TCP", e.vpnFixedUdp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedUdp = v.coerceIn(0, 65_535)) } }
         "vpnIface" -> TextEditor("Interface du VPN", "Nom de l'interface (tun0, wg0…) ; vide = le VPN actif, quel que soit son nom", e.vpnInterface, { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnInterface = v) }
         }

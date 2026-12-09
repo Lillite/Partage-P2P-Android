@@ -86,6 +86,14 @@ class PortMapper(
         return MapResult.Failed(reasons)
     }
 
+    /**
+     * NAT-PMP on a given gateway, the way VPN providers forward a port (Proton VPN: gateway
+     * 10.2.0.1, internal port 1, external 0, 60 s lease, renewed before it ends): the
+     * public port it gives is the one to listen on.
+     */
+    fun natPmpOn(gw: InetAddress, protocol: MapProtocol, internalPort: Int, suggestedExternal: Int, lifetimeSeconds: Long): PortMapping =
+        natPmp(gw, protocol, internalPort, suggestedExternal, lifetimeSeconds)
+
     /** Removes a mapping; failures are ignored (the lease expires anyway). */
     fun unmap(m: PortMapping) {
         val gw = gateway() ?: return

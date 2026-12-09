@@ -162,6 +162,43 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private var vpnWatched = false
 
+    /** True while any VPN carries the traffic. */
+    fun vpnUp(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(false)
+
+    // ---- VPN assistant: port forwarding (step 9) ----
+    val vpnForward = fr.lillite.partage.ed2k.VpnForward()
+    private val defaultEd2kPorts = ed2k.currentOptions.let { it.tcpPort to it.kadPort }
+    private var vpnForwardJob: kotlinx.coroutines.Job? = null
+
+    private fun vpnForwardConfig(): fr.lillite.partage.ed2k.VpnForwardConfig = prefs.settings.value.emule.let { e ->
+        fr.lillite.partage.ed2k.VpnForwardConfig(
+            mode = fr.lillite.partage.ed2k.VpnForwardMode.entries.getOrElse(e.vpnForward) { fr.lillite.partage.ed2k.VpnForwardMode.NONE },
+            gateway = e.vpnGateway, fixedTcp = e.vpnFixedTcp, fixedUdp = e.vpnFixedUdp,
+        )
+    }
+
+    /**
+     * Every 45 s (Proton's lease is 60 s): asks the VPN for its forwarded port and moves eMule
+     * there; without a VPN (or the assistant off) eMule goes back to its usual ports.
+     */
+    fun startVpnForward() {
+        if (vpnForwardJob?.isActive == true) return
+        vpnForwardJob = scope.launch(Dispatchers.IO) {
+            while (true) {
+                runCatching {
+                    val c = vpnForwardConfig()
+                    val ports = if (c.mode != fr.lillite.partage.ed2k.VpnForwardMode.NONE && vpnUp()) vpnForward.step(c, gateway()) else null
+                    val (tcp, udp) = ports ?: defaultEd2kPorts
+                    if (ports != null || c.mode == fr.lillite.partage.ed2k.VpnForwardMode.NONE || !vpnUp()) ed2k.restartOnPorts(tcp, udp)
+                }.onFailure { Journal.w("Réseaux", "Redirection de port du VPN : ${it.message}") }
+                kotlinx.coroutines.delay(fr.lillite.partage.ed2k.VpnForward.RENEW_MS)
+            }
+        }
+    }
+
     /** Follows the VPN: eMule tied to it starts, stops or moves to its new address with it. */
     private fun watchVpn() {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -242,6 +279,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (!vpnWatched) {
                 vpnWatched = true
                 watchVpn()
+                startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
                 scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L); if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } }
             }

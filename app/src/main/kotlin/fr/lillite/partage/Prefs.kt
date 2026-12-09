@@ -133,6 +133,11 @@ data class EmuleSettings(
     val vpnOnly: Boolean = false,
     /** VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. */
     val vpnInterface: String = "",
+    /** VPN port forwarding (assistant): 0 none, 1 NAT-PMP (Proton…), 2 fixed port (AirVPN…). */
+    val vpnForward: Int = 0,
+    val vpnGateway: String = "10.2.0.1",
+    val vpnFixedTcp: Int = 0,
+    val vpnFixedUdp: Int = 0,
     // ---- Kad (step 5) ----
     /** Publish our files in Kad: keywords, sources, notes. */
     val kadPublish: Boolean = true,

@@ -101,7 +101,7 @@ class Ed2kEngine(
     val serverList: ServerList,
     /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
     private val bundledNodes: () -> ByteArray?,
-    private val options: Ed2kOptions = Ed2kOptions(),
+    options: Ed2kOptions = Ed2kOptions(),
     /** Router address of the current network; the app reads it from Android's routes. */
     private val gateway: () -> InetAddress? = PortMapper::defaultGateway,
     /** False while Android 17+ forbids talking to the home network: no port mapping then. */
@@ -138,6 +138,24 @@ class Ed2kEngine(
     private val deviceTxBytes: () -> Long? = { null },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
+
+    /** Ports and switches; the ports change when a VPN forwards other ones (restartOnPorts). */
+    @Volatile private var options: Ed2kOptions = options
+    val currentOptions: Ed2kOptions get() = options
+
+    /**
+     * Listens on other ports (the ones a VPN forwards): eMule restarts, its downloads go
+     * on. TCP gives the high ID; [kadPort] is the UDP port (Kad, reasks, callbacks).
+     */
+    @Synchronized
+    fun restartOnPorts(tcpPort: Int, kadPort: Int) {
+        if (tcpPort == options.tcpPort && kadPort == options.kadPort) return
+        val running = session != null
+        Journal.i(TAG, "Nouveaux ports : TCP $tcpPort, UDP $kadPort" + if (running) " (redémarrage)" else "")
+        if (running) stop()
+        options = options.copy(tcpPort = tcpPort, kadPort = kadPort)
+        if (running) start()
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var session: Session? = null
