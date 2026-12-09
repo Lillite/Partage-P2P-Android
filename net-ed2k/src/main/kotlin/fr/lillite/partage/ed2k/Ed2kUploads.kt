@@ -112,12 +112,15 @@ class Ed2kUploads(
         var ip: Int = 0,
         var udpPort: Int = 0,
         var udpVersion: Int = 0,
+        /** Server the client is logged on: the callback for a low ID goes through it. */
+        var server: Endpoint? = null,
     )
 
     private fun udpOf(w: Waiting, c: PeerConnection) {
         c.socketAddress()?.let { w.ip = Endpoint.fromInet(it).ip }
         w.udpPort = c.remoteUdpPort()
         w.udpVersion = c.remoteUdpVersion()
+        c.remoteServerPoint().takeIf { it.ip != 0 }?.let { w.server = Endpoint().assign(it) }
     }
 
     private class Slot(
@@ -584,13 +587,17 @@ class Ed2kUploads(
         val f = served(s, Hash.fromString(w.file.uppercase())) ?: return true // file gone: drop the client
         val conn = w.conn?.takeIf { !it.isClosed }
         val highId = Ed2kState.isHighId(w.point.ip) && w.point.port != 0
-        if (conn == null && !highId) return false
+        // A low ID can only be reached through the server it is logged on (eMule's callback).
+        val callback = conn == null && !highId && s.requestUploadCallback(w.server, w.point.ip)
+        if (conn == null && !highId && !callback) return false
         val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now)
         slots[w.user] = slot
         f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
         if (conn != null) {
             conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
+        } else if (callback) {
+            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé à son serveur" }
         } else {
             // Call back obfuscated when the client said it supports it (its user hash keys RC4).
             val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null

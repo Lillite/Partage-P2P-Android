@@ -209,6 +209,48 @@ class AmuleSxTest {
 
 
     /**
+     * aMule has a low ID (the fake server says so) and waits in B's queue, its connection
+     * closed. When its slot comes up, B asks the server for a callback (OP_CALLBACKREQUEST);
+     * aMule connects to B and gets the file.
+     */
+    @Test fun callsBackLowIdInQueue() {
+        val shareB = File(root, "b-partage").apply { mkdirs() }
+        val data = ByteArray(5_000_000).also { java.util.Random(41).nextBytes(it) }
+        File(shareB, "rappel.bin").writeBytes(data)
+        val b = engine("b", B, shareB) { UploadConfig(maxRate = 150 * 1024L, slots = 1) }
+        b.start()
+        waitFor("B a haché son fichier", 120_000) { b.shared.files.value.isNotEmpty() }
+        val k = b.shared.files.value.single().known
+        val bPort = b.state.value.ports.tcp
+        val link = "ed2k://|file|rappel.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/"
+
+        val fake = FakeEd2kServer("faux", sources = { emptyList() }, bind = InetAddress.getByName(AMULE),
+            lowIdFor = { if (it.hostAddress == AMULE) 5 else null })
+        fakes += fake
+        b.connect(ServerEntry("faux", AMULE, fake.port))
+        waitFor("B connecté au faux serveur", 30_000) { b.state.value.server != null }
+
+        // C takes B's only slot.
+        val c = engine("c", C)
+        c.start()
+        kotlinx.coroutines.runBlocking { c.add(Links.parse(link)!!) }
+        waitFor("C reçoit des données de B", 60_000, { c.transfers.value.toString() }) { (c.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0 }
+
+        val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
+        Thread.sleep(2_000)
+        amulecmd(ec, "connect $AMULE:${fake.port}")
+        waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() >= 2 }
+        amulecmd(ec, "add $link")
+        waitFor("aMule dans la file de B", 60_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) {
+            b.uploadState.value.queue.any { it.lowId }
+        }
+        waitFor("B demande le rappel d'aMule au serveur", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { 5 in fake.callbacks }
+        val got = File(root, "amule-recus/rappel.bin")
+        waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
+        assertArrayEquals(data, got.readBytes())
+    }
+
+    /**
      * A download started in aMule goes on here: aMule downloads part of a file from B, stops
      * (it writes 001.part.met), and C imports 001.part + 001.part.met, then finishes from B.
      */

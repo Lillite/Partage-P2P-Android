@@ -379,6 +379,11 @@ public class PeerConnection extends Connection {
 
     public class RemotePeerInfo {
         public Endpoint point = new Endpoint();
+        /** Server the client is logged on (its Hello): a low ID is only reachable through it. */
+        public Endpoint serverPoint = new Endpoint();
+        /** Its Kad buddy (CT_EMULE_BUDDYIP / BUDDYUDP), 0 when none. */
+        public int buddyIp = 0;
+        public int buddyPort = 0;
         /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
         public final Hash userHash = new Hash();
         public boolean handshake = false;
@@ -479,6 +484,7 @@ public class PeerConnection extends Connection {
     private void assignRemotePeerInformation(HelloAnswer value) throws JED2KException {
         remotePeerInfo.userHash.assign(value.hash);
         remotePeerInfo.point.assign(value.point);
+        remotePeerInfo.serverPoint.assign(value.serverPoint);
         Iterator<Tag> itr = value.properties.iterator();
         while(itr.hasNext()) {
             Tag tag = itr.next();
@@ -501,11 +507,10 @@ public class PeerConnection extends Connection {
                 remotePeerInfo.kadPort = (tag.intValue() >>> 16) & 0xFFFF;
                 break;
             case Tag.CT_EMULE_BUDDYIP:
-                // 32 BUDDY IP
-                //m_options.m_buddy_point.m_nIP = p->asInt();
+                remotePeerInfo.buddyIp = tag.intValue();
+                break;
             case Tag.CT_EMULE_BUDDYUDP:
-                //m_options.m_buddy_point.m_nPort = p->asInt();
-                //break;
+                remotePeerInfo.buddyPort = tag.intValue() & 0xFFFF;
                 break;
             case Tag.CT_EMULE_MISCOPTIONS1:
                 remotePeerInfo.misc1.assign(tag.intValue());
@@ -720,6 +725,7 @@ public class PeerConnection extends Connection {
 
     /** Where the client listens: its IP (high ID) and TCP port, from its Hello. */
     public Endpoint remotePoint() { return remotePeerInfo.point; }
+    public Endpoint remoteServerPoint() { return remotePeerInfo.serverPoint; }
 
     /** Remote user hash once the hello exchange is done, else null. */
     public Hash userHash() { return remotePeerInfo.handshake || !remotePeerInfo.userHash.equals(new Hash()) ? remotePeerInfo.userHash : null; }

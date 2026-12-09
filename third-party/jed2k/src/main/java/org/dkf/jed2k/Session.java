@@ -1177,6 +1177,24 @@ public class Session extends Thread {
 
     public Hash getA4afForced() { return a4afForced; }
 
+    /**
+     * A low ID client waits in our upload queue and its slot is free: the server it is
+     * logged on (if we are on it too, with a high ID) asks it to connect to us. Session thread.
+     */
+    public boolean requestUploadCallback(Endpoint server, int lowId) {
+        if (server == null || server.getIP() == 0 || !Utils.isLowId(lowId)) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHighId()) {
+                sc.sendCallbackRequest(lowId);
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */
     boolean requestCallback(Endpoint server, int lowId, Hash h) {
         if (server == null || server.getIP() == 0 || callbacks.containsKey(lowId)) return false;
