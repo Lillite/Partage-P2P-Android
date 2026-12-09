@@ -581,13 +581,28 @@ class TorrentEngine(
     private val metaQueue = kotlinx.coroutines.channels.Channel<String>(1000, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     private val queuedHashes = ConcurrentHashMap.newKeySet<String>()
     private val sampled = java.util.concurrent.atomic.AtomicLong()
+    /** Hashes already tried, so the same sample is not fetched again from every node that holds it. */
+    private val triedHashes = RecentHashes()
+    /**
+     * Nodes worth asking again, by due time (BEP 51 gives an interval; like bitmagnet, a node
+     * that still brings new hashes is asked again after a minute rather than the 6 h most ask).
+     */
+    private val resample = java.util.PriorityQueue<Triple<Long, String, Int>>(compareBy { it.first })
     private val fetched = java.util.concurrent.atomic.AtomicLong()
 
     private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
+        var fresh = 0
         a.samples().forEach { s ->
             val h = s.toHex()
             sampled.incrementAndGet()
-            if (h !in dhtIndex && queuedHashes.add(h)) metaQueue.trySend(h)
+            if (h !in dhtIndex && !triedHashes.testAndAdd(h) && queuedHashes.add(h)) { fresh++; metaQueue.trySend(h) }
+        }
+        if (fresh > 0) runCatching {
+            val ep = a.endpoint()
+            val wait = if (a.interval() > 300) 60L else a.interval().coerceAtLeast(10)
+            synchronized(resample) {
+                if (resample.size < 2000) resample.add(Triple(System.currentTimeMillis() + wait * 1000, ep.address().toString(), ep.port()))
+            }
         }
         synchronized(crawlNodes) {
             a.nodes().forEach { p ->
@@ -606,7 +621,9 @@ class TorrentEngine(
                 if (on) {
                     if (synchronized(crawlNodes) { crawlNodes.isEmpty() }) bootstrapCrawl()
                     repeat(4) {
-                        val n = synchronized(crawlNodes) { crawlNodes.pollFirst() } ?: return@repeat
+                        val now = System.currentTimeMillis()
+                        val again = synchronized(resample) { resample.peek()?.takeIf { it.first <= now }?.let { resample.poll() } }
+                        val n = again?.let { it.second to it.third } ?: synchronized(crawlNodes) { crawlNodes.pollFirst() } ?: return@repeat
                         crawlAsked += "${n.first}:${n.second}"
                         val target = Sha1Hash.fromBytes(ByteArray(20).also { kotlin.random.Random.nextBytes(it) })
                         synchronized(sessionLock) {
@@ -625,7 +642,10 @@ class TorrentEngine(
                     if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) continue
                     val p = runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull() ?: continue
                     fetched.incrementAndGet()
-                    dhtIndex.add(DhtEntry(h, p.name, p.totalSize, p.files.count { !it.padding }, p.files.filter { !it.padding }.take(20).map { it.path }))
+                    val files = p.files.filter { !it.padding }
+                    val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
+                    if (release.banned) continue
+                    dhtIndex.add(DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name))
                 }
             }
         }

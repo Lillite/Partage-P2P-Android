@@ -589,6 +589,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 list += when (it.kind) {
                     "rss" -> RssSearchSource(it.name, it.url)
                     "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                    // bitmagnet answers Torznab under /torznab (pages through offset)
+                    "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
                     else -> TorznabSource(it.name, it.url, it.apiKey)
                 }
             }

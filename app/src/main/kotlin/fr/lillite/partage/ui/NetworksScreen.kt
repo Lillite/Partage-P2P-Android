@@ -117,7 +117,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         }
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; else -> "" }, Modifier.weight(1f))
+                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; "bitmagnet" -> " (bitmagnet)"; else -> "" }, Modifier.weight(1f))
                 Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
                 IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
             }
@@ -130,22 +130,33 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         var url by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
         var kind by remember { mutableStateOf("torznab") }
-        val templated = kind != "torznab"
+        val templated = kind == "rss" || kind == "page"
         val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")) && (!templated || url.contains("{q}"))
         AlertDialog(
             onDismissRequest = { addIndexer = false },
             title = { Text("Nouvelle source") },
             text = {
                 Column {
-                    listOf("torznab" to "API Torznab", "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet").forEach { (k, label) ->
+                    listOf(
+                        "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
+                        "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
+                    ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(kind == k, { kind = k })
                             Text(label)
                         }
                     }
                     OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text(if (templated) "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "") else "Adresse de l'API Torznab (https://…)") }, singleLine = true)
-                    if (!templated) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
+                        templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
+                        kind == "bitmagnet" -> "Adresse du serveur bitmagnet (https://…)"
+                        else -> "Adresse de l'API Torznab (https://…)"
+                    }) }, singleLine = true)
+                    if (kind == "bitmagnet") Text(
+                        "bitmagnet indexe le DHT en continu sur un PC ou un NAS : l'appli l'interroge comme un moteur de plus.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 }
             },
             confirmButton = {

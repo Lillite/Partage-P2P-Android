@@ -200,6 +200,8 @@ class UnifiedSearch(
         const val MAX_HITS = 15_000
 
         fun matchesFilters(hit: SearchHit, q: SearchQuery): Boolean {
+            // Names of child abuse material (bitmagnet's list): never shown, whatever the source.
+            if (Classifier.classify(hit.title).banned) return false
             if (q.minSize != null && hit.size in 1 until q.minSize) return false
             if (q.maxSize != null && hit.size > q.maxSize) return false
             if (q.extension != null && !hit.title.endsWith("." + q.extension.trimStart('.'), ignoreCase = true)) return false
@@ -213,7 +215,8 @@ class UnifiedSearch(
             }
             if (q.advanced && !q.expr.matches(normalize(hit.title))) return false
             if (q.category != Category.ALL) {
-                val c = categoryOf(hit.title)
+                // The file's extension first; otherwise what the release name says (type of content).
+                val c = categoryOf(hit.title) ?: Classifier.classify(hit.title).kind.category.takeIf { it != Category.ALL }
                 if (c != null && c != q.category) return false
             }
             return true

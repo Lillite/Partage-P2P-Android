@@ -54,7 +54,10 @@ class CardigannSource(
     override val name: String = def.name
     override val network = NetworkId.BITTORRENT
 
-    val site: String = (siteLink ?: def.links.firstOrNull() ?: error("Définition sans adresse")).let { if (it.endsWith("/")) it else "$it/" }
+    /** The app allows HTTPS only on the Internet: a site listed in HTTP is reached in HTTPS. */
+    val site: String = (siteLink ?: def.links.firstOrNull { it.startsWith("https://") } ?: def.links.firstOrNull() ?: error("Définition sans adresse"))
+        .let { if (it.startsWith("http://") && !LOCAL.containsMatchIn(it)) "https://" + it.removePrefix("http://") else it }
+        .let { if (it.endsWith("/")) it else "$it/" }
     private val config: Map<String, Any?> = def.defaultConfig() + config + ("sitelink" to site)
     private val charset: Charset = runCatching { Charset.forName(def.encoding) }.getOrDefault(Charsets.UTF_8)
 
@@ -426,6 +429,8 @@ class CardigannSource(
         private val PAGE_KEYS = setOf("page", "p", "pg", "pagina", "seite", "paged", "pn", "pageno", "page_num", "pagenum")
         private val LAST_NUMBER = Regex("([/_-])([0-9]{1,4})(/?|\\.html?)$")
         private val REQUIRED = setOf("title")
+        /** Addresses kept in HTTP: this device, and I2P (its own encryption). */
+        private val LOCAL = Regex("^http://(localhost|127\\.0\\.0\\.1|[^/]+\\.i2p)([:/]|$)")
 
         private fun withParam(url: String, key: String, value: Int): String? =
             url.toHttpUrlOrNull()?.newBuilder()?.setQueryParameter(key, value.toString())?.build()?.toString()

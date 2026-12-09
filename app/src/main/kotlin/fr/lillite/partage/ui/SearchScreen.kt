@@ -67,7 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.ContentKind
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
@@ -89,8 +91,27 @@ private data class Filters(
     val minMb: String = "", val maxMb: String = "", val ext: String = "",
     val minSources: String = "", val minComplete: String = "",
     val codec: String = "", val minBitrate: String = "", val minMinutes: String = "",
+    /** Read from the release names (classifier): kinds of content, lowest resolution, language. */
+    val kinds: Set<ContentKind> = emptySet(), val minRes: Int = 0, val lang: String = "",
 ) {
-    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() }
+    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() } +
+        (if (kinds.isNotEmpty()) 1 else 0) + (if (minRes > 0) 1 else 0) + (if (lang.isNotEmpty()) 1 else 0)
+
+    val releaseActive get() = kinds.isNotEmpty() || minRes > 0 || lang.isNotEmpty()
+
+    /** Applied to the results on the screen, without searching again. */
+    fun keeps(hit: MergedHit): Boolean {
+        val r = Classifier.classify(hit.title)
+        if (kinds.isNotEmpty() && r.kind !in kinds) return false
+        if (minRes > 0 && (r.resolution ?: 0) < minRes) return false
+        return when (lang) {
+            "" -> true
+            "multi" -> r.multi
+            "vostfr" -> r.frenchTag?.startsWith("VOST") == true || r.frenchTag == "SUBFRENCH"
+            "fr" -> "fr" in r.languages && r.frenchTag?.startsWith("VOST") != true && r.frenchTag != "SUBFRENCH" || r.multi && r.frenchTag != null
+            else -> lang in r.languages
+        }
+    }
 
     fun query(text: String, category: Category) = SearchQuery(
         text.trim(), category,
@@ -183,19 +204,21 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             SourcesLine(s.sources, vm::openVerification)
             // Pages of 20: the list stays light even with thousands of results.
             var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
-            val pages = maxOf(1, (s.hits.size + PAGE - 1) / PAGE)
+            val hits = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
+            val pages = maxOf(1, (hits.size + PAGE - 1) / PAGE)
             if (page >= pages) page = pages - 1
-            val shown = s.hits.subList(page * PAGE, minOf(s.hits.size, (page + 1) * PAGE))
+            val shown = hits.subList(page * PAGE, minOf(hits.size, (page + 1) * PAGE))
             val listState = rememberLazyListState()
             LaunchedEffect(page, current.id) { listState.scrollToItem(0) }
-            // Always three pages ahead: the sources fetch their next page as the user moves on.
-            LaunchedEffect(page, current.id) { vm.wantResults(current.id, (page + 4) * PAGE) }
+            // Always three pages ahead: the sources fetch their next page as the user moves on (and more
+            // when the screen hides part of the results).
+            LaunchedEffect(page, current.id, hits.size) { vm.wantResults(current.id, s.hits.size - hits.size + (page + 4) * PAGE) }
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 item(key = "entete") {
                     val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
                     Text(
                         if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
-                        else "${s.hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (pages > 1) " · page ${page + 1} sur $pages${if (s.hasMore) "+" else ""}" else ""),
+                        else "${hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (hits.size != s.hits.size) " (sur ${s.hits.size})" else "") + (if (pages > 1) " · page ${page + 1} sur $pages${if (s.hasMore) "+" else ""}" else ""),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -299,6 +322,22 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
             field(f.minBitrate, "Débit min (kbit/s)") { onChange(f.copy(minBitrate = it)) }
             field(f.minMinutes, "Durée min (min)") { onChange(f.copy(minMinutes = it)) }
         }
+        // Read from the names, applied at once to the results shown.
+        Text("Type", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ContentKind.entries.filter { it != ContentKind.UNKNOWN }.forEach { k ->
+                FilterChip(k in f.kinds, { onChange(f.copy(kinds = if (k in f.kinds) f.kinds - k else f.kinds + k)) }, label = { Text(k.label) })
+            }
+        }
+        Text("Qualité et langue", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(720 to "720p+", 1080 to "1080p+", 2160 to "4K").forEach { (r, label) ->
+                FilterChip(f.minRes == r, { onChange(f.copy(minRes = if (f.minRes == r) 0 else r)) }, label = { Text(label) })
+            }
+            listOf("fr" to "Français", "multi" to "MULTI", "vostfr" to "VOSTFR", "en" to "Anglais", "ja" to "Japonais").forEach { (l, label) ->
+                FilterChip(f.lang == l, { onChange(f.copy(lang = if (f.lang == l) "" else l)) }, label = { Text(label) })
+            }
+        }
         Row {
             TextButton(onApply) { Text("Appliquer") }
             TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text("Effacer les filtres") }
@@ -378,9 +417,11 @@ private fun HitRow(hit: MergedHit, onClick: () -> Unit) {
                 Text("★".repeat(it) + "☆".repeat(5 - it), style = MaterialTheme.typography.bodySmall, color = if (it == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(Modifier.padding(top = 2.dp)) {
+        val release = remember(hit.title) { Classifier.classify(hit.title) }
+        FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
             marks.forEach { Badge(it.label, markColor(it)) }
+            release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
