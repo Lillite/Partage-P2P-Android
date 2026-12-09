@@ -25,6 +25,20 @@
     <!-- Expert option: create torrents from, and download to, any folder (libtorrent needs real paths). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
+    <!-- Extension RAR (APK séparé, UnRAR) : la même permission « signature » est déclarée des deux
+         côtés, pour que seules deux applis signées par la même clé se parlent, quel que soit l'ordre
+         d'installation. -->
+    <permission
+        android:name="fr.lillite.partage.permission.EXTENSION_RAR"
+        android:label="@string/permission_rar_label"
+        android:description="@string/permission_rar_description"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="fr.lillite.partage.permission.EXTENSION_RAR" />
+
+    <queries>
+        <package android:name="fr.lillite.partage.rar" />
+    </queries>
+
     <application
         android:name=".PartageApp"
         android:allowBackup="false"

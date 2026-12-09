@@ -1,3 +1,4 @@
+## 2026-12-09
 # Messagerie instantanée et anti-spam
 - Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
 - Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
@@ -28,3 +29,19 @@
 - Mises à jour intégrées : nouvelle version vérifiée (fichier et signature) puis installée sans passer par le navigateur.
 - Signaler un bug en un geste : rapport nettoyé de tout ce qui est personnel, montré avant l'envoi.
 - Santé de l'appli : ce qui marche mal sans planter, expliqué, avec quoi faire ; journal plus complet et filtrable.
+
+# Fichiers terminés
+- « Mes fichiers » sur l'Accueil : tes fichiers terminés par type, recherche, tri, aperçus, ouvrir, partager, supprimer.
+- « Tous les transferts » : BitTorrent et eMule dans une seule liste ; un appui ouvre la fiche complète du réseau.
+- Démarrer un transfert plus tard : à une heure précise, en Wi-Fi seulement, ou les deux.
+- Suppression avec « Annuler », et corbeille gardée 7 jours (réglable).
+- Noms propres à la fin du téléchargement, avec tes propres règles ; rangement automatique des films, séries et musiques.
+- Extraction des archives zip, 7z (même en plusieurs parties ou protégées par mot de passe), tar, gz, bz2 et xz.
+- Archives RAR, même protégées par un mot de passe ou en plusieurs parties, avec l'extension RAR à installer depuis Réglages › Fichiers terminés.
+- Empreintes d'un fichier (eD2k, SHA-1, SHA-256, BitTorrent), comparaison et recherche de sources.
+- Avertissement avant d'ouvrir un programme ou un fichier déguisé ; contrôle VirusTotal par empreinte, avec ta clé gratuite (coupé par défaut).
+- Place occupée : ce qui pèse, restes inutilisés à nettoyer.
+
+# Mise à jour en un geste et historique des nouveautés
+- Quand une nouvelle version sort, une fenêtre s'ouvre dans l'appli : « Télécharger et installer » suffit, sans passer par les réglages. « Plus tard » ou « Ignorer cette version » restent possibles.
+- Après chaque mise à jour, une fenêtre montre ce qui a changé ; « Toutes les versions » retrace les nouveautés de chaque version précédente (aussi dans Réglages › Nouveautés).

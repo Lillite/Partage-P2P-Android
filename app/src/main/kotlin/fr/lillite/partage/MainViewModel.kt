@@ -1327,12 +1327,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val goTab: StateFlow<String?> = _goTab.asStateFlow()
     fun goTo(tab: String) { _goTab.value = tab }
 
+    // ---- Files (lot F) ----
+
+    /** A page of the Home tab to open: « transferts » or « fichiers ». */
+    private val _homePage = MutableStateFlow<String?>(null)
+    val homePage: StateFlow<String?> = _homePage.asStateFlow()
+    fun openHomePage(p: String) { _homePage.value = p; goTo(Tabs.HOME) }
+    fun homePageShown() { _homePage.value = null }
+
+    val trashItems get() = engines.files.trash.items
+    val extracting get() = engines.files.work
+    val verdicts get() = engines.files.verdicts
+    val schedules get() = engines.schedules.list
+
+    suspend fun library(): List<fr.lillite.partage.files.Library.Item> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.files.Library.scan(engines) }
+
+    suspend fun space(): fr.lillite.partage.files.Library.Space =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.files.Library.space(engines, engines.files.trash) }
+
+    /**
+     * Moves a finished file or folder to the trash (CF-47). A torrent's own file or folder: the
+     * torrent leaves the list first (its files are kept, then trashed), so nothing breaks.
+     */
+    suspend fun trash(f: java.io.File): fr.lillite.partage.files.Trash.Item? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
+            ?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
+        engines.files.trash.put(f).also { if (it == null) _message.value = "Impossible de mettre ${f.name} à la corbeille" else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
+    }
+
+    fun restore(item: fr.lillite.partage.files.Trash.Item) {
+        app.io.launch {
+            val f = engines.files.trash.restore(item)
+            _message.value = if (f != null) "Restauré : ${f.name}" else "Restauration impossible"
+            runCatching { engines.ed2k.shared.rescan() }
+        }
+    }
+
+    fun eraseFromTrash(item: fr.lillite.partage.files.Trash.Item) { app.io.launch { engines.files.trash.erase(item) } }
+    fun emptyTrash() { app.io.launch { engines.files.trash.empty() } }
+
+    suspend fun extract(f: java.io.File, password: CharArray?) = engines.files.extract(f, password)
+    suspend fun scanVirus(f: java.io.File) = engines.files.scan(f)
+
+    fun openFile(f: java.io.File) { if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier" }
+
+    fun shareFile(f: java.io.File) = runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".fichiers", f)
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType(FinishedFiles.mime(f.name))
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        app.startActivity(android.content.Intent.createChooser(i, "Partager").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { _message.value = "Partage impossible : ${it.message}" }
+
+    fun schedule(t: TransferInfo, at: Long?, wifi: Boolean) {
+        background { engines.schedules.set(fr.lillite.partage.files.StartSchedules.Schedule(t.network, t.id, t.name, at, wifi)) }
+    }
+    fun cancelSchedule(t: TransferInfo) { background { engines.schedules.cancel(t.network, t.id) } }
+
+    /** Fingerprints of a file the user picked (CF-51): eD2k and AICH from the eMule engine, the others in one read. */
+    data class Prints(val name: String, val size: Long, val r: fr.lillite.partage.core.files.Fingerprint.Result, val ed2k: String?, val aich: String?)
+
+    suspend fun fingerprints(uri: android.net.Uri, progress: (Long) -> Unit): Prints = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val cr = app.contentResolver
+        val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "fichier"
+        val r = cr.openInputStream(uri)!!.use { fr.lillite.partage.core.files.Fingerprint.of(it, progress = progress) }
+        val ed = runCatching {
+            cr.openFileDescriptor(uri, "r")!!.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch -> fr.lillite.partage.ed2k.Ed2kHasher.hash(ch, r.size) }
+            }
+        }.getOrNull()
+        Prints(name, r.size, r, ed?.md4Hex, ed?.aichBase32)
+    }
+
+    var virusTotalKey: String?
+        get() = engines.fileKeys.virusTotal
+        set(v) { engines.fileKeys.virusTotal = v }
+
     // Built-in update (lot N).
     val updater get() = app.updater
     fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
     fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
         viewModelScope.launch { app.updater.download(r, a) }
     }
+    /** The separate RAR extension (UnRAR): installed, signed by another key, or missing. */
+    fun rarExtension(): fr.lillite.partage.files.RarExtension.State = engines.files.rar.state()
+    fun installRarExtension() { viewModelScope.launch { app.updater.installExtension() } }
+    fun openRarExtensionAbout() { runCatching { app.startActivity(engines.files.rar.aboutIntent()) } }
+
+    /** The update window (shown by itself in the app): closed with « Plus tard » until the app is opened again. */
+    private val _updateWindowClosed = MutableStateFlow(false)
+    val updateWindowClosed: StateFlow<Boolean> = _updateWindowClosed
+    /** True once the user pressed « Télécharger et installer » in the window: its failures are then shown there. */
+    private val _updateFromWindow = MutableStateFlow(false)
+    val updateFromWindow: StateFlow<Boolean> = _updateFromWindow
+    fun checkUpdateOnOpen() { viewModelScope.launch { app.updater.checkOnOpen() } }
+    fun updateLater() { _updateWindowClosed.value = true }
+    /** « Masquer » during a download or an installation: the window comes back if it fails or needs the user. */
+    private val _updateWindowHidden = MutableStateFlow(false)
+    val updateWindowHidden: StateFlow<Boolean> = _updateWindowHidden
+    fun hideUpdateWindow() { _updateWindowHidden.value = true }
+    fun ignoreUpdate(tag: String) { app.updater.ignore(tag); _updateWindowClosed.value = true }
+    fun downloadAndInstallUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        _updateFromWindow.value = true
+        _updateWindowHidden.value = false
+        viewModelScope.launch { app.updater.downloadAndInstall(r, a) }
+    }
+
     fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
 
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
@@ -1390,6 +1490,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
     fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    /** The sections that came with the installed version, marked « Nouveau » in the history until the next update. */
+    val newsFresh: Set<String> = app.prefs.settings.value.let { WhatsNew.fresh(app, it.newsSeen, it.onboardingDone) }
     fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }
 
     private companion object {
