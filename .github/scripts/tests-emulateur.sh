@@ -17,8 +17,29 @@ adb logcat -c || true
 adb logcat -v threadtime > emulateur/logcat.txt 2>&1 &
 logcat=$!
 
+# Pourquoi le système Android de l'émulateur (pas l'appli) est tombé : plantage Java ou natif de
+# system_server, chien de garde, manque de mémoire.
+diagnostic_systeme() {
+  echo "::group::Diagnostic du système de l'émulateur"
+  grep -E -A25 'FATAL EXCEPTION IN SYSTEM PROCESS|\*\*\* FATAL EXCEPTION|Fatal signal|WATCHDOG KILLING|Watchdog|lowmemorykiller|system_server.*(died|crash)|Abort message' emulateur/logcat.txt | head -120
+  adb logcat -b crash -d 2>/dev/null | tail -80 || true
+  echo "::endgroup::"
+}
+
 status=0
-./gradlew :app:connectedDebugAndroidTest || status=$?
+./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
+status=${PIPESTATUS[0]}
+# Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
+# l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
+# revienne, et on relance les tests une fois.
+if [ "$status" -ne 0 ] && grep -q 'System has crashed' emulateur/tests.txt; then
+  echo "::warning::Le système de l'émulateur a planté pendant les tests : diagnostic puis seconde tentative."
+  diagnostic_systeme
+  .github/scripts/attendre-android.sh || exit 1
+  ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
+  status=${PIPESTATUS[0]}
+  if [ "$status" -ne 0 ] && grep -q 'System has crashed' emulateur/tests.txt; then diagnostic_systeme; fi
+fi
 # Si l'appli plante avant le premier test, Gradle peut annoncer un succès sans rien avoir lancé.
 n=$(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -exec grep -ho 'tests="[0-9]*"' {} + 2>/dev/null \
   | grep -o '[0-9]*' | paste -sd+ - | bc 2>/dev/null || echo 0)
@@ -31,11 +52,6 @@ if [ "${n:-0}" -eq 0 ]; then
   status=1
 fi
 
-# Le système de l'émulateur (pas l'appli) a-t-il planté pendant les tests ? On montre pourquoi.
-if grep -q 'FATAL EXCEPTION IN SYSTEM PROCESS' emulateur/logcat.txt; then
-  echo "::warning::Le système Android de l'émulateur a planté pendant les tests (voir ci-dessous)."
-  grep -A25 'FATAL EXCEPTION IN SYSTEM PROCESS' emulateur/logcat.txt | head -60
-fi
 .github/scripts/attendre-android.sh || exit 1
 
 # Singe : 3 000 gestes au hasard (touches, glissements, retour…) dans l'appli seule.
@@ -55,6 +71,7 @@ elif grep -q 'System appears to have crashed' emulateur/singe.txt; then
   # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
   echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
   tail -3 emulateur/singe.txt
+  diagnostic_systeme
 else
   tail -3 emulateur/singe.txt
 fi
