@@ -55,6 +55,14 @@ class WebUiTest {
                     s.getInputStream().readBytes().decodeToString()
                 }
                 assertTrue(rebound, rebound.startsWith("HTTP/1.1 421"))
+                // An endless stream of headers is cut off instead of filling the memory.
+                val flood = java.net.Socket("127.0.0.1", srv.port).use { s ->
+                    val head = StringBuilder("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                    repeat(500) { head.append("X-$it: y\r\n") }
+                    s.getOutputStream().write(head.append("\r\n").toString().toByteArray())
+                    s.getInputStream().readBytes().decodeToString()
+                }
+                assertTrue(flood, flood.startsWith("HTTP/1.1 431"))
                 assertEquals(404, req(base, "/api/action", "POST", "id=0000&do=pause", cookie).responseCode)
                 // Guest: reads the list, changes nothing.
                 val g = req(base, "/login", "POST", "password=invite123")

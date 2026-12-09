@@ -10,7 +10,6 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.URLEncoder
 import java.security.SecureRandom
-import java.util.concurrent.Executors
 
 /** One file of a torrent as it lies on disk, for streaming. */
 data class StreamFile(val path: File, val size: Long, val offset: Long, val pieceLength: Int, val name: String)
@@ -36,7 +35,10 @@ class StreamServer(
 ) : AutoCloseable {
     private val token = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
-    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "flux-http").apply { isDaemon = true } }
+    // Players open a few connections at a time (seeking): 64 leaves plenty of room, and another
+    // app on the phone flooding the port cannot create threads without end.
+    private val pool = java.util.concurrent.ThreadPoolExecutor(0, MAX_CONNECTIONS, 60, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue()) { r -> Thread(r, "flux-http").apply { isDaemon = true } }
     @Volatile private var open = true
 
     val port: Int get() = server.localPort
@@ -58,7 +60,11 @@ class StreamServer(
     private fun acceptLoop() {
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
-            pool.execute { s.use { runCatching { serve(it) } } }
+            try {
+                pool.execute { s.use { runCatching { serve(it) } } }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                runCatching { s.close() }
+            }
         }
     }
 
@@ -68,9 +74,13 @@ class StreamServer(
         val out = socket.getOutputStream()
         val requestLine = readLine(input) ?: return
         val headers = HashMap<String, String>()
+        var headBytes = 0
         while (true) {
             val l = readLine(input) ?: return
             if (l.isEmpty()) break
+            headBytes += l.length + 2
+            if (headBytes > 64 * 1024) return
+            if (headers.size >= 100) continue
             val c = l.indexOf(':')
             if (c > 0) headers[l.substring(0, c).trim().lowercase()] = l.substring(c + 1).trim()
         }
@@ -79,7 +89,7 @@ class StreamServer(
         val method = parts[0]
         if (method != "GET" && method != "HEAD") return status(out, 405, "Method Not Allowed")
         val seg = parts[1].substringBefore('?').trim('/').split('/')
-        if (seg.size < 3 || seg[0] != token) return status(out, 404, "Not Found")
+        if (seg.size < 3 || !java.security.MessageDigest.isEqual(seg[0].toByteArray(), token.toByteArray())) return status(out, 404, "Not Found")
         val id = seg[1]
         val index = seg[2].toIntOrNull() ?: return status(out, 404, "Not Found")
         val f = source.file(id, index) ?: return status(out, 404, "Not Found")
@@ -167,6 +177,8 @@ class StreamServer(
     }
 
     companion object {
+        private const val MAX_CONNECTIONS = 64
+
         /** Parses one `bytes=` range; null when it cannot be served. */
         fun parseRange(header: String, size: Long): Pair<Long, Long>? {
             if (!header.startsWith("bytes=") || size <= 0) return null
