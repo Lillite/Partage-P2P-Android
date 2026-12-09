@@ -24,7 +24,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
-          amuled --version
+          # amuled --version prints the version but exits with 255
+          amuled --version || true
+          # aMule refuses 127/8 as a source or server: private addresses for the interop tests
+          for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
       - name: Diagnostic d'un plantage natif (hs_err)
