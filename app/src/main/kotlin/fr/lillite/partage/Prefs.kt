@@ -356,6 +356,10 @@ data class UserSettings(
     val liveSearch: Boolean = true,
     /** Each result shows the sites and networks that gave it (« Trouvé sur »). */
     val showOrigins: Boolean = true,
+    /** Media databases (works search) the user switched off; the others are asked when they have their key. */
+    val mediaDbsOff: Set<String> = emptySet(),
+    /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
+    val imdbFiles: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
 )

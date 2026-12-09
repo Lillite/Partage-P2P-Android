@@ -814,6 +814,57 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    // ---- Media databases (works search: TMDB, TVmaze, AniList, AniDB…) ----
+
+    private val mediaDir = File(context.filesDir, "medias")
+    /** Keys of the media databases, sealed by the Keystore. */
+    val mediaKeys = fr.lillite.partage.search.media.MediaKeys(File(mediaDir, "cles-medias.bin"))
+    private val wikidata = fr.lillite.partage.search.media.WikidataDb()
+    val mediaSearch = fr.lillite.partage.search.media.MediaSearch(wikidata)
+    /** IMDb's files on the phone (option, Wi-Fi only). */
+    val imdbFiles = fr.lillite.partage.search.media.ImdbDataset(File(mediaDir, "imdb"))
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            runCatching { KeystoreSealer("partage-cles-medias") }.getOrNull()?.let { k -> mediaKeys.init(k::seal, k::open) }
+        }
+    }
+
+    /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
+    fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
+        val st = prefs.settings.value
+        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
+        val dbs = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        return dbs to ("wikidata" in on)
+    }
+
+    /** Fetches IMDb's files when the option is on, the phone is on Wi-Fi and the copy is a week old. */
+    suspend fun refreshImdbFiles(onWifi: Boolean, force: Boolean = false): Boolean {
+        if (!prefs.settings.value.imdbFiles || !onWifi) return false
+        if (!force && !imdbFiles.needsRefresh()) return false
+        return runCatching { imdbFiles.refresh(force) }.onFailure { Journal.w("Médias", "Fichiers IMDb : ${it.message}") }.getOrDefault(false)
+    }
+
+    @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
+
+    /** AniDB's file identification, with the user's account; null until they entered it. */
+    fun aniDbUdp(): fr.lillite.partage.search.media.AniDbUdp? {
+        val k = mediaKeys
+        val user = k["anidbudp.user"] ?: return null
+        val pass = k["anidbudp.password"] ?: return null
+        val apiKey = k["anidbudp.apikey"]
+        val client = k["anidbudp.client"] ?: "partagep2p"
+        val version = k["anidbudp.clientver"]?.toIntOrNull() ?: 1
+        val sig = listOf(user, pass, apiKey, client, version).joinToString("\u0000").hashCode().toString()
+        aniDb?.let { (s, a) -> if (s == sig) return a }
+        val a = fr.lillite.partage.search.media.AniDbUdp(user, pass, apiKey, client, version, File(mediaDir, "anidb/fichiers.tsv"))
+        aniDb?.second?.let { old -> scope.launch { runCatching { old.logout() } } }
+        aniDb = sig to a
+        // AniDB asks for a logout after 30 idle minutes
+        scope.launch { while (aniDb?.second === a) { kotlinx.coroutines.delay(5 * 60_000L); runCatching { a.logoutIfIdle() } } }
+        return a
+    }
+
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 

@@ -853,6 +853,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
     fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
+    // ---- Works search (media databases) ----
+
+    private val _works = MutableStateFlow<fr.lillite.partage.search.media.WorkResults?>(null)
+    val works: StateFlow<fr.lillite.partage.search.media.WorkResults?> = _works.asStateFlow()
+    private var worksJob: kotlinx.coroutines.Job? = null
+    val mediaKeys get() = engines.mediaKeys.keys
+
+    /** Asks every database the user has on, for [text], and shows the cards as answers come. */
+    fun searchWorks(text: String, kind: fr.lillite.partage.core.WorkKind? = null) {
+        if (text.isBlank()) return
+        worksJob?.cancel()
+        _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap())
+        worksJob = viewModelScope.launch {
+            val onWifi = app.link.value == Link.WIFI
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.refreshImdbFiles(onWifi) }
+            val (dbs, bridge) = engines.mediaDbs()
+            val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
+            if (dbs.isEmpty()) { _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap()); return@launch }
+            ms.search(text.trim(), dbs, kind).collect { _works.value = it }
+        }
+    }
+
+    fun clearWorks() { worksJob?.cancel(); _works.value = null }
+
+    /** The file search for a work: its titles and numbers go to every network, in a new tab. */
+    fun searchFilesFor(work: fr.lillite.partage.core.Work, title: String = work.title, season: Int = 0, episode: Int = 0) {
+        val text = buildString {
+            append(title)
+            if (season > 0) append(" S%02d".format(season))
+            if (season > 0 && episode > 0) append("E%02d".format(episode))
+        }
+        search(work.query(text, season, episode), newTab = true)
+    }
+
+    fun setMediaDb(id: String, on: Boolean) = app.prefs.update { it.copy(mediaDbsOff = if (on) it.mediaDbsOff - id else it.mediaDbsOff + id) }
+    fun setMediaKey(key: String, value: String?) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.mediaKeys.set(key, value) }
+    fun setImdbFiles(on: Boolean) {
+        app.prefs.update { it.copy(imdbFiles = on) }
+        if (!on) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.imdbFiles.delete() }
+        else refreshImdbFiles(force = false)
+    }
+
+    private val _imdbState = MutableStateFlow("")
+    val imdbState: StateFlow<String> = _imdbState.asStateFlow()
+
+    /** Fetches IMDb's files now, on Wi-Fi only. */
+    fun refreshImdbFiles(force: Boolean = true) {
+        if (app.link.value != Link.WIFI) { _imdbState.value = "En attente du Wi-Fi : les fichiers IMDb ne se téléchargent jamais en données mobiles."; return }
+        _imdbState.value = "Téléchargement des fichiers IMDb (environ 200 Mo)…"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = engines.refreshImdbFiles(onWifi = true, force = force)
+            _imdbState.value = if (engines.imdbFiles.ready) "Fichiers IMDb à jour du " + java.text.DateFormat.getDateInstance().format(java.util.Date(engines.imdbFiles.updatedAt)) + "."
+                else if (!ok) "Échec du téléchargement : nouvel essai à la prochaine recherche en Wi-Fi." else ""
+        }
+    }
+
+    private val _aniDbIds = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** What AniDB said about files the user asked about (ed2k hash → text). */
+    val aniDbIds: StateFlow<Map<String, String>> = _aniDbIds.asStateFlow()
+    val hasAniDbAccount get() = engines.mediaKeys["anidbudp.user"] != null && engines.mediaKeys["anidbudp.password"] != null
+
+    /** Asks AniDB which anime, episode and group a file is (one request, kept for good). */
+    fun identifyOnAniDb(ed2k: String, size: Long) {
+        val a = engines.aniDbUdp() ?: run { _aniDbIds.update { it + (ed2k to "Entre ton compte AniDB dans Recherche › Œuvres › Bases.") }; return }
+        _aniDbIds.update { it + (ed2k to "Question posée à AniDB…") }
+        viewModelScope.launch {
+            val text = runCatching { a.identify(ed2k, size) }.fold({ r ->
+                when (r) {
+                    is fr.lillite.partage.search.media.AniDbUdp.Result.Found -> with(r.file) {
+                        listOfNotNull(englishTitle ?: animeTitle, "épisode $episode", episodeTitle, group?.let { "groupe $it" }).joinToString(" · ")
+                    }
+                    fr.lillite.partage.search.media.AniDbUdp.Result.Unknown -> "AniDB ne connaît pas ce fichier."
+                    is fr.lillite.partage.search.media.AniDbUdp.Result.Several -> "AniDB connaît plusieurs fichiers avec cette empreinte."
+                }
+            }, { it.message ?: "AniDB : erreur" })
+            _aniDbIds.update { it + (ed2k to text) }
+        }
+    }
+
     fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
 
     // ---- Fake list (ED-22) ----

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -158,6 +159,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var showSaved by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
     var showFeed by rememberSaveable { mutableStateOf(false) }
+    // « Œuvres »: the media databases (TMDB, AniList, AniDB…) instead of the files
+    var worksMode by rememberSaveable { mutableStateOf(false) }
+    var showMediaDbs by rememberSaveable { mutableStateOf(false) }
     // The open search stays live only while this screen is really in front.
     WhileVisible {
         vm.setSearchScreenOpen(true)
@@ -172,6 +176,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
 
     fun run(newTab: Boolean = false) {
         if (text.isBlank()) return
+        if (worksMode) { vm.searchWorks(text); return }
         runCatching { filters.query(text, category) }.onSuccess { vm.search(it, newTab) }
     }
 
@@ -183,7 +188,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 onValueChange = { text = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                label = { Text("Mots-clés, empreinte ou lien ed2k") },
+                label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -193,6 +198,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(!worksMode, { worksMode = false }, label = { Text("Fichiers") })
+            FilterChip(worksMode, { worksMode = true; if (text.isNotBlank()) vm.searchWorks(text) }, label = { Text("Œuvres") })
+            androidx.compose.material3.VerticalDivider(Modifier.height(24.dp))
             // ED-18: which networks to ask, remembered
             val both = settings.searchEmule && settings.searchBittorrent
             FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode) }, label = { Text("Tout") })
@@ -241,7 +249,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         if (showFilters) FiltersPanel(filters, { filters = it }) { run() }
 
         val s = current?.snapshot
-        if (current != null && s != null) {
+        if (worksMode) {
+            WorksPane(vm, onSettings = { showMediaDbs = true }, onFiles = { worksMode = false })
+        } else if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             SourcesLine(s.sources, vm::openVerification, vm::openSiteSettings)
             // One live list: new results go into their place as they arrive, without a touch. The list keeps
@@ -330,6 +340,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             )
         }
     }
+
+    if (showMediaDbs) MediaDbsDialog(vm) { showMediaDbs = false }
 
     if (addLink) {
         var link by rememberSaveable { mutableStateOf("") }
@@ -545,6 +557,11 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, close: () -> Unit) {
                 hit.check.reasons.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
                 if (md4 != null) {
                     Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
+                    // AniDB: which anime, episode and group, only when asked, one request kept for good
+                    val anidb by vm.aniDbIds.collectAsState()
+                    anidb[md4]?.let { Text("AniDB : $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                    if (vm.hasAniDbAccount && anidb[md4] == null && fr.lillite.partage.core.UnifiedSearch.categoryOf(hit.title).let { it == null || it == fr.lillite.partage.core.Category.VIDEO })
+                        TextButton({ vm.identifyOnAniDb(md4, hit.size) }) { Text("Identifier sur AniDB") }
                     Row {
                         TextButton({ vm.relatedSearch(md4); close() }) { Text("Fichiers liés") }
                         if (HitMark.FAKE !in hit.check.marks) TextButton({ vm.markFake(hit); close() }) { Text("Marquer comme faux") }
