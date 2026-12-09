@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.content.Context
+import androidx.core.content.edit
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -572,7 +573,7 @@ class Prefs(context: Context) {
     /** Writes [s], keeping the settings this version does not know (written by a newer one). */
     private fun store(s: UserSettings) {
         val encoded = json.encodeToString(UserSettings.serializer(), s)
-        prefs.edit().putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)).apply()
+        prefs.edit { putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)) }
     }
 
     private fun load(): UserSettings {

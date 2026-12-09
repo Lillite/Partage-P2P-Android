@@ -494,6 +494,9 @@ class TorrentEngine(
      * Every 2 s: three DHT pings (an ordinary, tiny DHT query) to known nodes, then one step of
      * [AutoUpload] with the median round trip of the last answers and the current upload rate.
      */
+    /** The last saved DHT state, held so the nodes copied from it never outlive it. */
+    @Volatile private var dhtStateHeld: Any? = null
+
     private fun autoUploadStep() {
         if (!settings.autoUploadLimit || !settings.dht) {
             if (autoUploadApplied != 0) { autoUpload.reset(); autoUploadApplied = 0; session.applySettings(effectivePack()) }
@@ -510,7 +513,8 @@ class TorrentEngine(
                 val v4 = st.getNodes(); val v6 = st.getNodes6()
                 val copied = (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v4.get(it))) } +
                     (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v6.get(it))) }
-                java.lang.ref.Reference.reachabilityFence(params)
+                // kept reachable past the copies (Reference.reachabilityFence needs Android 9)
+                dhtStateHeld = params
                 copied
             }.getOrDefault(emptyList())
         }

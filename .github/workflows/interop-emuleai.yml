@@ -38,6 +38,11 @@ jobs:
           EMULEAI_INTEROP: '1'
           EMULEAI_LOGS: ${{ runner.temp }}/eai-logs
         run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*EmuleAiInteropTest*'
+      - name: Cause de l'échec
+        if: failure()
+        run: |
+          grep -ho 'message="[^"]*' net-ed2k/build/test-results/testDebugUnitTest/*EmuleAi*.xml | head -c 6000 || true
+          docker ps -a; docker network ls
       - name: Journaux en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v7
