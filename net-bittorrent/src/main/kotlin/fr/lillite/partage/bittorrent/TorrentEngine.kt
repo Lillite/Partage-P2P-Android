@@ -119,10 +119,11 @@ class TorrentEngine(
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.METADATA_RECEIVED.swig(),
             AlertType.TORRENT_REMOVED.swig(),
+            AlertType.DHT_DIRECT_RESPONSE.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
-            if (Journal.level == Journal.Level.DEBUG && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert) {
+            if (Journal.level == Journal.Level.DEBUG && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert && alert !is org.libtorrent4j.alerts.DhtDirectResponseAlert) {
                 Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
@@ -168,6 +169,7 @@ class TorrentEngine(
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
+                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onPingAnswer(alert)
                 is TorrentErrorAlert -> {
                     errors[idOf(alert.handle())] = alert.error().message
                     Journal.w(TAG, "Erreur du torrent ${idOf(alert.handle())} : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
@@ -284,8 +286,10 @@ class TorrentEngine(
     private fun effectivePack(): org.libtorrent4j.SettingsPack {
         val alt = altNow()
         altActive = alt
-        val s = if (alt) settings.copy(downloadLimit = settings.altDownloadLimit, uploadLimit = settings.altUploadLimit) else settings
-        return s.copy(listenPort = sessionPort).toSettingsPack()
+        val base = if (alt) settings.copy(downloadLimit = settings.altDownloadLimit, uploadLimit = settings.altUploadLimit) else settings
+        val auto = autoUploadApplied
+        val up = if (auto > 0 && base.autoUploadLimit) (if (base.uploadLimit > 0) minOf(base.uploadLimit, auto) else auto) else base.uploadLimit
+        return base.copy(listenPort = sessionPort, uploadLimit = up).toSettingsPack()
     }
 
     /** Pauses every torrent at once without touching their own states (quick settings tile, widget). */
@@ -303,6 +307,7 @@ class TorrentEngine(
     fun networkChanged() = synchronized(sessionLock) {
         if (!session.isRunning) return@synchronized
         networkChanges++
+        autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
         session.reopenNetworkSockets()
         var n = 0
         forEachHandle { h ->
@@ -414,6 +419,75 @@ class TorrentEngine(
         }
         session.swig().set_ip_filter(f)
     }
+
+    // ---- Automatic upload limit (OPT-3) ----
+
+    private val autoUpload = AutoUpload()
+    /** Limit set by [AutoUpload] and applied now, in bytes/s; 0 = none. */
+    @Volatile var autoUploadApplied = 0
+        private set
+    private val pingSent = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    private val pingTimes = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, Int>>()
+    private var pingSeq = 1L
+    private var pingNodes: List<org.libtorrent4j.UdpEndpoint> = emptyList()
+    private var pingNodesAt = 0L
+
+    /**
+     * Every 2 s: three DHT pings (an ordinary, tiny DHT query) to known nodes, then one step of
+     * [AutoUpload] with the median round trip of the last answers and the current upload rate.
+     */
+    private fun autoUploadStep() {
+        if (!settings.autoUploadLimit || !settings.dht) {
+            if (autoUploadApplied != 0) { autoUpload.reset(); autoUploadApplied = 0; session.applySettings(effectivePack()) }
+            return
+        }
+        val now = System.nanoTime() / 1_000_000
+        if (pingNodes.isEmpty() || now - pingNodesAt > 5 * 60_000) {
+            pingNodesAt = now
+            pingNodes = runCatching {
+                val st = session.swig().session_state(org.libtorrent4j.swig.session_handle.save_dht_state).getDht_state()
+                val v4 = st.getNodes(); val v6 = st.getNodes6()
+                (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(v4.get(it)) } + (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(v6.get(it)) }
+            }.getOrDefault(emptyList())
+        }
+        pingSent.entries.removeIf { now - it.value > 20_000 }
+        if (pingNodes.isNotEmpty()) repeat(3) {
+            val node = pingNodes.random()
+            val seq = pingSeq++
+            pingSent[seq] = now
+            pingsSentCount++
+            val e = org.libtorrent4j.swig.entry()
+            e.set("q", "ping")
+            e.set("a", org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t))
+            session.swig().dht_direct_request(node.swig(), e, seq)
+        }
+        while (pingTimes.peekFirst()?.let { now - it.first > 4_000 } == true) pingTimes.pollFirst()
+        val rtts = pingTimes.map { it.second }.sorted()
+        val rtt = if (rtts.isEmpty()) null else rtts[rtts.size / 2]
+        val applied = autoUpload.step(now, rtt, session.uploadRate().toInt())
+        if (applied != autoUploadApplied) {
+            if (applied == 0 || autoUploadApplied == 0) Journal.i(TAG, "Limite d'envoi automatique : ${if (applied == 0) "levée" else "${applied / 1024} Kio/s"} (délai ${rtt} ms, ligne libre ${autoUpload.baseline} ms)")
+            autoUploadApplied = applied
+            session.applySettings(effectivePack())
+        }
+    }
+
+    private fun onPingAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+        val sent = pingSent.remove(a.userdata()) ?: return
+        // A timeout comes back as an empty answer: no round trip to count.
+        if (runCatching { a.response().swig().dict_size() }.getOrDefault(0) == 0) return
+        val now = System.nanoTime() / 1_000_000
+        pingTimes.addLast(now to (now - sent).toInt())
+        pingAnswers++
+    }
+
+    @Volatile var pingsSentCount = 0
+        private set
+    internal fun pingNodeCount() = pingNodes.size
+    internal fun dhtNodeCount() = synchronized(sessionLock) { session.dhtNodes() }
+    /** DHT pings answered since start (test hook and diagnostics). */
+    @Volatile var pingAnswers = 0
+        private set
 
     /**
      * Which peers the speed limits cover. libtorrent puts local-network peers in a class of
@@ -1034,6 +1108,7 @@ class TorrentEngine(
                     if (n % 30 == 5) runCatching { checkFreeSpace() }
                     if (n % 600 == 300) saveSessionState()
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
+                    if (n % 2 == 1) runCatching { autoUploadStep() }
                 }
             }
             n++

@@ -103,10 +103,12 @@ data class BtSettings(
     val connectionsPerSecond: Int = 30,
     val peerConnectTimeout: Int = 10,
     /**
-     * Peers contacted at once when a torrent starts, beyond the per-second pace. Measured
-     * (StartTest, 200 dead peers and 1 seed): 30 gave the first data after ~4 s, 100 after ~1 s.
+     * Peers contacted at once when a torrent starts, beyond the per-second pace; best equal to
+     * [connectionsPerTorrent] (everyone known is tried at once). Measured (StartTest, 200 dead
+     * peers and 1 seed, 9 runs): 30 → 3.4 s on average to the first data, 100 → 2.2 s (1 s or
+     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time.
      */
-    val torrentConnectBoost: Int = 100,
+    val torrentConnectBoost: Int = 200,
     val peerTimeout: Int = 120,
     val requestTimeout: Int = 30,
     val multipleConnectionsPerIp: Boolean = false,
@@ -173,6 +175,11 @@ data class BtSettings(
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,
+    /**
+     * Lowers the upload limit by itself when sending clogs the line (round trips to DHT nodes far
+     * above those of the idle line), and raises it again once the line is free ([AutoUpload]).
+     */
+    val autoUploadLimit: Boolean = true,
     val rateLimitIpOverhead: Boolean = false,
     /** Speed limits also cover peers on the local network (by default they are left free). */
     val limitLanPeers: Boolean = false,
@@ -508,7 +515,7 @@ data class BtSettings(
         fun preset(p: BtProfile): BtSettings = when (p) {
             BtProfile.MAX_SPEED -> BtSettings(
                 profile = p, dhtIndexer = true, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
-                connectionsPerSecond = 100, torrentConnectBoost = 200, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
+                connectionsPerSecond = 100, torrentConnectBoost = 400, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
                 maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 4, maxQueuedDiskMiB = 64,
                 checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
             )
@@ -521,13 +528,13 @@ data class BtSettings(
             )
             BtProfile.MOBILE_DATA -> BtSettings(
                 profile = p, connectionsLimit = 120, connectionsPerTorrent = 60, uploadSlots = 8, uploadSlotsPerTorrent = 4,
-                connectionsPerSecond = 15, torrentConnectBoost = 40, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
+                connectionsPerSecond = 15, torrentConnectBoost = 60, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
                 maxOutRequestQueue = 800, maxPeerlistSize = 4000, aioThreads = 4, hashingThreads = 2, maxQueuedDiskMiB = 8,
                 checkingMemBlocks = 256, sendBufferKiB = 1024, filePoolSize = 60, dhtSearchBranching = 8,
             )
             BtProfile.POOR_LINK -> BtSettings(
                 profile = p, connectionsLimit = 50, connectionsPerTorrent = 30, uploadSlots = 4, uploadSlotsPerTorrent = 2,
-                connectionsPerSecond = 8, torrentConnectBoost = 15, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
+                connectionsPerSecond = 8, torrentConnectBoost = 30, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
                 maxOutRequestQueue = 300, maxPeerlistSize = 2000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 256, filePoolSize = 40, dhtSearchBranching = 5,
                 peerConnectTimeout = 20, requestTimeout = 60, peerTimeout = 240,

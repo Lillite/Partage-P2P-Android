@@ -56,9 +56,10 @@ class StartTest {
     @Test fun firstDataComesQuicklyDespiteDeadPeers() {
         val before = (1..5).map { timeToFirstData(mapOf("torrent_connect_boost" to "30"), 200) }.sorted()
         val now = (1..5).map { timeToFirstData(emptyMap(), 200) }.sorted()
-        println("OPT-6 : premières données après ${before[2]} ms avant (médiane de $before), ${now[2]} ms maintenant ($now)")
-        assertTrue("premières données en moins de 2,5 s (médiane $now)", now[2] < 2500)
-        assertTrue("pas plus lent qu'avant", now[2] <= before[2])
+        println("OPT-6 : premières données après ${before.average().toLong()} ms en moyenne avant ($before), ${now.average().toLong()} ms maintenant ($now)")
+        // Every known peer is tried at once: the seed answers within the first second, every time.
+        assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
+        assertTrue("pas plus lent qu'avant", now.average() <= before.average())
     }
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
