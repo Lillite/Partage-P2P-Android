@@ -240,6 +240,8 @@ data class BtSettings(
     val proxyTrackers: Boolean = true,
     val proxyHostnames: Boolean = true,
     val applyIpFilterToTrackers: Boolean = true,
+    /** Ban for 3 hours a peer that takes over 1.5 times the torrent while claiming under half of it (never a source). */
+    val banOverDownloaders: Boolean = true,
     /** Block list loaded from a file or URL (eMule .dat, PeerGuardian .p2p, CIDR). */
     val ipFilterEnabled: Boolean = false,
     val ipFilterUrl: String = "",

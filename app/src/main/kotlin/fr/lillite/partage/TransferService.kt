@@ -148,10 +148,11 @@ class TransferService : LifecycleService() {
         // eMule's uploads to other clients keep the phone awake too (sharing is what earns credits).
         val busy = !wifiOnlyBlocked && (active.isNotEmpty() || runCatching { app.engines.ed2k.uploadState.value.uploads.isNotEmpty() }.getOrDefault(false))
         lastBusy = busy
-        if (busy && !wake.isHeld) wake.acquire(6 * 3600_000L)
-        if (!busy && wake.isHeld) wake.release()
-        if (busy && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
-        if ((!busy || app.link.value != Link.WIFI) && wifi.isHeld) wifi.release()
+        val awake = busy && app.prefs.settings.value.keepAwake
+        if (awake && !wake.isHeld) wake.acquire(6 * 3600_000L)
+        if (!awake && wake.isHeld) wake.release()
+        if (awake && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
+        if ((!awake || app.link.value != Link.WIFI) && wifi.isHeld) wifi.release()
 
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }

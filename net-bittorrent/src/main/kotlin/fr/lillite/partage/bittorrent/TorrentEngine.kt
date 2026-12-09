@@ -369,7 +369,7 @@ class TorrentEngine(
         val f = org.libtorrent4j.swig.ip_filter()
         val blocked = org.libtorrent4j.swig.ip_filter.access_flags.blocked.swigValue().toLong()
         val rules = (if (settings.ipFilterEnabled) ranges() else emptyList()) +
-            bannedPeers().mapNotNull { IpFilterParser.parseLine(it) }
+            (bannedPeers() + tempBans.keys).mapNotNull { IpFilterParser.parseLine(it) }
         for (r in rules) {
             val ec = error_code()
             val a = org.libtorrent4j.swig.address.from_string(r.first.hostAddress, ec)
@@ -955,6 +955,7 @@ class TorrentEngine(
                     if (n % 60 == 59) saveStats()
                     if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
                     if (n % 30 == 5) runCatching { checkFreeSpace() }
+                    if (n % 60 == 35) runCatching { checkOverDownloaders() }
                 }
             }
             n++
@@ -1132,6 +1133,46 @@ class TorrentEngine(
             if (id in heldForSpace) low = true
         }
         _lowSpace.value = low
+    }
+
+    /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */
+    private val tempBans = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Careful anti-leech rule (PeerBanHelper's "excessive download"): a peer that has taken from us
+     * more than 1.5 times the whole torrent while it still claims less than half of it is lying
+     * about its progress or throwing the data away. It is banned for 3 hours. A peer that ever sent
+     * us anything is never touched: it is a source, and losing a source costs more than an upload.
+     */
+    private fun checkOverDownloaders() {
+        val now = System.currentTimeMillis()
+        var changed = tempBans.entries.removeIf { it.value < now }
+        if (settings.banOverDownloaders) forEachHandle { h ->
+            if (idOf(h) in fetching) return@forEachHandle
+            val size = h.status().total()
+            if (size <= 0) return@forEachHandle
+            for (p in h.peerInfo()) {
+                if (p.connectionType() != org.libtorrent4j.PeerInfo.ConnectionType.STANDARD_BITTORRENT) continue
+                if (p.totalDownload() > 0) continue
+                if (p.totalUpload() > size + size / 2 + 16L * 1024 * 1024 && p.progress() < 0.5f) {
+                    val ip = hostOf(p.ip())
+                    if (tempBans.put(ip, now + 3 * 3_600_000L) == null) {
+                        changed = true
+                        Journal.i(TAG, "Pair $ip banni 3 h : ${p.totalUpload() / 1048576} Mio reçus de nous pour un torrent de ${size / 1048576} Mio, et il annonce ${(p.progress() * 100).toInt()} %")
+                    }
+                }
+            }
+        }
+        if (changed) applyIpFilter()
+    }
+
+    /** Peers banned for a while by the anti-leech rule, with the end of their ban (ms). */
+    fun temporaryBans(): Map<String, Long> = tempBans.toMap()
+
+    private fun hostOf(endpoint: String): String = when {
+        endpoint.startsWith("[") -> endpoint.substringAfter('[').substringBefore(']')
+        endpoint.count { it == ':' } == 1 -> endpoint.substringBefore(':')
+        else -> endpoint
     }
 
     /** Bytes free where [savePath] (default: the download folder) is, for the warning before an add. */

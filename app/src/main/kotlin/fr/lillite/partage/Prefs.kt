@@ -247,6 +247,11 @@ data class UserSettings(
     val theme: String = "system",
     /** Material You colours from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = true,
+    /**
+     * Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may
+     * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
+     */
+    val keepAwake: Boolean = true,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */
