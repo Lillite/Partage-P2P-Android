@@ -1422,9 +1422,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateFromWindow: StateFlow<Boolean> = _updateFromWindow
     fun checkUpdateOnOpen() { viewModelScope.launch { app.updater.checkOnOpen() } }
     fun updateLater() { _updateWindowClosed.value = true }
+    /** « Masquer » during a download or an installation: the window comes back if it fails or needs the user. */
+    private val _updateWindowHidden = MutableStateFlow(false)
+    val updateWindowHidden: StateFlow<Boolean> = _updateWindowHidden
+    fun hideUpdateWindow() { _updateWindowHidden.value = true }
     fun ignoreUpdate(tag: String) { app.updater.ignore(tag); _updateWindowClosed.value = true }
     fun downloadAndInstallUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
         _updateFromWindow.value = true
+        _updateWindowHidden.value = false
         viewModelScope.launch { app.updater.downloadAndInstall(r, a) }
     }
 
@@ -1485,8 +1490,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
     fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
-    /** The sections already seen when the app opened: the others are marked « Nouveau » in the history. */
-    val newsSeenAtOpen: List<String> = app.prefs.settings.value.newsSeen
+    /** The sections that came with the installed version, marked « Nouveau » in the history until the next update. */
+    val newsFresh: Set<String> = app.prefs.settings.value.let { WhatsNew.fresh(app, it.newsSeen, it.onboardingDone) }
     fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }
 
     private companion object {

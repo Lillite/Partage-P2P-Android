@@ -268,7 +268,9 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
         // A new version: its window opens by itself, wherever the user is (Réglages › Mises à jour stays).
-        fr.lillite.partage.ui.UpdateDialog(vm)
+        val ctx = LocalContext.current
+        val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
+        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },

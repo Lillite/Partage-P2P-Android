@@ -33,6 +33,11 @@ class WhatsNewTest {
         assertEquals(listOf("Seconde du jour", "Premiere du jour"), h[0].sections.map { it.title })
     }
 
+    @Test fun freshOnlyAfterAnUpdate() {
+        assertEquals(setOf("B"), WhatsNew.freshTitles(listOf("A", "B"), listOf("A"), onboarded = true))
+        assertEquals(emptySet<String>(), WhatsNew.freshTitles(listOf("A", "B"), emptyList(), onboarded = false))
+    }
+
     @Test fun frenchLabel() = assertEquals("9 décembre 2026", WhatsNew.label(LocalDate.of(2026, 12, 9)))
 
     /** The shipped file: every section dated, titled once, with at least one line. */

@@ -15,32 +15,47 @@ class UpdatePolicyTest {
     private val all: (String) -> Boolean = { true }
     private val ignored: (String) -> Boolean = { it != r.tag }
 
-    @Test fun windowOpensForANewVersion() = assertTrue(UpdatePolicy.windowShown(available, false, false, all, null))
+    private fun shown(
+        st: State, closed: Boolean = false, hidden: Boolean = false, fromWindow: Boolean = false,
+        offered: (String) -> Boolean = all, last: String? = null, canInstall: Boolean = true,
+    ) = UpdatePolicy.windowShown(st, closed, hidden, fromWindow, offered, last, canInstall)
 
-    @Test fun laterClosesIt() = assertFalse(UpdatePolicy.windowShown(available, true, false, all, null))
+    @Test fun windowOpensForANewVersion() = assertTrue(shown(available))
+
+    @Test fun laterClosesIt() = assertFalse(shown(available, closed = true))
 
     @Test fun ignoredVersionStaysClosedButTheNextOpensIt() {
-        assertFalse(UpdatePolicy.windowShown(available, false, false, ignored, null))
+        assertFalse(shown(available, offered = ignored))
         val next = State.Available(r.copy(tag = "v0.1.0-build.301"), a, emptyList())
-        assertTrue(UpdatePolicy.windowShown(next, false, false, ignored, null))
+        assertTrue(shown(next, offered = ignored))
     }
 
     @Test fun progressShowsWhenStartedFromTheWindowOrForTheOfferedVersion() {
         val dl = State.Downloading(r, 1, 2)
-        assertTrue(UpdatePolicy.windowShown(dl, false, true, ignored, null))
-        assertTrue(UpdatePolicy.windowShown(State.Ready(r, File("x")), false, false, all, r.tag))
-        assertTrue(UpdatePolicy.windowShown(State.Installing, false, false, all, r.tag))
-        assertFalse(UpdatePolicy.windowShown(dl, false, false, ignored, r.tag))
-        assertFalse(UpdatePolicy.windowShown(dl, false, false, all, null))
+        assertTrue(shown(dl, fromWindow = true, offered = ignored))
+        // The automatic Wi-Fi download: shown from its own release, even if the window never saw « Available ».
+        assertTrue(shown(dl))
+        assertTrue(shown(State.Ready(r, File("x"))))
+        assertTrue(shown(State.Installing, last = r.tag))
+        assertFalse(shown(dl, offered = ignored))
+        assertFalse(shown(State.Installing))
+    }
+
+    @Test fun hiddenDuringProgressButBackWhenItNeedsTheUser() {
+        assertFalse(shown(State.Downloading(r, 1, 2), hidden = true, fromWindow = true))
+        assertFalse(shown(State.Installing, hidden = true, fromWindow = true))
+        assertFalse(shown(State.Ready(r, File("x")), hidden = true, fromWindow = true, canInstall = true))
+        assertTrue(shown(State.Ready(r, File("x")), hidden = true, fromWindow = true, canInstall = false))
+        assertTrue(shown(State.Failed("x"), hidden = true, fromWindow = true))
     }
 
     @Test fun failuresOnlyWhenStartedFromTheWindow() {
-        assertTrue(UpdatePolicy.windowShown(State.Failed("x"), false, true, all, r.tag))
-        assertFalse(UpdatePolicy.windowShown(State.Failed("x"), false, false, all, r.tag))
+        assertTrue(shown(State.Failed("x"), fromWindow = true))
+        assertFalse(shown(State.Failed("x")))
     }
 
     @Test fun nothingToShowWhenUpToDateOrChecking() {
-        listOf(State.Idle, State.Checking, State.UpToDate("1")).forEach { assertFalse(UpdatePolicy.windowShown(it, false, true, all, r.tag)) }
+        listOf(State.Idle, State.Checking, State.UpToDate("1")).forEach { assertFalse(shown(it, fromWindow = true, last = r.tag)) }
     }
 
     @Test fun checkOnOpeningOnlyWhenAllowedAndUseful() {

@@ -8,14 +8,21 @@ package fr.lillite.partage.update
 object UpdatePolicy {
     /**
      * Whether the window shows [state]. [closed]: « Plus tard » or « Ignorer » pressed since the
-     * app opened. [fromWindow]: the download was started from the window (its failures show
-     * there). [offered]: whether the user did not ignore that version.
+     * app opened. [hidden]: « Masquer » pressed during a download or an installation; the window
+     * comes back if it fails, or if the download is ready but Android does not let the app install.
+     * [fromWindow]: the download was started from the window. [offered]: the user did not ignore
+     * that version. [lastOffer]: the version the window offered (the installation carries none).
      */
-    fun windowShown(state: Updater.State, closed: Boolean, fromWindow: Boolean, offered: (String) -> Boolean, lastOffer: String?): Boolean {
+    fun windowShown(
+        state: Updater.State, closed: Boolean, hidden: Boolean, fromWindow: Boolean,
+        offered: (String) -> Boolean, lastOffer: String?, canInstall: Boolean,
+    ): Boolean {
         if (closed) return false
         return when (state) {
             is Updater.State.Available -> offered(state.release.tag)
-            is Updater.State.Downloading, is Updater.State.Ready, Updater.State.Installing -> fromWindow || lastOffer?.let(offered) == true
+            is Updater.State.Downloading -> !hidden && (fromWindow || offered(state.release.tag))
+            is Updater.State.Ready -> (fromWindow || offered(state.release.tag)) && (!hidden || !canInstall)
+            Updater.State.Installing -> !hidden && (fromWindow || lastOffer?.let(offered) == true)
             is Updater.State.Failed -> fromWindow
             else -> false
         }

@@ -99,7 +99,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "bug" -> BugReportDialog(vm, null) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
-            "news" -> NewsHistoryScreen(vm.newsSeenAtOpen)
+            "news" -> NewsHistoryScreen(vm.newsFresh)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)

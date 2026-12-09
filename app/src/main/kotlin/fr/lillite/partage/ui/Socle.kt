@@ -101,11 +101,9 @@ fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
 
 /** Réglages › Nouveautés: what every version brought, newest first, by day (CF-60). */
 @Composable
-fun NewsHistoryScreen(seenBefore: List<String>) {
+fun NewsHistoryScreen(fresh: Set<String>) {
     val ctx = LocalContext.current
     val days = remember { WhatsNew.history(WhatsNew.read(ctx)) }
-    // Sections that arrived with this version stay marked « Nouveau » while the screen is open.
-    val fresh = remember { WhatsNew.read(ctx).map { it.title }.filter { it !in seenBefore }.toSet() }
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         item {
             Text(

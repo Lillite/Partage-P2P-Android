@@ -50,4 +50,23 @@ object WhatsNew {
         date?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)) ?: "Premières versions"
 
     fun titles(context: Context): List<String> = read(context).map { it.title }
+
+    /** The sections that arrived with an update: those not seen yet; none on a fresh install (nothing changed for that user). */
+    fun freshTitles(all: List<String>, seen: List<String>, onboarded: Boolean): Set<String> =
+        if (onboarded) all.filter { it !in seen }.toSet() else emptySet()
+
+    /**
+     * The sections marked « Nouveau » in the history: computed once per installed version, on its
+     * first opening, and kept until the next update (the window marks them seen on that opening).
+     */
+    @Suppress("DEPRECATION")
+    fun fresh(context: Context, seen: List<String>, onboarded: Boolean): Set<String> = runCatching {
+        val p = context.getSharedPreferences("nouveautes", Context.MODE_PRIVATE)
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val version = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        if (p.getLong("version", -1) == version) return@runCatching p.getStringSet("titres", null).orEmpty()
+        val fresh = freshTitles(titles(context), seen, onboarded)
+        p.edit().putLong("version", version).putStringSet("titres", fresh).apply()
+        fresh
+    }.getOrDefault(emptySet())
 }

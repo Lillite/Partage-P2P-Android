@@ -36,6 +36,8 @@ import fr.lillite.partage.update.Updater
 /** « Mises à jour » (lot N): check, release notes, download with progress, install, and the three choices. */
 @Composable
 fun UpdateScreen(vm: MainViewModel) {
+    // This screen shows the same thing: the window does not open on top of it.
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.updateLater() }
     val c = LocalContext.current
     val s by vm.settings.collectAsState()
     val state by vm.updater.state.collectAsState()
@@ -152,12 +154,13 @@ private fun Line(title: String, summary: String, value: Boolean, onChange: (Bool
  * next one. It follows the download and the installation, and says plainly when either fails.
  */
 @Composable
-fun UpdateDialog(vm: MainViewModel) {
+fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
     if (!BuildConfig.MISE_A_JOUR) return
     val c = LocalContext.current
     val state by vm.updater.state.collectAsState()
     val closed by vm.updateWindowClosed.collectAsState()
     val fromWindow by vm.updateFromWindow.collectAsState()
+    val hidden by vm.updateWindowHidden.collectAsState()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.checkUpdateOnOpen() }
     var tick by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
@@ -165,10 +168,11 @@ fun UpdateDialog(vm: MainViewModel) {
     // The offered version, kept so that a failure can be retried from the window.
     var offer by remember { androidx.compose.runtime.mutableStateOf<Updater.State.Available?>(null) }
     androidx.compose.runtime.LaunchedEffect(state) { (state as? Updater.State.Available)?.let { offer = it } }
-    val shown = fr.lillite.partage.update.UpdatePolicy.windowShown(state, closed, fromWindow, vm.updater::offered, offer?.release?.tag)
-    if (!shown) return
+    val shown = fr.lillite.partage.update.UpdatePolicy.windowShown(state, closed, hidden, fromWindow, vm.updater::offered, offer?.release?.tag, canInstall)
+    // Another window first (« Nouveautés » after an update): this one follows when it is closed.
+    if (!shown || blocked) return
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = vm::updateLater,
+        onDismissRequest = { if (state is Updater.State.Downloading || state is Updater.State.Installing) vm.hideUpdateWindow() else vm.updateLater() },
         title = { Text("Nouvelle version disponible") },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
@@ -194,7 +198,7 @@ fun UpdateDialog(vm: MainViewModel) {
                         val f = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator({ f }, Modifier.fillMaxWidth().padding(top = 8.dp))
                         Text("${st.done / 1_048_576} / ${st.total / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
-                        Text("Tu peux fermer cette fenêtre : le téléchargement continue.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                        Text("Tu peux masquer cette fenêtre : le téléchargement continue, et elle revient si quelque chose bloque.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
                         Text("${st.release.name ?: st.release.tag} est téléchargée et vérifiée.")
@@ -232,8 +236,9 @@ fun UpdateDialog(vm: MainViewModel) {
                 if (st is Updater.State.Available) {
                     androidx.compose.material3.TextButton({ vm.ignoreUpdate(st.release.tag) }) { Text("Ignorer cette version") }
                 }
-                androidx.compose.material3.TextButton(vm::updateLater) {
-                    Text(if (st is Updater.State.Downloading || st is Updater.State.Installing) "Masquer" else if (st is Updater.State.Failed) "Fermer" else "Plus tard")
+                val busy = st is Updater.State.Downloading || st is Updater.State.Installing
+                androidx.compose.material3.TextButton({ if (busy) vm.hideUpdateWindow() else vm.updateLater() }) {
+                    Text(if (busy) "Masquer" else if (st is Updater.State.Failed) "Fermer" else "Plus tard")
                 }
             }
         },
