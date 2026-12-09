@@ -149,6 +149,8 @@ private fun Root(vm: MainViewModel) {
     addRequest?.let { AddTorrentScreen(vm, it) }
     val verify by vm.verify.collectAsState()
     verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
+    val siteSettings by vm.siteSettings.collectAsState()
+    siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {

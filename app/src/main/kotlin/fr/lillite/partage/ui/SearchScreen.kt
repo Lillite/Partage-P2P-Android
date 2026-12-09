@@ -213,7 +213,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         val s = current?.snapshot
         if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            SourcesLine(s.sources, vm::openVerification)
+            SourcesLine(s.sources, vm::openVerification, vm::openSiteSettings)
             // Pages of 20: the list stays light even with thousands of results.
             var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
             val hits = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
@@ -389,10 +389,14 @@ private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> U
             // A site behind a check or a sign-in opens the app's page for it; one that needs a key
             // opens its settings; any other failure shows why.
             AssistChip(onClick = {
-                if (st is SourceState.Failed) when {
-                    st.verifyUrl != null -> verify(st.verifyUrl)
-                    st.settingsFor != null -> settings(st.settingsFor)
-                    else -> why = name to st.message
+                if (st is SourceState.Failed) {
+                    val url = st.verifyUrl
+                    val site = st.settingsFor
+                    when {
+                        url != null -> verify(url)
+                        site != null -> settings(site)
+                        else -> why = name to st.message
+                    }
                 }
             }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
         }

@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.NeedsSettings
 import fr.lillite.partage.core.NeedsVerification
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
@@ -221,5 +222,66 @@ class CardigannTest {
             SiteAccess.forget("example.invalid")
         }
         assertNull(SiteAccess.pass("example.invalid"))
+    }
+
+    /** A private site that works with an API key: asked in its settings, then searched with care. */
+    private fun keyDef(base: String) = """
+        id: keysite
+        name: Key Site
+        type: private
+        links: [ "$base" ]
+        settings:
+          - { name: username, type: text, label: Username }
+          - { name: apikey, type: text, label: API Key }
+          - { name: freeleech, type: checkbox, label: Freeleech only }
+        login:
+          method: get
+          path: "api/check?key={{ .Config.apikey }}"
+        search:
+          paths:
+            - path: "api/search?key={{ .Config.apikey }}&q={{ .Keywords }}&page=1"
+          rows:
+            selector: "tr:has(a[href^=\"/t/\"])"
+          fields:
+            title:
+              selector: "a[href^=\"/t/\"]"
+            details:
+              selector: "a[href^=\"/t/\"]"
+              attribute: href
+            download:
+              selector: "a[href^=\"/t/\"]"
+              attribute: href
+            size:
+              text: 1 GB
+            seeders:
+              text: 1
+            leechers:
+              text: 1
+    """.trimIndent()
+
+    @Test fun keySitesAskForTheKeyThenSearchWithCare() = runTest {
+        MockWebServer().use { srv ->
+            repeat(3) { srv.enqueue(MockResponse.Builder().body(page).build()) }
+            srv.start()
+            val def = CardigannDefinition.parse(keyDef(srv.url("/").toString()))
+            assertEquals(listOf("apikey"), def.requiredFields) // the user name is never asked: sign-in happens on the site
+            assertFalse(def.needsSession)
+            assertFalse(def.userSettings.any { it["name"] == "username" })
+            try {
+                CardigannSource(def).pager(SearchQuery("linux")).next { }
+                fail("no key asked")
+            } catch (e: NeedsSettings) {
+                assertEquals("keysite", e.site)
+            }
+            val src = CardigannSource(def, mapOf("apikey" to "k1"))
+            assertTrue(src.careful)
+            val got = ArrayList<SearchHit>()
+            src.pager(SearchQuery("linux")).next { got += it }
+            assertEquals(3, got.size)
+            assertEquals(1, srv.requestCount)
+            // The same search again a moment later: the answer is reused, the site is not asked.
+            CardigannSource(def, mapOf("apikey" to "k1")).pager(SearchQuery("linux")).next { }
+            assertEquals(1, srv.requestCount)
+        }
     }
 }

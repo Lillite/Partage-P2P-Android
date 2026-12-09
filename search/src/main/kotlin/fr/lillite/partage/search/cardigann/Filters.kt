@@ -21,8 +21,36 @@ object Filters {
         regexCache.getOrPut(pattern) {
             val p = pattern.replace("\\Z", "$").replace(Regex("\\(\\?'([A-Za-z][A-Za-z0-9]*)'"), "(?<$1>")
             // .NET names Unicode blocks \p{IsName}; Java wants \p{InName} for blocks.
-            runCatching { Regex(p) }.getOrElse { Regex(p.replace("\\p{Is", "\\p{In").replace("\\P{Is", "\\P{In")) }
+            runCatching { Regex(p) }.getOrElse {
+                val q = netClasses(p)
+                runCatching { Regex(q) }.getOrElse { Regex(q.replace("\\p{Is", "\\p{In").replace("\\P{Is", "\\P{In")) }
+            }
         }
+    }
+
+    /** In .NET a "[" inside a character class is a plain character; Java reads it as a nested class. */
+    internal fun netClasses(p: String): String {
+        val out = StringBuilder()
+        var inClass = false
+        var i = 0
+        while (i < p.length) {
+            val c = p[i]
+            when {
+                c == '\\' && i + 1 < p.length -> { out.append(c).append(p[i + 1]); i += 2; continue }
+                !inClass && c == '[' -> {
+                    inClass = true; out.append(c)
+                    // "[]..." or "[^]...": the first "]" is a plain character
+                    if (p.startsWith("^]", i + 1)) { out.append("^\\]"); i += 3; continue }
+                    if (p.startsWith("]", i + 1)) { out.append("\\]"); i += 2; continue }
+                }
+                inClass && c == '[' -> out.append("\\[")
+                inClass && c == ']' -> { inClass = false; out.append(c) }
+                inClass && c == '&' && p.startsWith("&&", i) -> { out.append("&\\&"); i += 2; continue }
+                else -> out.append(c)
+            }
+            i++
+        }
+        return out.toString()
     }
 
     /** .NET replacement strings use $1 and ${name} like Java; a lone "$" stays a dollar. */

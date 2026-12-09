@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -146,7 +147,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         val s = _state.value
         return enabledIds(s).filter { it !in BLOCKED }.sorted().mapNotNull { id ->
             val d = definition(id) ?: return@mapNotNull null
-            runCatching { CardigannSource(d, s.config[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
+            runCatching { CardigannSource(d, s.config[id].orEmpty() + _secrets.value[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
         }
     }
 
@@ -201,6 +202,38 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
 
     private fun siteOf(d: CardigannDefinition) = Site(d.id, d.name, d.description, d.type, d.language, d.links, d.login != null)
 
+    // ---- keys (API key, passkey…): sealed apart, never in catalogue.json ----
+
+    private var seal: (ByteArray) -> ByteArray = { it }
+    private var open: (ByteArray) -> ByteArray = { it }
+    private val secretsFile = File(dir, "cles.bin")
+    private val _secrets = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+    /** The keys typed per site (shown masked in the site's settings). */
+    val secrets: StateFlow<Map<String, Map<String, String>>> = _secrets.asStateFlow()
+
+    /** Where the keys are kept, sealed by [seal] (the Android Keystore in the app). */
+    fun initSecrets(seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
+        this.seal = seal; this.open = open
+        _secrets.value = runCatching {
+            json.decodeFromString(SECRETS, String(open(secretsFile.readBytes()), Charsets.UTF_8))
+        }.getOrDefault(emptyMap())
+    }
+
+    /** A key of a site; blank removes it. */
+    fun setSecret(id: String, key: String, value: String?) = synchronized(this) {
+        val cur = _secrets.value[id].orEmpty()
+        val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
+        _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
+        runCatching {
+            dir.mkdirs()
+            val tmp = File(dir, "cles.bin.tmp")
+            tmp.writeBytes(seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)))
+            tmp.renameTo(secretsFile)
+        }.onFailure { Journal.w(TAG, "Clés non enregistrées : ${it.message}") }
+    }
+
+    fun hasSecret(id: String, key: String) = !_secrets.value[id]?.get(key).isNullOrBlank()
+
     private fun update(f: (State) -> State) {
         synchronized(this) {
             val next = f(_state.value)
@@ -217,6 +250,10 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private fun load(): State = runCatching { json.decodeFromString(State.serializer(), stateFile.readText()) }.getOrDefault(State())
 
     companion object {
+        private val SECRETS = kotlinx.serialization.builtins.MapSerializer(
+            String.serializer(),
+            kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()),
+        )
         private const val TAG = "Cardigann"
         private const val WEEK_MS = 7L * 24 * 3600 * 1000
         const val VERSION = 12

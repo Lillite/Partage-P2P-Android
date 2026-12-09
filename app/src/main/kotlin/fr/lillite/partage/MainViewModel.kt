@@ -772,6 +772,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The site whose settings are open (API key, passkey, sort…), from the list or a search chip. */
+    private val _siteSettings = MutableStateFlow<String?>(null)
+    val siteSettings: StateFlow<String?> = _siteSettings.asStateFlow()
+
+    fun openSiteSettings(id: String) {
+        _siteSettings.value = id
+        if (engines.sites.definition(id) == null) app.io.launch { engines.sites.fetchNow(id) }
+    }
+    fun closeSiteSettings() { _siteSettings.value = null }
+
+    /** A key (sealed) or an ordinary setting; blank goes back to the definition's default. */
+    fun setSiteSetting(id: String, key: String, value: String?, secret: Boolean) {
+        if (secret) engines.sites.setSecret(id, key, value) else engines.sites.setConfig(id, key, value?.takeIf { it.isNotEmpty() })
+    }
+
     fun refreshSites() {
         _message.value = "Mise à jour des sites…"
         app.io.launch {

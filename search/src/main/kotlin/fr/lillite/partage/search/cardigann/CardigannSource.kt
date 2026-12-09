@@ -3,6 +3,7 @@ package fr.lillite.partage.search.cardigann
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NeedsSettings
 import fr.lillite.partage.core.NeedsVerification
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.NumberedPager
@@ -61,7 +62,16 @@ class CardigannSource(
     private val config: Map<String, Any?> = def.defaultConfig() + config + ("sitelink" to site)
     private val charset: Charset = runCatching { Charset.forName(def.encoding) }.getOrDefault(Charsets.UTF_8)
 
-    override fun pager(query: SearchQuery): SearchPager = NumberedPager(maxPages = MAX_PAGES) { page -> fetch(query, page) }
+    /**
+     * Sites with accounts (private, semi-private) are searched with care, so that the user is never
+     * banned for overloading them: few pages, a pause of [CAREFUL_GAP_MS] at least between two
+     * requests, at most [CAREFUL_BUDGET] requests per 10 minutes, a long pause after a « slow down »
+     * answer (429, 503), and recent answers reused instead of asked again.
+     */
+    val careful: Boolean = def.type != "public"
+
+    override fun pager(query: SearchQuery): SearchPager =
+        NumberedPager(maxPages = if (careful) CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
 
     // ---- requests ----
 
@@ -163,19 +173,33 @@ class CardigannSource(
     // ---- fetching ----
 
     private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
-        if (def.needsAccount && SiteAccess.pass(host(site)) == null) {
+        val missing = def.requiredFields.filter { str(config[it]).isNullOrBlank() }
+        if (missing.isNotEmpty())
+            throw NeedsSettings(def.id, "${def.name} : entrez ${missing.joinToString(", ")} (donnés par le site, dans votre profil) dans les réglages du site")
+        if (def.needsSession && SiteAccess.pass(host(site)) == null) {
             val login = map(def.login)?.let { str(it["path"]) }?.let { resolve(site, Template.render(it, baseScope(query, 0))) } ?: site
             throw NeedsVerification(login, "${def.name} demande un compte : ouvrez le site et connectez-vous")
         }
         val out = ArrayList<SearchHit>()
         for (r in requests(query, page)) {
+            val key = def.id + "\u0000" + r.method + r.url + r.form
+            cached(key)?.let { out += it; continue }
             pace()
-            val (body, finalUrl) = Http.fetch(client, r.url, r.method, r.form, r.headers, charset)
+            val (body, finalUrl) = try {
+                Http.fetch(client, r.url, r.method, r.form, r.headers, charset)
+            } catch (e: java.io.IOException) {
+                // The site asks to slow down: it is left alone for a while.
+                if (careful && (e.message.orEmpty().startsWith("HTTP 429") || e.message.orEmpty().startsWith("HTTP 503")))
+                    cooldown[def.id] = System.currentTimeMillis() + COOLDOWN_MS
+                throw e
+            }
             if (def.login != null && looksLikeLogin(finalUrl)) {
                 SiteAccess.forget(host(site))
                 throw NeedsVerification(finalUrl, "${def.name} : la session a expiré, reconnectez-vous")
             }
-            out += parse(body, finalUrl, r.type, r.noResults, query)
+            val hits = parse(body, finalUrl, r.type, r.noResults, query)
+            synchronized(answers) { answers[key] = System.currentTimeMillis() to hits }
+            out += hits
         }
         return out
     }
@@ -185,11 +209,28 @@ class CardigannSource(
         return !path.contains("{{") && url.substringBefore('?').endsWith(path.substringBefore('?').trimStart('/')) && path.trim('/').isNotEmpty()
     }
 
-    /** The definition's pause between two requests to the same site. */
+    private fun cached(key: String): List<SearchHit>? = synchronized(answers) {
+        val (at, hits) = answers[key] ?: return null
+        if (System.currentTimeMillis() - at > CACHE_MS) { answers.remove(key); null } else hits
+    }
+
+    /** The definition's pause between two requests to the same site, and the care rules above. */
     private suspend fun pace() {
-        val gap = (def.requestDelay * 1000).toLong()
-        if (gap <= 0) return
         val key = def.id
+        if (careful) {
+            val now = System.currentTimeMillis()
+            cooldown[key]?.let { until -> if (until > now)
+                throw java.io.IOException("${def.name} a demandé de ralentir : pause jusqu'à ${(until - now + 59_999) / 60_000} min, par prudence") }
+            val recent = budget.getOrPut(key) { java.util.ArrayDeque() }
+            synchronized(recent) {
+                while (recent.isNotEmpty() && now - recent.peekFirst() > BUDGET_WINDOW_MS) recent.pollFirst()
+                if (recent.size >= CAREFUL_BUDGET)
+                    throw java.io.IOException("${def.name} : $CAREFUL_BUDGET recherches en 10 min, on s'arrête là par prudence (réessayez dans quelques minutes)")
+                recent.addLast(now)
+            }
+        }
+        val gap = maxOf((def.requestDelay * 1000).toLong(), if (careful) CAREFUL_GAP_MS else 0L)
+        if (gap <= 0) return
         while (true) {
             val now = System.currentTimeMillis()
             val last = lastRequest[key] ?: 0L
@@ -400,7 +441,7 @@ class CardigannSource(
 
     private fun path(root: JsonElement, p: String): JsonElement? {
         var cur: JsonElement? = root
-        for (part in p.removePrefix("$").split('.').filter { it.isNotEmpty() && it != ":root" }) {
+        for (part in p.removePrefix("$").replace(BRACKET, ".$1").split('.').filter { it.isNotEmpty() && it != ":root" }) {
             cur = when (val c = cur) {
                 is JsonObject -> c[part]
                 is JsonArray -> part.toIntOrNull()?.let { c.getOrNull(it) }
@@ -449,12 +490,30 @@ class CardigannSource(
             "acgrip" to { u, p -> if (u.substringBefore('?').count { it == '/' } == 3) u.substringBefore('?').trimEnd('/') + "/page/${p + 1}" + u.substring(u.substringBefore('?').length) else null },
         )
         private val lastRequest = ConcurrentHashMap<String, Long>()
+        private val cooldown = ConcurrentHashMap<String, Long>()
+        private val budget = ConcurrentHashMap<String, java.util.ArrayDeque<Long>>()
+        private val answers = object : LinkedHashMap<String, Pair<Long, List<SearchHit>>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<SearchHit>>>?) = size > 300
+        }
+        const val CAREFUL_PAGES = 5
+        const val CAREFUL_GAP_MS = 2_000L
+        const val CAREFUL_BUDGET = 30
+        const val BUDGET_WINDOW_MS = 10 * 60_000L
+        const val COOLDOWN_MS = 30 * 60_000L
+        const val CACHE_MS = 15 * 60_000L
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+        private val BRACKET = Regex("\\[([0-9]+)]")
         private val QUOTED = Regex(":(contains|containsOwn|matches|matchesOwn)\\((['\"])(.*?)\\2\\)")
 
         /** AngleSharp (Jackett, Prowlarr) takes quoted text in :contains(); jsoup takes it bare. */
-        fun css(sel: String): String = if (sel.contains(":contains") || sel.contains(":matches")) QUOTED.replace(sel) { ":" + it.groupValues[1] + "(" + it.groupValues[3] + ")" } else sel
+        fun css(sel: String): String = if (sel.contains(":contains") || sel.contains(":matches")) QUOTED.replace(sel) {
+            val (kind, text) = it.groupValues[1] to it.groupValues[3]
+            // jsoup reads a quote or a parenthesis in bare text as a marker: such text becomes a regex
+            if (kind.startsWith("contains") && text.any { ch -> ch in "'\"()" })
+                ":" + kind.replace("contains", "matches") + "(" + text.map { ch -> if (ch.isLetterOrDigit() || ch == ' ') ch.toString() else "." }.joinToString("") + ")"
+            else ":" + kind + "(" + text + ")"
+        } else sel
 
         fun host(url: String): String = url.toHttpUrlOrNull()?.host ?: url
 

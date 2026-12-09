@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -150,6 +154,7 @@ fun SitesDialog(vm: MainViewModel, close: () -> Unit) {
                                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (s.id in enabled || s.needsAccount) TextButton({ vm.openSiteSettings(s.id) }) { Text("Réglages") }
                             val link = s.links.firstOrNull()
                             if (link != null && (s.needsAccount || s.id in enabled)) TextButton({ vm.openVerification(link) }) {
                                 Text(if (s.needsAccount) "Se connecter" else "Ouvrir")
@@ -176,3 +181,80 @@ fun SitesDialog(vm: MainViewModel, close: () -> Unit) {
         dismissButton = { TextButton({ vm.refreshSites() }) { Text("Mettre à jour") } },
     )
 }
+
+/**
+ * The settings of one site, built from its definition: keys the site gives in the user's profile
+ * (API key, passkey…, sealed on the phone), and its options (sort, categories…). Sign-in fields are
+ * never asked here: the user signs in on the site itself, so the app never holds the password.
+ */
+@Composable
+fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
+    val catalog = vm.siteCatalog
+    val state by catalog.state.collectAsState()
+    val secrets by catalog.secrets.collectAsState()
+    val def = remember(id, state) { catalog.definition(id) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(def?.name ?: id) },
+        text = {
+            if (def == null) { Text("Définition en cours de téléchargement… rouvre dans un instant."); return@AlertDialog }
+            val required = def.requiredFields.toSet()
+            val current = def.defaultConfig() + state.config[id].orEmpty()
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    buildString {
+                        append(if (def.type == "public") "Site public." else "Site à compte (${def.type}) : recherches prudentes (5 pages, une requête toutes les 2 s au moins, 30 par 10 min) pour ne jamais te faire bannir.")
+                        if (def.needsSession) append(" Connecte-toi sur le site avec « Se connecter » ; l'appli ne voit jamais ton mot de passe.")
+                        if (required.isNotEmpty()) append(" Les clés se trouvent dans ton profil sur le site.")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (def.needsSession) def.links.firstOrNull()?.let { link ->
+                    TextButton({ vm.openVerification(link) }) { Text("Se connecter sur le site") }
+                }
+                for (s in def.userSettings) {
+                    val name = s["name"]?.toString() ?: continue
+                    val type = s["type"]?.toString()?.lowercase().orEmpty()
+                    val label = s["label"]?.toString() ?: name
+                    when (type) {
+                        "info" -> Text(htmlText(s["default"]?.toString().orEmpty()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+                        "checkbox" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f))
+                            Switch(current[name]?.toString().equals("true", true), { v -> vm.setSiteSetting(id, name, if (v) "True" else "False", false) })
+                        }
+                        "select" -> {
+                            val options = (s["options"] as? Map<*, *>)?.entries?.map { it.key.toString() to it.value.toString() }.orEmpty()
+                            var open by remember { mutableStateOf(false) }
+                            val chosen = current[name]?.toString()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, Modifier.weight(1f))
+                                TextButton({ open = true }) { Text(options.firstOrNull { it.first == chosen }?.second ?: chosen ?: "—") }
+                                DropdownMenu(open, { open = false }) {
+                                    options.forEach { (k, v) -> DropdownMenuItem({ Text(v) }, { vm.setSiteSetting(id, name, k, false); open = false }) }
+                                }
+                            }
+                        }
+                        "text", "password" -> {
+                            val secret = type == "password" || name in required
+                            var value by remember(id, name) {
+                                mutableStateOf(if (secret) secrets[id]?.get(name).orEmpty() else current[name]?.toString().orEmpty())
+                            }
+                            OutlinedTextField(
+                                value, { value = it.trim(); vm.setSiteSetting(id, name, value, secret) },
+                                label = { Text(label + if (name in required) " (obligatoire)" else "") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                            )
+                        }
+                        else -> Unit // multi-select and the rest: the definition's defaults
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+/** Notes of the definitions are short HTML ("<a href>", "<br>"): shown as plain text. */
+private fun htmlText(html: String): String =
+    androidx.core.text.HtmlCompat.fromHtml(html, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()

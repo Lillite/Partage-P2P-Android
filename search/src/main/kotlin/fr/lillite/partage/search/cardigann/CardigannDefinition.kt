@@ -44,11 +44,48 @@ class CardigannDefinition(val raw: Map<String, Any?>) {
 
     val needsAccount: Boolean get() = type != "public" || login != null
 
+    /**
+     * What only the user can give: the settings the searches or downloads use (API key, passkey,
+     * RSS key…). Login fields are not asked: the user signs in on the site itself, in the app's page.
+     */
+    val requiredFields: List<String> by lazy {
+        val used = (search.toString() + download.toString() + login.toString())
+        settings.filter { s ->
+            val n = str(s["name"]) ?: return@filter false
+            str(s["type"]).orEmpty().lowercase() in setOf("text", "password") && n.lowercase() !in LOGIN_FIELDS &&
+                str(s["default"]).isNullOrBlank() && Regex("\\.Config\\.${Regex.escape(n)}\\b").containsMatchIn(used)
+        }.mapNotNull { str(it["name"]) }
+    }
+
+    /** A signed-in session on the site is needed (login form, cookie), not just keys. */
+    val needsSession: Boolean get() {
+        val l = login ?: return type != "public" && requiredFields.isEmpty()
+        val method = str(l["method"]).orEmpty().lowercase()
+        val text = l.toString()
+        return method in setOf("form", "cookie", "oneurl") || LOGIN_FIELDS.any { text.contains(".Config.$it") } ||
+            requiredFields.isEmpty()
+    }
+
+    /** The settings shown to the user: everything but login fields and Prowlarr-only notes. */
+    val userSettings: List<Map<String, Any?>> get() = settings.filter { s ->
+        val n = str(s["name"]).orEmpty().lowercase()
+        val t = str(s["type"]).orEmpty().lowercase()
+        n !in LOGIN_FIELDS && !t.startsWith("info_") && !(t == "info" && n in setOf("flaresolverr", "useragent", "cookie"))
+    }
+
     companion object {
+        /** Filled by signing in on the site, never typed in the app. */
+        val LOGIN_FIELDS = setOf("username", "password", "cookie", "2facode", "useragent", "email", "pin")
+        private val SLASH = Regex("""(?<!\\)((?:\\\\)*)\\/""")
+
         fun parse(yaml: String): CardigannDefinition {
             val loader = Yaml(SafeConstructor(LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 }))
             @Suppress("UNCHECKED_CAST")
-            val root = loader.load<Any?>(yaml) as? Map<String, Any?> ?: error("Définition illisible")
+            // "\/" is a valid escape in YAML 1.2 (Prowlarr's YamlDotNet) but not in YAML 1.1.
+            val text = runCatching { loader.load<Any?>(yaml) }.getOrElse {
+                Yaml(SafeConstructor(LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 })).load<Any?>(SLASH.replace(yaml, "$1/"))
+            }
+            val root = text as? Map<String, Any?> ?: error("Définition illisible")
             return CardigannDefinition(root)
         }
 

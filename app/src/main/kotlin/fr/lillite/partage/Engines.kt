@@ -767,6 +767,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { KeystoreSealer("partage-acces-sites") }.getOrNull()?.let { k ->
                 fr.lillite.partage.search.SiteAccess.init(File(context.filesDir, "acces-sites.bin"), k::seal, k::open)
             }
+            runCatching { KeystoreSealer("partage-cles-sites") }.getOrNull()?.let { k -> sites.initSecrets(k::seal, k::open) }
             if (sites.isStale()) runCatching { sites.refresh() }.onFailure { Journal.w("Cardigann", "Mise à jour des sites : ${it.message}") }
         }
     }
