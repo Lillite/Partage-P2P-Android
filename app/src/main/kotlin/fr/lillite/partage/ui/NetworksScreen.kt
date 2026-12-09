@@ -169,6 +169,11 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                     if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (kind == "torznab") Text(
+                        "Où trouver la clé : Jackett l'affiche en haut de son tableau de bord (« API Key ») ; " +
+                            "Prowlarr dans Settings › General › Security › API Key. L'adresse Torznab d'un indexeur se copie avec son bouton « Copy Torznab Feed » (Jackett).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             },
             confirmButton = {
