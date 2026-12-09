@@ -111,7 +111,12 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                             loadUrl(url)
                         }
                     },
-                    onRelease = { it.stopLoading(); it.destroy() },
+                    onRelease = { v ->
+                        // Already off since creation; repeated here because code analysis looks at each WebView on its own.
+                        v.getSettings().setAllowContentAccess(false)
+                        v.stopLoading()
+                        v.destroy()
+                    },
                 )
             }
         }
