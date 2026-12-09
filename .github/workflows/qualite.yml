@@ -3,6 +3,8 @@
 #   Les défauts déjà présents sont dans config/detekt/baseline.xml : seuls les NOUVEAUX font
 #   échouer ce contrôle. Les remarques s'affichent dans la PR et dans Security > Code scanning.
 # - Couverture des tests (Kover) : quelle part du code les tests exécutent, module par module.
+# - Pages mémoire de 16 Ko : les bibliothèques natives de l'APK doivent se charger sur les
+#   téléphones récents qui utilisent des pages de 16 Ko (sinon plantage au lancement).
 # Ces contrôles ne sont pas obligatoires pour fusionner.
 name: Qualité du code
 on:
@@ -91,3 +93,22 @@ jobs:
           path: build/reports/kover/
           retention-days: 30
           if-no-files-found: ignore
+
+  pages-16ko:
+    name: Pages mémoire de 16 Ko
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - run: ./gradlew :app:assembleDebug
+      - name: Bibliothèques natives compatibles 16 Ko
+        run: python3 .github/scripts/pages-16ko.py app/build/outputs/apk/debug/*arm64-v8a*.apk app/build/outputs/apk/debug/*x86_64*.apk

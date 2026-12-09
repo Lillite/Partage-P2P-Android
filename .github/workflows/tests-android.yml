@@ -70,6 +70,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/tests-emulateur.sh
+      - name: Tests en échec (résumé et annotations dans la PR)
+        if: always()
+        run: python3 .github/scripts/resume-tests.py app/build/outputs/androidTest-results
       - name: Rapports des tests
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

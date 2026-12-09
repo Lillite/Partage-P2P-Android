@@ -30,6 +30,9 @@ jobs:
           for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
+      - name: Tests en échec (résumé et annotations dans la PR)
+        if: failure()
+        run: python3 .github/scripts/resume-tests.py .
       - name: Diagnostic d'un plantage natif (hs_err)
         if: failure()
         run: |
