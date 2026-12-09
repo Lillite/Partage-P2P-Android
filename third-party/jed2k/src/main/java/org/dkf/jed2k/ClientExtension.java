@@ -32,6 +32,15 @@ public interface ClientExtension {
                                 java.util.Map<String, org.dkf.jed2k.protocol.tag.Tag> extra) { return false; }
 
     /**
+     * A firewalled Kad source with a buddy (types 3 and 5), before jed2k asks the buddy for a
+     * callback. [cryptOptions] is its TAG_ENCRYPTION (eMuleAI sets 0x80 for uTP NAT traversal).
+     * Return true when the application reaches it itself (eMuleAI rendezvous): jed2k skips it.
+     */
+    default boolean onFirewalledKadSource(Transfer t, org.dkf.jed2k.protocol.Hash userHash, int ip, int tcpPort, int udpPort,
+                                          org.dkf.jed2k.protocol.Endpoint buddy, org.dkf.jed2k.protocol.kad.KadId buddyId,
+                                          int cryptOptions) { return false; }
+
+    /**
      * A downloaded piece failed its MD4 check. Return true to take over (AICH): the data stays
      * on disk until {@link Transfer#repairPiece} or {@link Transfer#restorePieceFully} is called.
      * [writers] tells who sent each block (null where unknown).

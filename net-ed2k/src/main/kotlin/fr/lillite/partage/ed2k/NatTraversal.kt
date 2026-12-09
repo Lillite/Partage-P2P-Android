@@ -522,7 +522,8 @@ class UdpStream internal constructor(
                     pendingBytes += k
                     o += k; left -= k
                 }
-                flush()
+                // the stream's flush, not OutputStream.flush() (a no-op that left data for the next tick)
+                this@UdpStream.flush()
             }
         }
     }

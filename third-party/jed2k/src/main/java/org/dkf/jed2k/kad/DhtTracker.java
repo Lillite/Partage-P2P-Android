@@ -34,7 +34,7 @@ public class DhtTracker extends Thread {
     private NodeImpl node;
     private ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<Runnable>();
     private Selector selector = null;
-    private DatagramChannel channel = null;
+    private volatile DatagramChannel channel = null;
     private SelectionKey key = null;
     private int listenPort;
     private boolean aborted = false;
@@ -235,8 +235,22 @@ public class DhtTracker extends Thread {
                 incomingBuffer.flip();
             }
             incomingHeader.get(incomingBuffer);
+            if (incomingHeader.key().protocol == (byte) 0xB2) {
+                // eMuleAI NAT traversal frames (uTP, capabilities, key): bulk data, no request limit
+                NatFrameHandler nh = natFrameHandler;
+                if (nh != null) {
+                    byte[] payload = new byte[incomingBuffer.remaining()];
+                    incomingBuffer.get(payload);
+                    nh.onNatFrame(incomingHeader.key().packet, payload, address);
+                }
+                return;
+            }
             if (incomingHeader.key().protocol == (byte) 0xC5) {
-                if (!guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
+                // eMuleAI's hole punches come in bursts (12 and a port sweep) and only open NATs:
+                // they must not use up the client's allowance (its reasks, its endpoint hint)
+                byte op = incomingHeader.key().packet;
+                boolean natt = op == (byte) 0xA1 || op == (byte) 0xAA;
+                if (!natt && !guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
                 // eMule client UDP (we announce the Kad port as our UDP port): not Kad
                 byte[] payload = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(payload);
@@ -513,6 +527,40 @@ public class DhtTracker extends Thread {
     }
 
     public volatile ClientUdpHandler clientUdpHandler = null;
+
+    /** eMuleAI NAT traversal (protocol 0xB2 on the client UDP port): [type] is the frame type. */
+    public interface NatFrameHandler {
+        void onNatFrame(byte type, byte[] payload, InetSocketAddress from);
+    }
+
+    public volatile NatFrameHandler natFrameHandler = null;
+
+    /**
+     * Sends an eMuleAI NAT traversal frame (protocol 0xB2, never obfuscated) from the Kad socket,
+     * at once from the caller's thread: queued commands only run once a second, far too slow
+     * for a uTP stream. A full socket buffer drops the datagram (uTP resends). False when not sent.
+     */
+    public boolean sendNatFrame(final byte type, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xB2, type, payload, to);
+    }
+
+    /** Sends an eMule client UDP packet (0xC5) at once (hole punching cannot wait a second). */
+    public boolean sendClientUdpNow(final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xC5, opcode, payload, to);
+    }
+
+    private boolean sendNow(final byte protocol, final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        DatagramChannel c = channel;
+        if (c == null || !c.isOpen() || to == null || to.isUnresolved()) return false;
+        ByteBuffer b = ByteBuffer.allocate(2 + payload.length);
+        b.put(protocol).put(opcode).put(payload).flip();
+        try {
+            return c.send(b, to) > 0;
+        } catch (IOException | RuntimeException e) {
+            log.debug("[tracker] direct send to {} failed {}", to, e.toString());
+            return false;
+        }
+    }
 
     /** Kad protections: IP filter, bans, LAN contacts, request limits. */
     public KadGuard getGuard() {

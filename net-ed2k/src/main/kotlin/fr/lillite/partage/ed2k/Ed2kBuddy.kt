@@ -47,12 +47,15 @@ class Ed2kBuddy(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ClientExtension, KadBuddyListener {
 
-    private class Pending(val userHash: Hash, val ip: Int, val kadPort: Int, val until: Long)
+    private class Pending(val userHash: Hash, val ip: Int, val kadPort: Int, val until: Long, val buddyId: ByteArray? = null)
 
     @Volatile private var buddy: PeerConnection? = null
     @Volatile private var buddyKadPort = 0
     @Volatile private var pending: Pending? = null
     @Volatile private var served: PeerConnection? = null
+    /** The served client's buddy ID (its Kad ID inverted, as in its sources) and Kad UDP port. */
+    @Volatile private var servedId: ByteArray? = null
+    @Volatile private var servedKadPort = 0
     @Volatile private var expected: Pending? = null
     @Volatile private var lastSearch = 0L
     @Volatile private var lastPing = 0L
@@ -65,6 +68,13 @@ class Ed2kBuddy(
     @Volatile var searchEvery = SEARCH_EVERY
     /** A relayed callback (downloader IP, port): Partage clients may punch through instead (step 9). */
     @Volatile var onCallback: (InetAddress, Int) -> Unit = { _, _ -> }
+    /** eMuleAI's rendezvous relayed by our buddy: the requester's address as seen, what follows OP_RENDEZVOUS. */
+    @Volatile var onRendezvous: (InetSocketAddress, ByteArray) -> Unit = { _, _ -> }
+    /** Other client UDP for us (eMuleAI's hole punches, endpoint hints); true when handled. */
+    @Volatile var onOtherClientUdp: (Byte, ByteArray, InetSocketAddress) -> Boolean = { _, _, _ -> false }
+    /** UDP reasks relayed by the buddies we serve (eMule standard) and by ours. */
+    @Volatile var reasksRelayed = 0
+        private set
 
     /** What our source entries say when firewalled with a buddy; null without one. */
     fun reach(): KadReach.Buddy? {
@@ -121,7 +131,7 @@ class Ed2kBuddy(
         if (served?.isClosed == false) return false
         if ((expected?.until ?: 0) > now()) return false
         val ip = Endpoint.fromInet(from).ip
-        expected = Pending(Hash(req.userId), ip, from.port, now() + CONNECT_WAIT)
+        expected = Pending(Hash(req.userId), ip, from.port, now() + CONNECT_WAIT, req.buddyId.getValue().copyOf())
         Journal.debug(TAG) { "Kad : un client derrière un pare-feu nous demande d'être son buddy (${from.address.hostAddress})" }
         return true
     }
@@ -150,6 +160,52 @@ class Ed2kBuddy(
         s.post { if (!c.isClosed) c.send(RawPacket(EMULE, OP_CALLBACK, b.array())) }
     }
 
+    // ---- client UDP (Kad thread) ----
+
+    override fun onClientUdp(opcode: Byte, payload: ByteArray, from: InetSocketAddress) {
+        if (opcode == OP_REASKCALLBACKUDP) { relayReask(payload, from); return }
+        runCatching { onOtherClientUdp(opcode, payload, from) }
+    }
+
+    /**
+     * eMule's OP_REASKCALLBACKUDP: a downloader reasks the firewalled client we serve. Relayed
+     * over TCP as OP_REASKCALLBACKTCP with the address we saw ([IPv4][port] + the packet less the
+     * buddy ID). eMuleAI puts its rendezvous in it (null hash, OP_RENDEZVOUS): then, as eMuleAI's
+     * buddies do, we also give the requester the served client's address (OP_NATT_ENDPOINT_HINT,
+     * when asked) and punch towards it.
+     */
+    private fun relayReask(p: ByteArray, from: InetSocketAddress) {
+        if (!enabled || p.size < 17) return
+        val c = served ?: return
+        if (c.isClosed) return
+        val s = session() ?: return
+        val id = servedId ?: return
+        val inverse = ByteArray(16) { (id[it].toInt() xor 0xFF).toByte() }
+        val head = p.copyOfRange(0, 16)
+        if (!head.contentEquals(id) && !head.contentEquals(inverse)) return
+        val out = reaskTcp(from, p) ?: return
+        reasksRelayed++
+        s.post { if (!c.isClosed) c.send(RawPacket(EMULE, OP_REASKCALLBACKTCP, out)) }
+        val custom = p.size >= 16 + 16 + 1 + 16 + 1 && (16 until 32).all { p[it] == 0.toByte() } && p[32] == OP_RENDEZVOUS_UDP
+        if (!custom) return
+        val k = kad() ?: return
+        val options = p[33 + 16].toInt() and 0xFF
+        val servedAt = c.socketAddress()
+        val servedIp = servedAt?.address?.address?.takeIf { it.size == 4 }
+        val servedPort = c.remote().udpPort.takeIf { it != 0 } ?: servedKadPort
+        if (options and 0x20 != 0 && servedIp != null && servedPort != 0 && p.size >= 16 + 16 + 1 + 16 + 1 + 16) {
+            val h = ByteBuffer.allocate(1 + 48 + 7).order(ByteOrder.LITTLE_ENDIAN)
+            h.put(1)
+            h.put(c.remote().userHash.getValue(), 0, 16)
+            h.put(id, 0, 16)
+            h.put(p, 16 + 16 + 1 + 16 + 1, 16) // the file
+            h.put(servedIp).putShort(servedPort.toShort())
+            h.put(c.remoteCryptOptions().toByte())
+            k.sendClientUdpNow(OP_NATT_ENDPOINT_HINT, h.array(), from)
+        }
+        k.sendClientUdpNow(OP_HOLEPUNCH, ByteArray(0), from)
+    }
+
     // ---- TCP side (session thread) ----
 
     override fun onHelloDone(c: PeerConnection) {
@@ -169,6 +225,8 @@ class Ed2kBuddy(
             if (e.userHash == hash) {
                 expected = null
                 served = c
+                servedId = e.buddyId
+                servedKadPort = e.kadPort
                 c.keepAlive = true
                 Journal.i(TAG, "Kad : nous sommes le buddy d'un client derrière un pare-feu")
             }
@@ -191,21 +249,65 @@ class Ed2kBuddy(
                 }
             }
             OP_BUDDYPING -> if (c === served) c.send(RawPacket(EMULE, OP_BUDDYPONG, ByteArray(0)))
+            OP_REASKCALLBACKTCP -> if (c === buddy && payload.size >= 6 + 16) onRelayedReask(payload)
             else -> Unit
         }
     }
 
+    /**
+     * OP_REASKCALLBACKTCP from our buddy: [IPv4][port] of the downloader, then either an eMule
+     * UDP reask (answered by UDP, as if it had reached us) or eMuleAI's rendezvous.
+     */
+    private fun onRelayedReask(p: ByteArray) {
+        val r = relayed(p) ?: return
+        if (r.rendezvous != null) {
+            runCatching { onRendezvous(r.from, r.rendezvous) }
+            return
+        }
+        // a plain reask (file hash, then OP_REASKFILEPING's content)
+        runCatching { kad()?.clientUdpHandler?.onClientUdp(OP_REASKFILEPING, r.rest, r.from) }
+    }
+
+    /** OP_REASKCALLBACKTCP read: the downloader's address, the reask, eMuleAI's rendezvous body if any. */
+    class Relayed(val from: InetSocketAddress, val rest: ByteArray, val rendezvous: ByteArray?)
+
     override fun onDisconnect(c: PeerConnection) {
         if (c === buddy) { buddy = null; Journal.i(TAG, "Kad : buddy perdu") }
-        if (c === served) served = null
+        if (c === served) { served = null; servedId = null }
     }
 
     companion object {
+        /** OP_REASKCALLBACKTCP's payload for an OP_REASKCALLBACKUDP [p] from [from] (eMule's layout). */
+        fun reaskTcp(from: InetSocketAddress, p: ByteArray): ByteArray? {
+            val ip4 = from.address.address.takeIf { it.size == 4 } ?: return null
+            if (p.size < 17) return null
+            val out = ByteBuffer.allocate(6 + p.size - 16).order(ByteOrder.LITTLE_ENDIAN)
+            out.put(ip4).putShort(from.port.toShort()).put(p, 16, p.size - 16)
+            return out.array()
+        }
+
+        fun relayed(p: ByteArray): Relayed? {
+            if (p.size < 6 + 16) return null
+            val ip = InetAddress.getByAddress(p.copyOfRange(0, 4))
+            val port = ((p[4].toInt() and 0xFF) or ((p[5].toInt() and 0xFF) shl 8))
+            if (port == 0) return null
+            val rest = p.copyOfRange(6, p.size)
+            val rdv = if (rest.size >= 17 && (0 until 16).all { rest[it] == 0.toByte() } && rest[16] == OP_RENDEZVOUS_UDP) rest.copyOfRange(17, rest.size) else null
+            return Relayed(InetSocketAddress(ip, port), rest, rdv)
+        }
+
         private const val TAG = "eMule Kad"
         const val EMULE: Byte = 0xC5.toByte()
         const val OP_CALLBACK: Byte = 0x99.toByte()
         const val OP_BUDDYPING: Byte = 0x9F.toByte()
         const val OP_BUDDYPONG: Byte = 0xA0.toByte()
+        const val OP_REASKFILEPING: Byte = 0x90.toByte()
+        const val OP_REASKCALLBACKUDP: Byte = 0x94.toByte()
+        const val OP_REASKCALLBACKTCP: Byte = 0x9A.toByte()
+        /** eMuleAI's UDP opcode (the same number as OP_BUDDYPONG over TCP). */
+        const val OP_RENDEZVOUS_UDP: Byte = 0xA0.toByte()
+        const val OP_HOLEPUNCH: Byte = 0xA1.toByte()
+        const val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()
         /** eMule looks for a buddy again 5 minutes after a failed try. */
         const val SEARCH_EVERY = 5 * 60_000L
         const val PING_EVERY = 10 * 60_000L

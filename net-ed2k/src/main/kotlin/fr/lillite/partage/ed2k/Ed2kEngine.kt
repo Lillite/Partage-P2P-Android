@@ -471,6 +471,20 @@ class Ed2kEngine(
         blocked = { a -> peerFilter.blocked(a) },
     )
 
+    /** eMuleAI's NAT traversal between low IDs (rendezvous through Kad buddies, uTP). */
+    val emuleAiNatT = EmuleAiNatT(
+        sendClientUdp = { op, p, to -> kad?.sendClientUdpNow(op, p, to) ?: false },
+        sendFrame = { type, p, to -> kad?.sendNatFrame(type, p, to) ?: false },
+        userHash = { userHash().getValue() },
+        cryptOptions = { connectOptions() },
+        publicIp = { kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }?.let { runCatching { java.net.InetAddress.getByName(it) }.getOrNull() } },
+        kadPort = { options.kadPort },
+        firewalled = { !kadTcpOpen() },
+        blocked = { a -> peerFilter.blocked(a) },
+        onOutgoing = { c, user, file -> links.bridgeSource(c, user, file) },
+        onIncoming = { c, user -> links.bridgeIncoming(c, user) },
+    )
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     /** Partage clients on the same local network (off unless [setLanCast]). */
@@ -806,7 +820,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, emuleAiNatT))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
@@ -837,8 +851,11 @@ class Ed2kEngine(
         antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
+        buddy.onRendezvous = emuleAiNatT::onRendezvous
+        buddy.onOtherClientUdp = emuleAiNatT::onClientUdp
         links.allowed = bind == null
         links.config = linksConfig()
+        applyEmuleAiNatT()
         scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
         uploads.country = geoIp::country
         s.peerFilter = peerFilter
@@ -884,6 +901,7 @@ class Ed2kEngine(
         unmapPorts()
         srv.stop()
         links.stop()
+        emuleAiNatT.reset()
         lanCast.stop(); lanGiven.clear()
         runCatching {
             val saved = java.util.concurrent.CountDownLatch(1)
@@ -1468,7 +1486,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
-                if (tick % 30 == 8) { links.config = linksConfig(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
+                if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
                 if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s); applyProxy(s) }
@@ -1947,6 +1965,15 @@ class Ed2kEngine(
 
     // ---- Kad ----
 
+    /**
+     * eMuleAI's NAT traversal follows the NAT traversal setting. Off when obfuscation is
+     * required (eMule over uTP is never obfuscated) and through a VPN binding (the bridge to
+     * jed2k needs the loopback, like our own NAT traversal).
+     */
+    private fun applyEmuleAiNatT() {
+        emuleAiNatT.enabled = links.allowed && links.config.natTraversal && security().obfuscation < 3
+    }
+
     /** eMule's GetMyConnectOptions(true, true): crypt supported / requested / required, direct UDP callback. */
     private fun connectOptions(): Int {
         val o = security().obfuscation.coerceIn(0, 3)
@@ -2032,7 +2059,7 @@ class Ed2kEngine(
 
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), options.tcpPort, options.kadPort, connectOptions(), kadReach(), links.tags())
+        return KadMe(userHash(), options.tcpPort, options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
     }
 
     private fun startKad(s: Session) {
@@ -2045,6 +2072,7 @@ class Ed2kEngine(
         t.bindAddress = s.bindAddress
         t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         t.buddyListener = buddy
+        t.natFrameHandler = DhtTracker.NatFrameHandler { type, payload, from -> emuleAiNatT.onNatFrame(type, payload, from) }
         t.guard.isAllowLan = options.kadLan
         t.guard.setBlocked { a -> peerFilter.blocked(a) }
         t.start()
@@ -2104,6 +2132,9 @@ class Ed2kEngine(
 
     /** Runs the Kad firewall test now (Kad screen). */
     fun kadRecheckFirewall(): Boolean = kad?.let { runCatching { it.checkFirewall() }.isSuccess } ?: false
+
+    /** Tests: our Kad ID (to write a nodes.dat for another client). */
+    internal val kadSelfId: KadId? get() = kadId
 
     /** Tests: pretend Kad found our TCP port closed (or open); null for real checks. */
     internal fun kadForceFirewalled(firewalled: Boolean?) { kad?.forceFirewalled(firewalled) }

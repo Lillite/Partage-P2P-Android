@@ -219,6 +219,15 @@ public class Session extends Thread {
                         }
                         // firewalled source with a buddy: ask the buddy to have it call us
                         if ((sourceType == 3 || sourceType == 5) && serverIp != 0 && serverPort != 0 && id != null && dht != null) {
+                            if (ext != null) {
+                                try {
+                                    // low ID to low ID: eMuleAI's rendezvous through the buddy (uTP NAT traversal)
+                                    if (ext.onFirewalledKadSource(transfer, new Hash(target), ip, sourcePort, sourceUPort,
+                                            new Endpoint(serverIp, serverPort), id, cryptOptions)) continue;
+                                } catch (RuntimeException e) {
+                                    log.warn("[session] extension on firewalled kad source {}", e.toString());
+                                }
+                            }
                             {
                                 if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
                                 session.hashCallbacks.put(new Hash(target), transfer.getHash());
