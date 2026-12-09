@@ -23,6 +23,8 @@
 #include <libtorrent/write_resume_data.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/aux_/escape_string.hpp>
+#include <libtorrent/i2p_stream.hpp>
+#include <libtorrent/extensions/i2p_dht.hpp>
 
 namespace lt = libtorrent;
 
@@ -356,6 +358,45 @@ std::string make_magnet_uri_from_torrent_handle(lt::torrent_handle const& handle
     }
 
     return ret;
+}
+
+// I2P datagram subsessions next to the stream session (patch 0004), for the
+// application's I2P DHT and UDP trackers. See lt::i2p_datagram_config.
+void set_i2p_datagrams_ex(int query_port, std::string const& host, int query_forward
+    , int reply_forward, std::string const& id)
+{
+    lt::i2p_datagram_config c;
+    c.query_port = query_port;
+    c.host = host;
+    c.query_forward = query_forward;
+    c.reply_forward = reply_forward;
+    c.id = id;
+    lt::set_i2p_datagrams(c);
+}
+
+int i2p_datagram_state_ex()
+{
+    return lt::i2p_datagram_state();
+}
+
+std::string i2p_local_destination_ex()
+{
+    return lt::i2p_local_destination();
+}
+
+// 34 bytes per node: destination hash (32) and query port (big endian).
+std::vector<std::int8_t> pop_i2p_dht_nodes_ex()
+{
+    std::vector<char> const v = lt::pop_i2p_dht_nodes();
+    return std::vector<std::int8_t>(v.begin(), v.end());
+}
+
+void add_i2p_dht_peer_ex(lt::torrent_handle const& h, std::vector<std::int8_t> const& hash)
+{
+    if (hash.size() != 32) return;
+    lt::sha256_hash d;
+    std::copy(hash.begin(), hash.end(), reinterpret_cast<std::int8_t*>(d.data()));
+    lt::add_i2p_dht_peer(h, d);
 }
 
 #if defined(__ANDROID__) || defined(ANDROID)

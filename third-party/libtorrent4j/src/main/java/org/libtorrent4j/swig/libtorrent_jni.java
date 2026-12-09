@@ -3638,6 +3638,11 @@ public class libtorrent_jni {
   public final static native long write_torrent_file_buf_ex(long jarg1, add_torrent_params jarg1_);
   public final static native long parse_magnet_uri(String jarg1, long jarg2, error_code jarg2_);
   public final static native String make_magnet_uri_from_torrent_handle(long jarg1, torrent_handle jarg1_);
+  public final static native void set_i2p_datagrams_ex(int jarg1, String jarg2, int jarg3, int jarg4, String jarg5);
+  public final static native int i2p_datagram_state_ex();
+  public final static native String i2p_local_destination_ex();
+  public final static native long pop_i2p_dht_nodes_ex();
+  public final static native void add_i2p_dht_peer_ex(long jarg1, torrent_handle jarg1_, long jarg2, byte_vector jarg2_);
   public final static native long torrent_alert_SWIGUpcast(long jarg1);
   public final static native long peer_alert_SWIGUpcast(long jarg1);
   public final static native long tracker_alert_SWIGUpcast(long jarg1);

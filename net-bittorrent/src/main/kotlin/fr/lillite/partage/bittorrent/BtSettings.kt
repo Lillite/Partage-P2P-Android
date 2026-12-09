@@ -275,6 +275,8 @@ data class BtSettings(
     val i2pBuiltIn: Boolean = false,
     /** Torrents found on I2P and on the public network use both (more sources, less anonymity). */
     val i2pMixed: Boolean = true,
+    /** DHT of i2psnark on I2P: peers of I2P torrents without any tracker. */
+    val i2pDht: Boolean = true,
     /** Built-in router bandwidth (KB/s), share of it for other users' tunnels, transit on or off. */
     val i2pBandwidthKBps: Int = 512,
     val i2pSharePercent: Int = 50,

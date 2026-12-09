@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The engine does not depend on Android (future desktop version): its default free-space
+         answer is the file system's. On Android the app replaces it by
+         StorageManager.getAllocatableBytes (Engines.kt, TorrentEngine.freeSpaceOf). -->
+    <issue id="UsableSpace">
+        <ignore path="src/main/kotlin/fr/lillite/partage/bittorrent/TorrentEngine.kt" />
+    </issue>
+</lint>

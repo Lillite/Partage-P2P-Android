@@ -9,7 +9,6 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
-import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -351,7 +350,17 @@ class FtpSeeds(
         /** Longest stretch read with one request per file (the server stops right after it). */
         private const val MAX_RUN_BYTES = 32 * 1024 * 1024
 
-        private fun decode(s: String) = URLDecoder.decode(s, Charsets.UTF_8)
+        /** Percent-decoding of a URL path (RFC 3986: "+" stays a plus sign). */
+        private fun decode(s: String): String {
+            val out = java.io.ByteArrayOutputStream()
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                val hex = if (c == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+                if (hex != null) { out.write(hex); i += 3 } else { out.write(c.toString().toByteArray(Charsets.UTF_8)); i++ }
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
 
         /**
          * BEP 19: a single-file torrent's seed is the file itself (or a folder ending in "/",

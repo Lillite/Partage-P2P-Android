@@ -43,6 +43,7 @@ class EverySettingActsTest {
         "i2pBandwidthKBps" to "service du routeur I2P intégré (I2pService)",
         "i2pSharePercent" to "service du routeur I2P intégré (I2pService)",
         "i2pTransit" to "service du routeur I2P intégré (I2pService)",
+        "i2pDht" to "TorrentEngine.syncI2pDht : sous-sessions SAM et DHT I2P (I2pDhtService)",
         "banOverDownloaders" to "TorrentEngine.checkOverDownloaders",
         "addWebTorrentTrackers" to "TorrentEngine.addWebTorrentTrackers",
         "ipFilterEnabled" to "TorrentEngine.applyIpFilter",

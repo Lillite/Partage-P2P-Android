@@ -493,4 +493,24 @@ public class libtorrent {
     return libtorrent_jni.make_magnet_uri_from_torrent_handle(torrent_handle.getCPtr(handle), handle);
   }
 
+  public static void set_i2p_datagrams_ex(int query_port, String host, int query_forward, int reply_forward, String id) {
+    libtorrent_jni.set_i2p_datagrams_ex(query_port, host, query_forward, reply_forward, id);
+  }
+
+  public static int i2p_datagram_state_ex() {
+    return libtorrent_jni.i2p_datagram_state_ex();
+  }
+
+  public static String i2p_local_destination_ex() {
+    return libtorrent_jni.i2p_local_destination_ex();
+  }
+
+  public static byte_vector pop_i2p_dht_nodes_ex() {
+    return new byte_vector(libtorrent_jni.pop_i2p_dht_nodes_ex(), true);
+  }
+
+  public static void add_i2p_dht_peer_ex(torrent_handle h, byte_vector hash) {
+    libtorrent_jni.add_i2p_dht_peer_ex(torrent_handle.getCPtr(h), h, byte_vector.getCPtr(hash), hash);
+  }
+
 }

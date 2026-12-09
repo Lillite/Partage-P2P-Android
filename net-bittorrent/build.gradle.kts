@@ -33,6 +33,7 @@ android.testOptions.unitTests.all {
     }
     it.inputs.files(desktopNative).withPropertyName("desktopNative")
     it.systemProperty("libtorrent4j.jni.path", desktopNative.absolutePath)
+    it.systemProperty("i2psnark.classes", rootProject.file("build/i2psnark/classes").absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
     // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler
@@ -59,4 +60,6 @@ dependencies {
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library
+    testImplementation(libs.i2p.core)
 }

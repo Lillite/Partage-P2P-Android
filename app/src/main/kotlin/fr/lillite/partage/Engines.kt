@@ -49,7 +49,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = btDownloadDir,
         settings = torrentSettings(Link.WIFI),
-    )
+    ).also { t ->
+        // the system can also free cached data of other apps for a download
+        val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
+        t.freeSpaceOf = { path ->
+            runCatching { storage.getAllocatableBytes(storage.getUuidForPath(File(path))) }.getOrElse { File(path).usableSpace }
+        }
+    }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null

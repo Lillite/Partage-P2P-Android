@@ -4,6 +4,7 @@ import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TransferEngine
@@ -204,6 +205,8 @@ class TorrentEngine(
         }
         Journal.i(TAG, "État de session " + if (params != null) "restauré" else "neuf" + ", port $sessionPort")
         sp.settings = effectivePack()
+        // before the I2P session opens: it adds the DHT's datagram subsessions
+        syncI2pDht()
         // Never memory-mapped files: on Android the download folder is on shared storage (FUSE),
         // a fault on a mapped page arrives as SIGBUS, which libtorrent's own handler re-raises with
         // the default action, killing the whole app with no crash report (exit reason "signaled").
@@ -249,6 +252,7 @@ class TorrentEngine(
         ticker?.cancel()
         ticker = null
         ftpSeeds.stopAll()
+        i2pDht.stop()
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
         // ask every torrent for its resume data and wait for the answers before closing.
         synchronized(alertLock) { closing = true }
@@ -280,6 +284,7 @@ class TorrentEngine(
         if (lanChanged && session.isRunning) applyPeerClasses()
         if (portChanged) sessionPort = newSettings.listenPort
         if (session.isRunning) {
+            syncI2pDht()
             session.applySettings(effectivePack())
             forEachHandle { applyPerTorrent(it) }
         }
@@ -1345,7 +1350,7 @@ class TorrentEngine(
     private fun checkFreeSpace() {
         val min = settings.minFreeSpaceMiB.toLong() * 1024 * 1024
         val free = HashMap<String, Long>()
-        fun freeAt(path: String) = free.getOrPut(path) { runCatching { File(path).usableSpace }.getOrDefault(Long.MAX_VALUE) }
+        fun freeAt(path: String) = free.getOrPut(path) { runCatching { freeSpaceOf(path) }.getOrDefault(Long.MAX_VALUE) }
         var low = false
         forEachHandle { h ->
             val id = idOf(h)
@@ -1419,8 +1424,14 @@ class TorrentEngine(
     }
 
     /** Bytes free where [savePath] (default: the download folder) is, for the warning before an add. */
+    /**
+     * Room left for downloads under a path. Set by the app on Android, where the system can also
+     * free cached data (StorageManager.getAllocatableBytes); the plain file system answer here.
+     */
+    @Volatile var freeSpaceOf: (String) -> Long = { File(it).usableSpace }
+
     fun freeSpace(savePath: String? = null): Long =
-        runCatching { File(savePath ?: downloadDir.absolutePath).usableSpace }.getOrDefault(Long.MAX_VALUE)
+        runCatching { freeSpaceOf(savePath ?: downloadDir.absolutePath) }.getOrDefault(Long.MAX_VALUE)
 
     /** True when [bytes] would leave less than the free-space threshold (always false when the check is off). */
     fun wouldOverfill(bytes: Long, savePath: String? = null): Boolean =
@@ -1441,6 +1452,51 @@ class TorrentEngine(
 
     /** Test hooks: save now, and end the session the way a crash would (no resume data, no state). */
     internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    // ---- I2P DHT (i2psnark, P-4) ----
+
+    /** SAM bridge libtorrent uses for I2P, or null without I2P. */
+    private fun samBridge(): Pair<String, Int>? = when {
+        settings.proxyType == ProxyType.I2P -> settings.proxyHost to settings.proxyPort
+        settings.i2pBuiltIn -> "127.0.0.1" to BtSettings.I2P_SAM_PORT
+        else -> null
+    }
+
+    private fun syncI2pDht() {
+        val sam = samBridge()
+        if (sam != null && settings.i2pDht) i2pDht.prepare(sam.first, sam.second) else i2pDht.stop()
+    }
+
+    val i2pDhtStatus: I2pDhtService.Status get() = i2pDht.status()
+
+    internal val i2pDht = I2pDhtService(scope, dataDir, object : I2pDhtService.Host {
+        override fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String) =
+            libtorrent.set_i2p_datagrams_ex(queryPort, forwardHost, queryForward, replyForward, id)
+
+        override fun state(): Int = libtorrent.i2p_datagram_state_ex()
+        override fun localDestination(): String = libtorrent.i2p_local_destination_ex()
+        override fun popNodes(): ByteArray = Vectors.byte_vector2bytes(libtorrent.pop_i2p_dht_nodes_ex())
+
+        override fun torrents(): List<Triple<String, ByteArray, Boolean>> = synchronized(sessionLock) {
+            if (!session.isRunning) return emptyList()
+            buildList {
+                forEachHandle { h ->
+                    val ti = h.torrentFile()
+                    if (ti?.isPrivate == true) return@forEachHandle
+                    val st = h.status()
+                    if (st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+                    // without mixed mode only torrents of the I2P network
+                    if (!settings.i2pMixed && h.trackers().none { ".i2p" in it.url() }) return@forEachHandle
+                    val ih = h.swig().info_hashes().get_best().to_bytes()
+                    add(Triple(idOf(h), Vectors.byte_vector2bytes(ih), st.isSeeding))
+                }
+            }
+        }
+
+        override fun addPeer(id: String, destinationHash: ByteArray) {
+            synchronized(sessionLock) { handle(id)?.let { libtorrent.add_i2p_dht_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+        }
+    })
+
     // ---- FTP web seeds (BEP 19, P-2) ----
 
     internal val ftpSeeds = FtpSeeds(scope, object : FtpSeeds.Host {

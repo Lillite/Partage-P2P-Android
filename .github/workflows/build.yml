@@ -44,6 +44,10 @@ jobs:
       # que la mesure uTP de PerformanceTest teste notre correctif et non la machine de CI.
       - name: Tampons de socket du système
         run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+      # La DHT I2P est testée contre le code d'i2psnark (client BitTorrent d'I2P, GPL) :
+      # compilé ici depuis ses sources officielles, sans être gardé dans le dépôt.
+      - name: i2psnark pour le test d'interopérabilité de la DHT I2P
+        run: net-bittorrent/interop/i2psnark.sh
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
       - name: Diagnostic d'un plantage natif (hs_err)
