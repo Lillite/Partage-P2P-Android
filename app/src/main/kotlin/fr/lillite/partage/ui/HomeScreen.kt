@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,11 +60,15 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedCard(Modifier.fillMaxWidth().clickable { searching = true }) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null)
-                Text("  Chercher un réglage, un transfert, un ami, un fichier…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedCard(Modifier.weight(1f).clickable { searching = true }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null)
+                    Text("  Chercher un réglage, un transfert, un ami, un fichier…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            // the Réglages page may sit behind « Plus » (barre du bas configurable): always one tap from here
+            androidx.compose.material3.IconButton({ openTab(Tabs.SETTINGS) }) { Icon(Icons.Default.Settings, "Réglages") }
         }
 
         val btDown = transfers.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.downRate }

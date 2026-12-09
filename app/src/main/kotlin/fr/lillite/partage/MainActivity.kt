@@ -12,16 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -267,43 +258,40 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
     }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar {
-                Tabs.order(prefs.tabOrder).forEach { id ->
-                    val badge = when (id) {
-                        Tabs.EMULE -> unread + ed2kErrors
-                        Tabs.TORRENTS -> btErrors
-                        else -> 0
-                    }
-                    NavigationBarItem(tab == id, { tab = id }, {
-                        androidx.compose.material3.BadgedBox(badge = {
-                            if (badge > 0) androidx.compose.material3.Badge { Text(if (badge > 99) "99+" else badge.toString()) }
-                        }) { Icon(tabIcon(id), null) }
-                    }, label = { Text(Tabs.label(id)) })
+    // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
+    val badge: (String) -> Int = { id ->
+        when (id) {
+            Tabs.EMULE -> unread + ed2kErrors
+            Tabs.TORRENTS -> btErrors
+            else -> 0
+        }
+    }
+    var morePages by rememberSaveable { mutableStateOf(false) }
+    var barDialog by rememberSaveable { mutableStateOf(false) }
+    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
+    if (barDialog) fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { barDialog = false }
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    androidx.compose.foundation.layout.Row {
+        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, tab, badge, { tab = it }) { barDialog = true }
+        Scaffold(
+            modifier = Modifier.weight(1f),
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, tab, badge, { tab = it }) { morePages = true }
+            },
+        ) { padding ->
+            val m = Modifier.padding(padding)
+            // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
+            fr.lillite.partage.ui.KeptPages(tab) { shown ->
+                when (shown) {
+                    Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+                    Tabs.SEARCH -> SearchScreen(vm, m)
+                    Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                    Tabs.EMULE -> EmuleScreen(vm, m)
+                    Tabs.FEED -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.RssScreen(vm) }
+                    else -> SettingsScreen(vm, m)
                 }
-            }
-        },
-    ) { padding ->
-        val m = Modifier.padding(padding)
-        // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
-        fr.lillite.partage.ui.KeptPages(tab) { shown ->
-            when (shown) {
-                Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
-                Tabs.SEARCH -> SearchScreen(vm, m)
-                Tabs.TORRENTS -> TorrentsScreen(vm, m)
-                Tabs.EMULE -> EmuleScreen(vm, m)
-                else -> SettingsScreen(vm, m)
             }
         }
     }
-}
-
-private fun tabIcon(id: String) = when (id) {
-    Tabs.HOME -> Icons.Default.Home
-    Tabs.SEARCH -> Icons.Default.Search
-    Tabs.TORRENTS -> Icons.Default.Download
-    Tabs.EMULE -> Icons.Default.Hub
-    else -> Icons.Default.Settings
 }

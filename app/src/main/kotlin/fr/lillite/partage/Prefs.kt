@@ -456,19 +456,46 @@ data class UserSettings(
     val autoDownloadUpdate: Boolean = true,
 )
 
-/** Bottom tabs, by stable id (CF-57). */
+/**
+ * The app's pages, by stable id (CF-57, BB-1 to BB-7). The first [BAR] of the saved order are
+ * the bottom bar; every other page sits behind the fixed « Plus » button, including pages
+ * added later (they are appended at the end, so they land in « Plus »).
+ */
 object Tabs {
     const val HOME = "home"
     const val SEARCH = "search"
+    const val FEED = "feed"
     const val TORRENTS = "torrents"
     const val EMULE = "emule"
     const val SETTINGS = "settings"
-    val ALL = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    /** Every page, in the default order: the first [BAR] make the default bar. */
+    val ALL = listOf(HOME, SEARCH, FEED, TORRENTS, EMULE, SETTINGS)
+    /** The default order before the « Flux » page and the « Plus » button. */
+    private val OLD_DEFAULT = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    /** How many pages the bottom bar shows before the « Plus » button. */
+    const val BAR = 5
     fun label(id: String) = when (id) {
-        HOME -> "Accueil"; SEARCH -> "Recherche"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
+        HOME -> "Accueil"; SEARCH -> "Recherche"; FEED -> "Flux"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
     }
-    /** The saved order, cleaned: unknown ids dropped, new tabs appended. */
-    fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+    /**
+     * The saved order, cleaned: unknown ids dropped, new pages appended. An order saved before
+     * the « Flux » page existed keeps its order, the Flux page taking the place of « Réglages »,
+     * which moves behind « Plus » (cahier BB, barre par défaut). The old default order, never
+     * changed by the user, becomes the new default.
+     */
+    fun order(saved: List<String>): List<String> {
+        val known = saved.filter { it in ALL }.distinct()
+        val migrated = when {
+            known == OLD_DEFAULT -> ALL
+            FEED !in known && SETTINGS in known -> known.map { if (it == SETTINGS) FEED else it } + SETTINGS
+            else -> known
+        }
+        return (migrated + ALL).distinct()
+    }
+    /** The pages of the bottom bar, in order. */
+    fun bar(saved: List<String>) = order(saved).take(BAR)
+    /** The pages behind « Plus », in order. */
+    fun more(saved: List<String>) = order(saved).drop(BAR)
 }
 
 /** User settings, stored as one JSON document in private app storage. */
