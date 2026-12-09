@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -211,7 +212,9 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
     val list by files.seedboxes.list.collectAsState()
     var adding by remember { mutableStateOf(false) }
     val default = files.seedboxes.lastUsed?.takeIf { id -> list.any { it.id == id } } ?: list.firstOrNull()?.id
-    var ticked by remember(list.size) { mutableStateOf(setOfNotNull(default)) }
+    var picked by remember { mutableStateOf(setOfNotNull(default)) }
+    // A seedbox deleted meanwhile drops out; with nothing left, the default one is ticked.
+    val ticked = picked.filter { id -> list.any { it.id == id } }.toSet().ifEmpty { setOfNotNull(default) }
     var options by remember { mutableStateOf(false) }
     val first = list.firstOrNull { it.id in ticked }
     var folder by remember(first?.id) { mutableStateOf(first?.defaults?.folder.orEmpty()) }
@@ -220,12 +223,19 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
     var sequential by remember(first?.id) { mutableStateOf(first?.defaults?.sequential ?: false) }
     var info by remember(first?.id) { mutableStateOf<SeedboxInfo?>(null) }
     var loading by remember(first?.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // The folders and categories of the ticked seedbox, read when the options are opened.
+    LaunchedEffect(first?.id, options) {
+        if (options && info == null && first != null) {
+            loading = true
+            info = runCatching { withContext(Dispatchers.IO) { Seedboxes.client(first).test() } }.getOrNull()
+            loading = false
+        }
+    }
 
     if (list.isEmpty() || adding) {
         SeedboxEditor(null) { c ->
             adding = false
-            if (c != null) { files.seedboxes.save(c); ticked = setOf(c.id) } else if (list.isEmpty()) files.cancel()
+            if (c != null) { files.seedboxes.save(c); picked = setOf(c.id) } else if (list.isEmpty()) files.cancel()
         }
         return
     }
@@ -237,8 +247,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                 Text(step.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text(if (step.ready != null) "Le fichier .torrent est envoyé tel quel." else "Le lien magnet est envoyé : la seedbox cherche elle-même les pairs.", style = MaterialTheme.typography.bodySmall)
                 list.forEach { c ->
-                    Row(Modifier.fillMaxWidth().clickable { ticked = if (c.id in ticked) ticked - c.id else ticked + c.id }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(c.id in ticked, { on -> ticked = if (on) ticked + c.id else ticked - c.id })
+                    Row(Modifier.fillMaxWidth().clickable { picked = if (c.id in ticked) ticked - c.id else ticked + c.id }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(c.id in ticked, { on -> picked = if (on) ticked + c.id else ticked - c.id })
                         Column(Modifier.weight(1f)) {
                             Text(c.name)
                             Text(c.kind.label, style = MaterialTheme.typography.bodySmall)
@@ -247,16 +257,7 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssistChip({ adding = true }, label = { Text("Ajouter une seedbox") })
-                    if (ticked.size == 1) AssistChip({
-                        options = !options
-                        if (options && info == null && first != null) {
-                            loading = true
-                            scope.launch {
-                                info = runCatching { withContext(Dispatchers.IO) { Seedboxes.client(first).test() } }.getOrNull()
-                                loading = false
-                            }
-                        }
-                    }, label = { Text("Options d'envoi…") })
+                    if (ticked.size == 1) AssistChip({ options = !options }, label = { Text("Options d'envoi…") })
                 }
                 if (options && ticked.size == 1) {
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
@@ -291,6 +292,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
             TextButton({
                 val targets = list.filter { it.id in ticked }
                 val chosen = SendOptions(folder.trim(), label.trim(), paused, sequential)
+                // The options chosen become this seedbox's defaults for the next sends.
+                if (options && targets.size == 1 && chosen != targets[0].defaults) files.seedboxes.save(targets[0].copy(defaults = chosen))
                 files.sendToSeedboxes(targets) { c -> if (options && targets.size == 1) chosen else c.defaults }
             }, enabled = ticked.isNotEmpty()) { Text("Envoyer") }
         },

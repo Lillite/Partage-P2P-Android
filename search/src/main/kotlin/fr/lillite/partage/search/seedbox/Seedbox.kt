@@ -2,7 +2,11 @@ package fr.lillite.partage.search.seedbox
 
 import fr.lillite.partage.search.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import kotlin.coroutines.resumeWithException
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -56,6 +60,8 @@ data class SeedboxInfo(
 
 sealed interface SendResult {
     data object Added : SendResult
+    /** Added, but the label could not be set (Deluge without its Label plugin). */
+    data object AddedWithoutLabel : SendResult
     /** Already on the seedbox: nothing changed there, shown as a success. */
     data object Duplicate : SendResult
 }
@@ -90,7 +96,12 @@ object Seedboxes {
 
     /** "ma-seedbox.example:8080/" → https://ma-seedbox.example:8080/ ; refuses what is not an address. */
     fun baseUrl(url: String): HttpUrl {
-        val t = url.trim().let { if ("://" in it) it else "https://$it" }
+        // Without a scheme: plain http on the local network (a NAS, a PC), https anywhere else.
+        val t = url.trim().let {
+            if ("://" in it) it
+            else if (fr.lillite.partage.core.LocalHosts.isLocalHost(it.substringBefore('/').substringBeforeLast(':').trim('[', ']'))) "http://$it"
+            else "https://$it"
+        }
         val u = t.toHttpUrlOrNull() ?: throw SeedboxException("Adresse de la seedbox invalide : $url")
         if (!fr.lillite.partage.core.LocalHosts.allowedUrl(u.toString())) {
             throw SeedboxException("Adresse en http:// refusée hors du réseau local : utilisez https://")
@@ -106,13 +117,21 @@ object Seedboxes {
         return b.build()
     }
 
-    internal suspend fun call(http: OkHttpClient, request: Request): Pair<Response, String> = withContext(Dispatchers.IO) {
+    internal suspend fun call(http: OkHttpClient, request: Request): Pair<Response, String> {
+        val c = http.newCall(request)
+        // « Annuler » stops the request on the network at once.
         val r = try {
-            http.newCall(request).execute()
+            suspendCancellableCoroutine<Response> { cont ->
+                cont.invokeOnCancellation { c.cancel() }
+                c.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+                    override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, resp, _ -> resp.close() }
+                })
+            }
         } catch (e: IOException) {
             throw SeedboxException("Seedbox injoignable (${request.url.host}) : ${e.message ?: e.javaClass.simpleName}")
         }
-        r.use { resp ->
+        return withContext(Dispatchers.IO) { r.use { resp ->
             if (resp.isRedirect) {
                 throw SeedboxException("La seedbox redirige vers une autre adresse (${resp.header("Location").orEmpty().take(80)}) : vérifiez l'adresse saisie")
             }
@@ -122,7 +141,7 @@ object Seedboxes {
                 src.buffer.readUtf8()
             }
             resp to body
-        }
+        } }
     }
 
     const val TORRENT_MIME = "application/x-bittorrent"

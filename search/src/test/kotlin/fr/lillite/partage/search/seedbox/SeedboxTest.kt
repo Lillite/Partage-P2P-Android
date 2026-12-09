@@ -86,13 +86,13 @@ class SeedboxTest {
     @Test fun qbittorrentLogsInAgainWhenTheSessionExpired() = runTest {
         server(
             ok("Ok.", "Set-Cookie" to "SID=one"), ok("v5.1.2"), code(403),
-            ok("Ok.", "Set-Cookie" to "SID=two"), ok("/downloads"), ok("{\"films\":{\"name\":\"films\",\"savePath\":\"/data/films\"}}"), ok("[\"hd\"]"),
+            ok("Ok.", "Set-Cookie" to "SID=two"), ok("/downloads"), ok("{\"films\":{\"name\":\"films\",\"savePath\":\"/data/films\"}}"),
         ).use { s ->
             val info = Seedboxes.client(cfg(SeedboxKind.QBITTORRENT, s), http).test()
             assertEquals("qBittorrent v5.1.2", info.version)
             assertEquals("/downloads", info.defaultFolder)
             assertEquals(listOf("/downloads", "/data/films"), info.folders)
-            assertEquals(listOf("films", "hd"), info.labels)
+            assertEquals(listOf("films"), info.labels)
         }
     }
 
@@ -106,7 +106,38 @@ class SeedboxTest {
         }
     }
 
+    @Test fun qbittorrentKeepsItsOwnCookieBehindAProxy() = runTest {
+        server(
+            MockResponse.Builder().code(200).body("Ok.").addHeader("Set-Cookie", "lb=node2; Path=/").addHeader("Set-Cookie", "SID=xyz; HttpOnly").build(),
+            ok("v5.0.0"), ok(""), ok("{}"),
+        ).use { s ->
+            Seedboxes.client(cfg(SeedboxKind.QBITTORRENT, s), http).test()
+            s.takeRequest()
+            assertEquals("SID=xyz; lb=node2", s.takeRequest().headers["Cookie"])
+        }
+    }
+
+    @Test fun qbittorrentConflictIsADuplicateOnlyWhenItSaysSo() = runTest {
+        server(MockResponse.Builder().code(409).body("Torrent already exists").build()).use { s ->
+            val c = Seedboxes.client(cfg(SeedboxKind.QBITTORRENT, s, secret = "qbt_0123456789abcdefghijklmnopqr"), http)
+            assertEquals(SendResult.Duplicate, c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions()))
+        }
+        server(MockResponse.Builder().code(409).body("Invalid category").build()).use { s ->
+            val c = Seedboxes.client(cfg(SeedboxKind.QBITTORRENT, s, secret = "qbt_0123456789abcdefghijklmnopqr"), http)
+            val e = assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions()) } }
+            assertTrue(e.message!!.contains("Invalid category"))
+        }
+    }
+
     // ---- Transmission ----
+
+    @Test fun transmissionWebPageAddressLeadsToTheRpc() = runTest {
+        server(ok("""{"result":"success","arguments":{"version":"4.0.6","download-dir":"/d"}}""")).use { s ->
+            val c = SeedboxConfig("1", "T", SeedboxKind.TRANSMISSION, s.url("/transmission/web/").toString())
+            Seedboxes.client(c, http).test()
+            assertEquals("/transmission/rpc", s.takeRequest().url.encodedPath)
+        }
+    }
 
     @Test fun transmissionTakesTheSessionTokenThenAdds() = runTest {
         server(
@@ -166,7 +197,7 @@ class SeedboxTest {
         server(
             ok("""{"result":true,"error":null,"id":1}""", "Set-Cookie" to "_session_id=s3ss; Path=/json"),
             rpc("false"), rpc("""[["hostid1","127.0.0.1",58846,"localclient"]]"""), rpc("""["core.add_torrent_file"]"""),
-            rpc("\"abcdef\""), rpc("null"),
+            rpc("\"abcdef\""), rpc("null"), rpc("null"),
         ).use { s ->
             val r = Seedboxes.client(cfg(SeedboxKind.DELUGE, s, user = ""), http)
                 .sendTorrent(torrent, "a.torrent", SendOptions(folder = "/dl", label = "films", paused = true))
@@ -186,8 +217,11 @@ class SeedboxTest {
             assertEquals(Base64.getEncoder().encodeToString(torrent), p[1].jsonPrimitive.content)
             assertEquals("/dl", p[2].jsonObject["download_location"]!!.jsonPrimitive.content)
             assertEquals("true", p[2].jsonObject["add_paused"]!!.jsonPrimitive.content)
+            val labelAdd = Json.parseToJsonElement(s.takeRequest().body!!.utf8()).jsonObject
+            assertEquals("label.add", labelAdd["method"]!!.jsonPrimitive.content)
             val label = Json.parseToJsonElement(s.takeRequest().body!!.utf8()).jsonObject
             assertEquals("label.set_torrent", label["method"]!!.jsonPrimitive.content)
+            assertEquals("films", label["params"]!!.jsonArray[1].jsonPrimitive.content)
         }
     }
 
@@ -214,6 +248,7 @@ class SeedboxTest {
 
     @Test fun addressesAreCompletedAndPlainHttpStaysLocal() {
         assertEquals("https://box.example:8080/", Seedboxes.baseUrl("box.example:8080").toString())
+        assertEquals("http://192.168.1.10:8080/", Seedboxes.baseUrl("192.168.1.10:8080").toString())
         assertEquals("http://192.168.1.20:9091/", Seedboxes.baseUrl("http://192.168.1.20:9091").toString())
         assertThrows(SeedboxException::class.java) { Seedboxes.baseUrl("http://box.example:8080") }
         assertThrows(SeedboxException::class.java) { Seedboxes.baseUrl("pas une adresse") }

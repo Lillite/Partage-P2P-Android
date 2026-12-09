@@ -28,7 +28,12 @@ internal class TransmissionClient(
     private val http: OkHttpClient,
 ) : SeedboxClient {
     // The address of the web interface or of the RPC itself both work.
-    private val rpc = if (base.encodedPath.trimEnd('/').endsWith("/rpc")) base else Seedboxes.resolve(base, "transmission/rpc")
+    private val rpc = when {
+        base.encodedPath.trimEnd('/').endsWith("/rpc") -> base
+        // The address of the web page, as copied from the browser: …/transmission/web/
+        "/transmission/" in base.encodedPath -> Seedboxes.resolve(base.newBuilder().encodedPath(base.encodedPath.substringBefore("/transmission/") + "/").build(), "transmission/rpc")
+        else -> Seedboxes.resolve(base, "transmission/rpc")
+    }
     private var session: String? = null
     private val lock = Mutex()
 
@@ -37,7 +42,7 @@ internal class TransmissionClient(
             .toRequestBody("application/json".toMediaType())
         repeat(2) {
             val b = Request.Builder().url(rpc).post(body)
-            if (config.username.isNotEmpty() || config.secret.isNotEmpty()) b.header("Authorization", Credentials.basic(config.username, config.secret))
+            if (config.username.isNotEmpty() || config.secret.isNotEmpty()) b.header("Authorization", Credentials.basic(config.username, config.secret, Charsets.UTF_8))
             session?.let { b.header(SESSION, it) }
             val (resp, text) = Seedboxes.call(http, b.build())
             when (resp.code) {

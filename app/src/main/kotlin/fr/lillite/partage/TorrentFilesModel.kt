@@ -16,6 +16,7 @@ import fr.lillite.partage.search.SearchDownloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -204,10 +205,17 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 }
                 r.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 r.fold(
-                    { if (it == fr.lillite.partage.search.seedbox.SendResult.Duplicate) "${c.name} : déjà présent" else "Envoyé à ${c.name}" },
+                    {
+                        when (it) {
+                            fr.lillite.partage.search.seedbox.SendResult.Duplicate -> "${c.name} : déjà présent"
+                            fr.lillite.partage.search.seedbox.SendResult.AddedWithoutLabel -> "Envoyé à ${c.name} (étiquette non appliquée : extension Label absente)"
+                            fr.lillite.partage.search.seedbox.SendResult.Added -> "Envoyé à ${c.name}"
+                        }
+                    },
                     { "${c.name} : " + Journal.redact(it.message ?: "échec") },
                 ).also { Journal.i(TAG, "Seedbox ${c.kind.label} : $it") }
             }
+            ensureActive()
             _step.value = null
             _message.value = lines.joinToString("\n")
         }

@@ -62,8 +62,11 @@ internal class DelugeClient(
     /** Logged in and connected to a daemon, once per client. */
     private suspend fun ready() {
         if (cookie == null) {
-            val ok = runCatching { raw("auth.login", buildJsonArray { add(JsonPrimitive(config.secret)) }) }
-                .getOrElse { throw SeedboxException("Deluge refuse la connexion : ${it.message}") }
+            val ok = try {
+                raw("auth.login", buildJsonArray { add(JsonPrimitive(config.secret)) })
+            } catch (e: RpcError) {
+                throw SeedboxException("Deluge refuse la connexion : ${e.message}")
+            }
             if ((ok as? JsonPrimitive)?.booleanOrNull != true) { cookie = null; linked = false; throw SeedboxException("Deluge refuse le mot de passe de l'interface web") }
         }
         if (linked) return
@@ -120,9 +123,15 @@ internal class DelugeClient(
             throw SeedboxException("Deluge a refusé : ${e.message}")
         }
         val torrentId = (result as? JsonPrimitive)?.contentOrNull
-        // The label needs the Label plugin: without it, the torrent is still added.
+        // The label needs the Label plugin (labels in lower case, created first): without it, the torrent is still added.
         if (torrentId != null && options.label.isNotBlank()) {
-            runCatching { call("label.set_torrent", buildJsonArray { add(JsonPrimitive(torrentId)); add(JsonPrimitive(options.label.trim())) }) }
+            val l = options.label.trim().lowercase()
+            try { call("label.add", buildJsonArray { add(JsonPrimitive(l)) }) } catch (e: RpcError) { /* already there, or no plugin */ }
+            try {
+                call("label.set_torrent", buildJsonArray { add(JsonPrimitive(torrentId)); add(JsonPrimitive(l)) })
+            } catch (e: RpcError) {
+                return SendResult.AddedWithoutLabel
+            }
         }
         return SendResult.Added
     }

@@ -21,6 +21,12 @@ import java.io.File
 class SeedboxStore(context: Context) {
     private val file = File(context.filesDir, "seedbox.json")
     private val sealer = KeystoreSealer("partage-seedbox")
+    /**
+     * The sealed form of each secret as read or last written (id → secret, sealed). A secret that could
+     * not be opened (restored on another phone, Keystore hiccup) keeps its sealed form untouched, so a
+     * later write never erases it; secrets are sealed again only when they change.
+     */
+    private val sealed = mutableMapOf<String, Pair<String, String>>()
     private val _list = MutableStateFlow(load())
     val list: StateFlow<List<SeedboxConfig>> = _list.asStateFlow()
 
@@ -31,21 +37,26 @@ class SeedboxStore(context: Context) {
     @Synchronized
     fun save(config: SeedboxConfig) {
         val l = _list.value.filterNot { it.id == config.id } + config
-        write(l)
         _list.value = l
+        safeWrite(l)
     }
 
     @Synchronized
     fun remove(id: String) {
         val l = _list.value.filterNot { it.id == id }
-        write(l)
+        sealed.remove(id)
         _list.value = l
+        safeWrite(l)
     }
 
     @Synchronized
     fun used(ids: Collection<String>) {
         lastUsed = ids.firstOrNull() ?: return
-        write(_list.value)
+        safeWrite(_list.value)
+    }
+
+    private fun safeWrite(l: List<SeedboxConfig>) {
+        runCatching { write(l) }.onFailure { Journal.w("Seedbox", "Seedbox non enregistrée : ${it.javaClass.simpleName}") }
     }
 
     private fun load(): List<SeedboxConfig> = runCatching {
@@ -55,9 +66,11 @@ class SeedboxStore(context: Context) {
             val o = a.getJSONObject(i)
             runCatching {
                 // Sealed on another phone (restored backup): the seedbox stays, its password is asked again.
+                val blob = o.optString("secret")
                 val secret = runCatching {
-                    o.optString("secret").takeIf { it.isNotEmpty() }?.let { String(sealer.open(Base64.decode(it, Base64.NO_WRAP)), Charsets.UTF_8) }
+                    blob.takeIf { it.isNotEmpty() }?.let { String(sealer.open(Base64.decode(it, Base64.NO_WRAP)), Charsets.UTF_8) }
                 }.getOrNull().orEmpty()
+                if (blob.isNotEmpty()) sealed[o.getString("id")] = secret to blob
                 SeedboxConfig(
                     id = o.getString("id"),
                     name = o.getString("name"),
@@ -85,13 +98,23 @@ class SeedboxStore(context: Context) {
                 JSONObject()
                     .put("id", c.id).put("name", c.name).put("kind", c.kind.name).put("url", c.url)
                     .put("username", c.username)
-                    .put("secret", if (c.secret.isEmpty()) "" else Base64.encodeToString(sealer.seal(c.secret.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP))
+                    .put("secret", sealedSecret(c))
                     .put("folder", c.defaults.folder).put("label", c.defaults.label)
                     .put("paused", c.defaults.paused).put("sequential", c.defaults.sequential),
             )
         }
         val tmp = File(file.path + ".tmp")
         tmp.writeText(JSONObject().put("seedbox", a).put("last", lastUsed.orEmpty()).toString())
-        tmp.renameTo(file)
+        if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("seedbox.json non écrit") }
+    }
+
+    private fun sealedSecret(c: SeedboxConfig): String {
+        val known = sealed[c.id]
+        // Unchanged, or never opened here and not retyped: the sealed form is kept as it is.
+        if (known != null && (known.first == c.secret || (known.first.isEmpty() && c.secret.isEmpty()))) return known.second
+        if (c.secret.isEmpty()) return ""
+        val blob = Base64.encodeToString(sealer.seal(c.secret.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        sealed[c.id] = c.secret to blob
+        return blob
     }
 }

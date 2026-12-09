@@ -98,7 +98,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     act = { goal ->
                         when {
                             preview != null -> torrentFiles.fromBytes(preview.torrentBytes, req.magnet, goal)
-                            req.magnet != null && (!req.loading || goal == fr.lillite.partage.TorrentFilesModel.Goal.MAGNET) ->
+                            req.magnet != null && (!req.loading || goal == fr.lillite.partage.TorrentFilesModel.Goal.MAGNET || goal == fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) ->
                                 torrentFiles.fromLink(req.magnet, req.label, goal)
                             req.loading -> vm.copyMessage("Le fichier .torrent sera prêt dès que la liste des fichiers aura été reçue des pairs")
                         }

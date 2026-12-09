@@ -3,7 +3,6 @@ package fr.lillite.partage.search.seedbox
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -46,7 +45,10 @@ internal class QbittorrentClient(
             !resp.isSuccessful -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code} à la connexion")
         }
         // The cookie name changes with the setup (SID, QBT_SID_<port>): the one the server set is kept.
-        cookie = resp.headers("Set-Cookie").firstNotNullOfOrNull { it.substringBefore(';').takeIf { c -> '=' in c } }
+        val pairs = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(';').trim().takeIf { c -> '=' in c } }
+        // A proxy in front may set its own cookie too: qBittorrent's (SID, QBT_SID_<port>) is taken first, all are sent.
+        cookie = pairs.sortedByDescending { it.substringBefore('=').let { n -> n == "SID" || n.startsWith("QBT_SID") } }
+            .joinToString("; ").ifEmpty { null }
             ?: throw SeedboxException("qBittorrent n'a pas ouvert de session (interface web désactivée ?)")
     }
 
@@ -63,7 +65,9 @@ internal class QbittorrentClient(
                 resp.code == 403 && apiKey == null && attempt == 0 -> { cookie = null; login() }
                 resp.code == 401 || resp.code == 403 ->
                     throw SeedboxException(if (apiKey != null) "qBittorrent refuse la clé d'API" else "qBittorrent refuse la connexion")
-                resp.code == 409 -> throw DuplicateSignal()
+                resp.code == 409 && path == "torrents/add" ->
+                    throw if (text.contains("exist", true) || text.contains("already", true) || text.isBlank()) DuplicateSignal()
+                    else SeedboxException("qBittorrent n'a pas ajouté le torrent : " + text.trim().take(160))
                 resp.code == 415 -> throw SeedboxException("qBittorrent dit que ce fichier .torrent n'est pas valide")
                 else -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code}" + text.trim().take(120).let { if (it.isEmpty()) "" else " : $it" })
             }
@@ -80,8 +84,8 @@ internal class QbittorrentClient(
         val labels = cats?.keys?.sorted().orEmpty()
         val folders = (listOf(folder) + cats?.values?.mapNotNull { (it as? JsonObject)?.get("savePath")?.jsonPrimitive?.contentOrNull }.orEmpty())
             .filter { it.isNotBlank() }.distinct()
-        val tags = runCatching { (Json.parseToJsonElement(request("torrents/tags")) as JsonArray).map { it.jsonPrimitive.content } }.getOrDefault(emptyList())
-        return SeedboxInfo("qBittorrent $version", folder, folders, (labels + tags).distinct())
+        // Only categories: the choice is sent as a category (tags are another thing in qBittorrent).
+        return SeedboxInfo("qBittorrent $version", folder, folders, labels)
     }
 
     override suspend fun sendTorrent(bytes: ByteArray, fileName: String, options: SendOptions): SendResult =
