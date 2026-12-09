@@ -50,6 +50,12 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
       - if: matrix.build-mode == 'manual'
+        # CodeQL 2.27 ne lit pas encore Kotlin 2.5 (« supports versions below 2.4.30 ») :
+        # pour l'analyse seulement, on compile avec le dernier Kotlin 2.4. L'APK, lui, reste en 2.5.
+        # À retirer quand CodeQL acceptera Kotlin 2.5.
+        name: Kotlin 2.4 pour l'analyse
+        run: sed -i 's/^kotlin = ".*"/kotlin = "2.4.21"/' gradle/libs.versions.toml && grep '^kotlin =' gradle/libs.versions.toml
+      - if: matrix.build-mode == 'manual'
         name: Compilation observée par CodeQL
         # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
         run: ./gradlew --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
