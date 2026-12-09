@@ -194,7 +194,8 @@ class AmuleSxTest {
             (c.sourceExchangeStats()?.answersSent ?: 0) > 0
         }
 
-        bRate = 0 // the exchanges are checked: full speed for the end of the test
+        // B stays slow until D got its answer: at full speed aMule finishes in seconds, and aMule
+        // then answers for a complete file with its uploaders only, not B or C (race seen in CI).
         // D only knows aMule: it asks aMule for its sources (SX2 in OP_MULTIPACKET) and gets B and C
         val d = engine("d", D)
         d.start()
@@ -204,6 +205,7 @@ class AmuleSxTest {
         }
         val stats = d.sourceExchangeStats()!!
         assertTrue("demandes et réponses comptées : $stats", stats.requestsSent >= 1 && stats.answersReceived >= 1)
+        bRate = 0 // the exchanges are checked: full speed for the end of the test
 
         waitFor("D a le fichier", 300_000, { d.transfers.value.toString() + " " + d.sources(id) }) {
             d.transfers.value.firstOrNull()?.state == TransferState.FINISHED

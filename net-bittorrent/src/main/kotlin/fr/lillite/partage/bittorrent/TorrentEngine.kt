@@ -101,6 +101,9 @@ class TorrentEngine(
     /** Whether the alternative ("turtle") limits are in force right now. */
     @Volatile private var altActive = false
 
+    /** Every useful alert to the log, by category, and the session counters once a minute (diagnostics only). */
+    private val alertJournal = AlertJournal { _torrents.value.isNotEmpty() }
+
     private val listener = object : AlertListener {
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),
@@ -115,7 +118,7 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
-            if (Journal.level == Journal.Level.DEBUG && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert) {
+            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert) {
                 Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
@@ -180,6 +183,7 @@ class TorrentEngine(
         // with no crash report (exit reason "signaled") seconds after a download or a check starts.
         sp.setPosixDiskIO()
         session.addListener(listener)
+        session.addListener(alertJournal)
         session.start(sp)
         Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque en pread/pwrite)")
         session.applySettings(effectivePack())
@@ -222,6 +226,7 @@ class TorrentEngine(
         saveStats()
         runCatching { stateFile.writeBytes(session.saveState()) }
         session.removeListener(listener)
+        session.removeListener(alertJournal)
         session.stop()
         closing = false
         Journal.i(TAG, "Arrêté ($missing données de reprise non reçues)")

@@ -167,7 +167,11 @@ object Http {
         return suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+                override fun onFailure(call: Call, e: IOException) {
+                    fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "Échec ${request.method} ${request.url.host} : ${e.javaClass.simpleName} ${e.message ?: ""}",
+                        "hote" to request.url.host, "ms" to System.currentTimeMillis() - t0)
+                    cont.resumeWithException(e)
+                }
                 override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
             })
         }
@@ -183,6 +187,8 @@ object Http {
         // Reading the body is network I/O: never on the caller's thread (it may be the main thread).
         return withContext(Dispatchers.IO) { response.use { r ->
             fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${request.url.encodedPath} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
+            if (!r.isSuccessful) fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "${request.method} ${request.url.host} → HTTP ${r.code}",
+                "hote" to request.url.host, "code" to r.code, "ms" to System.currentTimeMillis() - t0)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")
             val body = r.body.source()
             body.request(MAX_BODY + 1)

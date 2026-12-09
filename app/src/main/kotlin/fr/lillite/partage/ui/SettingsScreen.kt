@@ -66,6 +66,11 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
     BackHandler(enabled = page != null) { page = null }
+    androidx.compose.runtime.LaunchedEffect(page) { page?.let { fr.lillite.partage.core.Journal.action("réglages : $it") } }
+    val asked by vm.settingsPage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        asked?.let { (p, q) -> page = p; query = q; vm.settingsPageShown() }
+    }
 
     Column(modifier.fillMaxSize()) {
         if (page != null) {
@@ -86,8 +91,17 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "rss" -> RssScreen(vm)
             "crashes" -> CrashScreen(vm)
             "journal" -> JournalScreen(vm)
+            "health" -> {
+                var report by remember { mutableStateOf(false) }
+                HealthScreen(vm) { report = true }
+                if (report) BugReportDialog(vm, null) { report = false }
+            }
+            "bug" -> BugReportDialog(vm, null) { page = null }
+            "keepalive" -> KeepAliveScreen(vm)
+            "update" -> UpdateScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
+            "help" -> GlossaryScreen()
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
             }
@@ -98,6 +112,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 private fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "journal" -> "Journal et diagnostic"
+    "health" -> "Santé de l'appli"
+    "bug" -> "Signaler un bug"
+    "keepalive" -> "Garder l'appli active"
+    "update" -> "Mises à jour"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -108,6 +126,7 @@ private fun pageTitle(p: String) = when (p) {
     "crashes" -> "Rapports de plantage"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
+    "help" -> "Aide et glossaire"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -151,8 +170,14 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Journal et diagnostic", "Tout ce que fait l'appli, à m'envoyer en un fichier quand quelque chose ne va pas") { open("journal") }
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
+            Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
+            Entry("Santé de l'appli", "Ce qui marche mal sans planter, expliqué simplement, avec quoi faire") { open("health") }
+            Entry("Signaler un bug", "Un rapport nettoyé de tout ce qui est personnel, vu avant l'envoi") { open("bug") }
+            Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
+            Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
     if (profileDialog) {
@@ -213,6 +238,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
             if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        HelpButton(item.label + " " + item.help)
         if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
         if (item is SettingItem.Bool) Switch(item.get(bt), { v -> vm.updateBt { item.set(it, v) } })
     }
@@ -355,12 +381,19 @@ private fun AppSettings(vm: MainViewModel) {
     val ctx = LocalContext.current
     var themeDialog by remember { mutableStateOf(false) }
     var batteryDialog by remember { mutableStateOf(false) }
+    var startDialog by remember { mutableStateOf(false) }
+    var orderDialog by remember { mutableStateOf(false) }
+    var quietDialog by remember { mutableStateOf(false) }
+    if (quietDialog) QuietHoursDialog(s.quietHours, s.quietFrom, s.quietTo, { on, f, t -> vm.update { it.copy(quietHours = on, quietFrom = f, quietTo = t) } }) { quietDialog = false }
     val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
     val levels = listOf(0, 10, 15, 20, 30, 50)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
             Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
+            Entry("Ordre des onglets", fr.lillite.partage.Tabs.order(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) }) { orderDialog = true }
+            Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
             Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
             Entry(
@@ -371,6 +404,14 @@ private fun AppSettings(vm: MainViewModel) {
             Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
+            Heading("Notifications")
+            Toggle("Une notification par téléchargement", "Progression, boutons Pause et Ouvrir pour chaque téléchargement en cours", s.transferNotifications) { v -> vm.update { it.copy(transferNotifications = v) } }
+            Toggle("Progression en direct", "Android 16 et plus : la progression reste visible dans la barre d'état et sur l'écran verrouillé", s.liveUpdates) { v -> vm.update { it.copy(liveUpdates = v) } }
+            Toggle("Écran verrouillé discret", "Ni noms de fichiers ni textes de messages tant que le téléphone est verrouillé", s.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
+            Entry(
+                "Heures calmes : " + if (s.quietHours) "de ${hm(s.quietFrom)} à ${hm(s.quietTo)}" else "désactivées",
+                "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
+            ) { quietDialog = true }
             HorizontalDivider()
             HorizontalDivider()
             Toggle("Interface web", "Pilote les torrents depuis un ordinateur du même réseau (HTTP, à réserver à un réseau de confiance)", s.webUi) { v ->
@@ -410,6 +451,11 @@ private fun AppSettings(vm: MainViewModel) {
         }
     }
     if (themeDialog) Choose("Thème", themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
+    if (startDialog) Choose(
+        "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
+        { v -> vm.update { it.copy(startTab = v) } },
+    ) { startDialog = false }
+    if (orderDialog) TabOrderDialog(fr.lillite.partage.Tabs.order(s.tabOrder), { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
@@ -427,6 +473,7 @@ private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Bo
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HelpButton("$title $summary")
         Switch(value, onChange)
     }
 }
@@ -496,9 +543,12 @@ private fun JournalScreen(vm: MainViewModel) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var lines by remember { mutableStateOf(fr.lillite.partage.core.Journal.recent().asReversed()) }
     var busy by remember { mutableStateOf(false) }
+    var filtered by remember { mutableStateOf<List<fr.lillite.partage.core.Journal.Event>?>(null) }
+    var detail by remember { mutableStateOf<fr.lillite.partage.core.Journal.Event?>(null) }
     WhileVisible {
         while (true) { kotlinx.coroutines.delay(2000); lines = fr.lillite.partage.core.Journal.recent().asReversed() }
     }
+    detail?.let { EventDetailDialog(it) { detail = null } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(16.dp)) {
@@ -528,9 +578,24 @@ private fun JournalScreen(vm: MainViewModel) {
                     TextButton({ fr.lillite.partage.core.Journal.clear(); lines = emptyList() }) { Text("Effacer") }
                 }
             }
+            JournalFilters { filtered = it }
             HorizontalDivider()
         }
-        items(lines.size) { i ->
+        filtered?.let { list ->
+            items(list.size) { i ->
+                val e = list[i]
+                Text(
+                    e.text(), Modifier.fillMaxWidth().clickable { detail = e }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        e.level >= fr.lillite.partage.core.Journal.Level.ERROR -> MaterialTheme.colorScheme.error
+                        e.level == fr.lillite.partage.core.Journal.Level.WARN -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
+        if (filtered == null) items(lines.size) { i ->
             val l = lines[i]
             Text(
                 l, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
@@ -543,4 +608,69 @@ private fun JournalScreen(vm: MainViewModel) {
             )
         }
     }
+}
+
+@Composable
+private fun Heading(text: String) {
+    HorizontalDivider()
+    Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+private fun hm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+
+/** Quiet hours (CF-70): on or off, and from when to when, by half hours. */
+@Composable
+private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, Int, Int) -> Unit, close: () -> Unit) {
+    var enabled by remember { mutableStateOf(on) }
+    var f by remember { androidx.compose.runtime.mutableIntStateOf(from) }
+    var t by remember { androidx.compose.runtime.mutableIntStateOf(to) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Heures calmes") },
+        text = {
+            Column {
+                Toggle("Activer", "Pendant ces heures, les notifications arrivent sans bruit", enabled) { enabled = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Début : ${hm(f)}", Modifier.weight(1f))
+                    TextButton({ f = (f + 1410) % 1440 }) { Text("−30 min") }
+                    TextButton({ f = (f + 30) % 1440 }) { Text("+30 min") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Fin : ${hm(t)}", Modifier.weight(1f))
+                    TextButton({ t = (t + 1410) % 1440 }) { Text("−30 min") }
+                    TextButton({ t = (t + 30) % 1440 }) { Text("+30 min") }
+                }
+            }
+        },
+        confirmButton = { TextButton({ save(enabled, f, t); close() }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
+}
+
+/** Moves the bottom tabs up and down (CF-57). */
+@Composable
+private fun TabOrderDialog(current: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
+    var order by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Ordre des onglets") },
+        text = {
+            Column {
+                order.forEachIndexed { i, id ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fr.lillite.partage.Tabs.label(id), Modifier.weight(1f))
+                        TextButton({ order = order.toMutableList().apply { add(i - 1, removeAt(i)) } }, enabled = i > 0) { Text("Monter") }
+                        TextButton({ order = order.toMutableList().apply { add(i + 1, removeAt(i)) } }, enabled = i < order.size - 1) { Text("Descendre") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ save(order); close() }) { Text("Enregistrer") } },
+        dismissButton = {
+            Row {
+                TextButton({ order = fr.lillite.partage.Tabs.ALL }) { Text("Par défaut") }
+                TextButton(close) { Text("Annuler") }
+            }
+        },
+    )
 }

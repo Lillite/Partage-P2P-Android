@@ -1,0 +1,49 @@
+# Relais des rapports de bug (dossier relais/, Cloudflare Worker) : tests à chaque PR qui le touche,
+# déploiement sur main quand les secrets Cloudflare sont en place (voir relais/README.md).
+name: Relais des rapports
+on:
+  push:
+    branches: [main]
+    paths: ['relais/**', '.github/workflows/relais.yml']
+  pull_request:
+    branches: [main]
+    paths: ['relais/**', '.github/workflows/relais.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: relais-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Tests du relais (node --test, sans dépendance)
+        run: node --test relais/test.mjs
+  deploiement:
+    needs: tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: relais
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Déployer sur Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JETON: ${{ secrets.RELAIS_JETON_GITHUB }}
+        working-directory: relais
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Secrets Cloudflare absents : relais non déployé (voir relais/README.md)."
+            exit 0
+          fi
+          npx --yes wrangler@4.172.1 deploy
+          if [ -n "$JETON" ]; then printf '%s' "$JETON" | npx --yes wrangler@4.172.1 secret put GITHUB_TOKEN; fi

@@ -387,6 +387,8 @@ class Ed2kEngine(
     /** What we sent to and received from [userHash], all sessions (clients.met). */
     fun creditOf(userHash: String): Credit = credits.get(userHash)
     val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
+    /** Attachments we send: copied here by the app, shared with their recipient only. */
+    val attachmentDir = File(dataDir, "pieces-jointes")
     /** Address the sockets are bound to (VPN), null when not bound. */
     @Volatile var boundTo: String? = null
         private set
@@ -416,7 +418,7 @@ class Ed2kEngine(
         kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
-    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe, media = mediaInfo::get)
+    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known }.filterNot { community.privateFiles.isPrivate(it.md4Hex) } }, ::kadMe, media = mediaInfo::get)
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
     val buddy = Ed2kBuddy(
@@ -802,6 +804,9 @@ class Ed2kEngine(
         uploads.leechCheck = antiLeech::onSlotRequest
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
+        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
+        community.members = { directory.members.value }
+        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
         uploads.onSxAbuse = antiLeech::sxAbuse
         antiLeech.myNick = { options.nickname }
         antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
@@ -835,6 +840,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
             drain(s)
@@ -1454,6 +1460,11 @@ class Ed2kEngine(
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 25 == 6) {
+                    community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
+                    community.reportedByMembers = Directory.reported(directory.members.value)
+                    community.tick()
+                }
                 if (tick % 25 == 21) watchPublicAddress(s)
                 if (tick % 50 == 9) sampleGraphs()
                 if (tick % 150 == 77) { val f = shared.files.value; rarity.apply(f); scope.launch(Dispatchers.IO) { runCatching { rarity.tick(f) } } }
@@ -1606,6 +1617,53 @@ class Ed2kEngine(
         return names.map { it.ifBlank { "inconnu" } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.associate { it.key to it.value }
     }
 
+    // ---- messages with attachments (CF-26, instant messaging between Partage P2P) ----
+
+    /**
+     * Sends [files] with a message: each is copied to [attachmentDir] by the app, hashed here,
+     * shared with this contact only, then the message goes through the outbox. In a room
+     * ([room] not null) the files are open to the room's members.
+     */
+    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null): Long = withContext(Dispatchers.IO) {
+        val atts = files.filter { it.isFile }.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { f ->
+            val h = java.nio.channels.FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length()) }
+            val md4 = h.md4.joinToString("") { "%02x".format(it) }
+            fr.lillite.partage.core.chat.Attachment(f.name, f.length(), md4, mimeOf(f.name))
+        }
+        if (room != null) {
+            val members = directory.members.value.filter { Directory.word(room) in it.rooms }.map { it.userHash }
+            atts.forEach { community.privateFiles.allow(it.hash, members) }
+        } else {
+            val key = community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
+                ?: community.friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
+                ?: directory.members.value.firstOrNull { it.host == host && it.port == port }?.userHash
+            // an unknown user hash: the file stays private until it connects and asks (allowed by address below)
+            atts.forEach { community.privateFiles.allow(it.hash, listOfNotNull(key?.takeIf { k -> k.length == 32 })) }
+        }
+        shared.rescan()
+        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts)
+    }
+
+    /** Fetches an attachment from the one who sent it (it is a source from the start). */
+    suspend fun downloadAttachment(host: String, port: Int, a: fr.lillite.partage.core.chat.Attachment): String {
+        val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 && host.isNotBlank()) host to port else null), null)
+        return add(link, AddOptions())
+    }
+
+    /** Shares [md4] with friends only (CF-25) or with everybody again. */
+    fun setFriendsOnly(md4: String, on: Boolean) {
+        community.privateFiles.setFriendsOnly(md4, on)
+        offerWanted = true
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"; "heic" -> "image/heic"
+        "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "webm" -> "video/webm"; "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "ogg", "opus" -> "audio/ogg"; "flac" -> "audio/flac"
+        "pdf" -> "application/pdf"; "zip" -> "application/zip"; "txt" -> "text/plain"
+        else -> ""
+    }
+
     // ---- sharing ----
 
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
@@ -1613,7 +1671,9 @@ class Ed2kEngine(
         val skip = activePaths
         val own = ShareScan.files(listOf(downloadDir), recursive = true, exclude = shareExclude(), skip = skip)
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
-        return (own + extra).distinctBy { it.path }
+        // attachments: private to their recipients (never published, see Community.privateFiles)
+        val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
+        return (own + extra + attached).distinctBy { it.path }
     }
 
     /** Publishes our files on the servers: at login, and at most once a minute after a change. */
@@ -1624,7 +1684,8 @@ class Ed2kEngine(
         offerWanted = false
         lastOffer = t
         val max = maxOffered().coerceAtLeast(0)
-        val complete = shared.files.value.map { e ->
+        // files for some people only (attachments, files for friends) are never published
+        val complete = shared.files.value.filterNot { community.privateFiles.isPrivate(it.known.md4Hex) }.map { e ->
             val k = e.known
             org.dkf.jed2k.OfferedFile(Hash.fromString(k.md4Hex.uppercase()), k.size, k.name, fileType(k.name), true)
         }

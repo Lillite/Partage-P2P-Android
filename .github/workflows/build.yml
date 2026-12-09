@@ -54,6 +54,9 @@ jobs:
             echo "PARTAGE_KEY_ALIAS=partage"
           } >> "$GITHUB_ENV"
       - name: APK de débogage
+        env:
+          # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
         run: ./gradlew :app:assembleDebug
       - name: Effacer la clé du disque
         if: always()

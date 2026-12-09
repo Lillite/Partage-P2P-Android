@@ -1,0 +1,250 @@
+package fr.lillite.partage.update
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
+import fr.lillite.partage.BuildConfig
+import fr.lillite.partage.MainActivity
+import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.Request
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Built-in update (lot N): reads the project's public releases on GitHub, picks the newest one
+ * the user accepts (test versions included or not), downloads the APK of the phone's processor,
+ * checks its SHA-256 against the one GitHub publishes and its signing key against the installed
+ * app's, then installs it with Android's PackageInstaller. On Android 12 and later, once this
+ * app installed itself, Android lets it update without asking again. Nothing about the user is
+ * sent: one public request to GitHub. Off in builds made with -PsansMiseAJour (F-Droid).
+ */
+class Updater(private val app: PartageApp) {
+    @Serializable
+    data class Asset(val name: String, val size: Long = 0, val digest: String? = null, @SerialName("browser_download_url") val url: String)
+
+    @Serializable
+    data class Release(
+        @SerialName("tag_name") val tag: String,
+        val name: String? = null,
+        val body: String? = null,
+        val prerelease: Boolean = false,
+        val draft: Boolean = false,
+        @SerialName("published_at") val published: String? = null,
+        val assets: List<Asset> = emptyList(),
+    ) {
+        /** versionCode of the APKs of this release: 1000 + the CI build number in the tag (see app/build.gradle.kts). */
+        val versionCode: Long? get() = Regex("build\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { 1000 + it }
+    }
+
+    sealed interface State {
+        data object Idle : State
+        data object Checking : State
+        data class UpToDate(val current: String) : State
+        data class Available(val release: Release, val asset: Asset, val fixes: List<Int>) : State
+        data class Downloading(val release: Release, val done: Long, val total: Long) : State
+        data class Ready(val release: Release, val file: File) : State
+        data object Installing : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val prefs get() = app.getSharedPreferences("mises-a-jour", Context.MODE_PRIVATE)
+    private val dir get() = File(app.cacheDir, "mise-a-jour").apply { mkdirs() }
+
+    val enabled: Boolean get() = BuildConfig.MISE_A_JOUR
+
+    @Suppress("DEPRECATION")
+    private fun installed(): PackageInfo = app.packageManager.getPackageInfo(
+        app.packageName,
+        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES,
+    )
+
+    @Suppress("DEPRECATION")
+    private fun versionCode(p: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong()
+
+    /** The APK for this phone: its first supported ABI, else the universal one. */
+    fun pickAsset(r: Release): Asset? {
+        val apks = r.assets.filter { it.name.endsWith(".apk") }
+        return Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
+            ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
+    }
+
+    /** Looks for a newer version. [auto]: the daily check, which says nothing when there is none. */
+    suspend fun check(auto: Boolean = false): State = withContext(Dispatchers.IO) {
+        if (!enabled) return@withContext State.Idle.also { _state.value = it }
+        if (!auto) _state.value = State.Checking
+        val result = runCatching {
+            val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/releases?per_page=20")
+                .header("Accept", "application/vnd.github+json").header("User-Agent", "PartageP2P").build()
+            val body = fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
+                check(r.isSuccessful) { "GitHub a répondu HTTP ${r.code}" }
+                r.body.string()
+            }
+            val releases = json.decodeFromString<List<Release>>(body)
+            val mine = installed()
+            val wanted = app.prefs.settings.value.preReleases
+            val best = releases.filter { !it.draft && (wanted || !it.prerelease) && it.versionCode != null }
+                .maxByOrNull { it.versionCode!! }
+            prefs.edit { putLong("derniereVerification", System.currentTimeMillis()) }
+            val asset = best?.let(::pickAsset)
+            if (best == null || asset == null || best.versionCode!! <= versionCode(mine)) State.UpToDate(mine.versionName ?: "?")
+            else {
+                val fixes = runCatching { fr.lillite.partage.diag.BugReport(app).fixedIn(releases.filter { it.versionCode!! > versionCode(mine) }.joinToString("\n") { it.body.orEmpty() }) }.getOrDefault(emptyList())
+                Journal.i("Mises à jour", "Nouvelle version ${best.tag} disponible (installée : ${mine.versionName})")
+                State.Available(best, asset, fixes)
+            }
+        }.getOrElse { State.Failed("Vérification impossible : ${it.message}") }
+        if (!auto || result is State.Available) _state.value = result
+        if (auto && result is State.Available && prefs.getString("annoncee", null) != result.release.tag) {
+            prefs.edit { putString("annoncee", result.release.tag) }
+            notifyAvailable(result.release)
+        }
+        result
+    }
+
+    /** True when the daily check is due. */
+    fun due(): Boolean = enabled && app.prefs.settings.value.autoUpdateCheck &&
+        System.currentTimeMillis() - prefs.getLong("derniereVerification", 0) > 24 * 3600_000L
+
+    /** Downloads and checks the APK: its SHA-256 (published by GitHub) and its signing key (the installed app's). */
+    suspend fun download(r: Release, a: Asset): State = withContext(Dispatchers.IO) {
+        val result = runCatching {
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            val req = Request.Builder().url(a.url).header("User-Agent", "PartageP2P").build()
+            val md = MessageDigest.getInstance("SHA-256")
+            // Big file and redirects to GitHub's storage: a client without the short call timeout of searches.
+            val client = fr.lillite.partage.search.Http.client.newBuilder().callTimeout(java.time.Duration.ofMinutes(30)).followSslRedirects(true).build()
+            client.newCall(req).execute().use { resp ->
+                check(resp.isSuccessful) { "Téléchargement refusé (HTTP ${resp.code})" }
+                val total = resp.body.contentLength().takeIf { it > 0 } ?: a.size
+                resp.body.byteStream().use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024); var done = 0L; var last = 0L
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            out.write(buf, 0, n); md.update(buf, 0, n); done += n
+                            if (done - last > 512 * 1024) { last = done; _state.value = State.Downloading(r, done, total) }
+                        }
+                    }
+                }
+            }
+            val sha = md.digest().joinToString("") { "%02x".format(it) }
+            val expected = a.digest?.removePrefix("sha256:")?.lowercase()
+            check(expected == null || expected == sha) { file.delete(); "Le fichier téléchargé ne correspond pas à celui publié (empreinte différente) : il a été supprimé" }
+            checkSignature(file)
+            Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte" + (if (expected == null) " non publiée" else " identique") + ", même clé de signature)")
+            State.Ready(r, file)
+        }.getOrElse { State.Failed(it.message ?: "Téléchargement impossible") }
+        _state.value = result
+        result
+    }
+
+    @Suppress("DEPRECATION")
+    private fun checkSignature(file: File) {
+        val pm = app.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error("Le fichier n'est pas une appli Android valide") }
+        check(apk.packageName == app.packageName) { file.delete(); "Ce fichier est une autre appli : refusé" }
+        check(versionCode(apk) > versionCode(installed())) { file.delete(); "Ce fichier n'est pas plus récent que la version installée" }
+        val theirs = signers(apk)
+        val mine = signers(installed())
+        check(theirs.isNotEmpty() && theirs == mine) {
+            file.delete()
+            "La nouvelle version n'est pas signée par la même clé que l'appli installée. Android refuserait de l'installer par-dessus : " +
+                "c'est le cas d'une version compilée ailleurs. Installe-la depuis la page des versions si tu sais d'où elle vient."
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signers(p: PackageInfo): Set<String> {
+        val certs = if (Build.VERSION.SDK_INT >= 28) p.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }?.toList()
+        else p.signatures?.toList()
+        return certs.orEmpty().map { c -> MessageDigest.getInstance("SHA-256").digest(c.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
+    }
+
+    /** Whether Android lets this app install packages (« Installer des applis inconnues »). */
+    fun canInstall(): Boolean = app.packageManager.canRequestPackageInstalls()
+
+    /** Installs the checked APK with PackageInstaller; Android asks the user unless it allows a silent update. */
+    fun install(file: File) {
+        _state.value = State.Installing
+        runCatching {
+            val installer = app.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(app.packageName)
+                setSize(file.length())
+                if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+            }
+            val id = installer.createSession(params)
+            installer.openSession(id).use { s ->
+                s.openWrite("partage.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val pi = PendingIntent.getBroadcast(app, 7400, Intent(app, InstallResult::class.java).setPackage(app.packageName), flags)
+                Journal.i("Mises à jour", "Installation de ${file.name} demandée à Android")
+                s.commit(pi.intentSender)
+            }
+        }.onFailure { _state.value = State.Failed("Installation impossible : ${it.message}"); Journal.w("Mises à jour", "Installation", it) }
+    }
+
+    fun reset() { _state.value = State.Idle }
+
+    internal fun failed(msg: String) { _state.value = State.Failed(msg) }
+
+    private fun notifyAvailable(r: Release) = runCatching {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("mises-a-jour", "Mises à jour de l'appli", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(app, 7401, Intent(app, MainActivity::class.java).putExtra(EXTRA_UPDATE, true)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(7401, NotificationCompat.Builder(app, "mises-a-jour").setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Nouvelle version de Partage P2P").setContentText("${r.name ?: r.tag} : touche pour voir les nouveautés et l'installer")
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    companion object {
+        const val EXTRA_UPDATE = "mise-a-jour"
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+}
+
+/** Result of a PackageInstaller session: asks the user when Android requires it, notes the outcome. */
+class InstallResult : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val app = context.applicationContext as PartageApp
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                confirm?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            }
+            PackageInstaller.STATUS_SUCCESS -> Journal.i("Mises à jour", "Nouvelle version installée")
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur $status"
+                Journal.w("Mises à jour", "Installation refusée : $msg")
+                app.updater.failed("Android a refusé l'installation : $msg")
+            }
+        }
+    }
+}

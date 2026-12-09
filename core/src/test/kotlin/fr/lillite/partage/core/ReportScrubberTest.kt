@@ -1,0 +1,135 @@
+package fr.lillite.partage.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The promise made to every user: nothing that identifies them or what they share leaves the
+ * phone. A trapped log full of private data goes through the scrubber; one surviving value
+ * fails the build.
+ */
+class ReportScrubberTest {
+    private val privateNames = listOf("Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Idriss", "AmiTrèsPrivé", "salon-des-copains", "tracker.prive.example")
+
+    private val secrets = listOf(
+        "s3cr3tPassw0rd", "abcd1234passkey", "deadbeefcafebabe0123456789abcdef", "0123456789abcdef0123456789abcdef01234567",
+        "203.0.113.77", "198.51.100.23", "2001:db8:85a3::8a2e:370:7334", "fe80::1ff:fe23:4567:890a%wlan0",
+        "Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Idriss", "AmiTrèsPrivé", "salon-des-copains",
+        "tracker.prive.example", "Salut, on se voit demain à la gare ?", "idriss.test@example.org",
+        "/storage/emulated/0/Download/Ma Vie Privée.mkv", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+        "3232235777", "b0f7c2e8a1d34e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b",
+        "magnet:?xt=urn:btih:", "ed2k://|file|", "verySecretApiKey99", "monTokenGitHub",
+        "Ma Vie Privée", "content://com.android.externalstorage.documents/tree/primary%3AFilms",
+    )
+
+    private val trapped = """
+        12-09 13:00:00.000 I [main] Réglages: webUiPassword=s3cr3tPassw0rd
+        12-09 13:00:00.001 I [lt] BitTorrent: annonce https://tracker.prive.example/abcd1234passkey/announce?passkey=abcd1234passkey
+        12-09 13:00:00.002 I [lt] BitTorrent: annonce https://t.example/x/deadbeefcafebabe0123456789abcdef/announce
+        12-09 13:00:00.003 I [lt] BitTorrent: torrent 0123456789abcdef0123456789abcdef01234567 ajouté : Mon Film De Vacances 2024
+        12-09 13:00:00.004 I [lt] BitTorrent: v2 b0f7c2e8a1d34e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b
+        12-09 13:00:00.005 W [net] eMule client: pair 203.0.113.77:4662 refusé, puis 198.51.100.23 accepté
+        12-09 13:00:00.006 W [net] Réseaux: IPv6 2001:db8:85a3::8a2e:370:7334 et fe80::1ff:fe23:4567:890a%wlan0
+        12-09 13:00:00.007 I [ed2k] eMule: partie reçue de Ubuntu-Secret.iso
+        12-09 13:00:00.008 I [ed2k] Messages: message de Pseudo_Idriss à AmiTrèsPrivé dans salon-des-copains : « Salut, on se voit demain à la gare ? »
+        12-09 13:00:00.009 I [ed2k] Messages: texte "Salut, on se voit demain à la gare ?"
+        12-09 13:00:00.010 I [app] Appli: compte idriss.test@example.org
+        12-09 13:00:00.011 E [io] Disque: impossible d'écrire /storage/emulated/0/Download/Ma Vie Privée.mkv
+        12-09 13:00:00.012 I [ed2k] eMule: AICH ABCDEFGHIJKLMNOPQRSTUVWXYZ234567
+        12-09 13:00:00.013 I [ed2k] eMule serveur: ID haute 3232235777
+        12-09 13:00:00.014 I [app] Ajout: magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Mon+Film
+        12-09 13:00:00.015 I [app] Ajout: ed2k://|file|Ma%20Vie.mkv|12345|0123456789ABCDEF0123456789ABCDEF|/
+        12-09 13:00:00.016 I [http] HTTP: GET https://api.example/search?apikey=verySecretApiKey99&q=film
+        12-09 13:00:00.017 I [http] HTTP: Authorization: Bearer monTokenGitHub
+        12-09 13:00:00.018 I [saf] Disque: dossier content://com.android.externalstorage.documents/tree/primary%3AFilms
+    """.trimIndent()
+
+    @Test
+    fun nothingPrivateSurvives() {
+        val out = ReportScrubber(privateNames).scrub(trapped)
+        val leaks = secrets.filter { out.contains(it, ignoreCase = true) }
+        assertTrue("Fuites : $leaks\n$out", leaks.isEmpty())
+        // The report stays useful: levels, categories and structure remain.
+        assertTrue(out.contains("eMule serveur: ID haute ID-1"))
+        assertTrue(out.contains("https://t.example/…"))
+        assertTrue(out.contains("fichier-1.mkv"))
+    }
+
+    @Test
+    fun replacementsAreStableWithinAReport() {
+        val s = ReportScrubber()
+        val out = s.scrub("pair 203.0.113.77 lent\npair 198.51.100.1 ok\npair 203.0.113.77 coupé")
+        assertEquals("pair IP-1 lent\npair IP-2 ok\npair IP-1 coupé", out)
+    }
+
+    @Test
+    fun usefulTextStays() {
+        val s = ReportScrubber()
+        val line = "12-09 13:45:12.345 W [DefaultDispatcher-worker-3] Recherche: Site en panne : HTTP 503 après 1200 ms, 0 résultat"
+        assertEquals(line, s.scrub(line))
+        assertEquals("at fr.lillite.partage.bittorrent.TorrentEngine.start(TorrentEngine.kt:118)",
+            s.scrub("at fr.lillite.partage.bittorrent.TorrentEngine.start(TorrentEngine.kt:118)"))
+        assertEquals("localhost 127.0.0.1 et ::1", s.scrub("localhost 127.0.0.1 et ::1"))
+    }
+
+    @Test
+    fun privateFieldsOfEventsAreReplacedEverywhere() {
+        val ev = Journal.Event("abc123", 1, 0, 0, 0, Journal.Level.INFO, "eMule", "main",
+            "Fin de Mon secret absolu", mapOf("id" to "t4", "!nom" to "Mon secret absolu"), null)
+        val out = ReportScrubber().scrub(ev)
+        assertFalse(out, out.contains("secret absolu"))
+        assertTrue(out, out.contains("id=t4"))
+    }
+
+    /** Random lines built around secrets: none may come out (JR-50 fuzzing). */
+    @Test
+    fun randomLinesNeverLeak() {
+        val rnd = java.util.Random(42)
+        val seps = listOf(" ", " (", ": ", "=", "«", "» ", "[", "] ", ", ", "\"", "/", " → ")
+        val words = listOf("pair", "torrent", "erreur", "ok", "=", ":", "(", ")", "«", "»", "\"", "/", "?", "&", "port", "4662", "ID", "id", "→")
+        fun ip4() = "${rnd.nextInt(223) + 1}.${rnd.nextInt(256)}.${rnd.nextInt(256)}.${rnd.nextInt(254) + 1}"
+        fun hex(n: Int) = (1..n).map { "0123456789abcdef"[rnd.nextInt(16)] }.joinToString("")
+        fun ip6() = (1..8).joinToString(":") { Integer.toHexString(rnd.nextInt(0xFFFF) + 1) }
+        repeat(3_000) {
+            val secret = when (rnd.nextInt(6)) {
+                0 -> ip4(); 1 -> hex(40); 2 -> hex(32); 3 -> ip6(); 4 -> "passkey=" + hex(20); else -> "AMI" + hex(6) + "privé"
+            }
+            val name = "AMI" + hex(6) + "privé"
+            // Words glued or spaced, the secret between separators as in real lines (« pair 1.2.3.4: », « [ip] »).
+            val glue = if (rnd.nextBoolean()) " " else ""
+            fun noise() = (0..rnd.nextInt(6)).joinToString(glue) { words[rnd.nextInt(words.size)] }
+            val line = noise() + seps[rnd.nextInt(seps.size)] + secret + seps[rnd.nextInt(seps.size)] + noise()
+            val out = ReportScrubber(listOf(name, secret.takeIf { it.startsWith("AMI") } ?: name)).scrub(line)
+            val bare = secret.substringAfter("passkey=")
+            assertFalse("« $line » → « $out »", out.contains(bare, ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun crashSignatureIgnoresLinesAndLambdas() {
+        val a = """
+            java.lang.IllegalStateException: session fermée (torrent 42)
+                at fr.lillite.partage.bittorrent.TorrentEngine.start(TorrentEngine.kt:118)
+                at fr.lillite.partage.bittorrent.TorrentEngine${'$'}add${'$'}1${'$'}2.invoke(TorrentEngine.kt:300)
+                at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:108)
+        """.trimIndent()
+        val b = a.replace("118", "131").replace("300", "305").replace("42", "7").replace("\$1\$2", "\$3")
+        assertEquals(CrashSignature.of(a), CrashSignature.of(b))
+        assertEquals("IllegalStateException · TorrentEngine.start", CrashSignature.title(a))
+        val other = a.replace("start", "stop")
+        assertFalse(CrashSignature.of(a) == CrashSignature.of(other))
+    }
+
+    @Test
+    fun nativeSignatureIgnoresAddresses() {
+        val a = """
+            #00 pc 000000000012a3b4  /data/app/~~x==/fr.lillite.partage-1/lib/arm64/libtorrent4j.so (libtorrent::aux::session_impl::on_tick+120)
+            #01 pc 0000000000056789  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start+64)
+        """.trimIndent()
+        val b = a.replace("12a3b4", "99aa00").replace("+120", "+124").replace("~~x==", "~~y==").replace("-1/", "-2/")
+        assertEquals(CrashSignature.of(a), CrashSignature.of(b))
+        assertTrue(CrashSignature.title(a).startsWith("Plantage natif"))
+    }
+}

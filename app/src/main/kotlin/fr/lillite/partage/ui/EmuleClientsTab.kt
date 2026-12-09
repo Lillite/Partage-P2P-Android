@@ -61,6 +61,14 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     var metFilter by rememberSaveable { mutableStateOf("") }
     var metOpen by rememberSaveable { mutableStateOf(false) }
     var noting by remember { mutableStateOf<fr.lillite.partage.ed2k.MetClient?>(null) }
+    val spam by vm.spamMessages.collectAsState()
+    var spamOpen by rememberSaveable { mutableStateOf(false) }
+    var spamReply by remember { mutableStateOf<fr.lillite.partage.ed2k.SpamMessage?>(null) }
+    var lists by rememberSaveable { mutableStateOf(false) }
+    var myQr by rememberSaveable { mutableStateOf(false) }
+    var editFriend by remember { mutableStateOf<Friend?>(null) }
+    var friendFilter by rememberSaveable { mutableStateOf("") }
+    val prefs by vm.settings.collectAsState()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -71,12 +79,17 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                     copy(ctx, Links.friendLink("Partage P2P", ext, state.ports.tcp))
                     vm.copyMessage("Ton lien ami est copié")
                 }) { Text("Copier mon lien ami") }
+                if (ext != null && state.ports.tcp > 0) TextButton({ myQr = true }) { Text("QR") }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton({ vm.openChat("") }) { Text("Messagerie") }
+                TextButton({ lists = true }) { Text("Bloqués et confiance") }
             }
         }
         item { SectionTitle("Messages") }
         if (chats.isEmpty()) item {
             Text(
-                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam sont filtrés (${vm.spamBlocked()} cette session).",
+                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam vont dans le dossier Spam, plus bas : tu peux les lire et y répondre.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -87,6 +100,22 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             }
             HorizontalDivider()
         }
+        item {
+            Row(Modifier.fillMaxWidth().clickable { spamOpen = !spamOpen }, verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Spam (${spam.size})" + if (spamOpen) "" else " ▸")
+            }
+        }
+        if (spamOpen) {
+            if (spam.isEmpty()) item {
+                Text(
+                    "Rien ici. Les messages que les filtres retiennent (liens d'inconnus, mots de spam, captcha, amis seulement) arrivent ici au lieu d'être jetés.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            } else item {
+                TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text("Tout effacer") }
+            }
+            items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m.key) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
+        }
         item { SectionTitle("Amis") }
         if (friends.isEmpty()) item {
             Text(
@@ -94,7 +123,18 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
-        items(friends, key = { "f" + it.key }) { f -> FriendRow(vm, f, onChat = { newChat = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") } }
+        if (friends.size > 8) item {
+            OutlinedTextField(friendFilter, { friendFilter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Chercher un ami ou un groupe") }, singleLine = true)
+        }
+        val fq = friendFilter.trim().lowercase()
+        val now = System.currentTimeMillis()
+        // favourites first, then those online, then by group and name (CF-20, CF-23)
+        val sortedFriends = friends
+            .filter { fq.isEmpty() || it.shown.lowercase().contains(fq) || it.name.lowercase().contains(fq) || it.group.lowercase().contains(fq) }
+            .sortedWith(compareByDescending<Friend> { it.favorite }.thenByDescending { it.online(now) }.thenBy { it.group.lowercase() }.thenBy { it.shown.lowercase() })
+        items(sortedFriends, key = { "f" + it.key }) { f ->
+            FriendRow(vm, f, onChat = { newChat = f }, onEdit = { editFriend = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") }
+        }
         item { SectionTitle("Annuaire Partage P2P") }
         item { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
         item {
@@ -136,6 +176,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         ChatDialog(
             c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
             conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
+            onExpand = { chatWith = null; vm.openChat(c.key) },
         ) { chatWith = null }
     }
     newChat?.let { f ->
@@ -143,9 +184,98 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         ChatDialog(
             f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
             conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
+            onExpand = existing?.let { e -> { newChat = null; vm.openChat(e.key) } },
         ) { newChat = null }
     }
+    spamReply?.let { m ->
+        // Its held messages are shown; answering moves them into a normal conversation.
+        val held = spam.filter { it.key == m.key }.sortedBy { it.time }.map { fr.lillite.partage.ed2k.ChatMessage(true, it.text, it.time) }
+        ChatDialog(
+            m.name, held, onSend = { vm.replyToSpam(m.key, it); spamReply = null; chatWith = m.key }, onForget = null,
+        ) { spamReply = null }
+    }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+    if (lists) SpamListsDialog(vm) { lists = false }
+    editFriend?.let { f -> FriendEditDialog(vm, f) { editFriend = null } }
+    if (myQr) state.externalAddress?.let { ext ->
+        AlertDialog(
+            onDismissRequest = { myQr = false },
+            title = { Text("Mon lien ami") },
+            text = {
+                Column {
+                    QrCode(Links.friendLink(prefs.emule.nickname, ext, state.ports.tcp), Modifier.fillMaxWidth().heightIn(max = 300.dp))
+                    Text("Ton ami le lit avec l'appareil photo de son téléphone : Partage P2P s'ouvre et propose de t'ajouter.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton({ myQr = false }) { Text("Fermer") } },
+        )
+    }
+}
+
+/** Blocked senders, trusted people and what the filters did (CF-6, CF-7, CF-12). */
+@Composable
+private fun SpamListsDialog(vm: MainViewModel, close: () -> Unit) {
+    val blocked by vm.blocked.collectAsState()
+    val trusted by vm.trustedList.collectAsState()
+    val stats by vm.spamStats.collectAsState()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Bloqués et confiance") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                Text("Bloqués (${blocked.size})", fontWeight = FontWeight.SemiBold)
+                if (blocked.isEmpty()) Text("Personne. « Bloquer » dans une conversation : ses messages vont au dossier Spam, sans notification.", style = MaterialTheme.typography.bodySmall)
+                blocked.forEach { k ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(k, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        TextButton({ vm.unblock(k) }) { Text("Débloquer") }
+                    }
+                }
+                Text("De confiance (${trusted.size})", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                if (trusted.isEmpty()) Text("Personne. « Pas un spam » ou une réponse de ta part met l'expéditeur en confiance : plus de filtre ni de captcha.", style = MaterialTheme.typography.bodySmall)
+                trusted.forEach { k ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(k, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        TextButton({ vm.setTrusted(k, false) }) { Text("Retirer") }
+                    }
+                }
+                Text("Ce que les filtres ont retenu", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                if (stats.isEmpty()) Text("Rien pour l'instant.", style = MaterialTheme.typography.bodySmall)
+                stats.entries.sortedByDescending { it.value }.forEach { (reason, n) -> Text("$reason : $n", style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+/** A friend's own settings: our name for them, group, favourite, notifications (CF-21 to CF-23). */
+@Composable
+private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
+    var alias by rememberSaveable { mutableStateOf(f.alias) }
+    var group by rememberSaveable { mutableStateOf(f.group) }
+    var favorite by rememberSaveable { mutableStateOf(f.favorite) }
+    var notify by rememberSaveable { mutableStateOf(f.notifyOnline) }
+    var watch by rememberSaveable { mutableStateOf(f.watchFiles) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                OutlinedTextField(alias, { alias = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Nom affiché (vide : son pseudo)") }, singleLine = true)
+                OutlinedTextField(group, { group = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Groupe (famille, travail…)") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Favori", Modifier.weight(1f)); Switch(favorite, { favorite = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Prévenir quand il se connecte", Modifier.weight(1f)); Switch(notify, { notify = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Signaler ses nouveaux fichiers", Modifier.weight(1f)); Switch(watch, { watch = it }) }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                vm.editFriend(f.key) { it.copy(alias = alias.trim(), group = group.trim(), favorite = favorite, notifyOnline = notify, watchFiles = watch) }
+                close()
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }
 
 @Composable
@@ -211,12 +341,18 @@ internal fun ClientNoteDialog(name: String, current: String, save: (String) -> U
 }
 
 @Composable
-private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onCopy: () -> Unit) {
+private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onEdit: () -> Unit, onCopy: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(vm.flag(f.host) + f.name, fontWeight = FontWeight.Medium)
+                val online = f.online(System.currentTimeMillis())
+                Text(
+                    (if (online) "● " else "") + (if (f.favorite) "★ " else "") + vm.flag(f.host) + f.shown +
+                        (if (f.alias.isNotBlank() && f.alias != f.name) " (${f.name})" else "") + (if (f.group.isNotBlank()) " · ${f.group}" else ""),
+                    fontWeight = FontWeight.Medium,
+                    color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
                 Text(
                     "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else "jamais vu",
                     style = MaterialTheme.typography.bodySmall,
@@ -229,6 +365,7 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onCopy: 
             TextButton(onChat) { Text("Message") }
             TextButton({ vm.askShared(f.host, f.port, f.name) }) { Text("Ses fichiers") }
             TextButton(onCopy) { Text("Lien") }
+            TextButton(onEdit) { Text("Modifier") }
             TextButton({ vm.removeFriend(f.key) }) { Text("Retirer") }
         }
     }
@@ -269,7 +406,8 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
 @Composable
 internal fun ChatDialog(
     name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?,
-    conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null, close: () -> Unit,
+    conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null,
+    onExpand: (() -> Unit)? = null, close: () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("") }
@@ -315,6 +453,8 @@ internal fun ChatDialog(
         dismissButton = {
             Row {
                 if (onForget != null) TextButton(onForget) { Text("Effacer") }
+                // the full messenger: bubbles, send time, receipts, attachments
+                if (onExpand != null) TextButton(onExpand) { Text("Agrandir") }
                 TextButton(close) { Text("Fermer") }
             }
         },
@@ -346,3 +486,23 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
 
 private fun copy(ctx: Context, text: String) =
     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))
+
+
+/** One held message: who, when, why, the text, and what to do with it. */
+@Composable
+private fun SpamRow(m: fr.lillite.partage.ed2k.SpamMessage, onReply: () -> Unit, onNotSpam: () -> Unit, onDelete: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(
+            m.name + " · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(m.time)),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+        )
+        Text(m.text, style = MaterialTheme.typography.bodyMedium)
+        Text("Retenu : " + m.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton(onReply) { Text("Répondre") }
+            TextButton(onNotSpam) { Text("Pas un spam") }
+            TextButton(onDelete) { Text("Effacer") }
+        }
+    }
+    HorizontalDivider()
+}

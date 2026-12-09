@@ -222,6 +222,7 @@ private fun Section(title: String) {
 private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
+        HelpButton(label)
         Switch(value, onChange)
     }
 }

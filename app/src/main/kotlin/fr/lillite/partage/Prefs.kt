@@ -22,6 +22,16 @@ data class Indexer(
 const val AUTO_LIMIT = -1
 
 /** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
+/** One named way of adding ed2k links (CF-35). [priority]: an Ed2kPriority name, null = automatic. */
+@Serializable
+data class AddPreset(
+    val name: String,
+    val category: Int? = null,
+    val priority: String? = null,
+    val paused: Boolean = false,
+    val sequential: Boolean = false,
+)
+
 @Serializable
 data class EmuleSettings(
     /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
@@ -194,6 +204,39 @@ data class EmuleSettings(
     val directoryOpenList: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
+    // ---- Instant messaging (lot M) ----
+    /** Tell other Partage P2P users when we read their messages. */
+    val readReceipts: Boolean = true,
+    /** The spam filter learns from "spam" / "not spam". */
+    val spamLearning: Boolean = true,
+    /** Disguised letters, short links, waves of one text… */
+    val spamTraps: Boolean = true,
+    /** Days a held message stays in the Spam folder, 0: kept until deleted. */
+    val spamDays: Int = 30,
+    /** Spammers reported by several directory members are held at once (shares our reports too). */
+    val sharedSpamList: Boolean = false,
+    /** One notification a day that sums up the held messages (none by default). */
+    val spamDigest: Boolean = false,
+    /** Automatic answer while away (off by default: it writes to people). */
+    val away: Boolean = false,
+    val awayText: String = "Je ne suis pas disponible pour le moment, je te réponds dès que possible.",
+    /** Attachments from friends and trusted senders download on their own. */
+    val autoAttachments: Boolean = true,
+    /** Friends are tried every 10 min to know who is online. */
+    val probeFriends: Boolean = true,
+    /** Quick answers shown above the message field. */
+    val quickReplies: List<String> = listOf("D'accord", "Merci !", "Je regarde ça", "Plus tard"),
+    /** Short introduction and interests in the directory profile. */
+    val directoryBio: String = "",
+    val directoryInterests: List<String> = emptyList(),
+    /** Discussion rooms joined (directory members only). */
+    val directoryRooms: List<String> = emptyList(),
+    /** Directory members hidden by the user (user hashes). */
+    val directoryHidden: List<String> = emptyList(),
+    /** Spammers the user reported (user hashes), shared only with [sharedSpamList]. */
+    val spamReports: List<String> = emptyList(),
+    /** Named add presets for ed2k links: category (and its folder), priority, paused, in order (CF-35). */
+    val addPresets: List<AddPreset> = emptyList(),
     // ---- Notifications (step 8) ----
     val notifyFinished: Boolean = true,
     val notifyHighIdLost: Boolean = true,
@@ -316,6 +359,8 @@ data class UserSettings(
     val theme: String = "system",
     /** Material You colours from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = true,
+    /** Lock screen: messages and file names hidden in notifications (CF-71). */
+    val privateLockScreen: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */
@@ -362,7 +407,48 @@ data class UserSettings(
     val imdbFiles: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    // ---- Lot S (socle) ----
+    /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
+    val clipboardLinks: Boolean = true,
+    /** Tab shown when the app opens (CF-57): one of [Tabs.ALL]. */
+    val startTab: String = "search",
+    /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
+    val tabOrder: List<String> = Tabs.ALL,
+    /** The first-launch assistant was completed or skipped (CF-55). */
+    val onboardingDone: Boolean = false,
+    /** Titles of the « Nouveautés » sections already shown (CF-60). */
+    val newsSeen: List<String> = emptyList(),
+    // ---- Lot N (notifications et Android) ----
+    /** One notification per running download, with progress, Pause and Open (CF-32). */
+    val transferNotifications: Boolean = true,
+    /** Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). */
+    val liveUpdates: Boolean = true,
+    /** Quiet hours (CF-70): notifications silent between [quietFrom] and [quietTo] (minutes of the day), a summary after. */
+    val quietHours: Boolean = false,
+    val quietFrom: Int = 23 * 60,
+    val quietTo: Int = 7 * 60,
+    /** Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. */
+    val autoUpdateCheck: Boolean = true,
+    /** Offer test versions (pre-releases) too: every published version is one until v1.0.0. */
+    val preReleases: Boolean = true,
+    /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
+    val autoDownloadUpdate: Boolean = true,
 )
+
+/** Bottom tabs, by stable id (CF-57). */
+object Tabs {
+    const val HOME = "home"
+    const val SEARCH = "search"
+    const val TORRENTS = "torrents"
+    const val EMULE = "emule"
+    const val SETTINGS = "settings"
+    val ALL = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    fun label(id: String) = when (id) {
+        HOME -> "Accueil"; SEARCH -> "Recherche"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
+    }
+    /** The saved order, cleaned: unknown ids dropped, new tabs appended. */
+    fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+}
 
 /** User settings, stored as one JSON document in private app storage. */
 class Prefs(context: Context) {
