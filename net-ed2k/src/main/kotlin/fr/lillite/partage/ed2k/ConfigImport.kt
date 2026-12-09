@@ -8,6 +8,9 @@ data class ImportedSettings(
     /** KiB/s; 0 = no limit. */
     val maxUpload: Int? = null,
     val maxDownload: Int? = null,
+    /** Line capacity, KiB/s (eMule's DownloadCapacity / UploadCapacityNew, aMule's *Capacity). */
+    val lineDown: Int? = null,
+    val lineUp: Int? = null,
     val maxConnections: Int? = null,
     val halfOpen: Int? = null,
     val newConnectionsPer5s: Int? = null,
@@ -65,6 +68,8 @@ object ConfigImport {
             udpPort = int("udpport")?.takeIf { it in 1..65_535 },
             maxUpload = rate("maxupload"),
             maxDownload = rate("maxdownload"),
+            lineDown = int("downloadcapacity")?.takeIf { it in 1..65_534 },
+            lineUp = (int("uploadcapacitynew") ?: int("uploadcapacity"))?.takeIf { it in 1..65_534 },
             maxConnections = int("maxconnections")?.takeIf { it > 0 },
             halfOpen = int("maxhalfconnections")?.takeIf { it > 0 },
             newConnectionsPer5s = int("maxconnectionsperfiveseconds")?.takeIf { it > 0 },

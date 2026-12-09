@@ -140,11 +140,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** A limit in KiB/s for the current network, with the alternative rates applied; 0 = none. */
     private fun limitFor(wifi: Int, mobile: Int, roam: Int, up: Boolean): Long {
         val e = prefs.settings.value.emule
-        val base = when {
+        val raw = when {
             link == Link.MOBILE && roaming -> roam
             link == Link.MOBILE -> mobile
             else -> wifi
-        }.coerceAtLeast(0).toLong()
+        }
+        // « 80 % de la capacité mesurée »: no limit until the line is known (USS still guards it).
+        val base = if (raw == AUTO_LIMIT) (lineCapacity(up) * 80 / 100 / 1024).let { if (it > 0) it.coerceAtLeast(3) else 0 } else raw.coerceAtLeast(0).toLong()
         if (!e.altRates) return base * 1024L
         // Alternative rates on an unlimited link: a share of the best rate seen this session.
         val pct = e.altPercent.coerceIn(1, 100)
@@ -160,7 +162,52 @@ class Engines(private val context: Context, val prefs: Prefs) {
             schedule = e.schedule.mapNotNull { fr.lillite.partage.ed2k.Schedule.decode(it) },
             speedSense = fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF },
             pingTolerance = e.pingTolerance.coerceIn(10, 2_000),
+            maxUpload = lineCapacity(up = true).takeIf { it > 0 && link != Link.MOBILE } ?: (2 * 1024 * 1024L),
         )
+    }
+
+    /**
+     * « Capacité de la ligne », bytes/s: the user's value, else the speed test's (raised by the
+     * best 10-second rate seen since); 0 = unknown (never measured).
+     */
+    fun lineCapacity(up: Boolean): Long {
+        val e = prefs.settings.value.emule
+        val user = if (up) e.lineUpKb else e.lineDownKb
+        if (user > 0) return user * 1024L
+        val (c, at) = ed2k.stats.line()
+        return if (at == 0L) 0 else if (up) c.up else c.down
+    }
+
+    @Volatile var lineMeasuring = false
+        private set
+    private var lineTriedAt = 0L
+    private var ed2kRunningSince = 0L
+
+    /** Runs the line's speed test (Wi-Fi only), off the caller's thread; [done] gets the outcome. */
+    fun measureLine(done: (Result<fr.lillite.partage.ed2k.LineCapacity>) -> Unit = {}) {
+        if (lineMeasuring) return
+        if (link == Link.MOBILE) { done(Result.failure(IllegalStateException("seulement en Wi-Fi : la mesure fait passer quelques dizaines de Mo"))); return }
+        lineMeasuring = true
+        lineTriedAt = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) {
+            val r = try { ed2k.measureLine() } finally { lineMeasuring = false }
+            done(r)
+        }
+    }
+
+    /** First time on Wi-Fi with eMule running, then once a month: measures the line on its own. */
+    private fun measureLineIfDue() {
+        val e = prefs.settings.value.emule
+        val now = System.currentTimeMillis()
+        if (!ed2k.status.value.running) { ed2kRunningSince = 0; return }
+        if (ed2kRunningSince == 0L) ed2kRunningSince = now
+        if (link != Link.WIFI || (e.lineUpKb > 0 && e.lineDownKb > 0)) return
+        if (e.uploadLimitWifi != AUTO_LIMIT && e.speedSense == 0) return
+        val (_, at) = ed2k.stats.line()
+        if (now - at < 30 * 24 * 3_600_000L || now - lineTriedAt < 6 * 3_600_000L) return
+        // Let eMule settle first: the test pauses its transfers for about 12 s.
+        if (now - ed2kRunningSince < 120_000) return
+        measureLine()
     }
 
     /** Round trip to the USS host: ICMP echo when Android allows it, else a TCP connection. */
@@ -837,6 +884,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     hot = pm != null && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
                     if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
                     applyEd2kLink()
+                    ed2k.stats.measureLine = link == Link.WIFI
+                    measureLineIfDue()
                 }
                 // Idle eMule: once a minute is enough (NF-06), it is then only waiting to be allowed again.
                 kotlinx.coroutines.delay(if (ed2k.status.value.running) 30_000 else 60_000)

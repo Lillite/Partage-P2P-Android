@@ -134,7 +134,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Heading("Envoi")
         Switch2("Envoi activé", "Désactivé : personne ne peut télécharger chez toi, et ton rang chez les autres baisse (crédits)", e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
         Switch2("Envoi en données mobiles", "Coupé par défaut : l'envoi consomme le forfait en continu", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
-        Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { editing = "limitWifi" }
+        Switch2(
+            "Limite d'envoi automatique en Wi-Fi",
+            upAutoLabel(vm),
+            e.uploadLimitWifi == fr.lillite.partage.AUTO_LIMIT,
+        ) { v -> vm.updateEmule { it.copy(uploadLimitWifi = if (v) fr.lillite.partage.AUTO_LIMIT else 0) } }
+        if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { editing = "limitWifi" }
         Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { editing = "limitMobile" }
         Count(
             "Slots d'envoi",
@@ -158,6 +163,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             },
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
+        Clickable("Capacité de la ligne", lineLabel(vm, e) + "\nAppuie pour la donner toi-même") { editing = "lineDown" }
+        Clickable(
+            "Mesurer la ligne maintenant",
+            "Test de débit (Cloudflare) en Wi-Fi : environ 12 s et quelques dizaines de Mo ; eMule fait une pause pendant la mesure. Fait tout seul la première fois puis chaque mois",
+        ) { vm.measureLine() }
         Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { editing = "downWifi" }
         Switch2(
             "Débits alternatifs",
@@ -468,6 +478,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "downMobile" -> NumberEditor("Limite de réception en données mobiles", "En Ko/s ; 0 = sans limite", e.downloadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitMobile = v.coerceAtLeast(0)) } }
         "pingTol" -> NumberEditor("Tolérance de latence", "En ms, entre 10 et 2000. Plus bas : la ligne reste vive, l'envoi plus lent", e.pingTolerance, { editing = null }) { v -> vm.updateEmule { it.copy(pingTolerance = v.coerceIn(10, 2_000)) } }
         "schedule" -> ScheduleDialog(e.schedule, { editing = null }) { l -> vm.updateEmule { it.copy(schedule = l) } }
+        "lineDown" -> NumberEditor("Capacité de la ligne en réception", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineDownKb, { editing = "lineUp" }) { v -> vm.updateEmule { it.copy(lineDownKb = v.coerceAtLeast(0)) } }
+        "lineUp" -> NumberEditor("Capacité de la ligne en envoi", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineUpKb, { editing = null }) { v -> vm.updateEmule { it.copy(lineUpKb = v.coerceAtLeast(0)) } }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
         "srcFile" -> NumberEditor("Sources max. par fichier", "Entre 10 et 5000 (eMule : 400)", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = v.coerceIn(10, 5_000)) } }
@@ -668,7 +680,12 @@ private fun SimpleEmuleSettings(
     Switch2("Kad", "Le réseau sans serveur : sources et recherche", prefs.kad) { v -> vm.update { it.copy(kad = v) } }
     Heading("Débits")
     Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { open("downWifi") }
-    Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
+    Switch2(
+        "Limite d'envoi automatique en Wi-Fi",
+        upAutoLabel(vm),
+        e.uploadLimitWifi == fr.lillite.partage.AUTO_LIMIT,
+    ) { v -> vm.updateEmule { it.copy(uploadLimitWifi = if (v) fr.lillite.partage.AUTO_LIMIT else 0) } }
+    if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
     Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
     Heading("Téléchargements et partage")
     Clickable("Sources max. par fichier", "${e.maxSourcesPerFile}") { open("srcFile") }
@@ -769,6 +786,22 @@ private fun TextEditor(title: String, help: String, current: String, close: () -
 }
 
 private fun rateLabel(kib: Int) = if (kib <= 0) "Sans limite" else "$kib Ko/s"
+
+private fun lineLabel(vm: MainViewModel, e: fr.lillite.partage.EmuleSettings): String {
+    val down = vm.lineCapacity(false); val up = vm.lineCapacity(true)
+    if (down <= 0 && up <= 0) return "Pas encore mesurée (première mesure en Wi-Fi, eMule lancé)"
+    val who = when {
+        e.lineDownKb > 0 && e.lineUpKb > 0 -> "donnée par toi"
+        else -> vm.lineMeasuredAt().takeIf { it > 0 }?.let { "mesurée " + android.text.format.DateUtils.getRelativeTimeSpanString(it) } ?: "donnée par toi"
+    }
+    return "↓ ${fr.lillite.partage.core.Format.rate(down)} · ↑ ${fr.lillite.partage.core.Format.rate(up)} ($who). Sert aux graphiques, à l'envoi adaptatif et à la limite automatique"
+}
+
+private fun upAutoLabel(vm: MainViewModel): String {
+    val up = vm.lineCapacity(true)
+    return if (up > 0) "80 % de la capacité d'envoi de la ligne : ${fr.lillite.partage.core.Format.rate(up * 80 / 100)}"
+    else "80 % de la capacité d'envoi de la ligne ; sans limite tant qu'elle n'est pas mesurée"
+}
 
 @Composable
 private fun NumberEditor(title: String, help: String, current: Int, close: () -> Unit, save: (Int) -> Unit) {

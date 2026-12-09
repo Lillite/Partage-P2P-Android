@@ -18,6 +18,9 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/** Upload limit value meaning « 80 % de la capacité de la ligne » (cahier : débits). */
+const val AUTO_LIMIT = -1
+
 /** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
 @Serializable
 data class EmuleSettings(
@@ -72,8 +75,11 @@ data class EmuleSettings(
     val uploadEnabled: Boolean = true,
     /** Upload on mobile data: off by default (data plan). */
     val uploadOnMobile: Boolean = false,
-    /** Upload limits in KiB/s; 0 = no limit. */
-    val uploadLimitWifi: Int = 0,
+    /** Upload limits in KiB/s; 0 = no limit. On Wi-Fi, [AUTO_LIMIT] = 80 % of the line's capacity. */
+    val uploadLimitWifi: Int = AUTO_LIMIT,
+    /** Line capacity in KiB/s, given by the user; 0 = the measured one (speed test on Wi-Fi). */
+    val lineDownKb: Int = 0,
+    val lineUpKb: Int = 0,
     val uploadLimitMobile: Int = 50,
     /** Download limits in KiB/s; 0 = no limit. */
     val downloadLimitWifi: Int = 0,
@@ -83,7 +89,7 @@ data class EmuleSettings(
     /** Scheduler rules, one per line (Schedule.encode). */
     val schedule: List<String> = emptyList(),
     /** Adaptive upload: 0 off, 1 latency (USS), 2 whole device (NAFC). */
-    val speedSense: Int = 0,
+    val speedSense: Int = 1,
     /** Extra latency allowed over the quietest one, ms (USS). */
     val pingTolerance: Int = 80,
     /** Country flags of clients and servers (local DB-IP base, updated monthly on Wi-Fi). */

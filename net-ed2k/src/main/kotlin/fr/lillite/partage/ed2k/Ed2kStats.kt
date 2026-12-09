@@ -60,11 +60,37 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
     private val day = Bucket(300_000, 288)
     private val month = Bucket(7_200_000, 360)
 
+    // Line capacity (« Capacité de la ligne »): the speed test's result, raised by any 10-second
+    // average seen on the line since (never lowered by it: a limit set below the capacity
+    // would otherwise pull the measure down with it).
+    private var capacity = LineCapacity(0, 0)
+    private var lineAt = 0L
+    /** Passive measuring only on the home line (Wi-Fi): mobile rates say nothing about it. */
+    @Volatile var measureLine = false
+    private var winFrom = 0L; private var winN = 0; private var winDown = 0L; private var winUp = 0L
+
     init { load() }
 
-    /** One sample: current rates (bytes/s) and counts. */
-    @Synchronized fun sample(down: Long, up: Long, connections: Int, sources: Int, queue: Int) {
+    /** The line's capacity and when the speed test ran (0 = never). */
+    @Synchronized fun line(): Pair<LineCapacity, Long> = capacity to lineAt
+
+    /** A speed test's result replaces the capacity. */
+    @Synchronized fun setLine(c: LineCapacity) { capacity = c; lineAt = now(); winN = 0 }
+
+    /**
+     * One sample: current rates (bytes/s) and counts. [deviceUp] = the whole phone's upload
+     * rate when known (other apps use the line too: it only feeds the capacity).
+     */
+    @Synchronized fun sample(down: Long, up: Long, connections: Int, sources: Int, queue: Int, deviceUp: Long? = null) {
         val t = now()
+        if (measureLine) {
+            if (winN > 0 && t - winFrom >= 10_000) {
+                capacity = LineCapacity(maxOf(capacity.down, winDown / winN), maxOf(capacity.up, winUp / winN))
+                winN = 0
+            }
+            if (winN == 0) { winFrom = t; winDown = 0; winUp = 0 }
+            winN++; winDown += down; winUp += maxOf(up, deviceUp ?: 0)
+        } else winN = 0
         val dt = if (last == 0L) 0L else (t - last).coerceIn(0, 10_000)
         last = t
         session = session.copy(
@@ -108,6 +134,7 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
                     "total" -> before = StatTotals(p[1].toLong(), p[2].toLong(), p[3].toLong(), p[4].toLong(), p[5].toLong(), p[6].toLong(), p[7].toLong())
                     "jour" -> day.points.addLast(point(p))
                     "mois" -> month.points.addLast(point(p))
+                    "ligne" -> { capacity = LineCapacity(p[1].toLong(), p[2].toLong()); lineAt = p[3].toLong() }
                 }
             }
         }.onFailure { Journal.w("eMule", "stats.txt illisible : ${it.message}") }
@@ -119,6 +146,7 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
         val t = total()
         val text = buildString {
             append("total ${t.downloaded} ${t.uploaded} ${t.sessions} ${t.runtimeSec} ${t.finished} ${t.peakDown} ${t.peakUp}\n")
+            append("ligne ${capacity.down} ${capacity.up} $lineAt\n")
             day.points.forEach { append("jour ${it.time} ${it.down} ${it.up} ${it.connections} ${it.sources} ${it.queue}\n") }
             month.points.forEach { append("mois ${it.time} ${it.down} ${it.up} ${it.connections} ${it.sources} ${it.queue}\n") }
         }

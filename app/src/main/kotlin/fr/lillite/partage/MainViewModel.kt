@@ -213,6 +213,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** « Capacité de la ligne », bytes/s (0 = unknown). */
+    fun lineCapacity(up: Boolean): Long = engines.lineCapacity(up)
+
+    /** When the line's speed test last ran (0 = never). */
+    fun lineMeasuredAt(): Long = engines.ed2k.stats.line().second
+
+    fun measureLine() {
+        if (engines.lineMeasuring) { _message.value = "Mesure déjà en cours"; return }
+        _message.value = "Mesure de la ligne : une quinzaine de secondes, eMule en pause pendant ce temps"
+        engines.measureLine { r ->
+            _message.value = r.fold(
+                { "Ligne : ${fr.lillite.partage.core.Format.rate(it.down)} en réception, ${fr.lillite.partage.core.Format.rate(it.up)} en envoi" },
+                { "Mesure impossible : ${it.message}" },
+            )
+        }
+    }
+
     fun exportIdentity(uri: android.net.Uri) {
         background {
             runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
@@ -388,6 +405,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             udpPort = st.udpPort ?: e.udpPort,
                             uploadLimitWifi = st.maxUpload ?: e.uploadLimitWifi,
                             downloadLimitWifi = st.maxDownload ?: e.downloadLimitWifi,
+                            lineDownKb = st.lineDown ?: e.lineDownKb,
+                            lineUpKb = st.lineUp ?: e.lineUpKb,
                             maxConnections = st.maxConnections?.coerceIn(20, 2_000) ?: e.maxConnections,
                             halfOpen = st.halfOpen?.coerceIn(5, 500) ?: e.halfOpen,
                             newConnectionsPer5s = st.newConnectionsPer5s?.coerceIn(5, 500) ?: e.newConnectionsPer5s,

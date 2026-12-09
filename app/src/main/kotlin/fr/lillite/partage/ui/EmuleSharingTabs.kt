@@ -355,7 +355,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
                 off?.let { Text(it, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error) }
                 val limit = if (mobile) e.uploadLimitMobile else e.uploadLimitWifi
                 Text(
-                    "↑ ${Format.rate(up.rate)}" + (if (limit > 0) " (limite $limit Ko/s)" else "") +
+                    "↑ ${Format.rate(up.rate)}" + (if (limit > 0) " (limite $limit Ko/s)" else if (limit == fr.lillite.partage.AUTO_LIMIT) " (limite auto)" else "") +
                         " · ${up.uploads.size}/${up.slots} slots" + (if (e.uploadSlots == 0) " auto" else "") +
                         " · ${Format.count(up.queue.size.toLong())} en file · ${Format.size(up.sessionSent)} envoyés cette session",
                     style = MaterialTheme.typography.bodySmall,

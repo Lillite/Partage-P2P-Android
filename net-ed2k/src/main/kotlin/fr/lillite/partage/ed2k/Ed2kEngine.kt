@@ -238,12 +238,15 @@ class Ed2kEngine(
     private val speedSense = SpeedSense()
     @Volatile private var probing = false
     @Volatile private var measuredLatency: Long? = null
+    private var lastProbe = 0L
+    @Volatile private var latencyFresh = false
     private var lastTx: Pair<Long, Long>? = null
     @Volatile private var deviceUpRate: Long? = null
     private val _rates = MutableStateFlow(RateStatus())
     val rateStatus: StateFlow<RateStatus> = _rates.asStateFlow()
 
     private fun applyRates(s: Session) {
+        if (measuring) return
         val base = uploadConfig()
         val rc = rateConfig()
         val rule = Schedule.active(rc.schedule)
@@ -254,14 +257,20 @@ class Ed2kEngine(
         val tx = deviceTxBytes()
         deviceUpRate = if (tx == null) null else lastTx?.let { (t0, b0) -> if (now > t0) (tx - b0).coerceAtLeast(0) * 1000 / (now - t0) else null }
         if (tx != null) lastTx = now to tx
-        if (rc.speedSense == SpeedSenseMode.LATENCY && !probing) {
+        // Probe every 5 s while eMule sends; idle, once a minute is enough for the quiet baseline.
+        if (rc.speedSense == SpeedSenseMode.LATENCY && !probing && (ourRate > 0 || now - lastProbe >= 60_000)) {
             probing = true
+            lastProbe = now
             scope.launch(Dispatchers.IO) {
-                try { measuredLatency = runCatching { latencyProbe() }.getOrNull() } finally { probing = false }
+                try { measuredLatency = runCatching { latencyProbe() }.getOrNull(); latencyFresh = true } finally { probing = false }
             }
         }
-        val sensed = if (!base.enabled) { speedSense.reset(); 0L }
-            else speedSense.step(rc.speedSense, rc, userUp, ourRate, measuredLatency, deviceUpRate)
+        val sensed = when {
+            !base.enabled -> { speedSense.reset(); 0L }
+            // Idle between two probes: the old reading must not move the limit again.
+            rc.speedSense == SpeedSenseMode.LATENCY && ourRate == 0L && !latencyFresh -> speedSense.limit
+            else -> speedSense.step(rc.speedSense, rc, userUp, ourRate, measuredLatency, deviceUpRate).also { latencyFresh = false }
+        }
         val up = minLimit(userUp, sensed)
         val pause = rule?.pause == true
         uploads.config = base.copy(
@@ -296,6 +305,33 @@ class Ed2kEngine(
             otherAppsUp = speedSense.otherUp,
         )
     }
+
+    /**
+     * « Capacité de la ligne »: runs the speed test (blocking, a few tens of megabytes: Wi-Fi
+     * only) and keeps its result. eMule's upload is paused meanwhile so it does not skew it.
+     */
+    fun measureLine(url: String = LineSpeed.DEFAULT_URL): Result<LineCapacity> {
+        if (measuring) return Result.failure(IllegalStateException("mesure déjà en cours"))
+        measuring = true
+        val s = session
+        val before = s?.downloadRateLimit
+        val wasEnabled = uploads.config.enabled
+        return try {
+            uploads.config = uploads.config.copy(enabled = false)
+            s?.downloadRateLimit = 1
+            runCatching { LineSpeed.measure(url) }.onSuccess {
+                stats.setLine(it); stats.save()
+                Journal.i("eMule", "Capacité de la ligne : ${it.down * 8 / 1000} kbit/s en réception, ${it.up * 8 / 1000} kbit/s en envoi")
+            }.onFailure { Journal.w("eMule", "Mesure de la ligne impossible : ${it.message}") }
+        } finally {
+            uploads.config = uploads.config.copy(enabled = wasEnabled)
+            if (s != null && before != null) s.downloadRateLimit = before
+            measuring = false
+        }
+    }
+
+    /** True during the speed test: the rate loop leaves the limits alone. */
+    @Volatile private var measuring = false
 
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
     /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
@@ -1322,7 +1358,7 @@ class Ed2kEngine(
         )
         _state.value = st
         runCatching {
-            stats.sample(rates.left.toLong(), rates.right.toLong(), s.connectionCount(), _downloads.value.filter { !it.finished }.sumOf { it.sources }, uploads.state.value.queue.size)
+            stats.sample(rates.left.toLong(), rates.right.toLong(), s.connectionCount(), _downloads.value.filter { !it.finished }.sumOf { it.sources }, uploads.state.value.queue.size, deviceUpRate)
             watchEvents(s, st)
         }
         _status.value = EngineStatus(
