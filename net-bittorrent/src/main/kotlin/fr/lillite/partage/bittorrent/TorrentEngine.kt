@@ -4,6 +4,7 @@ import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.PrivateTrackers
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
@@ -661,9 +662,12 @@ class TorrentEngine(
         addParams(atp, opts).also { Journal.i(TAG, "Magnet ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "") }
     }
 
+    private fun trackerUrls(atp: add_torrent_params): List<String> = atp.trackers.let { v -> (0 until v.size).map { v.get(it) } }
+
     /** Reads a .torrent without adding it: name, size, files, hashes, for the add screen. */
     fun preview(data: ByteArray): TorrentPreview {
-        loadTorrent(data) // validates size and format
+        val atp = loadTorrent(data) // validates size and format
+        val trackers = trackerUrls(atp)
         val ti = TorrentInfo(data)
         val fs = ti.files()
         val hashes = ti.swig().info_hashes()
@@ -675,7 +679,8 @@ class TorrentEngine(
             totalSize = ti.totalSize(),
             pieceLength = ti.pieceLength(),
             pieces = ti.numPieces(),
-            isPrivate = ti.isPrivate,
+            isPrivate = PrivateTrackers.isPrivate(ti.isPrivate, trackers),
+            trackers = trackers,
             files = (0 until fs.numFiles()).map { i ->
                 TorrentFileEntry(i, fs.filePath(i), fs.fileSize(i), fs.padFileAt(i))
             },
@@ -707,6 +712,8 @@ class TorrentEngine(
         val tmp = File(dataDir, "metadata").apply { mkdirs() }
         atp.save_path = tmp.absolutePath
         atp.flags = atp.flags.and_(TorrentFlags.AUTO_MANAGED.inv()).and_(TorrentFlags.PAUSED.inv()).or_(TorrentFlags.UPLOAD_MODE)
+        // A magnet of a private tracker: its file list comes from that tracker's peers only.
+        if (isPrivate(atp)) atp.flags = atp.flags.or_(PRIVATE_FLAGS)
         val keys = mutableSetOf(atp.info_hashes.get_best().to_hex())
         fetching += keys
         var h: TorrentHandle? = null
@@ -829,6 +836,8 @@ class TorrentEngine(
                     val files = p.files.filter { !it.padding }
                     val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
                     if (release.banned) continue
+                    // A private torrent seen on the DHT leaked from its tracker: never spread further.
+                    if (p.isPrivate) continue
                     dhtIndex.add(DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name))
                 }
             }
@@ -866,6 +875,8 @@ class TorrentEngine(
         var flags = atp.flags.or_(TorrentFlags.AUTO_MANAGED).or_(TorrentFlags.APPLY_IP_FILTER)
             .and_(TorrentFlags.PAUSED.inv())
         if (!settings.pex) flags = flags.or_(TorrentFlags.DISABLE_PEX)
+        // Private torrent (flag, or a known private tracker even without it): its tracker only.
+        if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS)
         // A paused auto-managed torrent would be restarted by the queue: paused means out of the queue.
         if (opts.startPaused) flags = flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
         if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
@@ -888,6 +899,7 @@ class TorrentEngine(
             // Its file list is being fetched (add screen, DHT index): that temporary copy is about to go.
             if (existing != null && (hash in fetching || idOf(existing) in fetching)) error("Récupération de la liste des fichiers en cours, réessayez dans un instant")
             if (existing != null) {
+                if (isPrivate(atp)) markPrivate(existing)
                 mergeTrackers(existing, atp)
                 AddResult(hash, duplicate = true)
             } else {
@@ -902,8 +914,7 @@ class TorrentEngine(
 
     /** A torrent added twice keeps one copy; the new trackers and web seeds are added to it. */
     private fun mergeTrackers(h: TorrentHandle, atp: add_torrent_params) {
-        val isPrivate = h.torrentFile()?.isPrivate == true
-        if (isPrivate) return
+        if (isPrivate(h)) return
         val known = h.trackers().map { it.url() }.toSet()
         val trackers = atp.trackers
         for (i in 0 until trackers.size) {
@@ -1224,7 +1235,7 @@ class TorrentEngine(
                 savePath = s.swig().getSave_path(),
                 sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
                 autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
-                isPrivate = privateCache[id] ?: (h.torrentFile()?.isPrivate?.also { privateCache[id] = it } ?: false),
+                isPrivate = privateFlagOrTracker(h),
                 trackerHosts = trackerHosts(h),
                 category = m.category,
                 tags = m.tags,
@@ -1267,7 +1278,17 @@ class TorrentEngine(
     }
 
     private val hostCache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
-    private val privateCache = ConcurrentHashMap<String, Boolean>()
+    private val privateChecked = ConcurrentHashMap<String, Long>()
+
+    /** [isPrivate] for the list, which refreshes every second: trackers read again every 30 s at most. */
+    private fun privateFlagOrTracker(h: TorrentHandle): Boolean {
+        val id = idOf(h)
+        if (id in privateIds) return true
+        val now = System.currentTimeMillis()
+        if (now - (privateChecked[id] ?: 0L) < 30_000) return false
+        privateChecked[id] = now
+        return isPrivate(h)
+    }
 
     /** Tracker host names, refreshed every 30 s (reading trackers every second is costly). */
     private fun trackerHosts(h: TorrentHandle): List<String> {
@@ -1310,13 +1331,13 @@ class TorrentEngine(
         if (now - (lastBoost[id] ?: 0) < settings.boostIntervalMinutes.coerceAtLeast(1) * 60_000L) return
         lastBoost[id] = now
         val ti = h.torrentFile()
-        val isPrivate = ti?.isPrivate == true
+        val isPrivate = isPrivate(h)
         if (!isPrivate && settings.addFallbackTrackers && boosted.add(id)) {
             val existing = h.trackers().map { it.url() }.toSet()
             val added = fallback.filter { it !in existing }
             added.forEach { h.addTracker(AnnounceEntry(it)) }
             // A magnet does not say yet whether the torrent is private: remembered, to be taken back.
-            if (ti == null && added.isNotEmpty()) fallbackAdded[id] = added
+            if (ti == null && added.isNotEmpty()) rememberAdded(id, added)
         }
         // DHT and local discovery: libtorrent itself skips private torrents.
         h.forceDHTAnnounce()
@@ -1339,11 +1360,75 @@ class TorrentEngine(
      */
     private fun keepPrivateTrackersOnly(h: TorrentHandle) {
         val id = idOf(h)
-        val added = fallbackAdded.remove(id) ?: return
-        if (h.torrentFile()?.isPrivate != true) return
+        val added = fallbackAdded.remove(id)
+        if (!isPrivate(h)) return
+        markPrivate(h)
+        if (added.isNullOrEmpty()) return
         val drop = added.toSet()
         h.replaceTrackers(h.trackers().filter { it.url() !in drop })
-        Journal.i(TAG, "Torrent privé $id : ${drop.size} tracker(s) public(s) de secours retiré(s)")
+        Journal.i(TAG, "Torrent privé $id : ${drop.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
+    }
+
+    // ---- Private torrents (Idriss, 9 Dec. 2026) ----
+
+    /** Torrents known to be private (flag or private tracker), by id: it never changes back. */
+    private val privateIds = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * A private torrent talks to its own tracker only (see [PrivateTrackers]): no tracker added
+     * by the app, no DHT, PEX, local discovery, hole punching (patch 0005), WebTorrent, I2P DHT,
+     * DHT index. Every feature that finds peers elsewhere asks this first.
+     */
+    internal fun isPrivate(h: TorrentHandle): Boolean {
+        val id = idOf(h)
+        if (id in privateIds) return true
+        val priv = PrivateTrackers.isPrivate(h.torrentFile()?.isPrivate == true, h.trackers().map { it.url() })
+        if (priv) privateIds += id
+        return priv
+    }
+
+    /** For tests: the torrent has the private flags (no DHT, local discovery, PEX, hole punching). */
+    internal fun hasPrivateFlags(id: String): Boolean = withHandle(id) { it.getFlags().and_(PRIVATE_FLAGS).eq(PRIVATE_FLAGS) } ?: false
+
+    /** For tests: [isPrivate] by id. */
+    internal fun isPrivate(id: String): Boolean = withHandle(id) { isPrivate(it) } ?: false
+
+    /** Same rule on a torrent about to be added. */
+    private fun isPrivate(atp: add_torrent_params): Boolean {
+        // load_torrent_buffer and parse_magnet_uri put every tracker (announce-list, tr=) in atp.trackers.
+        val flag = runCatching { atp.ti_ptr()?.priv() == true }.getOrDefault(false)
+        return PrivateTrackers.isPrivate(flag, trackerUrls(atp))
+    }
+
+    /**
+     * libtorrent turns DHT, PEX and local discovery off by itself for a flagged torrent only:
+     * a torrent private by its tracker gets the same through its own flags (they also turn hole
+     * punching off, patch 0005).
+     */
+    private fun markPrivate(h: TorrentHandle) {
+        privateIds += idOf(h)
+        if (!h.getFlags().and_(PRIVATE_FLAGS).eq(PRIVATE_FLAGS)) h.setFlags(PRIVATE_FLAGS, PRIVATE_FLAGS)
+    }
+
+    /**
+     * A private torrent saved by an earlier version: its own flags, and none of the public
+     * trackers the app may have added before it knew (they are never part of a private torrent).
+     */
+    private fun resumePrivate(atp: add_torrent_params) {
+        atp.flags = atp.flags.or_(PRIVATE_FLAGS)
+        val ours = (fallback + webTorrentTrackers).toSet()
+        val all = trackerUrls(atp)
+        if (all.none { it in ours }) return
+        val tiers = atp.tracker_tiers.let { v -> (0 until v.size).map { v.get(it) } }
+        val keep = all.indices.filter { all[it] !in ours }
+        atp.trackers = org.libtorrent4j.swig.string_vector().apply { keep.forEach { add(all[it]) } }
+        atp.tracker_tiers = org.libtorrent4j.swig.int_vector().apply { keep.forEach { add(tiers.getOrElse(it) { 0 }) } }
+        Journal.i(TAG, "Torrent privé repris : ${all.size - keep.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
+    }
+
+    /** Public trackers the app added to a magnet before knowing whether it is private. */
+    private fun rememberAdded(id: String, urls: List<String>) {
+        fallbackAdded.merge(id, urls) { a, b -> (a + b).distinct() }
     }
 
     private fun writeResume(alert: SaveResumeDataAlert) {
@@ -1392,9 +1477,12 @@ class TorrentEngine(
      */
     private fun addWebTorrentTrackers(h: TorrentHandle) {
         if (!settings.webtorrent || !settings.addWebTorrentTrackers) return
-        if (h.torrentFile()?.isPrivate == true) return
+        if (isPrivate(h)) return
         val existing = h.trackers().map { it.url() }.toSet()
-        webTorrentTrackers.filter { it !in existing }.forEach { h.addTracker(AnnounceEntry(it)) }
+        val added = webTorrentTrackers.filter { it !in existing }
+        added.forEach { h.addTracker(AnnounceEntry(it)) }
+        // A magnet may still turn out private: taken back with its metadata.
+        if (h.torrentFile() == null && added.isNotEmpty()) rememberAdded(idOf(h), added)
     }
 
     /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */
@@ -1485,7 +1573,8 @@ class TorrentEngine(
 
     val i2pDhtStatus: I2pDhtService.Status get() = i2pDht.status()
 
-    internal val i2pDht = I2pDhtService(scope, dataDir, object : I2pDhtService.Host {
+    /** What the I2P DHT sees of our torrents (never a private one). */
+    internal val i2pDhtHost: I2pDhtService.Host = object : I2pDhtService.Host {
         override fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String, trackerPort: Int, trackerForward: Int) =
             libtorrent.set_i2p_datagrams_ex(queryPort, forwardHost, queryForward, replyForward, id, trackerPort, trackerForward)
 
@@ -1528,8 +1617,7 @@ class TorrentEngine(
             if (!session.isRunning) return emptyList()
             buildList {
                 forEachHandle { h ->
-                    val ti = h.torrentFile()
-                    if (ti?.isPrivate == true) return@forEachHandle
+                    if (isPrivate(h)) return@forEachHandle
                     val st = h.status()
                     if (st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
                     // without mixed mode only torrents of the I2P network
@@ -1541,9 +1629,10 @@ class TorrentEngine(
         }
 
         override fun addPeer(id: String, destinationHash: ByteArray) {
-            synchronized(sessionLock) { handle(id)?.let { libtorrent.add_i2p_dht_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+            synchronized(sessionLock) { handle(id)?.takeUnless { isPrivate(it) }?.let { libtorrent.add_i2p_dht_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
         }
-    })
+    }
+    internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
 
     // ---- FTP web seeds (BEP 19, P-2) ----
 
@@ -1622,6 +1711,7 @@ class TorrentEngine(
             val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
+                if (isPrivate(atp)) resumePrivate(atp)
                 if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
@@ -1672,6 +1762,9 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
+private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
 
 /** libtorrent's built-in peer classes (session_handle.hpp). */
 private const val GLOBAL_PEER_CLASS = 0

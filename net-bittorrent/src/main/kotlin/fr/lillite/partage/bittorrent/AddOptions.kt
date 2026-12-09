@@ -42,7 +42,10 @@ data class TorrentPreview(
     val totalSize: Long,
     val pieceLength: Int,
     val pieces: Int,
+    /** Private flag, or a known private tracker even without it (see PrivateTrackers). */
     val isPrivate: Boolean,
+    /** Trackers of the .torrent. */
+    val trackers: List<String> = emptyList(),
     val files: List<TorrentFileEntry>,
     /** Bencoded .torrent, kept so that adding needs no second download. */
     val torrentBytes: ByteArray,

@@ -33,6 +33,10 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   réponses brutes, sur un port à part) et `add_i2p_tracker_peer` ; libtorrent refuse toujours
   lui-même les adresses udp://nom.i2p, c'est `I2pUdpTracker.kt` qui leur annonce
   (I2pUdpTrackerTest, I2pDhtSamTest.torrentFindsPeersThroughAnI2pUdpTracker).
+  `0005-no-holepunch-on-private-torrents.patch` : pas de perçage de NAT (ut_holepunch) pour un
+  torrent privé, ni pour un torrent que l'appli a reconnu privé par son tracker (elle le marque
+  disable_dht + disable_pex) : l'extension n'est pas proposée, ses messages sont ignorés et
+  aucun rendez-vous n'est demandé (PrivateTorrentTest).
   Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
