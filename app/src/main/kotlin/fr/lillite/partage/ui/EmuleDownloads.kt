@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -560,6 +561,7 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
         Text(d.name, fontWeight = FontWeight.SemiBold)
         if (!d.finished && d.parts.isNotEmpty()) PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(14.dp).padding(vertical = 4.dp))
         InfoLine("État", if (d.finished) "Terminé" else d.status.label)
+        d.warnings.forEach { w -> Text("⚠ $w", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         InfoLine("Progression", "${(d.progress * 100).toInt()} % · ${Format.size(d.done)} sur ${Format.size(d.size)}")
         if (!d.finished) {
             InfoLine("Vitesse", Format.rate(d.downRate) + if (d.downRate > 0) " · reste ${Format.eta(d.etaSeconds)}" else "")
@@ -589,7 +591,41 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
             SwitchLine("Dans l'ordre", "Pour lire pendant le téléchargement ; les parties rares d'abord sinon.", d.sequential) { vm.ed2kSequential(d.id, it) }
             SwitchLine("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt.", d.firstLast) { vm.ed2kFirstLast(d.id, it) }
             SwitchLine("Sources partagées vers ce fichier (A4AF)", "Une source qui a aussi un autre de tes fichiers sert d'abord celui-ci.", d.a4af) { vm.ed2kA4af(d.id, it) }
+            FileSettings(vm, d)
         }
+    }
+}
+
+/** This file's own settings (Sivka): they override the global ones for this download only. */
+@Composable
+private fun FileSettings(vm: MainViewModel, d: Ed2kDownload) {
+    var editing by remember { mutableStateOf<String?>(null) }
+    Text("Réglages de ce fichier", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+    Text("Ils remplacent les réglages généraux pour ce téléchargement seulement.", style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().clickable { editing = "max" }.padding(vertical = 6.dp)) {
+        Text("Sources au plus", Modifier.weight(1f))
+        Text(if (d.maxSources <= 0) "comme le réglage général" else d.maxSources.toString(), color = MaterialTheme.colorScheme.primary)
+    }
+    Row(Modifier.fillMaxWidth().clickable { editing = "nnp" }.padding(vertical = 6.dp)) {
+        Text("Retirer une source sans partie utile après", Modifier.weight(1f))
+        Text(
+            when { d.dropNoNeeded < 0 -> "réglage général"; d.dropNoNeeded == 0 -> "jamais"; else -> "${d.dropNoNeeded} min" },
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (d.forbiddenCount > 0) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${d.forbiddenCount} source(s) retirée(s) pour de bon", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton({ vm.ed2kUnforbidSources(d.id) }) { Text("Les reprendre") }
+    }
+    when (editing) {
+        "max" -> TextDialog("Sources au plus", "0 = comme le réglage général (illimité par défaut)", d.maxSources.coerceAtLeast(0).toString(), { t ->
+            t.trim().toIntOrNull()?.let { vm.ed2kFileSettings(d.id, it.coerceAtLeast(0), d.dropNoNeeded) }
+            editing = null
+        }) { editing = null }
+        "nnp" -> TextDialog("Sans partie utile", "Minutes ; vide = réglage général, 0 = jamais", if (d.dropNoNeeded < 0) "" else d.dropNoNeeded.toString(), { t ->
+            vm.ed2kFileSettings(d.id, d.maxSources, t.trim().toIntOrNull()?.coerceAtLeast(0) ?: -1)
+            editing = null
+        }) { editing = null }
     }
 }
 
@@ -597,14 +633,21 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
 private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     var sources by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.SourceInfo>>(emptyList()) }
     var sx by remember { mutableStateOf<fr.lillite.partage.ed2k.SxStats?>(null) }
+    var picked by remember { mutableStateOf<fr.lillite.partage.ed2k.SourceInfo?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var graph by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.GraphPoint>>(emptyList()) }
+    var dropped by remember(d.id) { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var showDropped by remember { mutableStateOf(false) }
     WhileVisible(d.id) {
         while (true) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.ed2kSources(d.id) to vm.ed2kSxStats() }
                 .let { (a, b) -> sources = a; sx = b }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.ed2kGraph(d.id) to vm.ed2kDroppedSources(d.id) }
+                .let { (g, dr) -> graph = g; dropped = dr }
             kotlinx.coroutines.delay(2_000)
         }
     }
+    val friendHashes = vm.friends.collectAsState().value.mapNotNull { it.userHash }.toSet()
     val sorted = sources.sortedWith(compareByDescending<fr.lillite.partage.ed2k.SourceInfo> { it.downRate }.thenByDescending { it.connected }.thenBy { if (it.queueRank > 0) it.queueRank else Int.MAX_VALUE })
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -619,16 +662,32 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
                     )
                 }
                 if (!d.finished) TextButton({ adding = true }) { Text("Ajouter une source (IP:port)…") }
+                if (graph.size >= 2) {
+                    Text("Dernière heure : sources et vitesse (moyenne ${Format.rate(graph.sumOf { it.rate } / graph.size)})", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    SourceGraph(graph, Modifier.fillMaxWidth().height(72.dp).padding(vertical = 4.dp))
+                }
+                if (!d.finished) {
+                    Text("Retirer d'un coup les sources non connectées :", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton({ vm.ed2kDropSources(d.id, 0) }) { Text("Sans partie utile") }
+                        TextButton({ vm.ed2kDropSources(d.id, 1) }) { Text("File pleine") }
+                        TextButton({ vm.ed2kDropSources(d.id, 3) }) { Text("Injoignables") }
+                    }
+                    if (dropped.isNotEmpty()) TextButton({ showDropped = !showDropped }) { Text("${dropped.size} source(s) mise(s) de côté" + if (showDropped) " ▾" else " ▸") }
+                    if (showDropped) dropped.take(200).forEach { (a, min) -> Text("$a · revient dans $min min", style = MaterialTheme.typography.bodySmall) }
+                }
             }
             HorizontalDivider()
         }
         if (sources.isEmpty()) item { Text(if (d.finished) "Fichier terminé : plus de sources." else "Aucune source pour l'instant. Elles arrivent des serveurs, de Kad et des autres clients.", Modifier.padding(16.dp)) }
         items(sorted, key = { it.address + ":" + it.port }) { s ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { picked = s }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                val friend = s.userHash != null && s.userHash in friendHashes
                 Text(
-                    listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
+                    (if (friend) "★ " else "") + listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
                         " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (friend) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
                 )
                 val state = when {
                     s.downRate > 0 -> "envoie ↓ " + Format.rate(s.downRate)
@@ -650,11 +709,110 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             HorizontalDivider()
         }
     }
+    picked?.let { s -> SourceDialog(vm, s, onForbid = if (d.finished) null else ({ vm.ed2kForbidSource(d.id, s.address, s.port) })) { picked = null } }
     if (adding) {
         TextDialog("Ajouter des sources", "IP:port, séparées par des virgules", "", { t ->
             vm.ed2kAddSources(d.id, t.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() })
             adding = false
         }) { adding = false }
+    }
+}
+
+/**
+ * One source of a download, with what eMule and its mods let one do with it: message, browse
+ * its shared files, add it as a friend, ban it. A low ID source can only be reached through
+ * its server or Kad buddy, so the message may not get through.
+ */
+@Composable
+private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInfo, onForbid: (() -> Unit)? = null, close: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val name = s.client?.takeIf { it.isNotBlank() } ?: s.address
+    val chats by vm.conversations.collectAsState()
+    val browse by vm.remoteFiles.collectAsState()
+    var chatting by remember { mutableStateOf(false) }
+    var banning by remember { mutableStateOf(false) }
+    var noting by remember { mutableStateOf(false) }
+    val notes by vm.clientNotes.collectAsState()
+    val noteKey = s.userHash ?: "${s.address}:${s.port}"
+    val note = notes[noteKey]
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOfNotNull(
+                    "Logiciel : " + (s.software ?: "pas encore connu"),
+                    "Adresse : " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
+                    "Origine : " + s.origins.joinToString(", ") { it.label },
+                    s.parts?.let { "Parties : $it sur ${s.totalParts}" },
+                    if (s.downloaded > 0) "Reçu de lui : " + Format.size(s.downloaded) else null,
+                    if (s.queueRank > 0) "Ton rang dans sa file : ${s.queueRank}" else null,
+                    if (s.obfuscation) "Connexion chiffrée" else null,
+                    s.userHash?.let { "Empreinte : $it" },
+                ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!note.isNullOrBlank()) Text("Ta note : $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                if (s.lowId) Text("ID basse : il n'est joignable que par son serveur ou par Kad ; un message peut ne pas arriver.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton({ chatting = true }) { Text("Envoyer un message") }
+                TextButton({ vm.askShared(s.address, s.port, name) }) { Text("Voir ses fichiers partagés") }
+                TextButton({ vm.addFriend(name, s.address, s.port); vm.copyMessage("$name ajouté à tes amis") }) { Text("Ajouter en ami") }
+                TextButton({
+                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("ed2k", fr.lillite.partage.core.Links.friendLink(name, s.address, s.port)))
+                    vm.copyMessage("Lien ami copié")
+                }) { Text("Copier son lien ami") }
+                TextButton({ noting = true }) { Text(if (note.isNullOrBlank()) "Ajouter une note privée" else "Modifier ta note") }
+                if (onForbid != null) TextButton({ onForbid(); vm.copyMessage("Source retirée : elle ne sera plus demandée pour ce fichier"); close() }) { Text("Retirer et ne plus la demander") }
+                TextButton({ banning = true }) { Text("Bannir…", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+    if (chatting) {
+        val existing = chats.firstOrNull { it.host == s.address && it.port == s.port }
+        ChatDialog(
+            name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(s.address, s.port, name, it) }, onForget = null,
+            conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
+        ) { chatting = false }
+    }
+    browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+    if (noting) ClientNoteDialog(name, note.orEmpty(), save = { vm.setClientNote(noteKey, it) }) { noting = false }
+    if (banning) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { banning = false },
+        title = { Text("Bannir $name ?") },
+        text = { Text("Plus aucun échange avec lui : ni envoi, ni téléchargement de ses parties. Si c'est la seule source d'un fichier rare, ce fichier s'arrête.") },
+        confirmButton = {
+            TextButton({ vm.ed2kBanClient(s.userHash, s.address, name, 24); banning = false; close() }) { Text("Bannir 24 h") }
+        },
+        dismissButton = { TextButton({ banning = false }) { Text("Annuler") } },
+    )
+}
+
+/** Sources (line) and speed (area) over the last hour, each on its own scale. */
+@Composable
+private fun SourceGraph(points: List<fr.lillite.partage.ed2k.GraphPoint>, modifier: Modifier) {
+    val speed = MaterialTheme.colorScheme.primary
+    val count = MaterialTheme.colorScheme.tertiary
+    androidx.compose.foundation.Canvas(modifier) {
+        val maxRate = (points.maxOf { it.rate }).coerceAtLeast(1)
+        val maxSrc = (points.maxOf { it.sources }).coerceAtLeast(1)
+        val step = size.width / (points.size - 1).coerceAtLeast(1)
+        val area = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, size.height)
+            points.forEachIndexed { i, p -> lineTo(i * step, size.height * (1 - p.rate.toFloat() / maxRate)) }
+            lineTo((points.size - 1) * step, size.height); close()
+        }
+        drawPath(area, speed.copy(alpha = 0.25f))
+        val line = androidx.compose.ui.graphics.Path().apply {
+            points.forEachIndexed { i, p ->
+                val y = size.height * (1 - p.sources.toFloat() / maxSrc)
+                if (i == 0) moveTo(0f, y) else lineTo(i * step, y)
+            }
+        }
+        drawPath(line, count, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+    }
+    Row {
+        Text("━ sources (max ${points.maxOf { it.sources }})", style = MaterialTheme.typography.labelSmall, color = count)
+        Text("   ▇ vitesse (max ${Format.rate(points.maxOf { it.rate })})", style = MaterialTheme.typography.labelSmall, color = speed)
     }
 }
 
@@ -707,6 +865,32 @@ private fun Legend() {
     }
 }
 
+/**
+ * Our own rating and comment of a file being downloaded: eMule sends it to the clients that
+ * take parts of it from us, and it is published on Kad once the file is complete.
+ */
+@Composable
+private fun MyNoteEditor(vm: MainViewModel, md4: String) {
+    val saved = remember(md4) { vm.myNote(md4) }
+    var rating by remember(md4) { mutableIntStateOf(saved?.first ?: 0) }
+    var comment by remember(md4) { mutableStateOf(saved?.second ?: "") }
+    val changed = rating != (saved?.first ?: 0) || comment.trim() != (saved?.second ?: "")
+    Text("Ma note et mon commentaire", fontWeight = FontWeight.SemiBold)
+    Text("Visibles par ceux qui téléchargent ce fichier chez toi, puis publiés dans Kad quand il sera terminé.", style = MaterialTheme.typography.bodySmall)
+    fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
+        Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.RadioButton(rating == i, { rating = i })
+            Text(label)
+        }
+    }
+    androidx.compose.material3.OutlinedTextField(
+        comment, { comment = it.take(fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT) },
+        Modifier.fillMaxWidth(), label = { Text("Commentaire") }, singleLine = true,
+        supportingText = { Text("${comment.length}/${fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT}") },
+    )
+    TextButton({ vm.setNote(md4, rating, comment.trim()); vm.copyMessage("Note enregistrée") }, enabled = changed) { Text("Enregistrer ma note") }
+}
+
 @Composable
 private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
     var notes by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.KadNote>?>(null) }
@@ -730,6 +914,8 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
         }
+        MyNoteEditor(vm, d.id)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Notes et commentaires publiés dans Kad par ceux qui ont ce fichier.", style = MaterialTheme.typography.bodySmall)
         TextButton({ load() }, enabled = !loading) { Text(if (loading) "Recherche dans Kad… (jusqu'à 40 s)" else "Chercher à nouveau") }
         val list = notes

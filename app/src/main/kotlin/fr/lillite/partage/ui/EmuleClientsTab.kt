@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,6 +56,11 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     var chatWith by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var newChat by remember { mutableStateOf<Friend?>(null) }
+    val met by vm.metClients.collectAsState()
+    val notes by vm.clientNotes.collectAsState()
+    var metFilter by rememberSaveable { mutableStateOf("") }
+    var metOpen by rememberSaveable { mutableStateOf(false) }
+    var noting by remember { mutableStateOf<fr.lillite.partage.ed2k.MetClient?>(null) }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -87,16 +95,55 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             )
         }
         items(friends, key = { "f" + it.key }) { f -> FriendRow(vm, f, onChat = { newChat = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") } }
+        item { SectionTitle("Annuaire Partage P2P") }
+        item { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
+        item {
+            Row(Modifier.fillMaxWidth().clickable { metOpen = !metOpen }, verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Clients rencontrés (${met.size}, ${met.count { it.connected }} connectés)" + if (metOpen) "" else " ▸")
+            }
+        }
+        if (metOpen) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(metFilter, { metFilter = it }, Modifier.weight(1f), label = { Text("Pseudo, logiciel, IP ou note") }, singleLine = true)
+                    TextButton({ vm.clearMetClients() }) { Text("Vider") }
+                }
+            }
+            val q = metFilter.trim().lowercase()
+            val shown = met.filter { c ->
+                q.isEmpty() || c.name.lowercase().contains(q) || (c.software ?: "").lowercase().contains(q) || c.host.contains(q) ||
+                    (notes[c.key] ?: "").lowercase().contains(q)
+            }
+            if (shown.isEmpty()) item {
+                Text(
+                    if (met.isEmpty()) "Personne pour l'instant : chaque client qui se connecte à toi ou à qui tu te connectes apparaît ici (sources, envois, file d'attente), avec tes notes privées." else "Aucun client ne correspond.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            items(shown.take(MET_SHOWN), key = { "m" + it.key }) { c ->
+                MetClientRow(vm, c, notes[c.key], onChat = { newChat = Friend(c.name.ifBlank { c.host }, c.host, c.port, userHash = c.key.takeIf { k -> k.length == 32 }) }, onNote = { noting = c })
+            }
+            if (shown.size > MET_SHOWN) item {
+                Text("… et ${shown.size - MET_SHOWN} autres : affine la recherche.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
+    noting?.let { c -> ClientNoteDialog(c.name.ifBlank { c.host }, notes[c.key].orEmpty(), save = { vm.setClientNote(c.key, it) }) { noting = null } }
 
     if (adding) AddFriendDialog(vm) { adding = false }
     chats.firstOrNull { it.key == chatWith }?.let { c ->
         LaunchedEffect(c.key, c.messages.size) { vm.markRead(c.key) }
-        ChatDialog(c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null }) { chatWith = null }
+        ChatDialog(
+            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
+            conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
+        ) { chatWith = null }
     }
     newChat?.let { f ->
         val existing = chats.firstOrNull { it.key == f.key || (it.host == f.host && it.port == f.port) }
-        ChatDialog(f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null) { newChat = null }
+        ChatDialog(
+            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
+            conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
+        ) { newChat = null }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
 }
@@ -104,6 +151,64 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
 @Composable
 private fun SectionTitle(t: String) =
     Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+
+private const val MET_SHOWN = 300
+
+@Composable
+private fun MetClientRow(vm: MainViewModel, c: fr.lillite.partage.ed2k.MetClient, note: String?, onChat: () -> Unit, onNote: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(
+            (if (c.connected) "● " else "") + vm.flag(c.host) + c.name.ifBlank { "(sans pseudo)" },
+            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            listOfNotNull(c.software, "${c.host}:${c.port}", c.downloadFile?.let { "source de $it" }, "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(c.lastSeen))
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (!note.isNullOrBlank()) Text("Note : $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        if (menu) {
+            if (c.key.length == 32) {
+                val cr = vm.clientCredit(c.key)
+                if (cr.uploaded > 0 || cr.downloaded > 0) Text(
+                    "Tu lui as envoyé ${Format.size(cr.uploaded)}, reçu ${Format.size(cr.downloaded)} (toutes sessions)",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Row {
+                TextButton(onChat) { Text("Message") }
+                TextButton({ vm.askShared(c.host, c.port, c.name) }) { Text("Ses fichiers") }
+                TextButton({ vm.addFriend(c.name.ifBlank { c.host }, c.host, c.port) }) { Text("Ami") }
+                TextButton(onNote) { Text("Note") }
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+/** A private note on a client: it stays on the phone and nobody else sees it. */
+@Composable
+internal fun ClientNoteDialog(name: String, current: String, save: (String) -> Unit, close: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Note sur $name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                Text("Note privée : elle reste sur ton téléphone, personne d'autre ne la voit.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(text, { text = it.take(fr.lillite.partage.ed2k.MetClients.MAX_NOTE) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Note") })
+            }
+        },
+        confirmButton = { TextButton({ save(text); close() }) { Text("Enregistrer") } },
+        dismissButton = {
+            Row {
+                if (current.isNotEmpty()) TextButton({ save(""); close() }) { Text("Effacer") }
+                TextButton(close) { Text("Annuler") }
+            }
+        },
+    )
+}
 
 @Composable
 private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onCopy: () -> Unit) {
@@ -162,8 +267,16 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
 }
 
 @Composable
-private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?, close: () -> Unit) {
+internal fun ChatDialog(
+    name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?,
+    conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null, close: () -> Unit,
+) {
     var text by rememberSaveable { mutableStateOf("") }
+    var answer by rememberSaveable { mutableStateOf("") }
+    val captcha = conversation?.captcha
+    val picture = remember(captcha) {
+        captcha?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -177,6 +290,19 @@ private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.Chat
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             color = if (m.incoming) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+                conversation?.captchaNote?.let { Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                if (picture != null && onCaptcha != null) {
+                    Text("$name demande de recopier ces lettres avant de lire ton message :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.foundation.Image(
+                        picture, "Lettres à recopier",
+                        Modifier.padding(vertical = 4.dp).height(80.dp).background(androidx.compose.ui.graphics.Color.White),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f), label = { Text("Lettres") }, singleLine = true)
+                        TextButton({ onCaptcha(answer); answer = "" }, enabled = answer.isNotBlank()) { Text("Valider") }
                     }
                 }
                 OutlinedTextField(
@@ -196,7 +322,7 @@ private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.Chat
 }
 
 @Composable
-private fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
+internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Fichiers de ${b.name}") },

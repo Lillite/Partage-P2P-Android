@@ -1,0 +1,96 @@
+# Crée UNE FOIS la clé de signature fixe de l'appli et la range dans les secrets du dépôt.
+# Sans clé fixe, chaque APK de la CI est signé par une clé différente et Android refuse de
+# l'installer par-dessus l'ancien (« appli non installée »).
+#
+# La clé privée ne sort jamais de GitHub en clair : elle est créée sur la machine de la CI,
+# rangée dans les secrets (illisibles une fois enregistrés), et une sauvegarde CHIFFRÉE
+# avec la phrase PHRASE_SAUVEGARDE est déposée comme artefact (90 jours) à télécharger et garder.
+#
+# Prérequis (secrets du dépôt, Settings > Secrets and variables > Actions) :
+#   - JETON_SECRETS : jeton GitHub « fine-grained » limité à ce dépôt, permission « Secrets : Read and write »
+#     (le jeton de la CI n'a pas le droit d'écrire des secrets). Supprimé automatiquement à la fin.
+#   - PHRASE_SAUVEGARDE : une longue phrase (20 caractères au moins) qui chiffre la sauvegarde.
+#
+# Refuse de tourner si la clé existe déjà : la remplacer casserait les mises à jour de l'appli installée.
+name: Créer la clé de signature
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cle-signature
+  cancel-in-progress: false
+jobs:
+  cle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Créer la clé et la ranger dans les secrets
+        env:
+          GH_TOKEN: ${{ secrets.JETON_SECRETS }}
+          PHRASE: ${{ secrets.PHRASE_SAUVEGARDE }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret JETON_SECRETS absent : créer d'abord le jeton (voir l'en-tête de ce fichier)."; exit 1
+          fi
+          if [ "${#PHRASE}" -lt 20 ]; then
+            echo "::error::Secret PHRASE_SAUVEGARDE absent ou trop court (20 caractères au moins)."; exit 1
+          fi
+          existing=$(gh secret list -R "$REPO" --json name --jq '.[].name')
+          if printf '%s\n' "$existing" | grep -qx 'PARTAGE_KEYSTORE_B64'; then
+            echo "::error::La clé de signature existe déjà. La remplacer empêcherait toute mise à jour de l'appli installée : rien n'est fait."; exit 1
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          pass=$(openssl rand -hex 32)
+          echo "::add-mask::$pass"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$work/partage.p12" \
+            -alias partage -keyalg RSA -keysize 4096 -validity 36500 \
+            -dname "CN=Partage P2P, O=Lillite" -storepass "$pass" -keypass "$pass" >/dev/null
+          fingerprint=$(keytool -list -v -keystore "$work/partage.p12" -storepass "$pass" -alias partage \
+            | sed -n 's/.*SHA256: //p' | head -1)
+
+          # Sauvegarde chiffrée (AES-256, dérivation de la phrase renforcée) : clé + mot de passe + empreinte.
+          mkdir "$work/sauvegarde"
+          cp "$work/partage.p12" "$work/sauvegarde/"
+          cat > "$work/sauvegarde/LISEZMOI.txt" <<TXT
+          Clé de signature de Partage P2P (fr.lillite.partage), créée le $(date -u +%F).
+          Fichier : partage.p12 (PKCS12), alias : partage
+          Mot de passe du fichier et de la clé : $pass
+          Empreinte SHA-256 du certificat : $fingerprint
+          Pour la remettre dans GitHub : secret PARTAGE_KEYSTORE_B64 = base64 de partage.p12 (sur une ligne),
+          secret PARTAGE_KEYSTORE_PASSWORD = le mot de passe ci-dessus.
+          TXT
+          mkdir "$work/artefact"
+          tar -C "$work" -cf "$work/sauvegarde.tar" sauvegarde
+          printf '%s' "$PHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+            -o "$work/artefact/cle-partage-p2p.tar.gpg" "$work/sauvegarde.tar"
+          # Vérifie que la sauvegarde se déchiffre avec la phrase avant de continuer.
+          printf '%s' "$PHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+            -d "$work/artefact/cle-partage-p2p.tar.gpg" 2>/dev/null | tar -tf - | grep -q 'sauvegarde/partage.p12'
+
+          base64 -w0 "$work/partage.p12" | gh secret set PARTAGE_KEYSTORE_B64 -R "$REPO"
+          printf '%s' "$pass" | gh secret set PARTAGE_KEYSTORE_PASSWORD -R "$REPO"
+          gh secret delete JETON_SECRETS -R "$REPO" || echo "::warning::Supprimer JETON_SECRETS à la main."
+
+          mkdir -p "$RUNNER_TEMP/artefact"
+          mv "$work/artefact/cle-partage-p2p.tar.gpg" "$RUNNER_TEMP/artefact/"
+          {
+            echo "## Clé de signature créée"
+            echo "Empreinte SHA-256 du certificat : \`$fingerprint\`"
+            echo
+            echo "Télécharger l'artefact **cle-partage-p2p-sauvegarde** ci-dessous et le garder (Google Drive…) avec la phrase PHRASE_SAUVEGARDE."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cle-partage-p2p-sauvegarde
+          path: ${{ runner.temp }}/artefact/cle-partage-p2p.tar.gpg
+          retention-days: 90

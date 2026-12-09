@@ -249,17 +249,45 @@ public class Policy extends AbstractCollection<Peer> {
      * Drops the useless sources (not connected): no needed part for too long, full queue, rank too
      * high, or failing again and again. Returns the endpoints dropped.
      */
-    public List<Endpoint> dropUseless(long now, Settings s) {
+    public List<Endpoint> dropUseless(long now, Settings s) { return dropUseless(now, s, -1); }
+
+    /** As above; [noNeededMinutes] ≥ 0 is the file's own delay (0: never), instead of the global one. */
+    public List<Endpoint> dropUseless(long now, Settings s, int noNeededMinutes) {
+        int nn = noNeededMinutes >= 0 ? noNeededMinutes : s.dropNoNeededMinutes;
         List<Endpoint> dropped = new ArrayList<Endpoint>();
         Iterator<Peer> it = peers.iterator();
         while (it.hasNext()) {
             Peer p = it.next();
             if (p.hasConnection()) continue;
             boolean drop = false;
-            if (s.dropNoNeededMinutes > 0 && p.noNeededSince != 0 && now - p.noNeededSince > Time.minutes(s.dropNoNeededMinutes)) drop = true;
+            if (nn > 0 && p.noNeededSince != 0 && now - p.noNeededSince > Time.minutes(nn)) drop = true;
             if (s.dropFullQueue && p.queueFull) drop = true;
             if (s.dropRankAbove > 0 && p.queueRank > s.dropRankAbove) drop = true;
             if (p.getFailCount() > 10) drop = true;
+            if (drop) {
+                dropped.add(p.getEndpoint());
+                it.remove();
+            }
+        }
+        if (roundRobin >= peers.size()) roundRobin = 0;
+        return dropped;
+    }
+
+    /** The user's one-gesture drop: every source (not connected) of one kind. */
+    public List<Endpoint> dropKind(int kind, int rank) {
+        List<Endpoint> dropped = new ArrayList<Endpoint>();
+        Iterator<Peer> it = peers.iterator();
+        while (it.hasNext()) {
+            Peer p = it.next();
+            if (p.hasConnection()) continue;
+            boolean drop;
+            switch (kind) {
+                case Transfer.DROP_NO_NEEDED: drop = p.noNeededSince != 0; break;
+                case Transfer.DROP_FULL_QUEUE: drop = p.queueFull; break;
+                case Transfer.DROP_HIGH_RANK: drop = rank > 0 && p.queueRank > rank; break;
+                case Transfer.DROP_FAILING: drop = p.getFailCount() > 0; break;
+                default: drop = false;
+            }
             if (drop) {
                 dropped.add(p.getEndpoint());
                 it.remove();

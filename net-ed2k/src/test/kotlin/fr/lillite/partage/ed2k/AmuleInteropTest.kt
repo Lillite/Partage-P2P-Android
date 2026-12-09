@@ -325,6 +325,7 @@ class AmuleInteropTest {
 
     /** aMule downloads from us: our answers, queue, slot and data (plain and zlib) are right. */
     @Test fun amuleDownloadsFromUs() = runBlocking {
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val ours = File(root, "nos-telechargements").apply { mkdirs() }
         val random = ByteArray(12_000_000).also { java.util.Random(43).nextBytes(it) }
         File(ours, "envoi.bin").writeBytes(random)
@@ -355,22 +356,41 @@ class AmuleInteropTest {
         val fake = FakeEd2kServer("faux", sources = { listOf(lan!!.address to port) }, bind = lan!!)
         fakes += fake
         val incoming = File(root, "amule-recus").apply { mkdirs() }
-        val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
-        Thread.sleep(2_000)
-        val c = amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
-        val until1 = System.currentTimeMillis() + 30_000
-        while (fake.logins.get() == 0 && System.currentTimeMillis() < until1) Thread.sleep(200)
-        assertTrue("aMule ne s'est pas connecté au faux serveur : $c\n" + amuleLog(), fake.logins.get() > 0)
-        for (name in listOf("envoi.bin", "notes.txt")) {
-            val k = files.getValue(name).known
-            val out = amulecmd(ec, "add ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/")
-            assertTrue("aMule a refusé le lien : $out", !out.contains("Invalid", ignoreCase = true))
+        // aMule's Asio bug (see AmuleStallWatch) can freeze one connection under load: when that
+        // exact signature shows, aMule is restarted (its .part files are kept) and resumes from us.
+        fun launchAmule(): Int {
+            val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
+            Thread.sleep(2_000)
+            val logins = fake.logins.get()
+            val c = amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
+            val until1 = System.currentTimeMillis() + 30_000
+            while (fake.logins.get() == logins && System.currentTimeMillis() < until1) Thread.sleep(200)
+            assertTrue("aMule ne s'est pas connecté au faux serveur : $c\n" + amuleLog(), fake.logins.get() > logins)
+            for (name in listOf("envoi.bin", "notes.txt")) {
+                val k = files.getValue(name).known
+                val out = amulecmd(ec, "add ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/")
+                assertTrue("aMule a refusé le lien : $out", !out.contains("Invalid", ignoreCase = true))
+            }
+            return ec
         }
-        val until = System.currentTimeMillis() + 180_000
+        var ec = launchAmule()
+        val watch = AmuleStallWatch(port)
+        var restarts = 0
+        val until = System.currentTimeMillis() + 300_000
         while (System.currentTimeMillis() < until &&
             !(File(incoming, "envoi.bin").length() == random.size.toLong() && File(incoming, "notes.txt").length() == text.size.toLong())
-        ) Thread.sleep(1_000)
-        assertArrayEquals("envoi.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
+        ) {
+            Thread.sleep(1_000)
+            if (restarts < 30 && watch.stalled()) {
+                restarts++
+                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                watch.reset()
+                ec = launchAmule()
+            }
+        }
+        assertArrayEquals("envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts)\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value +
+            "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
         assertArrayEquals("notes.txt reçu par aMule", text, File(incoming, "notes.txt").readBytes())
         val up = e.uploadState.value
         assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)
@@ -407,15 +427,32 @@ class AmuleInteropTest {
         val fake = FakeEd2kServer("faux", sources = { listOf(lan!!.address to port) }, bind = lan!!, obfuscatedSourceHash = hash)
         fakes += fake
         val incoming = File(root, "amule-recus").apply { mkdirs() }
-        val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)), cryptRequired = true)
-        Thread.sleep(2_000)
-        amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
-        val until1 = System.currentTimeMillis() + 30_000
-        while (fake.logins.get() == 0 && System.currentTimeMillis() < until1) Thread.sleep(200)
-        assertTrue("aMule ne s'est pas connecté au faux serveur\n" + amuleLog(), fake.logins.get() > 0)
-        amulecmd(ec, "add ed2k://|file|chiffre.bin|${k.size}|${k.md4Hex}|/")
-        val until = System.currentTimeMillis() + 180_000
-        while (System.currentTimeMillis() < until && File(incoming, "chiffre.bin").length() != random.size.toLong()) Thread.sleep(1_000)
+        fun launchAmule(): Int {
+            val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)), cryptRequired = true)
+            Thread.sleep(2_000)
+            val logins = fake.logins.get()
+            amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
+            val until1 = System.currentTimeMillis() + 30_000
+            while (fake.logins.get() == logins && System.currentTimeMillis() < until1) Thread.sleep(200)
+            assertTrue("aMule ne s'est pas connecté au faux serveur\n" + amuleLog(), fake.logins.get() > logins)
+            amulecmd(ec, "add ed2k://|file|chiffre.bin|${k.size}|${k.md4Hex}|/")
+            return ec
+        }
+        var ec = launchAmule()
+        // Same aMule Asio bug as in amuleDownloadsFromUs: restart it only on that exact signature.
+        val watch = AmuleStallWatch(port)
+        var restarts = 0
+        val until = System.currentTimeMillis() + 300_000
+        while (System.currentTimeMillis() < until && File(incoming, "chiffre.bin").length() != random.size.toLong()) {
+            Thread.sleep(1_000)
+            if (restarts < 30 && watch.stalled()) {
+                restarts++
+                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                watch.reset()
+                ec = launchAmule()
+            }
+        }
         assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
         assertArrayEquals("chiffre.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
         // Every peer connection was obfuscated: the engine refuses plain ones in mode 3.

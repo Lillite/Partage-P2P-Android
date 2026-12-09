@@ -68,19 +68,24 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     var diagnostic by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        val mobileOff = settings.ed2k && !settings.emule.onMobile && link == fr.lillite.partage.Link.MOBILE
-        StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff) { diagnostic = true }
+        val mobileOff = settings.ed2k && !settings.emule.runsOnMobile() && link == fr.lillite.partage.Link.MOBILE
+        val status by vm.ed2kStatus.collectAsState()
+        StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
+            allowMobile = { vm.allowEmuleOnMobile() }) { diagnostic = true }
+        val tabs = if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS
+        if (tab >= tabs.size) tab = 0
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
         Box(Modifier.weight(1f)) {
-            when (tab) {
-                0 -> Ed2kDownloadsTab(vm)
-                1 -> EmuleSharedTab(vm)
-                2 -> EmuleUploadsTab(vm)
-                3 -> EmuleServersTab(vm, state)
-                4 -> EmuleKadTab(vm, state)
-                5 -> EmuleClientsTab(vm, state)
+            when (tabs[tab]) {
+                "Transferts" -> Ed2kDownloadsTab(vm)
+                "Partagés" -> EmuleSharedTab(vm)
+                "Envois" -> EmuleUploadsTab(vm)
+                "Serveurs" -> EmuleServersTab(vm, state)
+                "Kad" -> EmuleKadTab(vm, state)
+                "Clients" -> EmuleClientsTab(vm, state)
+                "IRC" -> EmuleIrcTab(vm)
                 else -> StatsTab(vm, state)
             }
         }
@@ -90,10 +95,11 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, onClick: () -> Unit) {
+private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, paused: String?, allowMobile: () -> Unit, onClick: () -> Unit) {
     val (bg, title) = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Réseaux et sources)"
-        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause sur données mobiles (Réglages › eMule)"
+        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : il est coupé en données mobiles pour ménager ton forfait"
+        paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : $paused"
         else -> when (state.reachability) {
             Reachability.STOPPED -> MaterialTheme.colorScheme.surfaceVariant to "eMule arrêté"
             Reachability.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant to "Connexion en cours…"
@@ -105,6 +111,11 @@ private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean,
     Surface(color = bg, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (enabled && mobileOff && !state.running) {
+                androidx.compose.material3.TextButton(allowMobile, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Autoriser eMule en données mobiles")
+                }
+            }
             if (enabled && state.running) {
                 Text(state.serverLine(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -163,6 +174,7 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
     var period by rememberSaveable { mutableStateOf(Period.HOUR) }
     var metric by rememberSaveable { mutableStateOf(Metric.RATES) }
     var software by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var traffic by remember { mutableStateOf<List<fr.lillite.partage.ed2k.SoftwareTraffic>?>(null) }
     var logCat by rememberSaveable { mutableIntStateOf(0) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -170,6 +182,8 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
         Text("En ce moment", fontWeight = FontWeight.SemiBold)
         Text("Réception ${Format.rate(state.downRate)} · envoi ${Format.rate(state.upRate)} · ${state.transfers} téléchargement(s)", style = MaterialTheme.typography.bodySmall)
         Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        val load = remember(tick) { runCatching { vm.appLoad() }.getOrNull() }
+        load?.let { (mem, cpu) -> Text("Appli : $mem Mo de mémoire · processeur $cpu % d'un cœur", style = MaterialTheme.typography.bodySmall) }
         if (snap != null) {
             Totals("Cette session", snap.session, showSessions = false)
             Totals("Depuis toujours", snap.total, showSessions = true)
@@ -197,12 +211,18 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
 
         Text("Clients par logiciel", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
         val sw = software
-        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Compter les sources et la file") }
+        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Compter les sources et la file") }
         else if (sw.isEmpty()) Text("Aucun client pour l'instant.", style = MaterialTheme.typography.bodySmall)
         else {
             val total = sw.values.sum()
             sw.entries.take(20).forEach { (k, n) -> Text("$k : $n (${n * 100 / total.coerceAtLeast(1)} %)", style = MaterialTheme.typography.bodySmall) }
-            TextButton({ scope.launch { software = vm.clientSoftware() } }) { Text("Actualiser") }
+            TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Actualiser") }
+        }
+        traffic?.takeIf { it.isNotEmpty() }?.let { list ->
+            Text("Échanges par logiciel (clients rencontrés cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+            list.take(20).forEach { t ->
+                Text("${t.software} : ${t.clients} client(s) · envoyé ${Format.size(t.uploaded)} · reçu ${Format.size(t.downloaded)}", style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Text("Journal eMule", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)

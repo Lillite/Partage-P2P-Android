@@ -122,14 +122,16 @@ public abstract class Connection implements Dispatcher {
     public void onConnectable() {
         try {
             socket.finishConnect();
-            if (obfuscation != null) {
-                // Drop OP_CONNECT: packets are held until the handshake ends, so nothing else would.
+            if (proxyTarget != null) {
+                // Talk to the SOCKS5 proxy first; the eD2k side starts once it says "connected".
+                proxyStage = 1;
                 key.interestOps(SelectionKey.OP_READ);
-                rawOut = ByteBuffer.wrap(obfuscation.request());
+                rawOut = ByteBuffer.wrap(Socks5.greeting(session.proxyUser != null));
                 flushRaw();
+                lastReceive = Time.currentTime();
+                return;
             }
-            onConnect();
-            lastReceive = Time.currentTime();
+            connectedToTarget();
         } catch(IOException e) {
             log.error("[connection on connectable] {} i/o error {}", getEndpoint(), e);
             close(ErrorCode.IO_EXCEPTION);
@@ -137,13 +139,76 @@ public abstract class Connection implements Dispatcher {
             log.error("[connection on connectable] {} jed2k error {}", getEndpoint(), e);
             close(e.getErrorCode());
         } catch(RuntimeException e) {
-            // ne pas laisser une erreur d'exécution tuer le thread Session
             log.error("[connection on connectable] {} runtime error {}", getEndpoint(), e.toString());
             close(ErrorCode.INTERNAL_ERROR);
         } catch(Exception e) {
             log.error("[connection on connectable] {} error {}", getEndpoint(), e);
             close(ErrorCode.NOT_CONNECTED);
         }
+    }
+
+    /** Where we really connect when a SOCKS5 proxy is used (null: direct). */
+    protected volatile InetSocketAddress proxyTarget = null;
+    /** 0 none or done; 1 method answer; 2 login answer; 3 connect answer. */
+    private int proxyStage = 0;
+    private ByteBuffer proxyIn = null;
+
+    /** Reads the proxy's answers; true while the tunnel is not open yet. */
+    private boolean proxyNegotiate() throws JED2KException, IOException {
+        if (proxyIn == null) proxyIn = ByteBuffer.allocate(proxyStage == 3 ? 4 : 2);
+        int n = socket.read(proxyIn);
+        if (n == -1) throw new JED2KException(ErrorCode.END_OF_STREAM);
+        if (proxyIn.hasRemaining()) return true;
+        byte[] got = proxyIn.array();
+        if (proxyStage == 1) {
+            int method = Socks5.method(got);
+            proxyIn = null;
+            if (method == 2) {
+                proxyStage = 2;
+                rawOut = ByteBuffer.wrap(Socks5.login(session.proxyUser, session.proxyPass));
+            } else {
+                proxyStage = 3;
+                rawOut = ByteBuffer.wrap(Socks5.connect(proxyTarget));
+            }
+            flushRaw();
+            return true;
+        }
+        if (proxyStage == 2) {
+            if (got[1] != 0) throw new JED2KException(ErrorCode.NOT_CONNECTED);
+            proxyIn = null;
+            proxyStage = 3;
+            rawOut = ByteBuffer.wrap(Socks5.connect(proxyTarget));
+            flushRaw();
+            return true;
+        }
+        // stage 3: VER REP RSV ATYP, then the bound address we skip
+        if (got.length == 4) {
+            if (got[1] != 0) throw new JED2KException(ErrorCode.NOT_CONNECTED);
+            int rest = Socks5.addressLength(got[3]);
+            if (rest < 0) throw new JED2KException(ErrorCode.NOT_CONNECTED);
+            proxyIn = ByteBuffer.allocate(rest);
+            return true;
+        }
+        proxyIn = null;
+        proxyStage = 0;
+        try {
+            connectedToTarget();
+        } catch (IOException e) {
+            throw new JED2KException(ErrorCode.IO_EXCEPTION);
+        }
+        return false;
+    }
+
+    /** The stream reaches the other client (directly or through the proxy): start eD2k. */
+    private void connectedToTarget() throws JED2KException, IOException {
+        if (obfuscation != null) {
+            // Drop OP_CONNECT: packets are held until the handshake ends, so nothing else would.
+            key.interestOps(SelectionKey.OP_READ);
+            rawOut = ByteBuffer.wrap(obfuscation.request());
+            flushRaw();
+        }
+        onConnect();
+        lastReceive = Time.currentTime();
     }
 
     protected void processHeader() throws JED2KException {
@@ -288,6 +353,11 @@ public abstract class Connection implements Dispatcher {
 
     void onReadable() {
         try {
+            if (proxyStage > 0) {
+                boolean busy = proxyNegotiate();
+                lastReceive = Time.currentTime();
+                if (busy) return;
+            }
             if (firstByteUndecided || obfuscation != null) {
                 boolean busy = negotiate();
                 lastReceive = Time.currentTime();
@@ -322,7 +392,7 @@ public abstract class Connection implements Dispatcher {
                 flushRaw();
                 if (rawOut != null) return;
             }
-            if (obfuscation != null || firstByteUndecided) {
+            if (obfuscation != null || firstByteUndecided || proxyStage > 0) {
                 // packets wait for the end of the handshake
                 key.interestOps(SelectionKey.OP_READ);
                 return;
@@ -429,6 +499,14 @@ public abstract class Connection implements Dispatcher {
 
     void connect(final InetSocketAddress address) throws JED2KException {
         try {
+            InetSocketAddress proxy = session.proxy;
+            java.net.InetAddress a = address.getAddress();
+            // Local network and our own bridges stay direct (a proxy could not reach them).
+            if (proxy != null && a != null && (session.proxyLocalToo || (!a.isLoopbackAddress() && !a.isSiteLocalAddress() && !a.isLinkLocalAddress()))) {
+                proxyTarget = address;
+                socket.connect(proxy);
+                return;
+            }
             socket.connect(address);
         } catch(IOException e) {
            log.error("[connection connect] {} connect I/O error {}", getEndpoint(), e);
@@ -464,12 +542,21 @@ public abstract class Connection implements Dispatcher {
         if (disconnecting) return;
         if (log.isTraceEnabled()) log.trace("{} >> {}", this, packet instanceof org.dkf.jed2k.protocol.RawPacket ? packet : packet.getClass().getSimpleName());
         outgoingOrder.add(packet);
-        if (obfuscation != null || firstByteUndecided || rawOut != null) return; // sent after the handshake
+        if (obfuscation != null || firstByteUndecided || rawOut != null || proxyStage > 0 || (proxyTarget != null && !socket.isConnected())) return; // sent after the handshake
         if (!writeInProgress) {
             // keep reading while writing: an uploading client sends its next requests meanwhile
             key.interestOps(SelectionKey.OP_WRITE | SelectionKey.OP_READ);
             onWriteable();
         }
+    }
+
+    /** Sending state, for the log when an upload stalls. */
+    public String ioState() {
+        int ops = key != null && key.isValid() ? key.interestOps() : -1;
+        return "attente " + pendingOutgoingBytes() + " o, " + outgoingOrder.size() + " paquets, intérêt " + ops
+            + (writeInProgress ? ", écriture en cours" : "") + (rawOut != null ? ", poignée de main" : "")
+            + (readingPaused ? ", lecture suspendue" : "") + (obfuscation != null || firstByteUndecided ? ", chiffrement non décidé" : "")
+            + (disconnecting ? ", fermée" : "");
     }
 
     /** Bytes waiting to be sent: packets not yet packed, plus the unsent part of the buffer. */

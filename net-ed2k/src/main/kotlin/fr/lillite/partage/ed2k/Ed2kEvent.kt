@@ -5,5 +5,6 @@ sealed interface Ed2kEvent {
     data object HighIdLost : Ed2kEvent
     data class ServerLost(val name: String) : Ed2kEvent
     data class DiskLow(val freeBytes: Long) : Ed2kEvent
-    data class Finished(val name: String) : Ed2kEvent
+    /** [warnings]: what the download checker found ([FileCheck]), empty when all looks fine. */
+    data class Finished(val name: String, val warnings: List<String> = emptyList()) : Ed2kEvent
 }

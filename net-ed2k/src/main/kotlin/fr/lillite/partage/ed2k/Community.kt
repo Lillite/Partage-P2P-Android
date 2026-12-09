@@ -39,6 +39,10 @@ data class Conversation(
     val port: Int,
     val messages: List<ChatMessage> = emptyList(),
     val unread: Int = 0,
+    /** A captcha this client asks us to solve before it shows our message (1-bit BMP). */
+    val captcha: ByteArray? = null,
+    /** Where our captcha answer stands, shown under the conversation. */
+    val captchaNote: String? = null,
 )
 
 /** Files another client shows us (ED-66). */
@@ -61,6 +65,12 @@ data class CommunityConfig(
     val spamWords: List<String> = emptyList(),
     /** Messages from friends only. */
     val friendsOnly: Boolean = false,
+    /** A stranger's first message is shown only once he typed back a captcha (eMule 0.49+). */
+    val captcha: Boolean = true,
+    /** Our directory profile opens our file list to other Partage P2P users. */
+    val directoryOpen: Boolean = false,
+    /** We are in the directory: other Partage P2P users may write to us even with "friends only". */
+    val directoryMember: Boolean = false,
 )
 
 /**
@@ -101,6 +111,13 @@ class Community(
     /** Packets waiting for a connection to a client, by "ip:port" (session thread only). */
     private val pending = HashMap<String, MutableList<RawPacket>>()
     private val recent = HashMap<String, ArrayDeque<Long>>()
+
+    /** Captchas we sent, by user hash: the text expected, the message held back, tries. */
+    private class Challenge(var text: String, var held: String, var tries: Int)
+    private val challenges = HashMap<String, Challenge>()
+    /** Strangers who solved our captcha or got our notice (session only, like eMule). */
+    private val passed = HashSet<String>()
+    private val noticed = HashSet<String>()
 
     // ---- friends ----
 
@@ -174,6 +191,8 @@ class Community(
                 protocol == EDONKEY && opcode == OP_ASKSHAREDFILESANSWER -> onSharedList(c, payload)
                 protocol == EDONKEY && opcode == OP_ASKSHAREDDENIEDANS -> _browse.update { b -> if (b?.state == RemoteFiles.State.ASKING) b.copy(state = RemoteFiles.State.DENIED) else b }
                 protocol == EMULE && opcode == OP_FILEDESC -> onComment(c, payload)
+                protocol == EMULE && opcode == OP_CHATCAPTCHAREQ -> onCaptchaRequest(c, payload)
+                protocol == EMULE && opcode == OP_CHATCAPTCHARES -> onCaptchaResult(c, payload)
             }
         }.onFailure { Journal.debug(TAG) { "Paquet communautaire illisible (${opcode.toInt() and 0xFF}) : ${it.message}" } }
     }
@@ -183,14 +202,20 @@ class Community(
     private fun onChat(c: PeerConnection, p: ByteArray) {
         val b = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
         val len = b.short.toInt() and 0xFFFF
-        val text = String(p, 2, minOf(len, p.size - 2), Charsets.UTF_8).take(MAX_MESSAGE).trim()
-        if (text.isEmpty()) return
+        val raw = String(p, 2, minOf(len, p.size - 2), Charsets.UTF_8).take(MAX_MESSAGE).trim()
+        if (raw.isEmpty()) return
         val cfg = config
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
         val friend = friendOf(u, ip, c.remotePoint().port)
-        if (!cfg.messages || (cfg.friendsOnly && friend == null)) { spamBlocked++; return }
+        // A directory member may write to the other members: that is what the directory is for.
+        val member = cfg.directoryMember && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
+        if (!cfg.messages || (cfg.friendsOnly && friend == null && !member)) { spamBlocked++; return }
         val known = _chats.value.firstOrNull { it.key == u }
+        var text = raw
+        if (friend == null && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
+            text = captchaGate(c, u, text) ?: return
+        }
         if (friend == null && cfg.spamFilter && isSpam(u, text, known, cfg)) {
             spamBlocked++
             Journal.i(TAG, "Message indésirable filtré de ${c.remoteName() ?: ip}")
@@ -206,6 +231,83 @@ class Community(
             listOf(next) + l.filterNot { it.key == u }
         }
         conv?.let { onMessage(it, text) }
+    }
+
+    /**
+     * eMule's captcha for a stranger's first message: held back while he gets a picture to
+     * type back; the right answer releases it. A client without captchas gets eMule's notice
+     * once. Returns the message to show, or null while it is held or refused.
+     */
+    private fun captchaGate(c: PeerConnection, u: String, text: String): String? {
+        val ch = challenges[u]
+        if (ch != null) {
+            if (Captcha.solves(text, ch.text)) {
+                challenges.remove(u); passed.add(u)
+                c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(0)))
+                Journal.i(TAG, "Captcha résolu par ${c.remoteName() ?: u} : message montré")
+                return ch.held
+            }
+            challenges.remove(u)
+            c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(if (ch.tries < 3) 1 else 2)))
+            spamBlocked++
+            return null // its next message gets a new captcha, up to 3 in all (tries)
+        }
+        if (!c.remote().supportsCaptcha()) {
+            if (noticed.add(u)) c.send(RawPacket(EDONKEY, OP_MESSAGE, message(CAPTCHA_NOTICE)))
+            spamBlocked++
+            return null
+        }
+        val n = tries[u] ?: 0
+        if (n >= 3) { spamBlocked++; return null }
+        if (tries.size > 2_000) tries.clear()
+        val t = Captcha.newText()
+        challenges[u] = Challenge(t, text, n + 1)
+        tries[u] = n + 1
+        if (challenges.size > 500) challenges.remove(challenges.keys.first())
+        c.send(RawPacket(EMULE, OP_CHATCAPTCHAREQ, byteArrayOf(0) + Captcha.image(t)))
+        Journal.debug(TAG) { "Captcha envoyé à ${c.remoteName() ?: u}" }
+        return null
+    }
+    private val tries = HashMap<String, Int>()
+
+    /** The texts of the captchas waiting for an answer (tests). */
+    internal fun captchaTexts(): List<String> = challenges.values.map { it.text }
+
+    /** A captcha a client wants before it shows the message we sent it. */
+    private fun onCaptchaRequest(c: PeerConnection, p: ByteArray) {
+        val u = user(c)
+        val conv = _chats.value.firstOrNull { it.key == u || (it.host == c.socketAddress()?.address?.hostAddress && it.port == c.remotePoint().port) }
+        // only after we wrote to it ourselves, as eMule
+        if (conv == null || conv.messages.none { !it.incoming } || p.isEmpty()) return
+        if (p[0].toInt() != 0) { Journal.debug(TAG) { "Captcha avec étiquettes ignoré" }; return }
+        val img = p.copyOfRange(1, p.size)
+        if (!Captcha.acceptable(img)) { Journal.debug(TAG) { "Captcha refusé (taille ${img.size})" }; return }
+        _chats.update { l -> l.map { if (it === conv) it.copy(key = u, captcha = img, captchaNote = "Recopie les caractères de l'image pour que ${it.name} voie ton message", unread = it.unread + 1) else it } }
+        onMessage(_chats.value.first { it.key == u }, "Captcha à résoudre")
+    }
+
+    private fun onCaptchaResult(c: PeerConnection, p: ByteArray) {
+        val u = user(c)
+        val note = when (p.firstOrNull()?.toInt()) {
+            0 -> "Captcha réussi : ton message est arrivé"
+            1 -> "Réponse fausse : renvoie ton message pour avoir un nouveau captcha"
+            else -> "Trop d'essais : ce client refuse tes messages pour cette session"
+        }
+        _chats.update { l -> l.map { if (it.key == u) it.copy(captcha = null, captchaNote = note) else it } }
+    }
+
+    /** Our answer to the captcha of conversation [key] (sent as a plain message, as eMule does). */
+    fun answerCaptcha(key: String, answer: String) {
+        val conv = _chats.value.firstOrNull { it.key == key } ?: return
+        val a = answer.trim()
+        if (a.isEmpty()) return
+        _chats.update { l -> l.map { if (it.key == key) it.copy(captcha = null, captchaNote = "Réponse envoyée…") else it } }
+        toClient(conv.host, conv.port, RawPacket(EDONKEY, OP_MESSAGE, message(a)))
+    }
+
+    private fun message(text: String): ByteArray {
+        val body = text.toByteArray(Charsets.UTF_8)
+        return buf(2 + body.size) { putShort(body.size.toShort()).put(body) }
     }
 
     /** A stranger's message we did not answer yet: links, banned words, or a flood. */
@@ -273,7 +375,7 @@ class Community(
             2 -> true
             1 -> friendOf(u, ip, c.remotePoint().port) != null
             else -> false
-        }
+        } || (config.directoryOpen && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         val files = shared().take(MAX_LISTED)
         val parts = files.map { f ->
@@ -340,6 +442,10 @@ class Community(
         const val OP_MESSAGE = 0x4E.toByte()
         const val OP_ASKSHAREDDENIEDANS = 0x61.toByte()
         const val OP_FILEDESC = 0x61.toByte()
+        const val OP_CHATCAPTCHAREQ = 0xA5.toByte()
+        const val OP_CHATCAPTCHARES = 0xA6.toByte()
+        /** eMule's notice to a client without captchas (always in English, never shown as a chat). */
+        const val CAPTCHA_NOTICE = "In order to avoid spam messages, this user requires you to solve a captcha before you can send a message to him. However your client does not supports captchas, so you will not be able to chat with this user."
         private const val TAGTYPE_STRING = 0x02.toByte()
         private const val TAGTYPE_UINT32 = 0x03.toByte()
         private const val FT_FILENAME = 0x01.toByte()

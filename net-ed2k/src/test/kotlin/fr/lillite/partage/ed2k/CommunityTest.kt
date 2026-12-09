@@ -64,13 +64,22 @@ class CommunityTest {
         a.start(); b.start()
         waitFor("A partage son fichier", 60_000) { a.shared.files.value.isNotEmpty() }
 
-        // a stranger's link is spam; a plain hello goes through
-        b.community.sendMessage(A, portA, "A", "visite www.exemple.com")
+        // a stranger's first message waits for a captcha (eMule 0.49+): B gets the picture
         b.community.sendMessage(A, portA, "A", "Salut, tu as d'autres carnets ?")
+        waitFor("B reçoit un captcha", 30_000) { b.community.conversations.value.any { it.captcha != null } }
+        assertTrue(a.community.conversations.value.none { c -> c.messages.any { it.incoming } })
+        val img = b.community.conversations.value.single().captcha!!
+        assertTrue(Captcha.acceptable(img))
+        // B types what the picture shows (read here from A's side): the held message appears
+        b.community.answerCaptcha(b.community.conversations.value.single().key, a.community.captchaTexts().single())
         waitFor("A reçoit le message", 30_000) { a.community.conversations.value.any { c -> c.messages.any { it.incoming } } }
+        waitFor("B apprend que c'est réussi", 30_000) { b.community.conversations.value.single().captchaNote?.contains("réussi") == true }
         val conv = a.community.conversations.value.single()
         assertEquals(listOf("Salut, tu as d'autres carnets ?"), conv.messages.filter { it.incoming }.map { it.text })
-        assertEquals(1, a.community.spamBlocked)
+        // a stranger's link is still spam until A answers
+        b.community.sendMessage(A, portA, "A", "visite www.exemple.com")
+        waitFor("lien filtré", 30_000) { a.community.spamBlocked == 1 }
+        assertEquals(1, a.community.conversations.value.single().messages.count { it.incoming })
 
         // A answers: it goes back on the same conversation
         a.community.sendMessage(conv.host, portB, conv.name, "Oui, regarde ma liste")
@@ -88,6 +97,13 @@ class CommunityTest {
         assertEquals(listOf("Carnet de voyage.txt"), files.map { it.name })
         assertEquals(40_000L, files.single().size)
         assertTrue(a.community.friends.value.single().userHash != null)
+
+        // both met each other: the list shows B with its user hash, and a private note sticks to it
+        waitFor("A note B dans les clients rencontrés", 5_000) { a.metClients.clients.value.any { it.host == B && it.key.length == 32 } }
+        val met = a.metClients.clients.value.first { it.host == B }
+        a.metClients.setNote(met.key, "Envoie vite\tet bien")
+        assertEquals("Envoie vite et bien", a.metClients.noteFor(met.key, null, 0))
+        assertEquals("Envoie vite et bien", MetClients(File(root, "a/data")).notes.value[met.key])
     }
 
     private companion object {

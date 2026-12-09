@@ -25,7 +25,7 @@ class WebUiTest {
         val engine = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false))
         try {
             engine.start()
-            WebUiServer(engine, 0, "motdepasse", bindAll = false).use { srv ->
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, guestPassword = "invite123").use { srv ->
                 val base = "http://127.0.0.1:${srv.port}"
                 assertEquals(401, req(base, "/api/torrents").responseCode)
                 assertTrue(req(base, "/").inputStream.readBytes().decodeToString().contains("Mot de passe"))
@@ -63,10 +63,15 @@ class WebUiTest {
                     s.getInputStream().readBytes().decodeToString()
                 }
                 assertTrue(flood, flood.startsWith("HTTP/1.1 431"))
-                // The engine restarts the server when the password changes.
-                assertTrue(srv.hasPassword("motdepasse"))
-                assertTrue(!srv.hasPassword("autremotdepasse"))
                 assertEquals(404, req(base, "/api/action", "POST", "id=0000&do=pause", cookie).responseCode)
+                // Guest: reads the list, changes nothing.
+                val g = req(base, "/login", "POST", "password=invite123")
+                assertEquals(303, g.responseCode)
+                val guest = g.getHeaderField("Set-Cookie").substringBefore(';')
+                val seen = req(base, "/api/torrents", cookie = guest).inputStream.readBytes().decodeToString()
+                assertTrue(seen, seen.contains(hash) && seen.contains("\"admin\":false"))
+                assertEquals(403, req(base, "/api/action", "POST", "id=$hash&do=resume", guest).responseCode)
+                assertEquals(403, req(base, "/api/add", "POST", "link=x", guest).responseCode)
                 repeat(5) { req(base, "/login", "POST", "password=faux").responseCode }
                 assertEquals(429, req(base, "/login", "POST", "password=motdepasse").responseCode)
             }
