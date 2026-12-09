@@ -64,7 +64,7 @@ jobs:
           api-level: ${{ steps.image.outputs.api }}
           target: ${{ matrix.image }}
           arch: x86_64
-          ram-size: 4096M
+          ram-size: 6144M
           disk-size: 6000M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true

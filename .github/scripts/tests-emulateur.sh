@@ -4,10 +4,13 @@ set -uo pipefail
 mkdir -p emulateur
 pkg=fr.lillite.partage
 
+.github/scripts/attendre-android.sh || exit 1
 # Mode avion : les tests ne doivent jamais joindre les vrais réseaux P2P.
 adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || adb shell settings put global airplane_mode_on 1
 adb shell svc wifi disable >/dev/null 2>&1 || true
 adb shell svc data disable >/dev/null 2>&1 || true
+sleep 10
+.github/scripts/attendre-android.sh || exit 1
 
 # Journal système complet, pour comprendre un échec.
 adb logcat -c || true
@@ -16,6 +19,14 @@ logcat=$!
 
 status=0
 ./gradlew :app:connectedDebugAndroidTest || status=$?
+# Si l'appli plante avant le premier test, Gradle peut annoncer un succès sans rien avoir lancé.
+n=$(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -exec grep -ho 'tests="[0-9]*"' {} + 2>/dev/null \
+  | grep -o '[0-9]*' | paste -sd+ - | bc 2>/dev/null || echo 0)
+echo "Tests exécutés sur l'émulateur : ${n:-0}"
+if [ "${n:-0}" -eq 0 ]; then
+  echo "::error::Aucun test n'a tourné sur l'émulateur (l'appli a sans doute planté au démarrage : voir logcat.txt)."
+  status=1
+fi
 
 # Singe : 3 000 gestes au hasard (touches, glissements, retour…) dans l'appli seule.
 # La graine change à chaque exécution et s'affiche : un plantage se rejoue avec la même graine.
@@ -26,9 +37,9 @@ done
 echo "Singe : graine ${SEED}"
 adb shell monkey -p "$pkg" -s "$SEED" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
   --ignore-security-exceptions -v 3000 > emulateur/singe.txt 2>&1 || true
-if grep -qE '// (CRASH|NOT RESPONDING)|Monkey aborted' emulateur/singe.txt; then
-  echo "::error::Le singe a fait planter ou geler l'appli (graine ${SEED}). Détails : artefact, fichier singe.txt."
-  grep -A40 -E '// (CRASH|NOT RESPONDING)' emulateur/singe.txt | head -80
+if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt; then
+  echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${SEED}). Détails : artefact, fichier singe.txt."
+  grep -iA40 -E '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt | head -80
   status=1
 else
   tail -3 emulateur/singe.txt
