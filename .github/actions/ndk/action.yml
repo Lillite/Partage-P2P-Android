@@ -1,0 +1,24 @@
+name: NDK de l'extension RAR
+description: >
+  Installe la version du NDK fixée dans extension-rar/build.gradle.kts avant Gradle, avec trois
+  essais : un téléchargement coupé de Google (« Error reading Zip content ») faisait échouer la
+  configuration de tout le projet.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        version=$(sed -n 's/^ *ndkVersion *= *"\([0-9.]*\)".*/\1/p' extension-rar/build.gradle.kts)
+        test -n "$version" || { echo "::error::ndkVersion absent de extension-rar/build.gradle.kts"; exit 1; }
+        sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        if [ -f "$sdk/ndk/$version/source.properties" ]; then echo "NDK $version déjà présent"; exit 0; fi
+        for essai in 1 2 3; do
+          rm -rf "$sdk/ndk/$version"
+          if yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > "$RUNNER_TEMP/ndk.log" 2>&1 \
+            && [ -f "$sdk/ndk/$version/source.properties" ]; then
+            echo "NDK $version installé (essai $essai)"; exit 0
+          fi
+          tail -5 "$RUNNER_TEMP/ndk.log"; echo "::warning::NDK $version : essai $essai échoué"; sleep $((essai * 30))
+        done
+        echo "::error::NDK $version impossible à installer après 3 essais"; exit 1
