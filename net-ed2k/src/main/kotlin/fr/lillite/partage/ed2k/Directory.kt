@@ -26,6 +26,14 @@ data class DirectoryConfig(
     val country: String = "",
     /** Entries of the DHT index we let other users search (0: not shared). */
     val sharedIndex: Int = 0,
+    /** A short introduction (CF-28), empty: not shown. */
+    val bio: String = "",
+    /** Interests, as short words (CF-28). */
+    val interests: List<String> = emptyList(),
+    /** Discussion rooms we joined (CF-30): other members find us there. */
+    val rooms: List<String> = emptyList(),
+    /** Spammers we reported (user hashes, CF-19), shared only when the user turned it on. */
+    val reports: List<String> = emptyList(),
 )
 
 /** One Partage P2P user found in the directory. */
@@ -41,6 +49,11 @@ data class DirectoryEntry(
     val firewalled: Boolean,
     /** Entries of the DHT index this user lets others search (0: not shared). */
     val indexEntries: Int = 0,
+    val bio: String = "",
+    val interests: List<String> = emptyList(),
+    val rooms: List<String> = emptyList(),
+    /** Spammers this member reported. */
+    val reports: List<String> = emptyList(),
 )
 
 data class DirectoryState(
@@ -145,6 +158,17 @@ class Directory(
         const val TAG_OPEN = "PPdl"
         const val TAG_FIREWALLED = "PPdf"
         const val TAG_INDEX = "PPdi"
+        const val TAG_BIO = "PPdb"
+        const val TAG_INTERESTS = "PPdt"
+        const val TAG_ROOMS = "PPdr"
+        const val TAG_REPORTS = "PPds"
+        const val MAX_BIO = 200
+        const val MAX_INTERESTS = 10
+        const val MAX_ROOMS = 10
+        const val MAX_WORD = 24
+        const val MAX_REPORTS = 16
+        const val MIN_REPORTERS = 3
+        private val HASH = Regex("[0-9a-f]{32}")
         const val VERSION = 1
         const val MAX_PSEUDO = 40
         const val MAX_MEMBERS = 5000
@@ -165,16 +189,35 @@ class Directory(
             if (c.openList) e.info.add(Tag.tag(0.toByte(), TAG_OPEN, 1))
             if (m.firewalled) e.info.add(Tag.tag(0.toByte(), TAG_FIREWALLED, 1))
             if (c.sharedIndex > 0) e.info.add(Tag.tag(0.toByte(), TAG_INDEX, c.sharedIndex))
+            cleanText(c.bio, MAX_BIO).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_BIO, it)) }
+            words(c.interests, MAX_INTERESTS).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_INTERESTS, it.joinToString(","))) }
+            words(c.rooms, MAX_ROOMS).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_ROOMS, it.joinToString(","))) }
+            c.reports.filter { HASH.matches(it) }.distinct().take(MAX_REPORTS).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_REPORTS, it.joinToString(","))) }
             return e
         }
 
         fun cleanPseudo(s: String): String = s.filter { !it.isISOControl() }.trim().take(MAX_PSEUDO)
+        fun cleanText(s: String, max: Int): String = s.filter { !it.isISOControl() || it == '\n' }.trim().take(max)
+
+        /** A room or an interest: lower case, letters, digits and dashes, no commas. */
+        fun word(s: String): String = fr.lillite.partage.core.chat.SpamLearner.plain(s).replace(Regex("[^a-z0-9 -]"), "").trim().replace(Regex("\\s+"), "-").take(MAX_WORD)
+        fun words(l: List<String>, max: Int): List<String> = l.map(::word).filter { it.length >= 2 }.distinct().take(max)
+        private fun split(s: String?, max: Int) = (s ?: "").split(',').map(::word).filter { it.length >= 2 }.distinct().take(max)
+
+        /**
+         * Users reported as spammers by at least [min] different members (CF-19): one member alone
+         * cannot get somebody filtered, and a member never counts twice.
+         */
+        fun reported(members: List<DirectoryEntry>, min: Int = MIN_REPORTERS): Set<String> =
+            members.flatMap { m -> m.reports.map { it to m.userHash } }.filter { it.first != it.second }
+                .groupBy({ it.first }, { it.second }).filterValues { it.toSet().size >= min }.keys
 
         /** Profiles among Kad answers; anything else (a file that happens to use the word) is dropped. */
         fun parse(list: List<KadSearchEntry>): List<DirectoryEntry> = list.mapNotNull { e ->
             runCatching {
                 var pseudo = ""; var version = 0; var address = ""; var files: Int? = null
                 var country: String? = null; var open = false; var firewalled = false; var index = 0
+                var bio = ""; var interests = ""; var rooms = ""; var reports = ""
                 for (t in e.info) when {
                     t.id == Tag.TAG_FILENAME -> pseudo = KadNote.fixUtf8(t.asStringValue() ?: "")
                     t.name() == TAG_VERSION -> version = t.asIntValue()
@@ -184,6 +227,10 @@ class Directory(
                     t.name() == TAG_OPEN -> open = t.asIntValue() != 0
                     t.name() == TAG_FIREWALLED -> firewalled = t.asIntValue() != 0
                     t.name() == TAG_INDEX -> index = t.asIntValue().coerceAtLeast(0)
+                    t.name() == TAG_BIO -> bio = KadNote.fixUtf8(t.asStringValue() ?: "")
+                    t.name() == TAG_INTERESTS -> interests = KadNote.fixUtf8(t.asStringValue() ?: "")
+                    t.name() == TAG_ROOMS -> rooms = KadNote.fixUtf8(t.asStringValue() ?: "")
+                    t.name() == TAG_REPORTS -> reports = t.asStringValue() ?: ""
                 }
                 if (version < 1) return@runCatching null
                 val host = address.substringBeforeLast(':')
@@ -192,6 +239,8 @@ class Directory(
                 DirectoryEntry(
                     userHash = e.kid.toString().lowercase(), pseudo = cleanPseudo(pseudo).ifEmpty { "Partage P2P" },
                     host = host, port = port, fileCount = files, country = country, openList = open, firewalled = firewalled, indexEntries = index,
+                    bio = cleanText(bio, MAX_BIO), interests = split(interests, MAX_INTERESTS), rooms = split(rooms, MAX_ROOMS),
+                    reports = reports.split(',').map { it.trim().lowercase() }.filter { HASH.matches(it) }.distinct().take(MAX_REPORTS),
                 )
             }.getOrNull()
         }.distinctBy { it.userHash }

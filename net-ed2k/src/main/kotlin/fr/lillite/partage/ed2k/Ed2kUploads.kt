@@ -277,7 +277,7 @@ class Ed2kUploads(
 
     override fun onFileRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         tag(c).lastFile = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
         (hash as? org.dkf.jed2k.protocol.client.FileRequest)?.let { r ->
@@ -300,7 +300,7 @@ class Ed2kUploads(
 
     override fun onFileStatusRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         tag(c).lastFile = f.hex
         val have = visibleParts(f, user(c))
         val body = if (have == null || have.all { it }) {
@@ -359,7 +359,7 @@ class Ed2kUploads(
 
     override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash) ?: return false
+        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         if (f.parts.isEmpty()) return false
         c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
         return true
@@ -367,6 +367,8 @@ class Ed2kUploads(
 
     /** True for a friend with a friend slot: served at once, outside the queue and the slot count. */
     @Volatile var friendSlot: (String) -> Boolean = { false }
+    /** May this client (user hash) get this file (MD4 hex)? Files shared with some people only (CF-25, attachments). */
+    @Volatile var mayGet: (String, String) -> Boolean = { _, _ -> true }
     /** Opens a Partage P2P link (IPv6, NAT traversal) to a low ID client nobody can call back. */
     @Volatile var reachLowId: (user: String, obfuscate: ByteArray?) -> Boolean = { _, _ -> false }
 
@@ -379,7 +381,7 @@ class Ed2kUploads(
         val s = sessionOf(c) ?: return
         if (slots[user(c)] == null && leechCheck(c)) { queue.remove(user(c)); return }
         val hex = hash?.let { hexOf(it) } ?: tag(c).lastFile ?: return
-        val f = served(s, hash ?: Hash.fromString(hex.uppercase())) ?: run {
+        val f = served(s, hash ?: Hash.fromString(hex.uppercase()))?.takeIf { mayGet(user(c), it.hex) } ?: run {
             c.send(org.dkf.jed2k.protocol.RawPacket(EDONKEY, OP_FILEREQANSNOFIL, Hash.fromString(hex.uppercase()).getValue()))
             return
         }
@@ -478,7 +480,7 @@ class Ed2kUploads(
         val slot = slots[user(c)] ?: return // no slot: eMule ignores such requests
         if (slot.file.hash != hash) {
             val s = sessionOf(c) ?: return
-            switchFile(slot, served(s, hash) ?: return)
+            switchFile(slot, served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return)
         }
         slot.conn = c
         slot.lastData = now()
