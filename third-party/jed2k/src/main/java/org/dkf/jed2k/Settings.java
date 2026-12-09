@@ -34,6 +34,14 @@ public class Settings {
     public int droppedMemoryMinutes = 45;
     /** A4AF: 0 automatic (priority, then the rarest file), 1 the rarest file, 2 manual only. */
     public int a4afMode = 0;
+    /** Connections being opened at once (eMule's "half-open" limit). */
+    public int maxHalfOpen = 50;
+    /** Seconds an outgoing connection may take to open. */
+    public int connectTimeout = 30;
+    /** Minutes between two source requests of one file to the server (eMule: 20, never less). */
+    public int serverSourcesMinutes = 20;
+    /** Minutes between two source exchanges with one client (eMule: 40). */
+    public int sxClientMinutes = 40;
     public int minPeerReconnectTime = 10;
     public int peerConnectionTimeout = 5;
     public int sessionConnectionsLimit = 20;

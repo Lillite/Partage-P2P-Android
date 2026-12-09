@@ -78,6 +78,7 @@ class AmuleKadTest {
             UDPPort=$udp
             UDPEnable=1
             NewVersionCheck=0
+            GeoIPEnabled=0
             Autoconnect=1
             Reconnect=1
             ConnectToED2K=0

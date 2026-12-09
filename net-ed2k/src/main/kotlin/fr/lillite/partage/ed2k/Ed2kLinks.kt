@@ -27,6 +27,8 @@ data class LinksConfig(
     val natPort: Int = 0,
     /** STUN servers ("host:port") that tell us our public UDP address. */
     val stunServers: List<String> = NatTraversal.DEFAULT_STUN,
+    /** Largest UDP packet of the NAT traversal, bytes. */
+    val packetSize: Int = 1_300,
 )
 
 /** For the Ports screen. */
@@ -70,6 +72,7 @@ class Ed2kLinks(
     private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress)
     @Volatile private var nat: NatTraversal? = null
     @Volatile private var natOn = 0
+    @Volatile private var natPacket = 0
     /** What other Partage clients told us in their Hello, by user hash. */
     private val known = ConcurrentHashMap<String, Pair<String?, String?>>()
     /** Sources we already bridge (user hash → time), so that each Kad answer does not redo it. */
@@ -90,12 +93,13 @@ class Ed2kLinks(
         ipv6.refresh(allowed && c.ipv6)
         val wantNat = allowed && c.natTraversal
         val n = nat
-        if (wantNat && (n == null || natOn != natPort())) {
+        if (wantNat && (n == null || natOn != natPort() || natPacket != c.packetSize)) {
             n?.close()
             nat = runCatching {
-                NatTraversal(bind(), natPort(), userHash(), { config.stunServers }, ::onNatIncoming).also { it.start() }
+                NatTraversal(bind(), natPort(), userHash(), { config.stunServers }, ::onNatIncoming, c.packetSize).also { it.start() }
             }.onFailure { Journal.w(TAG, "Traversée de NAT : port UDP ${natPort()} indisponible (${it.message})") }.getOrNull()
             natOn = natPort()
+            natPacket = c.packetSize
         } else if (!wantNat && n != null) {
             n.close(); nat = null; natOn = 0
         }

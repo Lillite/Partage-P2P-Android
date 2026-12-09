@@ -1232,7 +1232,9 @@ public class Session extends Thread {
         int numTransfers = transfers.size();
         boolean enumerateCandidates = true;
 
-        if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit) {
+        int halfOpen = 0;
+        for (PeerConnection c : connections) if (c.isConnecting()) halfOpen++;
+        if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit && halfOpen < settings.maxHalfOpen) {
             //log.finest("connectNewPeers with transfers count " + numTransfers);
             // high priority files get the connections first (eMule's download priority)
             List<Transfer> ordered = new ArrayList<Transfer>(transfers.values());
@@ -1248,6 +1250,7 @@ public class Session extends Thread {
                         try {
                             if (t.tryConnectPeer(Time.currentTime())) {
                                 --maxConnectionsPerSecond;
+                                if (++halfOpen >= settings.maxHalfOpen) { enumerateCandidates = false; break; }
                                 stepsSinceLastConnect = 0;
                             }
                         } catch (JED2KException e) {

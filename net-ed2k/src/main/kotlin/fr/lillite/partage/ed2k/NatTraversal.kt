@@ -72,7 +72,11 @@ class NatTraversal(
     private val stunServers: () -> List<String>,
     /** A client punched through to us: hand its stream to jed2k. */
     private val onIncoming: (UdpStream) -> Unit,
+    /** Largest UDP payload we send (Réglages › eMule › Avancé; 1300 stays under every usual MTU). */
+    packetSize: Int = 1_300,
 ) {
+    /** Data bytes per segment: the packet less our 10-byte header. */
+    internal val segment: Int = packetSize.coerceIn(576, 1_472) - 10
     private val random = SecureRandom()
     private var socket: DatagramSocket? = null
     private val conns = ConcurrentHashMap<String, UdpStream>()
@@ -184,7 +188,7 @@ class NatTraversal(
     }
 
     internal fun packet(type: Byte, id: Int, body: ByteBuffer.() -> Unit = {}): ByteArray {
-        val b = ByteBuffer.allocate(MAX_PACKET).put(MAGIC).put(type).putInt(id)
+        val b = ByteBuffer.allocate(segment + 32).put(MAGIC).put(type).putInt(id)
         b.body()
         return b.array().copyOf(b.position())
     }
@@ -513,7 +517,7 @@ class UdpStream internal constructor(
                 lock.withLock {
                     while (pendingBytes >= TX_LIMIT && !closed) writable.await(1, TimeUnit.SECONDS)
                     if (closed || finQueued) throw IOException("flux NAT-T fermé")
-                    val k = minOf(left, NatTraversal.SEGMENT)
+                    val k = minOf(left, owner.segment)
                     pending.addLast(Seg(nextSeq++, b.copyOfRange(o, o + k)))
                     pendingBytes += k
                     o += k; left -= k

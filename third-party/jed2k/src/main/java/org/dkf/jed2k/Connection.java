@@ -474,6 +474,11 @@ public abstract class Connection implements Dispatcher {
         return stat;
     }
 
+    /** Outgoing TCP connection still opening (counts in the half-open limit). */
+    final boolean isConnecting() {
+        return socket != null && socket.isConnectionPending();
+    }
+
     final boolean isDisconnecting() {
         return disconnecting;
     }

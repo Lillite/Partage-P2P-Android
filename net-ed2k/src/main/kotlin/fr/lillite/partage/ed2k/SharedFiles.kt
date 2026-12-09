@@ -187,6 +187,32 @@ class SharedFiles(
 
     fun markDirty() { dirty = true }
 
+    /** Statistics and notes from another client's known.met (ED-65), by MD4: applied once each file is hashed here. */
+    private val importedStats = ConcurrentHashMap<String, KnownFile>()
+
+    /**
+     * Takes the request and transfer counts, priority and notes of another client's known.met.
+     * Hashes are never taken from it: a file is always hashed here (a wrong hash would send bad data).
+     */
+    fun importStats(list: List<KnownFile>): Int {
+        list.forEach { importedStats[it.md4Hex] = it }
+        val n = byHash.values.count { applyImported(it) }
+        if (n > 0) { dirty = true; publish() }
+        return list.size
+    }
+
+    private fun applyImported(e: SharedEntry): Boolean {
+        val i = importedStats.remove(e.known.md4Hex) ?: return false
+        e.requests.addAndGet(i.requests); e.accepts.addAndGet(i.accepts); e.transferred.addAndGet(i.transferred)
+        e.known = e.known.copy(
+            priority = if (e.known.priority == SharePriority.AUTO) i.priority else e.known.priority,
+            rating = if (e.known.rating == 0) i.rating else e.known.rating,
+            comment = e.known.comment.ifEmpty { i.comment },
+        )
+        cache[e.source.path] = e.snapshot()
+        return true
+    }
+
     private fun publish() {
         _files.value = byHash.values.sortedBy { it.known.name.lowercase() }
     }
@@ -216,6 +242,7 @@ class SharedFiles(
                 cache[src.path] = k
                 if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
                 byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
+                if (importedStats.isNotEmpty()) byHash[k.md4Hex]?.let { applyImported(it) }
                 dirty = true
                 Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
                 publish()

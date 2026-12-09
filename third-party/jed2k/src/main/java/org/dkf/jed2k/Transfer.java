@@ -392,12 +392,12 @@ public class Transfer {
 	void secondTick(final Statistics accumulator, long tickIntervalMS) {
 
         if (!isPaused() && !isAborted() && !isFinished()) {
-            // eMule's pace (SERVERREASKTIME): a server is asked again for a file every 15 min,
-            // every 5 min while nobody is connected; faster looks like flooding and gets banned.
+            // eMule's pace (SERVERREASKTIME, 800 s): a server is asked again for a file every
+            // 20 min by default, never under 14; faster looks like flooding and gets banned (NF-02).
             if (nextTimeForSourcesRequest < Time.currentTime()) {
                 log.debug("[transfer] request peers on server {}", hash);
                 session.sendSourcesRequest(hash, size);
-                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(connections.isEmpty() ? 5 : 15);
+                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(Math.max(14, session.settings.serverSourcesMinutes));
             }
         }
 

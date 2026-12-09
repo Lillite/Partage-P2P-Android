@@ -480,7 +480,9 @@ class Ed2kUploads(
 
     // ---- once a second ----
 
-    override fun secondTick(s: Session, now: Long) {
+    override fun secondTick(s: Session, sessionTime: Long) {
+        // jed2k's session time is monotonic (nanoTime), ours is the wall clock: one clock only.
+        val now = now()
         val elapsed = if (lastTick == 0L) 1000 else (now - lastTick).coerceIn(1, 5000)
         lastTick = now
         // Queue upkeep: clients that did not ask again within an hour leave (eMule's rule).

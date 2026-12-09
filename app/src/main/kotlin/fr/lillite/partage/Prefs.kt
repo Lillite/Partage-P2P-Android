@@ -23,6 +23,21 @@ data class Indexer(
 data class EmuleSettings(
     /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
     val onMobile: Boolean = false,
+    // ---- Connection (step 10) ----
+    /** TCP port; 0 until the first start picks one at random (10000–60000). */
+    val tcpPort: Int = 0,
+    /** UDP port (Kad, UDP sources, global search); 0 = TCP + 10. */
+    val udpPort: Int = 0,
+    /** Open the ports on the home router (UPnP, NAT-PMP, PCP). */
+    val portMapping: Boolean = true,
+    /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
+    val networkMode: Int = 0,
+    val maxConnections: Int = 500,
+    val newConnectionsPer5s: Int = 50,
+    val halfOpen: Int = 50,
+    /** Seconds: to open a connection, and of silence before a client is dropped. */
+    val connectTimeout: Int = 30,
+    val idleTimeout: Int = 40,
     /** Servers at all; off = Kad only. */
     val servers: Boolean = true,
     val autoConnect: Boolean = true,
@@ -157,6 +172,8 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
+    /** ED-17: keep every keyword answer for offline searches (local index). */
+    val localIndex: Boolean = true,
     // ---- Downloads and sources (step 6) ----
     /** Downloads running at once (0 = all); the others wait in the queue. */
     val maxActiveDownloads: Int = 0,
@@ -181,6 +198,39 @@ data class EmuleSettings(
     val savedSourcesPerFile: Int = 30,
     /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
     val finishedFolder: String = "",
+    // ---- Rates (step 10) ----
+    /** Limits while roaming abroad, KiB/s (0 = none). */
+    val uploadLimitRoaming: Int = 5,
+    val downloadLimitRoaming: Int = 100,
+    /** Alternative rates: a share of the normal limits, toggled from the notification. */
+    val altRates: Boolean = false,
+    val altPercent: Int = 50,
+    // ---- Mobile data and battery (step 10) ----
+    /** eMule pauses past this much mobile data in a month, MiB (0 = no quota). */
+    val mobileQuotaMb: Int = 5_120,
+    /** Pause eMule while the phone is hot (Android's thermal state, severe and above). */
+    val heatPause: Boolean = true,
+    // ---- Files and storage (step 10) ----
+    /** Reserve the whole size on disk when a download is added. */
+    val reserveSpace: Boolean = false,
+    /** Downloads pause below this free space, MiB. */
+    val minFreeMb: Int = 2_048,
+    /** .part.met saved this often, minutes (with a .bak copy). */
+    val partMetMinutes: Int = 5,
+    // ---- Advanced (step 10, expert only) ----
+    val diskBufferMb: Int = 32,
+    /** Largest UDP packet (NAT traversal), bytes. */
+    val udpPacketSize: Int = 1_300,
+    val serverSourcesMinutes: Int = 20,
+    val clientSourcesMinutes: Int = 40,
+    /** Name and mod other clients see. */
+    val nickname: String = "Partage P2P",
+    val modShown: String = "Partage P2P",
+    // ---- Profile and display (step 10, ED-78) ----
+    /** Last profile applied (EmuleProfile name). */
+    val profile: String = "MAX_SPEED",
+    /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
+    val expert: Boolean = false,
 )
 
 @Serializable

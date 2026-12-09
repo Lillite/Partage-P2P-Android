@@ -71,6 +71,12 @@ class TransferService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_ALT_RATES) {
+            val app = application as PartageApp
+            app.prefs.update { it.copy(emule = it.emule.copy(altRates = !it.emule.altRates)) }
+            fr.lillite.partage.core.Journal.i("Service", "Débits alternatifs eMule : " + if (app.prefs.settings.value.emule.altRates) "activés" else "désactivés")
+            runCatching { update(app) }
+        }
         if (intent?.action == ACTION_STOP) {
             fr.lillite.partage.core.Journal.i("Service", "« Tout arrêter » touché")
             // Stopping waits for resume data (up to several seconds): never on the main thread.
@@ -159,7 +165,10 @@ class TransferService : LifecycleService() {
     private fun build(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TransferService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
+        val app = application as PartageApp
+        val e = app.prefs.settings.value
+        val alt = PendingIntent.getService(this, 2, Intent(this, TransferService::class.java).setAction(ACTION_ALT_RATES), PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Partage P2P")
             .setContentText(text)
@@ -167,7 +176,9 @@ class TransferService : LifecycleService() {
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(0, "Tout arrêter", stop)
-            .build()
+        // eMule's alternative rates, one tap away (Réglages › eMule › Débits)
+        if (e.ed2k) b.addAction(0, if (e.emule.altRates) "Débits normaux" else "Débits réduits (${e.emule.altPercent} %)", alt)
+        return b.build()
     }
 
     private fun channel() {
@@ -179,6 +190,7 @@ class TransferService : LifecycleService() {
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"
+        private const val ACTION_ALT_RATES = "debits-alternatifs"
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
 
         fun start(context: Context) {

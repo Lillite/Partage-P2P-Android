@@ -16,6 +16,12 @@ data class DownloadConfig(
     /** First and last parts first: videos and archives can be previewed sooner. */
     val firstLastFirst: Boolean = true,
     val a4af: A4afMode = A4afMode.AUTO,
+    /** Reserve the whole size on disk when a download is added (no "disk full" halfway). */
+    val reserveSpace: Boolean = false,
+    /** Downloads pause below this free space in the download folder (0: never). */
+    val minFreeBytes: Long = 2L * 1024 * 1024 * 1024,
+    /** Resume data (eMule's .part.met) saved this often, with a .bak copy. */
+    val resumeEveryMinutes: Int = 5,
 )
 
 /** Where a source shared by several downloads goes (A4AF). */

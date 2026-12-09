@@ -28,7 +28,10 @@ public final class SourceExchange {
     public static final int VERSION = 4;
 
     /** eMule: SOURCECLIENTREASKS, SOURCECLIENTREASKF, MINCOMMONPENALTY, RARE_FILE. */
-    static final long CLIENT_REASK = 40 * 60_000L;
+    static final long CLIENT_REASK_DEFAULT = 40 * 60_000L;
+
+    /** eMule's 40 minutes between two exchanges with one client, never less. */
+    private long clientReask() { return Math.max(CLIENT_REASK_DEFAULT, session.settings.sxClientMinutes * 60_000L); }
     static final long FILE_REASK = 5 * 60_000L;
     static final int COMMON_PENALTY = 4;
     static final int RARE_FILE = 50;
@@ -68,9 +71,9 @@ public final class SourceExchange {
         long sinceFile = lastFile == null ? Long.MAX_VALUE : now - lastFile;
         int n = t.numSources();
         boolean ok;
-        if (n <= RARE_FILE / 5) ok = sinceClient > CLIENT_REASK;
-        else if (n <= RARE_FILE) ok = sinceClient > CLIENT_REASK && sinceFile > FILE_REASK;
-        else ok = sinceClient > CLIENT_REASK * COMMON_PENALTY && sinceFile > FILE_REASK * COMMON_PENALTY;
+        if (n <= RARE_FILE / 5) ok = sinceClient > clientReask();
+        else if (n <= RARE_FILE) ok = sinceClient > clientReask() && sinceFile > FILE_REASK;
+        else ok = sinceClient > clientReask() * COMMON_PENALTY && sinceFile > FILE_REASK * COMMON_PENALTY;
         if (!ok) return false;
         asked.put(k, now);
         askedFile.put(t.getHash(), now);
@@ -215,7 +218,7 @@ public final class SourceExchange {
         String k = key(c, hash);
         Long last = answered.get(k);
         boolean rare = partial && t.numSources() <= RARE_FILE;
-        long wait = rare ? CLIENT_REASK : CLIENT_REASK * COMMON_PENALTY;
+        long wait = rare ? clientReask() : clientReask() * COMMON_PENALTY;
         // eMule's latency margin: a client asking a little early is still answered
         if (last != null && now - last + 60_000L < wait) return;
         boolean sx2 = version > 0;
@@ -263,7 +266,7 @@ public final class SourceExchange {
 
     /** Forgets entries older than the longest wait (called now and then). */
     void prune(long now) {
-        long horizon = CLIENT_REASK * COMMON_PENALTY + 60_000L;
+        long horizon = clientReask() * COMMON_PENALTY + 60_000L;
         asked.values().removeIf(v -> now - v > horizon);
         answered.values().removeIf(v -> now - v > horizon);
         askedFile.values().removeIf(v -> now - v > horizon);

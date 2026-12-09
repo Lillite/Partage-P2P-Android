@@ -86,6 +86,23 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
 
     fun all(): Map<String, Credit> = map.toMap()
 
+    /**
+     * Another client's clients.met (ED-65): each counter keeps the larger value, so importing
+     * twice counts nothing twice; a known key is never replaced (secure identification).
+     */
+    fun importMerge(other: Map<String, Credit>): Int {
+        other.forEach { (h, c) ->
+            map.merge(h, c) { a, b ->
+                a.copy(
+                    uploaded = maxOf(a.uploaded, b.uploaded), downloaded = maxOf(a.downloaded, b.downloaded),
+                    lastSeen = maxOf(a.lastSeen, b.lastSeen), publicKey = if (a.publicKey.isNotEmpty()) a.publicKey else b.publicKey,
+                )
+            }
+        }
+        if (other.isNotEmpty()) dirty = true
+        return other.size
+    }
+
     fun save() {
         if (!dirty) return
         val cutoff = now() - 150L * 86_400

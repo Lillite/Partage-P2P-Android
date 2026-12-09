@@ -891,7 +891,9 @@ public class PeerConnection extends Connection {
         // check timeout on connection; an upload in progress counts as activity, and a
         // queued client waits for our answer, so the upload handler's own timers rule then
         long lastActivity = Math.max(lastReceive, uploadTag != null ? lastSend : 0);
-        if (closeAt != 0 && Time.currentTime() >= closeAt) {
+        if (isConnecting() && Time.currentTime() - lastActivity > session.settings.connectTimeout * 1000L) {
+            close(ErrorCode.CONNECTION_TIMEOUT);
+        } else if (closeAt != 0 && Time.currentTime() >= closeAt) {
             close(ErrorCode.NO_NEEDED_PARTS);
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);

@@ -89,6 +89,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val rateStatus get() = app.engines.ed2k.rateStatus
     fun vpnForwardStatus(): fr.lillite.partage.ed2k.VpnForwardStatus = app.engines.vpnForward.status
     fun linksState(): fr.lillite.partage.ed2k.LinksState = app.engines.ed2k.linksState()
+    suspend fun localIndexSize(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.size }
+    fun clearLocalIndex() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.clear() } }
     fun vpnUp(): Boolean = app.engines.vpnUp()
 
     fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
@@ -322,6 +324,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.fold({ "Téléchargement importé" }, { tmp.delete(); "Import impossible : ${it.message}" })
         }
     }
+
+    // ---- eMule profiles and settings backup (ED-78) ----
+
+    fun applyEmuleProfile(p: EmuleProfile) {
+        updateEmule { p.applyTo(it) }
+        _message.value = "Profil « ${p.label} » appliqué"
+    }
+
+    fun exportEmuleSettings(uri: android.net.Uri) {
+        background {
+            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
+                .onSuccess { _message.value = "Réglages eMule exportés" }
+                .onFailure { _message.value = "Export impossible : ${it.message}" }
+        }
+    }
+
+    fun importEmuleSettings(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val text = app.contentResolver.openInputStream(uri)!!.use { String(it.readUpTo(512 * 1024)) }
+                val next = EmuleProfile.import(text, app.prefs.settings.value.emule)
+                app.prefs.update { it.copy(emule = next) }
+                engines.applySettings()
+            }.onSuccess { _message.value = "Réglages eMule importés" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    /**
+     * ED-65: files picked from an eMule or aMule configuration folder (or a .zip of it):
+     * server.met, nodes.dat, clients.met, cryptkey.dat, preferences.dat, known.met, ipfilter.dat,
+     * preferences.ini / amule.conf. The report goes to the message bar.
+     */
+    fun importEmuleConfig(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        background {
+            runCatching {
+                val files = LinkedHashMap<String, ByteArray>()
+                for (u in uris) {
+                    val name = app.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: u.lastPathSegment ?: continue
+                    val bytes = app.contentResolver.openInputStream(u)!!.use { it.readUpTo(64 * 1024 * 1024) }
+                    if (name.endsWith(".zip", ignoreCase = true)) {
+                        java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+                            var e = z.nextEntry
+                            while (e != null) {
+                                val n = e.name.substringAfterLast('/').lowercase()
+                                if (!e.isDirectory && n in fr.lillite.partage.ed2k.ConfigImport.KNOWN) files[n] = z.readUpTo(64 * 1024 * 1024)
+                                e = z.nextEntry
+                            }
+                        }
+                    } else files[name.lowercase()] = bytes
+                }
+                require(files.isNotEmpty()) { "aucun fichier reconnu" }
+                val report = engines.ed2k.importConfig(files)
+                report.settings?.let { st ->
+                    app.prefs.update { u ->
+                        val e = u.emule
+                        u.copy(emule = e.copy(
+                            nickname = st.nick ?: e.nickname,
+                            tcpPort = st.tcpPort ?: e.tcpPort,
+                            udpPort = st.udpPort ?: e.udpPort,
+                            uploadLimitWifi = st.maxUpload ?: e.uploadLimitWifi,
+                            downloadLimitWifi = st.maxDownload ?: e.downloadLimitWifi,
+                            maxConnections = st.maxConnections?.coerceIn(20, 2_000) ?: e.maxConnections,
+                            halfOpen = st.halfOpen?.coerceIn(5, 500) ?: e.halfOpen,
+                            newConnectionsPer5s = st.newConnectionsPer5s?.coerceIn(5, 500) ?: e.newConnectionsPer5s,
+                            maxSourcesPerFile = st.maxSourcesPerFile?.coerceIn(10, 5_000) ?: e.maxSourcesPerFile,
+                            obfuscation = st.obfuscation ?: e.obfuscation,
+                        ))
+                    }
+                    engines.applySettings()
+                }
+                report.lines.joinToString("\n")
+            }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }
+                .onFailure { _message.value = "Import impossible : ${it.message}" }
+        }
+    }
+
+    /** eMule's mobile data this month, bytes. */
+    fun mobileUsed(): Long = engines.mobileUsage.usedBytes()
+    fun resetMobileUsage() { engines.mobileUsage.reset(); background { engines.applySettings() } }
 
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }

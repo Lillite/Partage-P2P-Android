@@ -79,6 +79,12 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
         month.add(t, down, up, connections, sources, queue)
     }
 
+    /** Bytes sent and received since eMule started (the mobile data quota counts them). */
+    @Synchronized fun sessionBytes(): Long = session.downloaded + session.uploaded
+
+    /** Best rate of this session, bytes/s (alternative rates on an unlimited link). */
+    @Synchronized fun peak(up: Boolean): Long = if (up) session.peakUp else session.peakDown
+
     @Synchronized fun fileFinished() { session = session.copy(finished = session.finished + 1) }
 
     @Synchronized fun snapshot(): StatsSnapshot = StatsSnapshot(start, session, total(), hour.all(), day.all(), month.all())

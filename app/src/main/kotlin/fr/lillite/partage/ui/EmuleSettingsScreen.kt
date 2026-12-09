@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,14 +47,40 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val idExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { vm.exportIdentity(it) } }
     val idImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIdentity(it) } }
     val finishedPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
+    val settingsExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { vm.exportEmuleSettings(it) } }
+    val settingsImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importEmuleSettings(it) } }
+    val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importEmuleConfig(uris) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Heading("Profil")
+        val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
+        Clickable("Profil : ${profile.label}", profile.help + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion") { editing = "profile" }
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
+            TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
+        }
+        Clickable(
+            "Importer depuis eMule ou aMule",
+            "Choisis les fichiers de son dossier de configuration (ou un .zip) : server.met, nodes.dat, clients.met, cryptkey.dat + preferences.dat (identité et crédits), known.met, ipfilter.dat, preferences.ini ou amule.conf",
+        ) { configImport.launch(arrayOf("*/*")) }
+        Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
+        if (!e.expert) {
+            SimpleEmuleSettings(vm, e, prefs, open = { editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
+        } else {
         Heading("Connexion")
         Switch2(
             "eMule en données mobiles",
             "Coupé par défaut : en 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
             e.onMobile,
         ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+        Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
+        Clickable("Port TCP", "${e.tcpPort} (reçu par les autres clients et les serveurs)") { editing = "tcpPort" }
+        Clickable("Port UDP", (if (e.udpPort == 0) "${e.tcpPort + 10} (TCP + 10)" else e.udpPort.toString()) + " : Kad, sources UDP, recherche globale") { editing = "udpPort" }
+        Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP : la box laisse entrer les autres clients (ID haute)", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+        Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
+        Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
+        Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
+        Clickable("Délais", "Ouverture d'une connexion : ${e.connectTimeout} s · client inactif : ${e.idleTimeout} s") { editing = "timeouts" }
 
         Heading("Serveurs")
         Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
@@ -132,6 +159,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { editing = "downWifi" }
+        Switch2(
+            "Débits alternatifs",
+            "${e.altPercent} % des limites (ou du meilleur débit vu, sans limite) ; bascule aussi d'un appui sur la notification",
+            e.altRates,
+        ) { v -> vm.updateEmule { it.copy(altRates = v) } }
+        Clickable("Part des débits alternatifs", "${e.altPercent} %") { editing = "altPct" }
         Clickable("Limite de réception en données mobiles", rateLabel(e.downloadLimitMobile)) { editing = "downMobile" }
         Switch2(
             "Limites croisées (1:3, 1:4)",
@@ -205,6 +238,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             e.kadPerSubnet, max = 10,
         ) { v -> vm.updateEmule { it.copy(kadPerSubnet = v.coerceAtLeast(1)) } }
         Clickable("Amorçage : nodes.dat", e.kadNodesUrls.joinToString("\n").ifEmpty { "Aucune adresse" }) { editing = "kadNodes" }
+        Switch2("Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne", e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
+        if (e.localIndex) {
+            var indexGen by remember { mutableStateOf(0) }
+            val indexed by produceState<Int?>(null, indexGen) { value = vm.localIndexSize() }
+            Clickable("Contenu de l'index", (indexed?.let { "$it fichier(s)" } ?: "Lecture…") + " · appuie pour le vider") { vm.clearLocalIndex(); indexGen++ }
+        }
 
         Heading("Sécurité")
         Switch2("Filtre IP", "Bloque les adresses des listes anti-espions (eMule Security) : clients et sources", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
@@ -382,6 +421,31 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             TextButton({ idExport.launch("identite-emule.txt") }) { Text("Exporter") }
             TextButton({ idImport.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Importer") }
         }
+
+        Heading("Réseau mobile et batterie")
+        val used = remember(editing) { vm.mobileUsed() }
+        Clickable(
+            "Quota de données mobiles",
+            (if (e.mobileQuotaMb == 0) "Aucun" else "${e.mobileQuotaMb} Mo par mois : eMule se met en pause au-delà") +
+                " · utilisé ce mois-ci : ${fr.lillite.partage.core.Format.size(used)}",
+        ) { editing = "quota" }
+        TextButton({ vm.resetMobileUsage() }, Modifier.padding(horizontal = 8.dp)) { Text("Remettre le compteur à zéro") }
+        Switch2("Pause si le téléphone chauffe", "Selon l'état thermique d'Android : eMule s'arrête quand il devient sévère, et repart une fois refroidi", e.heatPause) { v -> vm.updateEmule { it.copy(heatPause = v) } }
+        Clickable("Limites en itinérance", "Envoi ${rateLabel(e.uploadLimitRoaming)} · réception ${rateLabel(e.downloadLimitRoaming)}") { editing = "roaming" }
+
+        Heading("Fichiers et stockage")
+        Switch2("Réserver l'espace à l'ajout", "Toute la taille est prise sur le disque dès l'ajout : pas de disque plein en cours de route", e.reserveSpace) { v -> vm.updateEmule { it.copy(reserveSpace = v) } }
+        Clickable("Espace libre minimal", "${e.minFreeMb} Mo : les téléchargements se mettent en pause en dessous et repartent seuls") { editing = "minFree" }
+        Clickable("Sauvegarde des .part.met", "Toutes les ${e.partMetMinutes} min, écrite à part puis échangée, avec une copie .bak") { editing = "partMet" }
+
+        Heading("Avancé")
+        Clickable("Tampon d'écriture disque", "${e.diskBufferMb} Mo : moins d'écritures, plus de mémoire (au prochain démarrage d'eMule)") { editing = "diskBuf" }
+        Clickable("Taille max. des paquets UDP", "${e.udpPacketSize} octets (traversée de NAT) ; baisse-la si ta connexion a un petit MTU") { editing = "udpPacket" }
+        Clickable("Demande de sources aux serveurs", "Toutes les ${e.serverSourcesMinutes} min par fichier (jamais moins de 14 : règle d'eMule)") { editing = "srvSrc" }
+        Clickable("Échange de sources avec un client", "Toutes les ${e.clientSourcesMinutes} min (jamais moins de 40 : règle d'eMule)") { editing = "cliSrc" }
+        Clickable("Pseudo affiché", e.nickname.ifBlank { "Partage P2P" }) { editing = "nick" }
+        Clickable("Mod affiché aux autres clients", e.modShown.ifBlank { "Partage P2P" }) { editing = "modShown" }
+        }
         Spacer(Modifier.height(24.dp))
     }
 
@@ -453,6 +517,46 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             vm.updateEmule { it.copy(vpnGateway = v.trim()) }
         }
         "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "profile" -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Profil eMule") },
+            text = {
+                Column {
+                    fr.lillite.partage.EmuleProfile.entries.forEach { p ->
+                        Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
+                            Text(p.label + if (p.name == e.profile) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.help, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text("Tes dossiers, listes, amis et réglages VPN sont gardés.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+        )
+        "tcpPort" -> NumberEditor("Port TCP", "1024 à 65535 ; pense à le rediriger sur la box si l'ouverture automatique échoue", e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
+        "udpPort" -> NumberEditor("Port UDP", "0 = TCP + 10", e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
+        "maxConn" -> NumberEditor("Connexions max.", "20 à 2000", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 2_000)) } }
+        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 500", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 500)) } }
+        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 500", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 500)) } }
+        "timeouts" -> NumberEditor("Délai d'ouverture d'une connexion", "Secondes, 5 à 120 (le délai d'inactivité suit : + 10 s)", e.connectTimeout, { editing = null }) { v ->
+            vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
+        }
+        "altPct" -> NumberEditor("Part des débits alternatifs", "1 à 100 %", e.altPercent, { editing = null }) { v -> vm.updateEmule { it.copy(altPercent = v.coerceIn(1, 100)) } }
+        "roaming" -> NumberEditor("Limite de réception en itinérance", "Ko/s ; 0 = sans limite. L'envoi en itinérance suit à 1/20", e.downloadLimitRoaming, { editing = null }) { v ->
+            vm.updateEmule { it.copy(downloadLimitRoaming = v.coerceAtLeast(0), uploadLimitRoaming = if (v <= 0) 0 else (v / 20).coerceAtLeast(1)) }
+        }
+        "quota" -> NumberEditor("Quota de données mobiles", "Mo par mois ; 0 = aucun quota (5 Go = 5120)", e.mobileQuotaMb, { editing = null }) { v -> vm.updateEmule { it.copy(mobileQuotaMb = v.coerceAtLeast(0)) } }
+        "minFree" -> NumberEditor("Espace libre minimal", "Mo ; 0 = jamais de pause", e.minFreeMb, { editing = null }) { v -> vm.updateEmule { it.copy(minFreeMb = v.coerceAtLeast(0)) } }
+        "partMet" -> NumberEditor("Sauvegarde des .part.met", "Minutes, 1 à 60", e.partMetMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(partMetMinutes = v.coerceIn(1, 60)) } }
+        "diskBuf" -> NumberEditor("Tampon d'écriture disque", "Mo, 4 à 256", e.diskBufferMb, { editing = null }) { v -> vm.updateEmule { it.copy(diskBufferMb = v.coerceIn(4, 256)) } }
+        "udpPacket" -> NumberEditor("Taille max. des paquets UDP", "Octets, 576 à 1472", e.udpPacketSize, { editing = null }) { v -> vm.updateEmule { it.copy(udpPacketSize = v.coerceIn(576, 1_472)) } }
+        "srvSrc" -> NumberEditor("Demande de sources aux serveurs", "Minutes, 14 au moins", e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
+        "cliSrc" -> NumberEditor("Échange de sources avec un client", "Minutes, 40 au moins", e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
+        "nick" -> TextEditor("Pseudo affiché", "Le nom que voient les autres clients (50 caractères au plus)", e.nickname, { editing = null }) { v -> vm.updateEmule { it.copy(nickname = v.trim().take(50)) } }
+        "modShown" -> TextEditor("Mod affiché", "Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est", e.modShown, { editing = null }) { v ->
+            val clean = v.trim().take(50)
+            if (!clean.contains("emule", ignoreCase = true)) vm.updateEmule { it.copy(modShown = clean) }
+        }
         "natPort" -> NumberEditor("Port UDP de la traversée", "0 = port TCP + 3", e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
         "stun" -> TextEditor("Serveurs STUN", "hôte:port séparés par des virgules ; vide = les serveurs intégrés", e.stunServers.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(stunServers = v.split(',', ' ', '\n').map { s -> s.trim() }.filter { s -> s.contains(':') }.take(8)) }
@@ -525,6 +629,58 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(blockedServers = l) } }
     }
+}
+
+private fun networkModeLabel(m: Int) = when (m) {
+    1 -> "Wi-Fi seulement"
+    2 -> "Données mobiles seulement"
+    else -> "Wi-Fi, et données mobiles si autorisées"
+}
+
+/** Simple mode: only the lines the specification marks "(simple)". */
+@Composable
+private fun SimpleEmuleSettings(
+    vm: MainViewModel,
+    e: fr.lillite.partage.EmuleSettings,
+    prefs: fr.lillite.partage.UserSettings,
+    open: (String) -> Unit,
+    addFolder: () -> Unit,
+    finishedFolder: () -> Unit,
+) {
+    Heading("Connexion")
+    Switch2("eMule en données mobiles", "Coupé par défaut : ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+    Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
+    Clickable("Ports", "TCP ${e.tcpPort} · UDP " + (if (e.udpPort == 0) e.tcpPort + 10 else e.udpPort)) { open("tcpPort") }
+    Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+    Clickable("Chiffrement du protocole", obfuscationLabel(e.obfuscation)) { open("obfuscation") }
+    val testing by vm.portTesting.collectAsState()
+    val result by vm.portTest.collectAsState()
+    TextButton({ vm.testPorts() }, Modifier.padding(horizontal = 8.dp), enabled = !testing) { Text(if (testing) "Test en cours…" else "Tester les ports") }
+    result?.let { r ->
+        Text(
+            "TCP : " + when (r.tcpOpen) { true -> "ouvert"; false -> "fermé"; null -> r.tcpDetail } + (r.highId?.let { if (it) " · ID haute" else " · ID basse" } ?: ""),
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Heading("Serveurs et Kad")
+    Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
+    Switch2("Mise à jour de la liste au démarrage", "Depuis les annuaires de serveurs, au plus toutes les 6 h", e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
+    Switch2("Kad", "Le réseau sans serveur : sources et recherche", prefs.kad) { v -> vm.update { it.copy(kad = v) } }
+    Heading("Débits")
+    Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { open("downWifi") }
+    Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
+    Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
+    Heading("Téléchargements et partage")
+    Clickable("Sources max. par fichier", "${e.maxSourcesPerFile}") { open("srcFile") }
+    Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+    Clickable("Dossiers partagés", (listOf("Téléchargements eMule") + e.shareFolders.map { vm.shareFolderLabel(it) }).joinToString(", ") + "\nAppuie pour en ajouter") { addFolder() }
+    Clickable(
+        "Dossier des fichiers terminés",
+        if (e.finishedFolder.isEmpty()) "Téléchargements/eMule de l'appli" else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty(),
+    ) { finishedFolder() }
+    Heading("Sécurité")
+    Switch2("Filtre IP", "Bloque les adresses des listes anti-espions, mis à jour chaque semaine", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
+    Text("Le mode expert montre tous les réglages : connexions, sources, envoi, mods, VPN, stockage…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
