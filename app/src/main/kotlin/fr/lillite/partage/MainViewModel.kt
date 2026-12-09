@@ -426,6 +426,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun mobileUsed(): Long = engines.mobileUsage.usedBytes()
     fun resetMobileUsage() { engines.mobileUsage.reset(); background { engines.applySettings() } }
 
+    /** « Autoriser en données mobiles » from the eMule tab and the search. */
+    fun allowEmuleOnMobile() {
+        updateEmule { it.copy(onMobile = true, networkMode = 0) }
+        _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
+    }
+
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }
         background { engines.applySettings() }

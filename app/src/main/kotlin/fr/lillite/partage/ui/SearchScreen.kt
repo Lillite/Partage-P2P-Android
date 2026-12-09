@@ -170,6 +170,18 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 }
             }
         }
+        val link by vm.link.collectAsState()
+        if (settings.searchEmule && settings.ed2k && link == fr.lillite.partage.Link.MOBILE && !settings.emule.runsOnMobile()) {
+            // Said up front, instead of three eMule sources failing in silence.
+            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.small) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("eMule est coupé en données mobiles : la recherche eMule ne donnera rien tant qu'il est en pause.", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.material3.TextButton({ vm.allowEmuleOnMobile() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                        Text("Autoriser eMule en données mobiles")
+                    }
+                }
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.forEach { (c, label) ->
                 FilterChip(selected = category == c, onClick = { category = c; run() }, label = { Text(label) })
@@ -296,6 +308,11 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
 
 @Composable
 private fun SourcesLine(sources: Map<String, SourceState>) {
+    var why by remember { mutableStateOf<Pair<String, String>?>(null) }
+    why?.let { (n, m) ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { why = null }, title = { Text(n) }, text = { Text(m) },
+            confirmButton = { androidx.compose.material3.TextButton({ why = null }) { Text("OK") } })
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         sources.forEach { (name, st) ->
             val label = when (st) {
@@ -304,7 +321,7 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
                 is SourceState.Failed -> "$name : échec"
                 SourceState.TimedOut -> "$name : délai dépassé"
             }
-            AssistChip(onClick = {}, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+            AssistChip(onClick = { if (st is SourceState.Failed) why = name to st.message }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
         }
     }
 }

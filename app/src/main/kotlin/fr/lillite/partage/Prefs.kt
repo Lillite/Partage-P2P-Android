@@ -237,7 +237,10 @@ data class EmuleSettings(
     val profile: String = "MAX_SPEED",
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
-)
+) {
+    /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
+    fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
+}
 
 @Serializable
 data class UserSettings(

@@ -82,6 +82,8 @@ data class Ed2kOptions(
     val kad: Boolean = true,
     /** Opens the ports on the home router (PCP, NAT-PMP, then UPnP). */
     val portMapping: Boolean = true,
+    /** Why the ports are not opened, shown instead of an error (mobile data: no box to ask). */
+    val noMappingReason: String? = null,
     /** Kad contacts with private (LAN) addresses: off on the Internet, as eMule's "filter LAN IPs". */
     val kadLan: Boolean = false,
     /** Connections being opened at once (eMule's half-open limit). */
@@ -632,7 +634,7 @@ class Ed2kEngine(
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
-        if (options.portMapping) mapPorts()
+        if (options.portMapping) mapPorts() else mappingNote = options.noMappingReason
         if (options.kad) startKad(s)
         loadDownloadsState()
         restoreTransfers(s)
@@ -1581,6 +1583,8 @@ class Ed2kEngine(
             }
             val failures = mutableListOf<String>()
             for ((proto, port) in wantedMappings()) {
+                // Each try blocks for seconds: stop as soon as eMule stops.
+                if (!isActive) return@launch
                 when (val r = mapper.map(proto, port)) {
                     is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
                     is MapResult.Failed -> failures += "${proto.name} $port"

@@ -68,8 +68,10 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     var diagnostic by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        val mobileOff = settings.ed2k && !settings.emule.onMobile && link == fr.lillite.partage.Link.MOBILE
-        StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff) { diagnostic = true }
+        val mobileOff = settings.ed2k && !settings.emule.runsOnMobile() && link == fr.lillite.partage.Link.MOBILE
+        val status by vm.ed2kStatus.collectAsState()
+        StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
+            allowMobile = { vm.allowEmuleOnMobile() }) { diagnostic = true }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
@@ -90,10 +92,11 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, onClick: () -> Unit) {
+private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, paused: String?, allowMobile: () -> Unit, onClick: () -> Unit) {
     val (bg, title) = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Réseaux et sources)"
-        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause sur données mobiles (Réglages › eMule)"
+        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : il est coupé en données mobiles pour ménager ton forfait"
+        paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : $paused"
         else -> when (state.reachability) {
             Reachability.STOPPED -> MaterialTheme.colorScheme.surfaceVariant to "eMule arrêté"
             Reachability.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant to "Connexion en cours…"
@@ -105,6 +108,11 @@ private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean,
     Surface(color = bg, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (enabled && mobileOff && !state.running) {
+                androidx.compose.material3.TextButton(allowMobile, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Autoriser eMule en données mobiles")
+                }
+            }
             if (enabled && state.running) {
                 Text(state.serverLine(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

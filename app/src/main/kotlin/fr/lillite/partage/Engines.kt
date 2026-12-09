@@ -75,7 +75,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
             connections = e.maxConnections.coerceIn(20, 2_000),
             connectionsPerSecond = ((e.newConnectionsPer5s + 4) / 5).coerceIn(1, 100),
             kad = s.kad,
-            portMapping = e.portMapping,
+            // On mobile data there is no box: the operator's NAT (CGNAT) opens nothing, and every
+            // try only costs seconds and battery.
+            portMapping = e.portMapping && link != Link.MOBILE,
+            noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
+                "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, 500),
             connectTimeout = e.connectTimeout.coerceIn(5, 120),
             idleTimeout = e.idleTimeout.coerceIn(10, 600),
@@ -440,6 +444,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
         errs[id]?.startsWith("En attente du VPN") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : ${errs[id]}",
             listOf("Réglages › eMule › VPN pour le délier"))
+        // Paused on purpose (mobile data, quota, heat): not a failure, nothing to report.
+        errs[id]?.startsWith("En pause") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name en pause",
+            listOf(errs[id]!!.removePrefix("En pause : ").replaceFirstChar { it.uppercase() }))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
             listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
@@ -848,7 +855,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         val e = s.emule
         val network = when (link) {
-            Link.MOBILE -> e.networkMode == 2 || (e.networkMode == 0 && e.onMobile)
+            Link.MOBILE -> e.runsOnMobile()
             Link.WIFI -> e.networkMode != 2
             Link.NONE -> true
         }
@@ -918,15 +925,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!force && (!e.flags || link != Link.WIFI)) return
         val age = System.currentTimeMillis() - ed2k.geoIp.updated
         if (!force && ed2k.geoIp.size > 0 && age < 35 * 24 * 3_600_000L) return
+        // A second tap while it downloads: one download is enough.
+        if (!geoUpdating.compareAndSet(false, true)) { done(Result.failure(IllegalStateException("téléchargement déjà en cours"))); return }
         scope.launch(Dispatchers.IO) {
+          try {
             if (ed2k.geoIp.size == 0) runCatching { ed2k.geoIp.load() }
             if (!force && ed2k.geoIp.size > 0 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
             val r = runCatching { ed2k.geoIp.update() }
             r.onSuccess { Journal.i("eMule", "Base des pays à jour : $it plages") }
                 .onFailure { Journal.w("eMule", "Base des pays : ${it.message}") }
             done(r)
+          } finally { geoUpdating.set(false) }
         }
     }
+
+    private val geoUpdating = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Updates the server list from the directories (at most every 6 h), off the caller's thread. */
     fun updateServerList(force: Boolean = false, done: (String) -> Unit = {}) {
