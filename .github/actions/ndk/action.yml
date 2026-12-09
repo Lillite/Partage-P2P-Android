@@ -15,10 +15,11 @@ runs:
         if [ -f "$sdk/ndk/$version/source.properties" ]; then echo "NDK $version déjà présent"; exit 0; fi
         for essai in 1 2 3; do
           rm -rf "$sdk/ndk/$version"
-          if yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > "$RUNNER_TEMP/ndk.log" 2>&1 \
+          # « yes » finit par un SIGPIPE quand sdkmanager se ferme : sans effet sur le résultat (pipefail).
+          if { yes || true; } | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > "$RUNNER_TEMP/ndk.log" 2>&1 \
             && [ -f "$sdk/ndk/$version/source.properties" ]; then
             echo "NDK $version installé (essai $essai)"; exit 0
           fi
-          tail -5 "$RUNNER_TEMP/ndk.log"; echo "::warning::NDK $version : essai $essai échoué"; sleep $((essai * 30))
+          tr '\r' '\n' < "$RUNNER_TEMP/ndk.log" | grep -v "^\[" | tail -8 || true; echo "::warning::NDK $version : essai $essai échoué"; sleep $((essai * 30))
         done
         echo "::error::NDK $version impossible à installer après 3 essais"; exit 1
