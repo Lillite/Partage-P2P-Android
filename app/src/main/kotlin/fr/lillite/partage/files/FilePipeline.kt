@@ -1,0 +1,247 @@
+package fr.lillite.partage.files
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import androidx.core.app.NotificationCompat
+import fr.lillite.partage.Engines
+import fr.lillite.partage.FinishedFiles
+import fr.lillite.partage.MainActivity
+import fr.lillite.partage.core.Classifier
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.Danger
+import fr.lillite.partage.core.files.Extractor
+import fr.lillite.partage.core.files.Fingerprint
+import fr.lillite.partage.core.files.NameCleaner
+import fr.lillite.partage.core.files.Organizer
+import fr.lillite.partage.search.VirusTotal
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+
+/**
+ * What happens to a finished download, in order (lot F): clean name (CF-49), tidy folder
+ * (CF-50), archives unpacked (CF-34), programs checked (CF-52), then the copy to the user's
+ * folder as before. eMule files stay inside the shared folder, so they are still shared; torrents
+ * are moved by libtorrent itself, so they keep seeding.
+ */
+class FilePipeline(private val context: Context, private val engines: Engines, val trash: Trash, val virusTotal: VirusTotal) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settings get() = engines.prefs.settings.value.files
+    private val done = context.getSharedPreferences("fichiers-traites", Context.MODE_PRIVATE)
+    /** One extraction at a time: they are heavy on the storage. */
+    private val extracting = Mutex()
+
+    /** An extraction in progress, for the screens. */
+    data class Work(val name: String, val bytes: Long)
+
+    private val _work = MutableStateFlow<Work?>(null)
+    val work: StateFlow<Work?> = _work.asStateFlow()
+
+    /** Last VirusTotal verdict by file path (this run only). */
+    private val _verdicts = MutableStateFlow<Map<String, VirusTotal.Verdict>>(emptyMap())
+    val verdicts: StateFlow<Map<String, VirusTotal.Verdict>> = _verdicts.asStateFlow()
+
+    // ---- eMule ----
+
+    fun ed2kFinished(id: String, file: File, folder: String?) {
+        scope.launch {
+            var f = file
+            val s = settings
+            runCatching {
+                if (s.cleanNames) {
+                    val clean = NameCleaner.clean(f.name, s.nameRules.map { NameCleaner.Rule(it.find, it.replace, it.regex) })
+                    if (clean != f.name) {
+                        engines.ed2k.rename(id, clean)
+                        engines.ed2k.finishedFile(id)?.takeIf { it.isFile }?.let { f = it }
+                        Journal.i(TAG, "Nom nettoyé : ${f.name}")
+                    }
+                }
+                // A category with its own folder wins: the user chose where it goes.
+                if (s.organize && folder.isNullOrBlank()) {
+                    Organizer.folderFor(f.name, tags = tags(f), folders = folders())?.let { dir ->
+                        engines.ed2k.setFolder(id, dir)
+                        engines.ed2k.finishedFile(id)?.takeIf { it.isFile }?.let { f = it }
+                        Journal.i(TAG, "Rangé dans $dir : ${f.name}")
+                    }
+                }
+            }.onFailure { Journal.w(TAG, "Traitement de ${file.name}", it) }
+            check(f)
+            if (s.extract) extractQuietly(f)
+            FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+        }
+    }
+
+    // ---- BitTorrent ----
+
+    /**
+     * Torrents seen downloading during this run: only those are processed when they finish, so
+     * that a torrent completed long ago (libtorrent can announce it again at start) never moves.
+     */
+    private val seenIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        // The trash empties itself of what is older than the user's delay.
+        scope.launch { while (true) { runCatching { trash.purge() }; delay(3_600_000) } }
+        scope.launch {
+            engines.torrent.torrents.collect { list -> list.forEach { if (it.progress < 1f) seenIncomplete += it.id } }
+        }
+    }
+
+    fun torrentFinished(id: String) {
+        if (id !in seenIncomplete) return
+        synchronized(done) {
+            val set = done.getStringSet("torrents", emptySet()).orEmpty()
+            if (id in set) return
+            done.edit().putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()).apply()
+        }
+        scope.launch {
+            val s = settings
+            val t = engines.torrent.torrents.value.firstOrNull { it.id == id } ?: return@launch
+            val d = engines.torrent.detail(id) ?: return@launch
+            var base = File(t.savePath)
+            runCatching {
+                // Only torrents in the default folder move: a folder the user picked stays.
+                if (s.organize && base.canonicalPath == engines.btDownloadDir.canonicalPath) {
+                    val files = d.files.map { Classifier.File(it.path, it.size) }
+                    val first = d.files.firstOrNull()?.let { File(base, it.path) }
+                    Organizer.folderFor(t.name, files, first?.let(::tags), folders())?.let { dir ->
+                        val target = File(engines.btDownloadDir, dir).apply { mkdirs() }
+                        engines.torrent.move(id, target.absolutePath)
+                        // libtorrent moves in the background: wait for it before unpacking.
+                        var waited = 0
+                        while (waited < 600 && engines.torrent.torrents.value.firstOrNull { it.id == id }?.savePath?.let { File(it).canonicalPath } != target.canonicalPath) {
+                            delay(1_000); waited++
+                        }
+                        base = target
+                        Journal.i(TAG, "Torrent rangé dans $dir : ${t.name}")
+                    }
+                }
+                if (s.cleanNames && d.files.size == 1) {
+                    val f = d.files[0]
+                    val clean = NameCleaner.clean(f.path.substringAfterLast('/'), s.nameRules.map { NameCleaner.Rule(it.find, it.replace, it.regex) })
+                    if (clean != f.path.substringAfterLast('/')) {
+                        engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
+                        Journal.i(TAG, "Nom nettoyé : $clean")
+                    }
+                }
+            }.onFailure { Journal.w(TAG, "Traitement du torrent ${t.name}", it) }
+            delay(3_000)
+            val now = engines.torrent.detail(id)?.files ?: d.files
+            now.map { File(base, it.path) }.filter { it.isFile }.forEach { f ->
+                check(f)
+                if (s.extract) extractQuietly(f)
+            }
+        }
+    }
+
+    // ---- Archives (CF-34) ----
+
+    private suspend fun extractQuietly(f: File) {
+        if (Extractor.kindOf(f) == null && !Regex("(?i)\\.7z\\.001$").containsMatchIn(f.name)) return
+        when (val r = extract(f, null)) {
+            is Extractor.Result.Done -> notify("Archive extraite", "${f.name} : ${r.files} fichier(s) dans « ${r.dir.name} »", f.name)
+            Extractor.Result.NeedsPassword -> notify("Mot de passe demandé", "${f.name} est protégée : ouvre « Mes fichiers » pour l'extraire avec son mot de passe", f.name)
+            is Extractor.Result.Failed -> notify("Extraction impossible", "${f.name} : ${r.reason}", f.name)
+            is Extractor.Result.Unsupported, Extractor.Result.LaterVolume -> Unit
+        }
+    }
+
+    /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). */
+    suspend fun extract(f: File, password: CharArray?): Extractor.Result = extracting.withLock {
+        _work.value = Work(f.name, 0)
+        val free = f.parentFile?.usableSpace ?: 0L
+        val r = runCatching {
+            Extractor.extract(f, password = password, limits = Extractor.Limits(maxBytes = (free - 200L * 1024 * 1024).coerceAtLeast(0)),
+                progress = { b -> if (b - (_work.value?.bytes ?: 0) > 4L * 1024 * 1024) _work.value = Work(f.name, b) })
+        }.getOrElse { Extractor.Result.Failed(it.message ?: "erreur") }
+        _work.value = null
+        when (r) {
+            is Extractor.Result.Done -> {
+                Journal.i(TAG, "Extrait : ${f.name} → ${r.dir.name} (${r.files} fichiers)")
+                runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
+                if (settings.deleteArchive) trash.put(f)
+                r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
+            }
+            is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${f.name} : ${r.reason}")
+            else -> Unit
+        }
+        return r
+    }
+
+    // ---- Safety (CF-52) ----
+
+    /** Warns about a dangerous name, and asks VirusTotal about programs and archives when allowed. */
+    private fun check(f: File) {
+        val s = settings
+        val v = Danger.check(f.name)
+        if (s.warnDangerous && v.level == Danger.Level.DANGER) notify("Fichier suspect", "${f.name} : ${v.reason}", f.name)
+        val worth = v.level != Danger.Level.NONE || Extractor.kindOf(f) != null
+        if (s.virusTotal && s.virusTotalAuto && worth) scope.launch { scan(f) }
+    }
+
+    /** The VirusTotal verdict for [f] (only its SHA-256 is sent). */
+    suspend fun scan(f: File): VirusTotal.Verdict {
+        val sha = runCatching { Fingerprint.of(f).sha256 }.getOrElse { return VirusTotal.Verdict.Failed("lecture impossible") }
+        val r = virusTotal.check(sha)
+        _verdicts.value = _verdicts.value + (f.path to r)
+        if (r is VirusTotal.Verdict.Known && (r.dangerous || r.doubtful)) {
+            Journal.w(TAG, "VirusTotal : ${f.name} signalé par ${r.malicious}/${r.total} antivirus")
+            notify(if (r.dangerous) "Fichier dangereux" else "Fichier douteux", "${f.name} : ${r.malicious} antivirus sur ${r.total} le signalent. Ne l'ouvre pas.", f.name)
+        }
+        return r
+    }
+
+    // ---- helpers ----
+
+    private fun folders() = settings.let { Organizer.Folders(movies = it.moviesFolder, series = it.seriesFolder, music = it.musicFolder) }
+
+    /** Artist, album and year of an audio file, read by Android. */
+    private fun tags(f: File): Organizer.Tags? {
+        if (f.extension.lowercase() !in setOf("mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "wma", "alac", "ape")) return null
+        val r = MediaMetadataRetriever()
+        return runCatching {
+            r.setDataSource(f.path)
+            Organizer.Tags(
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST) ?: r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.take(4)?.toIntOrNull(),
+            )
+        }.getOrNull().also { runCatching { r.release() } }
+    }
+
+    private fun notify(title: String, text: String, key: String) = runCatching {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Fichiers terminés", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            context, 7600, Intent(context, MainActivity::class.java).putExtra(EXTRA_LIBRARY, true)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val discreet = engines.prefs.settings.value.privateLockScreen
+        val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true)
+            .setVisibility(if (discreet) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
+            .setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).build())
+        fr.lillite.partage.QuietHours.apply(context, engines.prefs.settings.value, b, "fichier")
+        nm.notify(7600 + (key.hashCode() and 0x3FF), b.build())
+    }
+
+    companion object {
+        private const val TAG = "Fichiers"
+        private const val CHANNEL = "fichiers"
+        const val EXTRA_LIBRARY = "mes-fichiers"
+    }
+}
