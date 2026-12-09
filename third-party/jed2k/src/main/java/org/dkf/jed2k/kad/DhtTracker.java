@@ -227,6 +227,16 @@ public class DhtTracker extends Thread {
                     }
                 }
                 if (plain == null) {
+                    // eMule's Kad packets to us are keyed with our Kad id (the id we sent in our hello)
+                    try {
+                        java.nio.ByteBuffer idWire = java.nio.ByteBuffer.allocate(16);
+                        node.getSelf().put(idWire);
+                        plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(raw, raw.length, idWire.array());
+                    } catch (JED2KException e) {
+                        plain = null;
+                    }
+                }
+                if (plain == null) {
                     log.debug("[tracker] undecodable packet from {} hash {} raw {}", address, ours, org.dkf.jed2k.Utils.byte2String(raw));
                     return;
                 }

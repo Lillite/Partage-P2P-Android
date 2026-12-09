@@ -85,6 +85,10 @@ class VpnForwardTest {
         }
         assertTrue("eMule n'écoute pas sur le nouveau port $tcp", ok)
         assertEquals(udp, e.kadUdpPort)
-        assertTrue(e.state.value.running)
+        // The state is published by the engine's first refresh after the restart: on a loaded
+        // machine (CI) it can come a little after the socket is listening.
+        val runningBy = System.currentTimeMillis() + 10_000
+        while (!e.state.value.running && System.currentTimeMillis() < runningBy) Thread.sleep(100)
+        assertTrue("eMule n'est pas signalé actif après le redémarrage", e.state.value.running)
     }
 }

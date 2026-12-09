@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  *
  * The network uses 11.11.0.0/16: eMuleAI's Kad refuses private addresses. Needs Docker, sudo
  * (nsenter, iptables) and EMULEAI_INTEROP=1; DOCKER_CMD (default "docker") and EMULEAI_IMAGE
- * (default emuleai/emuleai:1.6.0) can be set. Run by net-ed2k/interop/emuleai.sh in CI.
+ * (default emuleai/emuleai:1.6.0) can be set.
  */
 class EmuleAiInteropTest {
     private lateinit var root: File
@@ -53,7 +53,13 @@ class EmuleAiInteropTest {
         assumeTrue("EMULEAI_INTEROP absent : test eMuleAI ignoré", System.getenv("EMULEAI_INTEROP") == "1")
         root = Files.createTempDirectory("emuleai").toFile()
         cleanDocker()
-        docker("network", "create", "--subnet", "$NET.0.0/16", "--gateway", HOST, NETWORK, check = false)
+        // No masquerading: Docker's NAT rule for the network would also rewrite the source of our
+        // own host-to-host Kad packets (sent through lo) to another address of the machine, which
+        // Kad then drops (B was never seen reachable). eMuleAI needs no Internet here.
+        docker(
+            "network", "create", "-o", "com.docker.network.bridge.enable_ip_masquerade=false",
+            "--subnet", "$NET.0.0/16", "--gateway", HOST, NETWORK, check = false,
+        )
     }
 
     private fun cleanDocker() {
@@ -107,6 +113,10 @@ class EmuleAiInteropTest {
             bundledNodes = { null },
             options = Ed2kOptions(tcpPort = freeTcp(), kadPort = freeUdp(), kad = true, portMapping = false),
             linksConfig = { LinksConfig(ipv6 = false, natTraversal = true, stunServers = emptyList()) },
+            // Bound to the test network's address: without it the system may send from another of
+            // its addresses (a TEST-NET 192.0.2.x one in some sandboxes), which Kad refuses as bogus
+            // and which never matches the address the other side wrote to.
+            bindAddress = { InetAddress.getByName(HOST) },
         )
         engines += e
         return e

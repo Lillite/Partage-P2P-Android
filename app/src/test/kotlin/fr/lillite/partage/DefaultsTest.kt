@@ -37,9 +37,9 @@ class DefaultsTest {
         assertEquals(0, s.lowBatteryPercent)
         assertTrue(s.startOnBoot)
         assertEquals(2000, s.bt!!.connectionsLimit)
-        assertTrue(s.bt!!.multipleConnectionsPerIp)
+        assertTrue(s.bt.multipleConnectionsPerIp)
         // The user's own choices outside the profile stay.
-        assertEquals(fr.lillite.partage.bittorrent.Encryption.REQUIRED, s.bt!!.encryption)
+        assertEquals(fr.lillite.partage.bittorrent.Encryption.REQUIRED, s.bt.encryption)
         assertTrue(s.emule.onMobile)
         assertEquals(0, s.emule.uploadLimitMobile)
         assertEquals(0, s.emule.mobileQuotaMb)
@@ -56,8 +56,7 @@ class DefaultsTest {
  * dates neutralised): after the move to the new defaults, every value is at its useful maximum.
  */
 class SavedSettingsOfBuild296Test {
-    private val saved: UserSettings = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-        .decodeFromString(UserSettings.serializer(), javaClass.getResource("/reglages-build-296.json")!!.readText())
+    private val saved: UserSettings = lenient.decodeFromString(UserSettings.serializer(), javaClass.getResource("/reglages-build-296.json")!!.readText())
 
     @Test fun everythingAtFullAfterTheMove() {
         assertEquals(0, saved.defaultsRev)
@@ -118,3 +117,5 @@ class SavedSettingsOfBuild296Test {
         assertTrue(mobile.dhtIndexer && mobile.dhtIndexerOnMobile)
     }
 }
+
+private val lenient = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }

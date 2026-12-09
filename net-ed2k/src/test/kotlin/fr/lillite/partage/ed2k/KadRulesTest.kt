@@ -133,4 +133,21 @@ class KadRulesTest {
         assertEquals(plain.toList(), org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, hash, ip)!!.toList())
         assertEquals(null, org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, ByteArray(16), ip))
     }
+    @Test
+    fun kadPacketKeyedWithOurKadIdIsDecoded() {
+        // vector built outside jed2k (Python, MD5 + RC4) from eMule's EncryptedDatagramSocket case 0:
+        // marker 0x40, random part 12 34, padding byte 0x32 (low nibble: 2 bytes), verify keys, KADEMLIA2_PING
+        val kadId = ByteArray(16) { it.toByte() }
+        val enc = intArrayOf(
+            0x40, 0x12, 0x34, 0x23, 0xE7, 0xDB, 0x85, 0x22, 0x92, 0x0F, 0x7B, 0xF8, 0xFC, 0x89, 0x0E,
+            0x93, 0x8C, 0xBE, 0x95, 0x7D, 0x01, 0x73,
+        ).map { it.toByte() }.toByteArray()
+        val plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(enc, enc.size, kadId)!!
+        assertEquals(listOf(0xE4, 0x21, 0x09, 0x08).map { it.toByte() }, plain.toList())
+        assertEquals(null, org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(enc, enc.size, ByteArray(16)))
+        val again = org.dkf.jed2k.crypt.UdpObfuscation.encryptKad(plain, kadId, java.util.Random(3))!!
+        assertTrue(org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(again[0]))
+        assertEquals(0, again[0].toInt() and 3)
+        assertEquals(plain.toList(), org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(again, again.size, kadId)!!.toList())
+    }
 }
