@@ -134,13 +134,13 @@ object Http {
     ): String {
         val t0 = System.currentTimeMillis()
         val response = try {
-            send(client, request)
+            send(client, request, t0)
         } catch (e: javax.net.ssl.SSLException) {
             // A blocking operator may lead the name to its own server: once, the address from encrypted DNS.
             // The certificate is checked just as strictly the second time.
             val dnsOf = client.dns as? FallbackDns
             if (dnsOf != null && kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) })
-                try { send(client, request) } catch (e2: javax.net.ssl.SSLException) { throw tlsError(request.url.host, e2) }
+                try { send(client, request, t0) } catch (e2: javax.net.ssl.SSLException) { throw tlsError(request.url.host, e2) }
             else throw tlsError(request.url.host, e)
         }
         return readBody(request, response, t0, charset, onFinalUrl)
@@ -162,7 +162,7 @@ object Http {
         return IOException("$host : connexion sécurisée impossible, $why. Refusée pour ta sécurité.", e)
     }
 
-    private suspend fun send(client: OkHttpClient, request: Request): Response {
+    private suspend fun send(client: OkHttpClient, request: Request, t0: Long = System.currentTimeMillis()): Response {
         val call = client.newCall(request)
         return suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
