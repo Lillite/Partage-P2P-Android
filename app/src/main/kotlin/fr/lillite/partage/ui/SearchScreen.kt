@@ -269,10 +269,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
             }
-            val above = remember(hits, clock, listState.firstVisibleItemIndex) {
+            // derived: recomposes when the count changes, not on every pixel of scrolling
+            val above by remember(hits) { androidx.compose.runtime.derivedStateOf {
                 // rows above the one being read (index 0 is the header line)
                 hits.take((listState.firstVisibleItemIndex - 1).coerceAtLeast(0)).count { isNew(it.key) }
-            }
+            } }
             val scope = rememberCoroutineScope()
             Box(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -703,9 +704,9 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                     TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.DHT.name }) { Text("DHT seule") }
                     TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.KAD.name }) { Text("Kad seul") }
                 }
-                val above = remember(shown, clock, listState.firstVisibleItemIndex) {
+                val above by remember(shown) { androidx.compose.runtime.derivedStateOf {
                     shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }
-                }
+                } }
                 Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         if (shown.isEmpty()) item(key = "vide") {
