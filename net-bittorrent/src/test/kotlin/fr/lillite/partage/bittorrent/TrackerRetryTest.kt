@@ -41,7 +41,9 @@ class TrackerRetryTest {
             val end = System.currentTimeMillis() + 30_000
             while (System.currentTimeMillis() < end) {
                 val t = engine.detail(id)?.trackers?.firstOrNull { it.url == url }
-                if (hits.get() >= 1 && t != null && t.fails > 0 && (t.nextAnnounceIn ?: 0) > 0) { next = t.nextAnnounceIn; break }
+                // the answer has been read (its failure reason shown), not only a request made: a machine with
+                // IPv6 also has an interface that cannot reach this IPv4 tracker and fails on its own
+                if (hits.get() >= 1 && t != null && t.message.isNotBlank() && t.fails > 0 && (t.nextAnnounceIn ?: 0) > 0) { next = t.nextAnnounceIn; break }
                 Thread.sleep(200)
             }
             println("BEP 31 : « $body » → prochaine annonce dans $next s ($hits requête(s))")
