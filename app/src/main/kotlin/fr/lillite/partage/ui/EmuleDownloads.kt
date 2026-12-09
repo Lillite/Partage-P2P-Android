@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private enum class StateFilter(val label: String) {
+private enum class Ed2kStateFilter(val label: String) {
     ALL("Tous"), RUNNING("En cours"), WAITING("En file"), PAUSED("En pause"), DONE("Terminés");
 
     fun accepts(d: Ed2kDownload) = when (this) {
@@ -103,7 +103,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     val all by vm.ed2kDownloads.collectAsState()
     val categories by vm.ed2kCategories.collectAsState()
     var category by rememberSaveable { mutableStateOf(-1) }
-    var state by rememberSaveable { mutableStateOf(StateFilter.ALL) }
+    var state by rememberSaveable { mutableStateOf(Ed2kStateFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detail by remember { mutableStateOf<String?>(null) }
@@ -148,7 +148,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StateFilter.entries.forEach { f ->
+                    Ed2kStateFilter.entries.forEach { f ->
                         val n = all.count { (category < 0 || it.category == category) && f.accepts(it) }
                         FilterChip(state == f, { state = f }, label = { Text("${f.label} ($n)") })
                     }

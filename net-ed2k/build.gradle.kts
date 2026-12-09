@@ -19,7 +19,7 @@ kotlin {
 
 dependencies {
     api(project(":core"))
-    implementation(project(":third-party:jed2k"))
+    api(project(":third-party:jed2k"))
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
 }

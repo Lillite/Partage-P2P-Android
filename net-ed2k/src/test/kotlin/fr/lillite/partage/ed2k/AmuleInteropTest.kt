@@ -422,7 +422,7 @@ class AmuleInteropTest {
 
     /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */
     private fun lanAddress(): java.net.Inet4Address? =
-        java.net.NetworkInterface.networkInterfaces().toList().filter { it.isUp }
+        java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress }
 

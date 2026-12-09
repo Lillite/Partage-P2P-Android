@@ -20,7 +20,7 @@ import java.nio.file.Files
  */
 class VpnBindTest {
     private fun lanAddress(): java.net.Inet4Address? =
-        java.net.NetworkInterface.networkInterfaces().toList().filter { it.isUp }
+        java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress }
 
