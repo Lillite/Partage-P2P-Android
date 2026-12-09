@@ -9,6 +9,8 @@ import java.security.MessageDigest
  * does not depend on the piece size and identifies the file inside any v2 torrent. The eD2k
  * hash (MD4 of 9.28 MB parts, and AICH) comes from the eMule engine.
  */
+// SHA-1 is computed only to identify a file against a published SHA-1 (many sites still give one), never to
+// secure anything: the screen says so when a match rests on it, and SHA-256 is always shown alongside.
 object Fingerprint {
     data class Result(val size: Long, val sha1: String, val sha256: String, val btV2Root: String?)
 

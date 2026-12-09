@@ -502,6 +502,8 @@ fun FingerprintScreen(vm: MainViewModel) {
             if (expected.isNotBlank()) {
                 val m = fr.lillite.partage.core.files.Fingerprint.matches(expected, p.r, p.ed2k)
                 Text(if (m != null) "Identique ($m) : le fichier est intact." else "Différente : ce n'est pas le même fichier, ou il est abîmé.", color = if (m != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                // SHA-1 and eD2k (MD4) catch any damage, but someone can forge a different file with the same one.
+                if (m == "SHA-1" || m == "eD2k") Text("$m suffit contre un fichier abîmé, pas contre un fichier truqué exprès : compare aussi le SHA-256 si la source le publie.", style = MaterialTheme.typography.bodySmall)
             }
             Text("Retrouver ce fichier sur les réseaux", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
             p.ed2k?.let { h ->
