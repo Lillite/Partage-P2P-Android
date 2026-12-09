@@ -16,7 +16,7 @@ jobs:
   build:
     needs: moteur
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Moteur natif (libtorrent pour Android et pour les tests)

@@ -42,7 +42,7 @@ android.testOptions.unitTests.all {
     // and chains to libtorrent's. On Android, ART's sigchain does the same for the app.
     val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
     if (jsig.isFile) it.environment("LD_PRELOAD", jsig.absolutePath)
-    it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }
 }
 
 // The throughput tests here push gigabits through the loopback and load every core; aMule
