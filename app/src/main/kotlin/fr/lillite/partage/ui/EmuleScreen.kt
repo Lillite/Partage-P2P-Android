@@ -78,15 +78,18 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
             tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
         Box(Modifier.weight(1f)) {
-            when (tabs[tab]) {
-                "Transferts" -> Ed2kDownloadsTab(vm)
-                "Partagés" -> EmuleSharedTab(vm)
-                "Envois" -> EmuleUploadsTab(vm)
-                "Serveurs" -> EmuleServersTab(vm, state)
-                "Kad" -> EmuleKadTab(vm, state)
-                "Clients" -> EmuleClientsTab(vm, state)
-                "IRC" -> EmuleIrcTab(vm)
-                else -> StatsTab(vm, state)
+            // each sub-tab comes back where it was left (KeptPages)
+            KeptPages(tabs[tab]) { shown ->
+                when (shown) {
+                    "Transferts" -> Ed2kDownloadsTab(vm)
+                    "Partagés" -> EmuleSharedTab(vm)
+                    "Envois" -> EmuleUploadsTab(vm)
+                    "Serveurs" -> EmuleServersTab(vm, state)
+                    "Kad" -> EmuleKadTab(vm, state)
+                    "Clients" -> EmuleClientsTab(vm, state)
+                    "IRC" -> EmuleIrcTab(vm)
+                    else -> StatsTab(vm, state)
+                }
             }
         }
     }

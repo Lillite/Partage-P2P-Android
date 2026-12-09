@@ -295,12 +295,15 @@ private fun Root(vm: MainViewModel) {
         },
     ) { padding ->
         val m = Modifier.padding(padding)
-        when (tab) {
-            Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
-            Tabs.SEARCH -> SearchScreen(vm, m)
-            Tabs.TORRENTS -> TorrentsScreen(vm, m)
-            Tabs.EMULE -> EmuleScreen(vm, m)
-            else -> SettingsScreen(vm, m)
+        // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
+        fr.lillite.partage.ui.KeptPages(tab) { shown ->
+            when (shown) {
+                Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+                Tabs.SEARCH -> SearchScreen(vm, m)
+                Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                Tabs.EMULE -> EmuleScreen(vm, m)
+                else -> SettingsScreen(vm, m)
+            }
         }
     }
 }
