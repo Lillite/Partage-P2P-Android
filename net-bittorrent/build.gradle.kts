@@ -31,7 +31,7 @@ android.testOptions.unitTests.all {
             "Moteur natif absent : lancer native/build-native.sh linux-x86_64 (voir native/README.md)"
         }
     }
-    it.inputs.file(desktopNative).withPropertyName("desktopNative").optional()
+    it.inputs.files(desktopNative).withPropertyName("desktopNative")
     it.systemProperty("libtorrent4j.jni.path", desktopNative.absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")

@@ -1,0 +1,108 @@
+package fr.lillite.partage.i2p
+
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/** Router choices. Bandwidth in KB/s; [sharePercent] of it may carry other people's tunnels. */
+data class I2pConfig(
+    val samPort: Int = 7656,
+    /** HTTP proxy used to reach .i2p sites (search on I2P trackers and indexes). */
+    val httpProxyPort: Int = 4444,
+    val bandwidthKBps: Int = 512,
+    val sharePercent: Int = 50,
+    /** Carry tunnels of other I2P users: the network needs it, it costs data and battery. */
+    val transit: Boolean = true,
+    val ipv6: Boolean = true,
+    val logLevel: String = "warn",
+    /** Fetch the first router list from the reseed servers when the local one is too short. */
+    val reseed: Boolean = true,
+) {
+    /** i2pd command-line options. Only local services, nothing reachable from outside but I2P itself. */
+    fun args(dataDir: File): Array<String> = listOfNotNull(
+        "--datadir=${dataDir.absolutePath}",
+        "--log=file", "--logfile=${File(dataDir, "i2pd.log").absolutePath}", "--loglevel=$logLevel",
+        "--sam.enabled=true", "--sam.address=127.0.0.1", "--sam.port=$samPort",
+        "--httpproxy.enabled=true", "--httpproxy.address=127.0.0.1", "--httpproxy.port=$httpProxyPort",
+        "--socksproxy.enabled=false", "--http.enabled=false", "--bob.enabled=false", "--i2cp.enabled=false",
+        "--i2pcontrol.enabled=false", "--upnp.enabled=false",
+        "--bandwidth=${bandwidthKBps.coerceIn(12, 1_000_000)}", "--share=${sharePercent.coerceIn(0, 100)}",
+        // On/off switches of i2pd take no value: present means on. A wrong option makes i2pd exit
+        // the whole process, hence the fixed list and the test of it.
+        if (!transit) "--notransit" else null,
+        if (ipv6) "--ipv6" else null,
+        "--reseed.verify=true",
+        if (!reseed) "--reseed.threshold=0" else null,
+    ).toTypedArray()
+}
+
+/** Router state for the screens. */
+data class I2pStatus(
+    val networkOk: Boolean,
+    val uptimeSeconds: Long,
+    val inKBps: Long,
+    val outKBps: Long,
+    val inboundTunnels: Int,
+    val outboundTunnels: Int,
+    val transitTunnels: Int,
+    val tunnelSuccessPercent: Int,
+    val knownRouters: Int,
+    val samReady: Boolean,
+    val received: Long,
+    val sent: Long,
+) {
+    /** Ready for torrents: the SAM bridge answers and tunnels exist both ways. */
+    val ready: Boolean get() = samReady && inboundTunnels > 0 && outboundTunnels > 0
+
+    companion object {
+        /** RouterStatus of i2pd: 0 OK, 1 firewalled, 2 unknown, 3 proxy, 4 mesh. */
+        fun from(v: LongArray) = I2pStatus(
+            networkOk = v[0] == 0L || v[1] == 0L,
+            uptimeSeconds = v[3], inKBps = v[4] / 1024, outKBps = v[5] / 1024,
+            inboundTunnels = v[6].toInt(), outboundTunnels = v[7].toInt(), transitTunnels = v[8].toInt(),
+            tunnelSuccessPercent = v[9].toInt(), knownRouters = v[10].toInt(), samReady = v[11] != 0L,
+            received = v[12], sent = v[13],
+        )
+    }
+}
+
+/** Starts the built-in router (once per process) and reads its state. */
+object I2pRouter {
+    @Volatile var running = false
+        private set
+
+    /** Null when started, else the reason. */
+    @Synchronized
+    fun start(dataDir: File, config: I2pConfig = I2pConfig()): String? {
+        if (running) return null
+        dataDir.mkdirs()
+        I2pdNative.init(dataDir.absolutePath, config.args(dataDir))?.let { return it }
+        I2pdNative.start()?.let { return it }
+        running = true
+        return null
+    }
+
+    @Synchronized
+    fun stop() {
+        if (!running) return
+        I2pdNative.stop()
+        running = false
+    }
+
+    fun status(): I2pStatus? {
+        if (!running) return null
+        val v = LongArray(14)
+        return if (I2pdNative.status(v)) I2pStatus.from(v) else null
+    }
+
+    /** True when a SAM bridge answers on [port] (built-in router or another I2P app). */
+    fun samAnswers(port: Int = 7656, timeoutMs: Int = 2000): Boolean = runCatching {
+        Socket().use { s ->
+            s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            s.soTimeout = timeoutMs
+            s.getOutputStream().write("HELLO VERSION MIN=3.1 MAX=3.3\n".toByteArray())
+            val reply = s.getInputStream().bufferedReader().readLine().orEmpty()
+            reply.startsWith("HELLO REPLY") && "RESULT=OK" in reply
+        }
+    }.getOrDefault(false)
+}

@@ -8,6 +8,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   hebdomadaire (`veille-natif.yml`) ouvre un ticket quand une version plus récente sort.
 - `build-native.sh <cible>` : compile `libtorrent4j.so` pour `android-arm64`, `android-arm`,
   `android-x86_64` (APK) ou `linux-x86_64` (tests JVM). Sortie : `native/out/<cible>/`.
+- `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
+  le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.

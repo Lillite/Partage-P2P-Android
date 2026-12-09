@@ -49,7 +49,12 @@ case "$target" in
     export AR=$ANDROID_TOOLCHAIN/bin/llvm-ar RANLIB=$ANDROID_TOOLCHAIN/bin/llvm-ranlib
     STRIP=$ANDROID_TOOLCHAIN/bin/llvm-strip OBJCOPY=$ANDROID_TOOLCHAIN/bin/llvm-objcopy
     ;;
-  linux-x86_64) STRIP=strip OBJCOPY=objcopy ;;
+  linux-x86_64)
+    STRIP=strip OBJCOPY=objcopy
+    # jni.h for the JVM build (on Android the NDK has it)
+    java_home=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
+    export CPATH="$java_home/include:$java_home/include/linux${CPATH:+:$CPATH}" JAVA_HOME=$java_home
+    ;;
   *) echo "cible inconnue : $target" >&2; exit 2 ;;
 esac
 case "$target" in
@@ -66,7 +71,7 @@ if [ ! -f "$ossl_prefix/lib/libssl.a" ]; then
   (
     cd "openssl-build-$target"
     if [ -n "$triple" ]; then export CC=$ANDROID_TOOLCHAIN/bin/${triple}${API}-clang; fi
-    ./Configure "$ossl_target" no-shared no-makedepend no-stdio no-posix-io no-ui-console \
+    ./Configure "$ossl_target" no-shared no-makedepend no-ui-console \
       no-zlib no-zlib-dynamic no-docs no-tests no-apps -fno-strict-aliasing -fvisibility=hidden -O3 -fPIC $ossl_flags \
       --prefix="$ossl_prefix" --libdir=lib >/dev/null
     make -j"$JOBS" build_libs >/dev/null 2>&1 || make -j1 build_libs
@@ -88,6 +93,37 @@ so=$WORK/bin/$target/libtorrent4j.so
 "$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
 "$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
 ls -la "$OUT"
+# ---- i2pd (I2P router built into the app), same Boost and OpenSSL ----
+I2PD=$(prop i2pd)
+cd "$WORK"
+if [ ! -d "i2pd-$I2PD" ]; then
+  git clone -q --depth 1 --branch "$I2PD" https://github.com/PurpleI2P/i2pd "i2pd-$I2PD"
+fi
+boost_libs=$WORK/boost-libs-$target
+if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
+  (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \
+    toolset="$toolset" target-os="${target%%-*}" link=static runtime-link=shared variant=release \
+    cxxflags=-fPIC cflags=-fPIC --with-filesystem --with-program_options --with-atomic \
+    --build-dir="$WORK/boost-build-$target" --stagedir="$boost_libs" stage >/dev/null)
+fi
+cmake_args=()
+case "$target" in
+  android-arm64)  cmake_args=(-DANDROID_ABI=arm64-v8a) ;;
+  android-arm)    cmake_args=(-DANDROID_ABI=armeabi-v7a) ;;
+  android-x86_64) cmake_args=(-DANDROID_ABI=x86_64) ;;
+esac
+if [ -n "$triple" ]; then
+  cmake_args+=(-DCMAKE_TOOLCHAIN_FILE="$WORK/android-ndk-$NDK/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=$API)
+  unset CC CXX
+fi
+cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
+  -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
+cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
+i2so=$WORK/i2pd-build-$target/libi2pd4j.so
+"$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"
+"$STRIP" --strip-unneeded -x "$i2so" -o "$OUT/libi2pd4j.so"
+ls -la "$OUT"
+
 # Android: also lay it out as jniLibs/<abi>/ for the Gradle build of :net-bittorrent
 case "$target" in
   android-arm64)  abi=arm64-v8a ;;
@@ -97,5 +133,5 @@ case "$target" in
 esac
 if [ -n "$abi" ]; then
   mkdir -p "$here/out/jniLibs/$abi"
-  cp "$OUT/libtorrent4j.so" "$here/out/jniLibs/$abi/libtorrent4j.so"
+  cp "$OUT/libtorrent4j.so" "$OUT/libi2pd4j.so" "$here/out/jniLibs/$abi/"
 fi

@@ -28,6 +28,7 @@ include(
     ":search",
     ":net-bittorrent",
     ":net-ed2k",
+    ":net-i2p",
     ":third-party:jed2k",
     ":third-party:libtorrent4j",
 )
