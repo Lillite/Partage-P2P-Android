@@ -29,6 +29,8 @@ public class FoundFileSourcesObfu implements Serializable, Dispatchable {
 
     public Hash hash = new Hash();
     public final List<Source> sources = new ArrayList<>();
+    /** IPv6 records (ClientID 0xFFFFFFFF, the 16 address bytes after the obfuscation fields). */
+    public final List<Ipv6Source> ipv6 = new ArrayList<>();
 
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
@@ -44,11 +46,19 @@ public class FoundFileSourcesObfu implements Serializable, Dispatchable {
                     h = new byte[16];
                     src.get(h);
                 }
+                if (e.getIP() == Ipv6Source.SENTINEL) {
+                    byte[] a = new byte[16];
+                    src.get(a);
+                    ipv6.add(new Ipv6Source(a, e.getPort(), crypt, h));
+                    continue;
+                }
                 sources.add(new Source(e, crypt, h));
             }
             return src;
         } catch (BufferUnderflowException e) {
-            throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
+            // a short read ends the block: what was read stays, nothing after it is guessed
+            if (sources.isEmpty() && ipv6.isEmpty()) throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
+            return src;
         }
     }
 
