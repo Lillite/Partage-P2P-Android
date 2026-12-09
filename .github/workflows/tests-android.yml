@@ -31,9 +31,11 @@ jobs:
             image: default
           - api: 37
             nom: '17'
-            # Le rendu « swiftshader_indirect » fait planter le système d'Android 17 (assertion
-            # hasReadColorBufferDma de gfxstream dans system_server) : rendu logiciel dans l'invité.
-            gpu: guest
+            # Le système d'Android 17 plante (system_server, TaskSnapshotPersister : assertion
+            # « !hasReadColorBufferDma » de gfxstream) quand l'émulateur annonce la lecture DMA des
+            # tampons de couleur. « -gpu guest » n'y change rien (l'image 37 garde gfxstream) :
+            # on retire cette fonction de l'émulateur.
+            options: -feature -ReadColorBufferDma
             # Image AOSP : l'image google_apis 37.0 redémarre ses services en boucle sur la CI.
             image: default
     steps:
@@ -70,7 +72,7 @@ jobs:
           arch: x86_64
           ram-size: 6144M
           disk-size: 6000M
-          emulator-options: -no-window -gpu ${{ matrix.gpu || 'swiftshader_indirect' }} -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot ${{ matrix.options }}
           disable-animations: true
           script: .github/scripts/tests-emulateur.sh
       - name: Tests en échec (résumé et annotations dans la PR)

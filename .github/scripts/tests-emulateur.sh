@@ -33,18 +33,40 @@ status=${PIPESTATUS[0]}
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
 # revienne, et on relance les tests une fois.
 systeme_tombe() { grep -rqs 'System has crashed' emulateur/tests.txt app/build/outputs/androidTest-results; }
-if [ "$status" -ne 0 ] && systeme_tombe; then
+# Gradle peut annoncer un succès alors que le système est tombé en route (tests manquants) :
+# on regarde les résultats eux-mêmes, quel que soit le code de sortie.
+if systeme_tombe; then
   echo "::warning::Le système de l'émulateur a planté pendant les tests : diagnostic puis seconde tentative."
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1
+  rm -rf app/build/outputs/androidTest-results/connected
   ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
   status=${PIPESTATUS[0]}
-  if [ "$status" -ne 0 ] && systeme_tombe; then diagnostic_systeme; fi
+  if systeme_tombe; then
+    diagnostic_systeme
+    echo "::error::Le système de l'émulateur est retombé pendant la seconde tentative : tests incomplets."
+    status=1
+  fi
 fi
 # Si l'appli plante avant le premier test, Gradle peut annoncer un succès sans rien avoir lancé.
-n=$(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -exec grep -ho 'tests="[0-9]*"' {} + 2>/dev/null \
-  | grep -o '[0-9]*' | paste -sd+ - | bc 2>/dev/null || echo 0)
-echo "Tests exécutés sur l'émulateur : ${n:-0}"
+# Tests distincts (classe + nom) : un même test peut figurer dans plusieurs rapports XML.
+n=$(python3 -c '
+import pathlib, sys, xml.etree.ElementTree as ET
+vus = set()
+for f in pathlib.Path(sys.argv[1]).rglob("TEST-*.xml"):
+    try:
+        vus |= {(c.get("classname"), c.get("name")) for c in ET.parse(f).getroot().iter("testcase")}
+    except ET.ParseError:
+        pass
+print(len(vus))
+' app/build/outputs/androidTest-results/connected 2>/dev/null || echo 0)
+# Nombre de tests attendus : les @Test des sources androidTest (l'orchestrateur les lance tous).
+attendus=$(grep -rhoE '^\s*@Test\b' app/src/androidTest | wc -l)
+echo "Tests exécutés sur l'émulateur : ${n:-0} sur ${attendus}"
+if [ "${n:-0}" -gt 0 ] && [ "${n:-0}" -lt "$attendus" ]; then
+  echo "::error::Seulement ${n} tests sur ${attendus} ont tourné sur l'émulateur : la série s'est arrêtée en route."
+  status=1
+fi
 if [ "${n:-0}" -eq 0 ]; then
   echo "::error::Aucun test n'a tourné sur l'émulateur (voir logcat.txt)."
   find app/build/outputs/androidTest-results app/build/reports/androidTests -type f 2>/dev/null | head -20
