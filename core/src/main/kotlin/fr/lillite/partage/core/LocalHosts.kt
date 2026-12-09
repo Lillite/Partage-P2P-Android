@@ -1,0 +1,52 @@
+package fr.lillite.partage.core
+
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+
+/**
+ * What counts as "the user's own network" for plain HTTP (a bitmagnet, Jackett or Prowlarr on a PC
+ * or a NAS, which rarely has a certificate). Everything else must use HTTPS.
+ */
+object LocalHosts {
+    private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
+    private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
+    /** A host name or literal address that points to this device or the local network, decided without DNS. */
+    fun isLocalHost(host: String): Boolean {
+        val h = host.trim().trimStart('[').trimEnd(']').lowercase().trimEnd('.')
+        if (h.isEmpty()) return false
+        if (h == "localhost" || h.endsWith(".localhost")) return true
+        if (IPV4.matches(h)) return h.split('.').all { it.toInt() <= 255 } && isLocalAddress(InetAddress.getByName(h))
+        if (':' in h) return runCatching { isLocalAddress(InetAddress.getByName(h)) }.getOrDefault(false)
+        // A single word ("nas", "diskstation") only resolves on the local network.
+        if ('.' !in h) return true
+        return LOCAL_SUFFIXES.any { h.endsWith(it) }
+    }
+
+    /** The address actually reached: loopback, private (RFC 1918, CGNAT excluded), link-local or IPv6 ULA. */
+    fun isLocalAddress(a: InetAddress): Boolean = when {
+        a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress -> true
+        a is Inet6Address -> (a.address[0].toInt() and 0xFE) == 0xFC
+        a is Inet4Address -> false
+        else -> false
+    }
+
+    /**
+     * For code that opens connections itself (HttpURLConnection): plain HTTP only towards this
+     * device or the local network, checked on the name and on every address it resolves to.
+     * Call it before each hop, redirections included.
+     */
+    fun requireSecure(uri: java.net.URI) {
+        if (!uri.scheme.equals("http", true)) return
+        val host = uri.host ?: throw java.io.IOException("Adresse sans hôte")
+        val ok = isLocalHost(host) && runCatching { InetAddress.getAllByName(host.trim('[', ']')).all(::isLocalAddress) }.getOrDefault(false)
+        if (!ok) throw java.io.IOException("HTTP non chiffré refusé hors du réseau local : $host")
+    }
+
+    /** An address the user may type: HTTPS anywhere, plain HTTP only on the local network. */
+    fun allowedUrl(url: String): Boolean {
+        val m = Regex("""^(https?)://(\[[^\]]+]|[^/:?#]+)""", RegexOption.IGNORE_CASE).find(url.trim()) ?: return false
+        return m.groupValues[1].equals("https", true) || isLocalHost(m.groupValues[2])
+    }
+}

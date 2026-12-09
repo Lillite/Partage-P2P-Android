@@ -131,7 +131,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         var key by remember { mutableStateOf("") }
         var kind by remember { mutableStateOf("torznab") }
         val templated = kind == "rss" || kind == "page"
-        val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")) && (!templated || url.contains("{q}"))
+        val valid = name.isNotBlank() && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}"))
         AlertDialog(
             onDismissRequest = { addIndexer = false },
             title = { Text("Nouvelle source") },
@@ -149,12 +149,16 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
                     OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
                     OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
                         templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
-                        kind == "bitmagnet" -> "Adresse du serveur bitmagnet (https://…)"
-                        else -> "Adresse de l'API Torznab (https://…)"
+                        kind == "bitmagnet" -> "Adresse du serveur bitmagnet (http://192.168.x.x:3333…)"
+                        else -> "Adresse de l'API Torznab (https://… ou http:// en réseau local)"
                     }) }, singleLine = true)
                     if (kind == "bitmagnet") Text(
                         "bitmagnet indexe le DHT en continu sur un PC ou un NAS : l'appli l'interroge comme un moteur de plus.",
                         style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (url.isNotEmpty() && !fr.lillite.partage.core.LocalHosts.allowedUrl(url)) Text(
+                        "Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                     if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 }

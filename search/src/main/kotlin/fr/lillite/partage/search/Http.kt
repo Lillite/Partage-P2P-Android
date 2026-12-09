@@ -23,6 +23,7 @@ object Http {
     val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(SiteAccess.cookieJar)
         .addInterceptor(SiteAccess.interceptor)
+        .addNetworkInterceptor(LocalOnlyCleartext)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
@@ -30,6 +31,24 @@ object Http {
         // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
         .dns(FallbackDns())
         .build()
+
+    /**
+     * Plain HTTP is allowed by the system only so that servers on the user's own network work.
+     * Each hop (redirections included) is checked against the address really connected to:
+     * HTTP to the Internet is refused, even through a name that a DNS points elsewhere.
+     */
+    object LocalOnlyCleartext : okhttp3.Interceptor {
+        override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
+            val req = chain.request()
+            if (!req.isHttps) {
+                val addr = chain.connection()?.route()?.socketAddress?.address
+                val local = if (addr != null) fr.lillite.partage.core.LocalHosts.isLocalAddress(addr)
+                    else fr.lillite.partage.core.LocalHosts.isLocalHost(req.url.host)
+                if (!local) throw IOException("HTTP non chiffré refusé hors du réseau local : ${req.url.host}")
+            }
+            return chain.proceed(req)
+        }
+    }
 
     const val MAX_BODY = 8L * 1024 * 1024
 

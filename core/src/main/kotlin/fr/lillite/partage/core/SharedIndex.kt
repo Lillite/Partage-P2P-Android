@@ -43,21 +43,32 @@ object SharedIndex {
         }
     }.getOrNull()
 
-    fun encodeAnswer(a: Answer): ByteArray = bytes { o ->
-        o.writeByte(VERSION); o.writeBoolean(a.more)
-        val list = a.entries.take(PAGE)
-        o.writeShort(list.size)
-        for (e in list) {
-            o.write(hex(e.hash))
-            o.writeUTF(e.name.take(300)); o.writeLong(e.size); o.writeInt(e.files); o.writeUTF(e.kind.orEmpty().take(20))
-            val paths = e.paths.take(3)
-            o.writeByte(paths.size); paths.forEach { o.writeUTF(it.take(300)) }
+    /** Answers stay under this size; entries that do not fit are left for the next page. */
+    const val MAX_ANSWER = 64 * 1024
+
+    fun encodeAnswer(a: Answer): ByteArray {
+        val body = ByteArrayOutputStream()
+        var count = 0
+        DataOutputStream(body).use { o ->
+            for (e in a.entries.take(PAGE)) {
+                val one = bytes { x ->
+                    x.write(hex(e.hash))
+                    x.writeUTF(e.name.take(300)); x.writeLong(e.size); x.writeInt(e.files); x.writeUTF(e.kind.orEmpty().take(20))
+                    val paths = e.paths.take(3)
+                    x.writeByte(paths.size); paths.forEach { x.writeUTF(it.take(200)) }
+                }
+                if (body.size() + one.size > MAX_ANSWER - 8) break
+                o.write(one)
+                count++
+            }
         }
+        val more = a.more || count < a.entries.size.coerceAtMost(PAGE)
+        return bytes { o -> o.writeByte(VERSION); o.writeBoolean(more); o.writeShort(count); o.write(body.toByteArray()) }
     }
 
     /** Null when the answer is malformed (the peer is then ignored for this search). */
     fun decodeAnswer(b: ByteArray): Answer? = runCatching {
-        if (b.size > 512 * 1024) return null
+        if (b.size > MAX_ANSWER) return null
         DataInputStream(b.inputStream()).use { i ->
             if (i.readUnsignedByte() != VERSION) return null
             val more = i.readBoolean()
@@ -138,7 +149,8 @@ class RemoteIndexSource(
     override val network = NetworkId.BITTORRENT
 
     override fun pager(query: SearchQuery): SearchPager = object : SearchPager {
-        private var page = 0
+        /** Where each peer is in its results: answers may be cut short to stay small. */
+        private val offsets = HashMap<String, Int>()
         private var asked: List<IndexPeer>? = null
         private val dropped = HashSet<String>()
         private val done = HashSet<String>()
@@ -148,10 +160,11 @@ class RemoteIndexSource(
             val list = asked ?: peers().take(maxPeers).also { asked = it }
             val active = list.filter { it.id !in dropped && it.id !in done }
             if (active.isEmpty()) return false
-            val req = SharedIndex.encodeRequest(SharedIndex.Request(query.plainText, page * SharedIndex.PAGE, SharedIndex.PAGE))
-            page++
             val answers = coroutineScope {
-                active.map { p -> async { p to withTimeoutOrNull(timeoutMillis) { runCatching { p.ask(req) }.getOrNull() } } }.map { it.await() }
+                active.map { p ->
+                    val req = SharedIndex.encodeRequest(SharedIndex.Request(query.plainText, offsets[p.id] ?: 0, SharedIndex.PAGE))
+                    async { p to withTimeoutOrNull(timeoutMillis) { runCatching { p.ask(req) }.getOrNull() } }
+                }.map { it.await() }
             }
             val votes = LinkedHashMap<String, Pair<SharedIndex.Entry, Int>>()
             for ((p, bytes) in answers) {
@@ -160,7 +173,8 @@ class RemoteIndexSource(
                 val ok = SharedIndex.validate(a.entries, query.plainText)
                 // A peer whose answer is mostly made of entries that do not match is not believed at all.
                 if (a.entries.size >= 10 && ok.size * 2 < a.entries.size) { dropped += p.id; continue }
-                if (!a.more) done += p.id
+                if (!a.more || a.entries.isEmpty()) done += p.id
+                offsets[p.id] = (offsets[p.id] ?: 0) + a.entries.size
                 ok.forEach { e -> votes[e.hash] = votes[e.hash]?.let { it.first to it.second + 1 } ?: (e to 1) }
             }
             // Torrents given by several users first: a better sign than one alone.

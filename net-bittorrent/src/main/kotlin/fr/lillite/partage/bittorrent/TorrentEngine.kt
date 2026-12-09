@@ -1145,6 +1145,7 @@ class TorrentEngine(
         var target = URI(url)
         repeat(5) {
             require(target.scheme == "https" || target.scheme == "http") { "Adresse non prise en charge" }
+            fr.lillite.partage.core.LocalHosts.requireSecure(target)
             val c = target.toURL().openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
             c.connectTimeout = 15_000

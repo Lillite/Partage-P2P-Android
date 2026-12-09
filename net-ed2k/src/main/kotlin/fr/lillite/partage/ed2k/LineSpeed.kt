@@ -49,6 +49,7 @@ object LineSpeed {
     private fun open(url: String): HttpURLConnection {
         val u = URI(url)
         require(u.scheme == "https" || u.scheme == "http") { "Adresse non prise en charge" }
+        fr.lillite.partage.core.LocalHosts.requireSecure(u)
         return (u.toURL().openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000; readTimeout = 10_000
             useCaches = false

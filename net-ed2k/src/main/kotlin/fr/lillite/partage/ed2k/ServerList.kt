@@ -250,6 +250,7 @@ class ServerList(
             require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
             var target = uri.toURL()
             repeat(4) {
+                fr.lillite.partage.core.LocalHosts.requireSecure(target.toURI())
                 val c = target.openConnection() as HttpURLConnection
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000

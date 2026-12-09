@@ -20,6 +20,15 @@ class SharedIndexTest {
         assertNull(SharedIndex.decodeRequest(byteArrayOf(9)))
     }
 
+    @Test fun bigAnswersAreCutAndSayThereIsMore() {
+        val many = (1..300).map { SharedIndex.Entry(h(it), "Linux " + "x".repeat(250), 1, 1, null, listOf("p".repeat(200), "q".repeat(200), "r".repeat(200))) }
+        val b = SharedIndex.encodeAnswer(SharedIndex.Answer(many, more = false))
+        assertTrue(b.size <= SharedIndex.MAX_ANSWER)
+        val a = SharedIndex.decodeAnswer(b)!!
+        assertTrue(a.more)
+        assertTrue(a.entries.size in 20 until 300)
+    }
+
     @Test fun answersAreChecked() {
         val ok = SharedIndex.validate(listOf(e(1, "Linux Mint"), e(1, "Linux Mint"), e(2, "Windows"), e(3, "linux pthc"),
             SharedIndex.Entry(h(4), "Linux", -1, 1)), "linux")
@@ -36,7 +45,7 @@ class SharedIndexTest {
     }
 
     @Test fun peersArePagedMergedAndLiarsDropped() = runTest {
-        val honest = Peer("a") { r -> if (r.offset == 0) SharedIndex.Answer(listOf(e(1, "Linux A"), e(2, "Linux B")), more = true) else SharedIndex.Answer(listOf(e(3, "Linux C")), false) }
+        val honest = Peer("a") { r -> if (r.offset == 0) SharedIndex.Answer(listOf(e(1, "Linux A"), e(2, "Linux B")), more = true).also { } else SharedIndex.Answer(listOf(e(3, "Linux C")), false) }
         val other = Peer("b") { SharedIndex.Answer(listOf(e(2, "Linux B")), false) }
         val liar = Peer("c") { SharedIndex.Answer((10..30).map { e(it, "Casino bonus") }, true) }
         val broken = Peer("d") { null }

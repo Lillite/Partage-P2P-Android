@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HTTPS everywhere, except a Jackett/Prowlarr instance on the local network,
-     which usually has no certificate. Peer traffic is raw TCP/UDP and not affected. -->
+<!-- HTTPS everywhere on the Internet. Plain HTTP is allowed at the system level only so that a
+     server on the user's own network works (bitmagnet, Jackett, Prowlarr on a PC or a NAS at
+     192.168.x.x, nas.local…, which rarely have a certificate): Android cannot express "private
+     addresses only" here. The app enforces it itself: every HTTP request goes through
+     Http.LocalOnlyCleartext (search module), which checks the address actually connected to and
+     refuses plain HTTP to any public address, redirections included. The user approved this on
+     9 Dec. 2026 ("réseau local seulement"). Peer traffic is raw TCP/UDP and not affected. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
 </network-security-config>
