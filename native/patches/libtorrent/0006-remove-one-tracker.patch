@@ -1,0 +1,184 @@
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index 19e479d..ecd5271 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -1286,6 +1286,9 @@ namespace libtorrent::aux {
+ 
+ 		void replace_trackers(std::vector<lt::announce_entry> const& urls);
+ 
++		// removes one tracker, the others keep their state
++		void remove_tracker(std::string const& url);
++
+ 		// returns true if the tracker was added, and false if it was already
+ 		// in the tracker list (in which case the source was added to the
+ 		// entry in the list)
+diff --git a/include/libtorrent/aux_/tracker_list.hpp b/include/libtorrent/aux_/tracker_list.hpp
+index da21215..eec5888 100644
+--- a/include/libtorrent/aux_/tracker_list.hpp
++++ b/include/libtorrent/aux_/tracker_list.hpp
+@@ -59,6 +59,10 @@ struct TORRENT_EXTRA_EXPORT tracker_list
+ 
+ 	void replace(std::vector<lt::announce_entry> const& aes);
+ 
++	// removes the tracker with this URL, if any. The other entries are left
++	// untouched (state, order). Returns true if one was removed.
++	bool remove(std::string const& url);
++
+ 	void enable_all();
+ 
+ 	void completed(time_point32 now);
+diff --git a/include/libtorrent/remove_tracker.hpp b/include/libtorrent/remove_tracker.hpp
+new file mode 100644
+index 0000000..ce6f35c
+--- /dev/null
++++ b/include/libtorrent/remove_tracker.hpp
+@@ -0,0 +1,28 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#ifndef TORRENT_REMOVE_TRACKER_HPP_INCLUDED
++#define TORRENT_REMOVE_TRACKER_HPP_INCLUDED
++
++#include "libtorrent/config.hpp"
++#include "libtorrent/torrent_handle.hpp"
++
++#include <string>
++
++namespace libtorrent {
++
++	// removes one tracker of the torrent, by its URL. Unlike
++	// torrent_handle::replace_trackers(), every other tracker keeps its state
++	// (next announce, failures, retry delay asked by the tracker) and nothing
++	// is announced because of the removal. Does nothing if the torrent has no
++	// tracker with this URL.
++	TORRENT_EXPORT void remove_tracker(torrent_handle const& h, std::string const& url);
++}
++
++#endif
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 5b90b91..76421f1 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -51,6 +51,7 @@ see LICENSE file.
+ #include <functional>
+ 
+ #include "libtorrent/aux_/torrent.hpp"
++#include "libtorrent/remove_tracker.hpp"
+ #include "libtorrent/aux_/ceil_div.hpp"
+ 
+ #ifdef TORRENT_SSL_PEERS
+@@ -6463,6 +6464,12 @@ namespace {
+ 		set_need_save_resume(torrent_handle::if_metadata_changed);
+ 	}
+ 
++	void torrent::remove_tracker(std::string const& url)
++	{
++		if (m_trackers.remove(url))
++			set_need_save_resume(torrent_handle::if_metadata_changed);
++	}
++
+ 	bool torrent::add_tracker(lt::announce_entry const& url)
+ 	{
+ 		bool const added = m_trackers.add_tracker(aux::announce_entry(url));
+@@ -13185,3 +13192,13 @@ namespace {
+ #endif
+ 
+ }
++
++namespace libtorrent {
++
++	void remove_tracker(torrent_handle const& h, std::string const& url)
++	{
++		std::shared_ptr<aux::torrent> t = h.native_handle();
++		if (!t) return;
++		post(t->session().get_context(), [t, url] { t->remove_tracker(url); });
++	}
++}
+diff --git a/src/tracker_list.cpp b/src/tracker_list.cpp
+index afa0c92..5c0d5a6 100644
+--- a/src/tracker_list.cpp
++++ b/src/tracker_list.cpp
+@@ -180,6 +180,21 @@ void tracker_list::replace(std::vector<lt::announce_entry> const& aes)
+ 	m_last_working_tracker = nullptr;
+ }
+ 
++bool tracker_list::remove(std::string const& url)
++{
++	INVARIANT_CHECK;
++
++	auto const i = m_url_index.find(url);
++	if (i == m_url_index.end()) return false;
++	aux::announce_entry* ae = i->second;
++	// the index is keyed by a view of the entry's own URL: erased before the entry
++	m_url_index.erase(i);
++	m_trackers.erase(m_trackers.iterator_to(*ae));
++	if (m_last_working_tracker == ae) m_last_working_tracker = nullptr;
++	m_storage.destroy(ae);
++	return true;
++}
++
+ void tracker_list::enable_all()
+ {
+ 	INVARIANT_CHECK;
+diff --git a/test/test_tracker_list.cpp b/test/test_tracker_list.cpp
+index 5e5445f..e026111 100644
+--- a/test/test_tracker_list.cpp
++++ b/test/test_tracker_list.cpp
+@@ -648,3 +648,51 @@ TORRENT_TEST(enable_all)
+ // TODO: reset
+ // TODO: completed
+ // TODO: dont_try_again
++
++TORRENT_TEST(test_remove)
++{
++	tracker_list tl;
++	announce_entry ae;
++	for (int i = 0; i < 4; ++i)
++	{
++		ae.url = "http://example" + std::to_string(i) + ".com/announce";
++		ae.tier = std::uint8_t(i / 2);
++		tl.add_tracker(ae);
++	}
++	// state of the others must survive the removal
++	tl.find_tracker("http://example3.com/announce")->fail_limit = 7;
++	tl.record_working(tl.find_tracker("http://example1.com/announce"));
++
++	TEST_CHECK(tl.remove("http://example1.com/announce"));
++	TEST_EQUAL(tl.size(), 3);
++	TEST_CHECK(tl.find_tracker("http://example1.com/announce") == nullptr);
++	// the last working tracker was removed
++	TEST_CHECK(tl.last_working() == nullptr);
++	TEST_EQUAL(tl.find_tracker("http://example3.com/announce")->fail_limit, 7);
++
++	// unknown URL
++	TEST_CHECK(!tl.remove("http://example1.com/announce"));
++	TEST_CHECK(!tl.remove("http://unknown.com/announce"));
++	TEST_EQUAL(tl.size(), 3);
++
++	// order and tiers kept
++	auto i = tl.begin();
++	TEST_EQUAL(i->url, "http://example0.com/announce"); ++i;
++	TEST_EQUAL(i->url, "http://example2.com/announce"); ++i;
++	TEST_EQUAL(i->url, "http://example3.com/announce"); ++i;
++	TEST_CHECK(i == tl.end());
++
++	// added again: a fresh entry
++	ae.url = "http://example1.com/announce";
++	ae.tier = 0;
++	TEST_CHECK(tl.add_tracker(ae));
++	TEST_EQUAL(tl.size(), 4);
++	TEST_EQUAL(tl.begin()->url, "http://example0.com/announce");
++	TEST_EQUAL(std::next(tl.begin())->url, "http://example1.com/announce");
++
++	for (auto const& u : {"http://example0.com/announce", "http://example1.com/announce"
++		, "http://example2.com/announce", "http://example3.com/announce"})
++		TEST_CHECK(tl.remove(u));
++	TEST_CHECK(tl.empty());
++	TEST_CHECK(tl.begin() == tl.end());
++}

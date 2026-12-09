@@ -1078,6 +1078,15 @@ public final class TorrentHandle
     }
 
     /**
+     * Removes one tracker by its URL (native patch 0006). Unlike {@link #replaceTrackers(List)},
+     * the other trackers keep their state (next announce, failures, retry delay) and nothing
+     * is announced because of the removal.
+     */
+    public void removeTracker(String url) {
+        libtorrent.remove_tracker_ex(h, url);
+    }
+
+    /**
      * Adds another url to the torrent's list of url
      * seeds. If the given url already exists in that list, the call has no
      * effect. The torrent will connect to the server and try to download

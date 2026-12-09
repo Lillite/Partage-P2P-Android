@@ -6,8 +6,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 
 /**
- * Public trackers added to public torrents that find too few peers.
- * Never added to private torrents: their tracker must stay the only one.
+ * Tracker address checks and the user's own list ([BtSettings.fallbackTrackersUrl]).
+ * The public trackers themselves come from the daily catalogue ([PublicTrackers]); [builtIn] and
+ * [builtInWebTorrent] are the lists earlier versions added, kept to recognise them on a torrent
+ * that turned out private. Never added to private torrents: their tracker must stay the only one.
  */
 object Trackers {
     val builtIn = listOf(
@@ -44,7 +46,7 @@ object Trackers {
         .filter { it.isNotEmpty() && !it.startsWith("#") }
         .filter { valid(it) }
         .distinct()
-        .take(60)
+        .take(5_000)
         .toList()
 
     fun valid(url: String): Boolean = try {
@@ -66,7 +68,7 @@ object Trackers {
             c.instanceFollowRedirects = false
             try {
                 if (c.responseCode == 200) {
-                    val text = c.inputStream.use { it.readUpTo(64 * 1024) }.toString(Charsets.UTF_8)
+                    val text = c.inputStream.use { it.readUpTo(1024 * 1024) }.toString(Charsets.UTF_8)
                     val list = sanitize(text.lineSequence())
                     if (list.size >= minimum) {
                         val tmp = File(cache.path + ".tmp")

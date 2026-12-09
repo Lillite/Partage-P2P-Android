@@ -838,6 +838,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
     val searchInspector = fr.lillite.partage.core.HitInspector { links ->
+        // public trackers of the magnets found (tested before any use)
+        runCatching { torrent.harvestLinks(links.map { it.link }) }
         val e = runCatching { ed2k.searchInspector.inspect(links) }.getOrDefault(fr.lillite.partage.core.HitCheck())
         val ids = links.mapNotNull { (it.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex }.toSet()
         if (ids.isEmpty()) return@HitInspector e
@@ -936,7 +938,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
-        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) { rss.refresh(force = force) }
+        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            rss.refresh(force = force).also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+        }
         for (m in matches) {
             val link = m.link ?: continue
             val opts = fr.lillite.partage.bittorrent.AddOptions(

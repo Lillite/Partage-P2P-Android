@@ -521,4 +521,8 @@ public class libtorrent {
     libtorrent_jni.add_i2p_tracker_peer_ex(torrent_handle.getCPtr(h), h, byte_vector.getCPtr(hash), hash);
   }
 
+  public static void remove_tracker_ex(torrent_handle h, String url) {
+    libtorrent_jni.remove_tracker_ex(torrent_handle.getCPtr(h), h, url);
+  }
+
 }

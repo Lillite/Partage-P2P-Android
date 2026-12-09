@@ -37,6 +37,12 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   torrent privé, ni pour un torrent que l'appli a reconnu privé par son tracker (elle le marque
   disable_dht + disable_pex) : l'extension n'est pas proposée, ses messages sont ignorés et
   aucun rendez-vous n'est demandé (PrivateTorrentTest).
+  `0006-remove-one-tracker.patch` : `lt::remove_tracker(handle, url)` (en-tête
+  `remove_tracker.hpp`, hors de la vue de SWIG ; liaison `remove_tracker_ex` dans libtorrent.hpp) retire un seul tracker ;
+  les autres gardent leur état (prochaine annonce, échecs, délai « retry in » du correctif 0003)
+  et rien n'est réannoncé, alors que `replace_trackers` remet tout à zéro et réannonce partout.
+  Sert à la mise au repos par torrent des trackers publics (TrackerRest). Test :
+  `test_tracker_list.cpp` (test_remove), passé sur libtorrent 2.1.3 + correctifs 0001 à 0005.
   Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
