@@ -335,6 +335,8 @@ data class UserSettings(
     val kad: Boolean = true,
     val emule: EmuleSettings = EmuleSettings(),
     val internetArchive: Boolean = true,
+    /** PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. */
+    val peertube: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */
     val disabledSources: Set<String> = emptySet(),

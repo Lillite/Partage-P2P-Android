@@ -680,6 +680,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         if (bittorrent) {
             if (s.internetArchive) list += InternetArchiveSource()
+            if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
             if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
@@ -687,6 +688,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
                     "rss" -> RssSearchSource(it.name, it.url)
+                    "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
                     "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
                     // bitmagnet answers Torznab under /torznab (pages through offset)
                     "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)

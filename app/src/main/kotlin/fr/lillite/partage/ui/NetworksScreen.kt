@@ -101,6 +101,12 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
 
         Section("Sources de recherche")
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
+        Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
+        Text(
+            "Les vidéos PeerTube se téléchargent par leur torrent, avec le serveur de la vidéo comme source permanente. " +
+                "Pour chercher aussi sur un serveur PeerTube précis, ajoutez-le comme source ci-dessous.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         val publics = vm.engines.publicSources().map { it.name }
         Toggle("Toutes les sources publiques (${publics.count { it !in settings.disabledSources }}/${publics.size})", publics.none { it in settings.disabledSources }) { v ->
             vm.update { it.copy(disabledSources = if (v) it.disabledSources - publics.toSet() else it.disabledSources + publics) }
@@ -117,12 +123,12 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         }
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; "bitmagnet" -> " (bitmagnet)"; else -> "" }, Modifier.weight(1f))
+                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; "bitmagnet" -> " (bitmagnet)"; "peertube" -> " (PeerTube)"; else -> "" }, Modifier.weight(1f))
                 Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
                 IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
             }
         }
-        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS ou un site") }
+        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS, un serveur PeerTube ou un site") }
     }
 
     if (addIndexer) {
@@ -140,6 +146,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
                     listOf(
                         "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
                         "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
+                        "peertube" to "Serveur PeerTube",
                     ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(kind == k, { kind = k })
@@ -150,6 +157,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
                     OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
                         templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
                         kind == "bitmagnet" -> "Adresse du serveur bitmagnet (http://192.168.x.x:3333…)"
+                        kind == "peertube" -> "Adresse du serveur PeerTube (https://…)"
                         else -> "Adresse de l'API Torznab (https://… ou http:// en réseau local)"
                     }) }, singleLine = true)
                     if (kind == "bitmagnet") Text(
