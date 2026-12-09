@@ -6,6 +6,7 @@ import androidx.test.uiautomator.Until
 
 const val PAQUET = "fr.lillite.partage"
 private const val ATTENTE_MS = 5_000L
+private const val ATTENTE_ASSISTANT_MS = 2_000L
 
 /** Autorisations accordées d'avance : la fenêtre système ne doit pas cacher l'appli. */
 fun MacrobenchmarkScope.accorderAutorisations() {
@@ -14,9 +15,19 @@ fun MacrobenchmarkScope.accorderAutorisations() {
     }
 }
 
+/**
+ * Ferme l'assistant de premier lancement s'il est affiché (« Passer », comme un utilisateur),
+ * pour que la barre d'onglets soit accessible. Sans effet aux lancements suivants.
+ */
+fun MacrobenchmarkScope.passerLAssistant() {
+    device.wait(Until.findObject(By.text("Passer")), ATTENTE_ASSISTANT_MS)?.click()
+    device.waitForIdle()
+}
+
 /** Parcours habituel : chaque onglet de la barre du bas, puis retour à la recherche. */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
-    listOf("Torrents", "eMule", "Réglages", "Recherche").forEach { nom ->
+    passerLAssistant()
+    listOf("Accueil", "Torrents", "eMule", "Réglages", "Recherche").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
     }

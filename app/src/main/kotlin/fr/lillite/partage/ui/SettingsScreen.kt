@@ -64,6 +64,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
     BackHandler(enabled = page != null) { page = null }
+    val asked by vm.settingsPage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        asked?.let { (p, q) -> page = p; query = q; vm.settingsPageShown() }
+    }
 
     Column(modifier.fillMaxSize()) {
         if (page != null) {
@@ -86,6 +90,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "journal" -> JournalScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
+            "help" -> GlossaryScreen()
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
             }
@@ -106,6 +111,7 @@ private fun pageTitle(p: String) = when (p) {
     "crashes" -> "Rapports de plantage"
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
+    "help" -> "Aide et glossaire"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -150,6 +156,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
+            Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
     if (profileDialog) {
@@ -210,6 +218,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
             if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        HelpButton(item.label + " " + item.help)
         if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
         if (item is SettingItem.Bool) Switch(item.get(bt), { v -> vm.updateBt { item.set(it, v) } })
     }
@@ -352,12 +361,17 @@ private fun AppSettings(vm: MainViewModel) {
     val ctx = LocalContext.current
     var themeDialog by remember { mutableStateOf(false) }
     var batteryDialog by remember { mutableStateOf(false) }
+    var startDialog by remember { mutableStateOf(false) }
+    var orderDialog by remember { mutableStateOf(false) }
     val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
     val levels = listOf(0, 10, 15, 20, 30, 50)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
             Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
+            Entry("Ordre des onglets", fr.lillite.partage.Tabs.order(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) }) { orderDialog = true }
+            Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
             Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
             Entry(
@@ -407,6 +421,11 @@ private fun AppSettings(vm: MainViewModel) {
         }
     }
     if (themeDialog) Choose("Thème", themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
+    if (startDialog) Choose(
+        "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
+        { v -> vm.update { it.copy(startTab = v) } },
+    ) { startDialog = false }
+    if (orderDialog) TabOrderDialog(fr.lillite.partage.Tabs.order(s.tabOrder), { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
@@ -424,6 +443,7 @@ private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Bo
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HelpButton("$title $summary")
         Switch(value, onChange)
     }
 }
@@ -540,4 +560,32 @@ private fun JournalScreen(vm: MainViewModel) {
             )
         }
     }
+}
+
+/** Moves the bottom tabs up and down (CF-57). */
+@Composable
+private fun TabOrderDialog(current: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
+    var order by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Ordre des onglets") },
+        text = {
+            Column {
+                order.forEachIndexed { i, id ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fr.lillite.partage.Tabs.label(id), Modifier.weight(1f))
+                        TextButton({ order = order.toMutableList().apply { add(i - 1, removeAt(i)) } }, enabled = i > 0) { Text("Monter") }
+                        TextButton({ order = order.toMutableList().apply { add(i + 1, removeAt(i)) } }, enabled = i < order.size - 1) { Text("Descendre") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ save(order); close() }) { Text("Enregistrer") } },
+        dismissButton = {
+            Row {
+                TextButton({ order = fr.lillite.partage.Tabs.ALL }) { Text("Par défaut") }
+                TextButton(close) { Text("Annuler") }
+            }
+        },
+    )
 }

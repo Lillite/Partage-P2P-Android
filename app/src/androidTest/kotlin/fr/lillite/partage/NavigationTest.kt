@@ -24,13 +24,14 @@ class NavigationTest {
     @get:Rule
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
+        .around(AssistantDejaVu())
         .around(compose)
 
     private fun onglet(nom: String): SemanticsNodeInteraction =
         compose.onNode(hasText(nom) and isSelectable() and hasAnyAncestor(hasTestTag("navigation")))
 
     @Test
-    fun lesQuatreOngletsSontVisibles() {
+    fun lesCinqOngletsSontVisibles() {
         ONGLETS.forEach { onglet(it).assertIsDisplayed() }
         onglet("Recherche").assertIsSelected()
     }
@@ -77,6 +78,7 @@ class NavigationTest {
     }
 
     private companion object {
-        val ONGLETS = listOf("Recherche", "Torrents", "eMule", "Réglages")
+        // Ordre par défaut de la barre (Tabs.ALL) ; « Recherche » reste l'onglet d'ouverture par défaut.
+        val ONGLETS = listOf("Accueil", "Recherche", "Torrents", "eMule", "Réglages")
     }
 }

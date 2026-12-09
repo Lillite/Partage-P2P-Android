@@ -335,6 +335,22 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -> vm.updateEmule { it.copy(chatCaptcha = v) } }
             Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+            Switch2("Accusés de lecture", "Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message (« reçu » reste toujours envoyé). Les autres logiciels eMule ne voient que « envoyé »", e.readReceipts) { v -> vm.updateEmule { it.copy(readReceipts = v) } }
+            Switch2("Filtre qui apprend", "Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts ; il agit après 5 exemples de chaque sorte. Rien ne quitte le téléphone", e.spamLearning) { v -> vm.updateEmule { it.copy(spamLearning = v) } }
+            if (e.spamLearning) {
+                val counts = remember(editing) { vm.learnedCounts() }
+                Clickable("Repartir de zéro", "Appris : ${counts.first} spams, ${counts.second} messages normaux. Appuie pour tout oublier") { vm.resetLearning() }
+            }
+            Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
+            Count("Garder le dossier Spam", "Les messages retenus sont effacés au bout de ${e.spamDays} jours", e.spamDays, max = 365, unit = " j") { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
+            Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
+            Switch2("Résumé du dossier Spam", "Une notification par jour au plus, s'il a reçu de nouveaux messages", e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
+            Switch2("Message d'absence", "Une réponse automatique, une fois par correspondant et par jour. Coupé par défaut : cela écrit à ta place", e.away) { v -> vm.updateEmule { it.copy(away = v) } }
+            if (e.away) Clickable("Texte d'absence", e.awayText) { editing = "awayText" }
+            Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -> vm.updateEmule { it.copy(autoAttachments = v) } }
+            Switch2("Savoir quels amis sont en ligne", "Contacte discrètement tes amis toutes les 10 minutes pour afficher qui est connecté et envoyer les messages en attente", e.probeFriends) { v -> vm.updateEmule { it.copy(probeFriends = v) } }
+            Clickable("Réponses rapides", e.quickReplies.joinToString(" · ").ifEmpty { "Aucune" }) { editing = "quickReplies" }
+            Switch2("Messages cachés sur l'écran verrouillé", "La notification montre « Nouveau message » sans le texte tant que le téléphone est verrouillé", prefs.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
         }
 
         Heading("Chat IRC")
@@ -604,6 +620,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "awayText" -> TextEditor("Texte d'absence", "Envoyé une fois par jour à chaque correspondant tant que l'absence est active", e.awayText, { editing = null }) { v ->
+            vm.updateEmule { it.copy(awayText = v.trim().take(fr.lillite.partage.ed2k.Community.MAX_MESSAGE)) }
+        }
+        "quickReplies" -> ListEditor(
+            "Réponses rapides", "Une réponse par ligne, proposée sous la zone de saisie", e.quickReplies, fr.lillite.partage.EmuleSettings().quickReplies, { editing = null },
+        ) { v -> vm.updateEmule { it.copy(quickReplies = v.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.take(20)) } }
         "spamWords" -> ListEditor(
             "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
@@ -834,15 +856,19 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        HelpButton("$title $summary")
         Switch(value, onChange)
     }
 }
 
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HelpButton(title)
     }
 }
 
@@ -852,6 +878,7 @@ private fun Count(title: String, summary: String, value: Int, max: Int = 10, uni
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            HelpButton("$title $summary")
             Text("${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

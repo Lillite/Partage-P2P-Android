@@ -43,6 +43,8 @@ class Mesures {
         },
     ) {
         startActivityAndWait()
+        // Hors mesure du démarrage (déjà relevée au premier affichage) : ferme l'assistant au premier lancement.
+        passerLAssistant()
     }
 
     @Test

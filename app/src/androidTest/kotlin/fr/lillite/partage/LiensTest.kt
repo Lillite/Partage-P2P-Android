@@ -25,6 +25,7 @@ class LiensTest {
     @get:Rule
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
+        .around(AssistantDejaVu())
         .around(compose)
 
     @Test

@@ -92,6 +92,50 @@ android {
     }
 }
 
+// Index of every setting shown in the app (title, section, summary), read by the universal search
+// (CF-58). Built from the screens' sources at each compilation, so it never falls behind them.
+abstract class IndexReglages : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val pages = mapOf(
+            "EmuleSettingsScreen.kt" to "emule", "NetworksScreen.kt" to "networks", "SettingsScreen.kt" to "app",
+            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "networks",
+        )
+        val str = "\"((?:[^\"\\\\]|\\\\.)*)\""
+        val call = Regex("\\b(Heading|Switch2|Clickable|Count|Toggle|Entry)\\(\\s*" + str + "(?:\\s*,\\s*" + str + ")?")
+        fun clean(t: String) = t.replace(Regex("\\$\\{[^}]*\\}"), "…").replace(Regex("\\$[A-Za-z_][A-Za-z0-9_.]*"), "…")
+            .replace("\\n", " ").replace("\\\"", "\"").replace('\t', ' ').trim()
+        val out = StringBuilder()
+        sources.files.sortedBy { it.name }.forEach { f ->
+            val page = pages[f.name] ?: return@forEach
+            var section = ""
+            call.findAll(f.readText()).forEach { m ->
+                val title = clean(m.groupValues[2])
+                if (title.isEmpty() || title.startsWith("…")) return@forEach
+                if (m.groupValues[1] == "Heading") section = title
+                else out.append(page).append('\t').append(section).append('\t').append(title).append('\t').append(clean(m.groupValues[3])).append('\n')
+            }
+        }
+        val dir = outputDir.get().asFile
+        dir.mkdirs()
+        dir.resolve("reglages.tsv").writeText(out.toString())
+    }
+}
+
+val indexReglages = tasks.register<IndexReglages>("indexReglages") {
+    sources.from(fileTree("src/main/kotlin/fr/lillite/partage/ui") { include("*.kt") })
+}
+
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(indexReglages, IndexReglages::outputDir) }
+}
+
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }

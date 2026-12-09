@@ -80,6 +80,19 @@ class CommunityTest {
         b.community.sendMessage(A, portA, "A", "visite www.exemple.com")
         waitFor("lien filtré", 30_000) { a.community.spamBlocked == 1 }
         assertEquals(1, a.community.conversations.value.single().messages.count { it.incoming })
+        // never thrown away: it waits in the Spam folder, with the reason
+        assertTrue(a.community.spam.value.none { it.reason == Community.REASON_CAPTCHA_WAIT }) // released by the captcha
+        val held = a.community.spam.value.single()
+        assertEquals("visite www.exemple.com", held.text)
+        assertTrue(held.reason, held.reason.contains("lien"))
+        assertEquals(held.text, Community(File(root, "a/data"), { emptyList() }, { null }, { 0 }, { 0 }).spam.value.single().text) // kept on disk
+        // "not spam": it joins the conversation and B is trusted from now on
+        a.community.notSpam(held.key)
+        assertTrue(a.community.spam.value.isEmpty())
+        assertEquals(2, a.community.conversations.value.single().messages.count { it.incoming })
+        b.community.sendMessage(A, portA, "A", "et www.exemple.org aussi")
+        waitFor("lien d'un expéditeur de confiance montré", 30_000) { a.community.conversations.value.single().messages.count { it.incoming } == 3 }
+        assertEquals(1, a.community.spamBlocked)
 
         // A answers: it goes back on the same conversation
         a.community.sendMessage(conv.host, portB, conv.name, "Oui, regarde ma liste")
