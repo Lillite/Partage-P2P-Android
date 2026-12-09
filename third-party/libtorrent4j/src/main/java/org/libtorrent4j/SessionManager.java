@@ -1166,7 +1166,7 @@ public class SessionManager {
 
                     if (pending) {
                         session.pop_alerts(v);
-                        long size = v.size();
+                        int size = Math.toIntExact(v.size());
                         for (int i = 0; i < size; i++) {
                             alert a = v.get(i);
                             int type = a.type();
