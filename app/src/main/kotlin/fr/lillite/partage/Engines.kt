@@ -69,6 +69,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         sourceConfig = ::sourceConfig,
         downloadConfig = ::downloadConfig,
         rateConfig = ::rateConfig,
+        linksConfig = {
+            prefs.settings.value.emule.let { e ->
+                fr.lillite.partage.ed2k.LinksConfig(
+                    ipv6 = e.linkIpv6, natTraversal = e.linkNatTraversal, natPort = e.linkNatPort,
+                    stunServers = e.stunServers.ifEmpty { fr.lillite.partage.ed2k.NatTraversal.DEFAULT_STUN },
+                )
+            }
+        },
         latencyProbe = ::pingLatency,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->

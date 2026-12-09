@@ -14,6 +14,7 @@ import org.dkf.jed2k.protocol.kad.Kad2FindBuddyReq
 import org.dkf.jed2k.protocol.kad.Kad2FindBuddyRes
 import org.dkf.jed2k.protocol.kad.KadCallbackReq
 import org.dkf.jed2k.protocol.kad.KadId
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -62,6 +63,8 @@ class Ed2kBuddy(
     @Volatile var serve = true
     /** Wait between buddy searches (eMule: 5 min); tests shorten it. */
     @Volatile var searchEvery = SEARCH_EVERY
+    /** A relayed callback (downloader IP, port): Partage clients may punch through instead (step 9). */
+    @Volatile var onCallback: (InetAddress, Int) -> Unit = { _, _ -> }
 
     /** What our source entries say when firewalled with a buddy; null without one. */
     fun reach(): KadReach.Buddy? {
@@ -184,6 +187,7 @@ class Ed2kBuddy(
                 if (ip != 0 && port != 0 && hasFile(Hash(file))) {
                     received++
                     session()?.connectForUpload(Endpoint(ip, port))
+                    runCatching { onCallback(Endpoint(ip, port).toInetSocketAddress().address, port) }
                 }
             }
             OP_BUDDYPING -> if (c === served) c.send(RawPacket(EMULE, OP_BUDDYPONG, ByteArray(0)))

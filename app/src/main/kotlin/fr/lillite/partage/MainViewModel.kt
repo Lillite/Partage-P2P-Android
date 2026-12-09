@@ -88,6 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uploadState get() = app.engines.ed2k.uploadState
     val rateStatus get() = app.engines.ed2k.rateStatus
     fun vpnForwardStatus(): fr.lillite.partage.ed2k.VpnForwardStatus = app.engines.vpnForward.status
+    fun linksState(): fr.lillite.partage.ed2k.LinksState = app.engines.ed2k.linksState()
     fun vpnUp(): Boolean = app.engines.vpnUp()
 
     fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {

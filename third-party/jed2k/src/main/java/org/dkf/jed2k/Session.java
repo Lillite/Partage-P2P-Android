@@ -156,9 +156,14 @@ public class Session extends Thread {
                         int serverPort = 0;
                         KadId id = null;
                         int cryptOptions = 0;
+                        java.util.Map<String, Tag> named = new java.util.HashMap<>();
 
                         try {
                             for (final Tag t : kse.getInfo()) {
+                                if (t.name() != null && !t.name().isEmpty()) {
+                                    if (named.size() < 16) named.put(t.name(), t);
+                                    continue;
+                                }
                                 switch (t.getId()) {
                                     case Tag.TAG_SOURCETYPE:
                                         sourceType = t.intValue();
@@ -202,6 +207,16 @@ public class Session extends Thread {
 
                         assert transfer != null;
                         DhtTracker dht = session.dhtTracker.get();
+                        // Partage P2P extensions (IPv6, NAT traversal): the application may reach it itself
+                        ClientExtension ext = session.clientExtension;
+                        if (ext != null && !named.isEmpty()) {
+                            try {
+                                if (ext.onKadSource(transfer, new Hash(target), ip, sourcePort, sourceUPort, sourceType,
+                                        serverIp != 0 ? new Endpoint(serverIp, serverPort) : null, id, named)) continue;
+                            } catch (RuntimeException e) {
+                                log.warn("[session] extension on kad source {}", e.toString());
+                            }
+                        }
                         // firewalled source with a buddy: ask the buddy to have it call us
                         if ((sourceType == 3 || sourceType == 5) && serverIp != 0 && serverPort != 0 && id != null && dht != null) {
                             {
@@ -1434,6 +1449,19 @@ public class Session extends Thread {
      * Adds known sources (from an ed2k link, a saved source list…) to a transfer.
      * Port mapping lives outside the engine now (see fr.lillite.partage.core.net.PortMapper).
      */
+    /** One source whose user hash is known (obfuscation keys on it). */
+    public void addPeer(final Hash h, final Endpoint ep, final byte sourceFlag, final byte[] userHash, final int cryptOptions) {
+        commands.add(() -> {
+            Transfer t = transfers.get(h);
+            if (t == null) return;
+            try {
+                t.addSource(ep, sourceFlag, userHash, cryptOptions);
+            } catch (JED2KException e) {
+                log.debug("[session] source {} not added: {}", ep, e);
+            }
+        });
+    }
+
     public void addPeers(final Hash h, final List<Endpoint> points, final byte sourceFlag) {
         commands.add(new Runnable() {
             @Override

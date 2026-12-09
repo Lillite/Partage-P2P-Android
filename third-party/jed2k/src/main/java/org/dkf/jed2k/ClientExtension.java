@@ -19,6 +19,18 @@ public interface ClientExtension {
     /** AICH version we announce in the Hello (1 = we answer AICH requests). */
     default int aichVersion() { return 0; }
 
+    /** Our own Hello tags (Partage P2P extensions: string names, ignored by other clients). */
+    default java.util.List<org.dkf.jed2k.protocol.tag.Tag> extraHelloTags() { return java.util.Collections.emptyList(); }
+
+    /**
+     * A Kad source of [t]; [extra] holds its string-named tags (our extensions). Return true
+     * when the application reaches it itself (IPv6, NAT traversal): jed2k then skips it.
+     * [sourceType] is eMule's (1/4 open, 3/5 firewalled with buddy, 6 direct callback).
+     */
+    default boolean onKadSource(Transfer t, org.dkf.jed2k.protocol.Hash userHash, int ip, int tcpPort, int udpPort, int sourceType,
+                                org.dkf.jed2k.protocol.Endpoint buddy, org.dkf.jed2k.protocol.kad.KadId buddyId,
+                                java.util.Map<String, org.dkf.jed2k.protocol.tag.Tag> extra) { return false; }
+
     /**
      * A downloaded piece failed its MD4 check. Return true to take over (AICH): the data stays
      * on disk until {@link Transfer#repairPiece} or {@link Transfer#restorePieceFully} is called.

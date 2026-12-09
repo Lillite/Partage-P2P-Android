@@ -870,6 +870,11 @@ public class Transfer {
     /** Adds a source by hand or from a link. */
     public void addSource(Endpoint ep, int flag) throws JED2KException { addPeer(ep, flag); }
 
+    /** Adds a source whose user hash is known (obfuscation keys on it); [cryptOptions] as in Kad. */
+    public void addSource(Endpoint ep, int flag, byte[] userHash, int cryptOptions) throws JED2KException {
+        if (userHash == null) addPeer(ep, flag); else addPeer(ep, flag, userHash, cryptOptions);
+    }
+
     /** Forgets a source (not connected). */
     public boolean removeSource(Endpoint ep) { return policy.remove(ep); }
 

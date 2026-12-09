@@ -31,6 +31,8 @@ data class KadMe(
     /** eMule connect options (TAG_ENCRYPTION): bit 0 supported, 1 requested, 2 required. */
     val cryptOptions: Int,
     val reach: KadReach,
+    /** Partage P2P tags (IPv6, NAT traversal); other clients ignore them. */
+    val extra: List<Tag> = emptyList(),
 )
 
 data class KadPublishStats(
@@ -217,6 +219,7 @@ class KadPublisher(
         e.info.add(Tag.tag(Tag.TAG_SOURCEUPORT, null, m.kadPort.toShort()))
         e.info.add(Tag.varInt(Tag.TAG_FILESIZE, f.size))
         e.info.add(Tag.tag(Tag.TAG_ENCRYPTION, null, m.cryptOptions.toByte()))
+        e.info.addAll(m.extra)
         return e
     }
 

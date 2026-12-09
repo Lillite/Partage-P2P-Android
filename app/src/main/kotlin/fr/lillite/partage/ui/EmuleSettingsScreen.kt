@@ -348,6 +348,31 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             }
         }
 
+        Heading("Entre applis Partage P2P")
+        Text(
+            "Deux téléphones en ID basse (box, 4G/5G, CGNAT) ne peuvent pas se joindre dans eMule. Entre utilisateurs de Partage P2P, l'appli contourne ce blocage ; les autres clients eMule ne voient aucune différence.",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        Switch2("Par IPv6", "Se connecter en IPv6 quand les deux en ont une : les opérateurs y filtrent rarement les connexions entrantes", e.linkIpv6) { v -> vm.updateEmule { it.copy(linkIpv6 = v) } }
+        Switch2("Traversée de NAT (UDP)", "Les deux applis percent leur NAT en même temps, avec l'aide du buddy Kad, puis échangent par un transport UDP fiable", e.linkNatTraversal) { v -> vm.updateEmule { it.copy(linkNatTraversal = v) } }
+        if (e.linkNatTraversal) {
+            Clickable("Port UDP de la traversée", if (e.linkNatPort == 0) "Automatique (port TCP + 3)" else e.linkNatPort.toString()) { editing = "natPort" }
+            Clickable("Serveurs STUN", if (e.stunServers.isEmpty()) "Intégrés : " + fr.lillite.partage.ed2k.NatTraversal.DEFAULT_STUN.joinToString(", ") else e.stunServers.joinToString(", ")) { editing = "stun" }
+        }
+        if (e.vpnOnly && (e.linkIpv6 || e.linkNatTraversal)) {
+            Text("Coupé tant qu'eMule est lié au VPN : rien ne doit sortir hors du tunnel.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        } else if (e.linkIpv6 || e.linkNatTraversal) {
+            val ls = remember(editing, e.linkIpv6, e.linkNatTraversal) { vm.linksState() }
+            Text(
+                listOfNotNull(
+                    if (e.linkIpv6) "IPv6 : " + (ls.ipv6Address ?: "aucune adresse IPv6 publique sur ce réseau") else null,
+                    if (e.linkNatTraversal) "Adresse UDP publique : " + (ls.natAddress ?: "en attente du STUN") else null,
+                    "Liens ouverts : ${ls.links.size} · passages réussis ${ls.punched}, échoués ${ls.punchFailed} · IPv6 entrants ${ls.ipv6In}, sortants ${ls.ipv6Out}",
+                ).joinToString("\n"),
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         Heading("Identité")
         Text(
             "Ton hash utilisateur et ta clé RSA font ton identité : c'est à elle que les autres attachent tes crédits. Exporte-la pour la garder en changeant de téléphone.",
@@ -428,6 +453,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             vm.updateEmule { it.copy(vpnGateway = v.trim()) }
         }
         "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "natPort" -> NumberEditor("Port UDP de la traversée", "0 = port TCP + 3", e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
+        "stun" -> TextEditor("Serveurs STUN", "hôte:port séparés par des virgules ; vide = les serveurs intégrés", e.stunServers.joinToString(", "), { editing = null }) { v ->
+            vm.updateEmule { it.copy(stunServers = v.split(',', ' ', '\n').map { s -> s.trim() }.filter { s -> s.contains(':') }.take(8)) }
+        }
         "vpnUdp" -> NumberEditor("Port redirigé (UDP)", "0 = le même que TCP", e.vpnFixedUdp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedUdp = v.coerceIn(0, 65_535)) } }
         "vpnIface" -> TextEditor("Interface du VPN", "Nom de l'interface (tun0, wg0…) ; vide = le VPN actif, quel que soit son nom", e.vpnInterface, { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnInterface = v) }

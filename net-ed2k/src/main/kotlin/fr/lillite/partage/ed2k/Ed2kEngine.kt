@@ -136,6 +136,8 @@ class Ed2kEngine(
     private val latencyProbe: () -> Long? = { null },
     /** Bytes the whole device has sent since boot (null: unknown), for NAFC. */
     private val deviceTxBytes: () -> Long? = { null },
+    /** IPv6 and NAT traversal between Partage P2P clients; read every few seconds. */
+    private val linksConfig: () -> LinksConfig = { LinksConfig() },
 ) : TransferEngine {
     override val network = NetworkId.ED2K
 
@@ -274,15 +276,27 @@ class Ed2kEngine(
         hasFile = { h -> shared.get(h.toString().lowercase()) != null || runCatching { session?.transferHashes()?.contains(h) }.getOrNull() == true },
     )
 
+    /** IPv6 and NAT traversal between Partage P2P clients (low ID mitigations, step 9). */
+    val links = Ed2kLinks(
+        session = { session },
+        kad = { kad },
+        userHash = { userHash().getValue() },
+        tcpPort = { options.tcpPort },
+        bind = { session?.bindAddress },
+        firewalled = { !kadTcpOpen() },
+        blocked = { a -> peerFilter.blocked(a) },
+    )
+
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
     private val peerFilter = object : org.dkf.jed2k.PeerFilter {
+        // Loopback: our own bridges (IPv6, NAT traversal), whose real address was checked before.
         override fun blocked(address: java.net.InetAddress): Boolean =
-            ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null
+            !address.isLoopbackAddress && (ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
 
         override fun bannedUser(userHash: org.dkf.jed2k.protocol.Hash, address: java.net.InetAddress?): Boolean =
-            bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.hostAddress) != null
+            bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.takeIf { !it.isLoopbackAddress }?.hostAddress) != null
     }
     /** Uploads and the waiting queue, for the Envois screen. */
     val uploadState: StateFlow<UploadState> get() = uploads.state
@@ -507,7 +521,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
@@ -529,6 +543,11 @@ class Ed2kEngine(
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
         uploads.friendSlot = community::hasFriendSlot
+        uploads.reachLowId = links::reachForUpload
+        buddy.onCallback = links::onBuddyCallback
+        links.allowed = bind == null
+        links.config = linksConfig()
+        scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
         uploads.country = geoIp::country
         s.peerFilter = peerFilter
         uploads.sessionRef = s
@@ -571,6 +590,7 @@ class Ed2kEngine(
         mappingJob?.cancel()
         unmapPorts()
         srv.stop()
+        links.stop()
         s.uploadHandler = null
         s.peerFilter = null
         s.clientExtension = null
@@ -1054,6 +1074,9 @@ class Ed2kEngine(
         }.orEmpty()
     }
 
+    /** IPv6 and NAT traversal links with other Partage P2P clients. */
+    fun linksState(): LinksState = links.state()
+
     /** Source exchange counters (requests and answers, both ways). */
     fun sourceExchangeStats(): SxStats? = session?.sourceExchange?.let {
         SxStats(it.requestsSent, it.answersReceived, it.sourcesReceived, it.requestsReceived, it.answersSent, it.sourcesSent)
@@ -1072,6 +1095,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick() }
+                if (tick % 30 == 8) { links.config = linksConfig(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
                 if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s) }
@@ -1437,7 +1461,7 @@ class Ed2kEngine(
 
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), options.tcpPort, options.kadPort, connectOptions(), kadReach())
+        return KadMe(userHash(), options.tcpPort, options.kadPort, connectOptions(), kadReach(), links.tags())
     }
 
     private fun startKad(s: Session) {

@@ -384,6 +384,8 @@ public class PeerConnection extends Connection {
         /** Its Kad buddy (CT_EMULE_BUDDYIP / BUDDYUDP), 0 when none. */
         public int buddyIp = 0;
         public int buddyPort = 0;
+        /** String-named Hello tags (Partage P2P extensions), by name. */
+        public final java.util.Map<String, Tag> named = new java.util.HashMap<>();
         /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
         public final Hash userHash = new Hash();
         public boolean handshake = false;
@@ -477,6 +479,13 @@ public class PeerConnection extends Connection {
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS1, null, mo.intValue()));
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS2, null, mo2.value));
+        if (ext != null) {
+            try {
+                hello.properties.addAll(ext.extraHelloTags());
+            } catch (RuntimeException e) {
+                log.warn("[hello] extension tags {}", e.toString());
+            }
+        }
 
         return hello;
     }
@@ -488,6 +497,10 @@ public class PeerConnection extends Connection {
         Iterator<Tag> itr = value.properties.iterator();
         while(itr.hasNext()) {
             Tag tag = itr.next();
+            if (tag.name() != null && !tag.name().isEmpty()) {
+                if (remotePeerInfo.named.size() < 16) remotePeerInfo.named.put(tag.name(), tag);
+                continue;
+            }
             switch(tag.getId()) {
             case Tag.CT_NAME:
                 remotePeerInfo.modName = tag.stringValue();

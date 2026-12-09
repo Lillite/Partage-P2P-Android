@@ -330,6 +330,8 @@ class Ed2kUploads(
 
     /** True for a friend with a friend slot: served at once, outside the queue and the slot count. */
     @Volatile var friendSlot: (String) -> Boolean = { false }
+    /** Opens a Partage P2P link (IPv6, NAT traversal) to a low ID client nobody can call back. */
+    @Volatile var reachLowId: (user: String, obfuscate: ByteArray?) -> Boolean = { _, _ -> false }
 
     /** True when the client asking for a slot is a leecher (it is then banned and dropped). */
     @Volatile var leechCheck: (PeerConnection) -> Boolean = { false }
@@ -588,7 +590,9 @@ class Ed2kUploads(
         val conn = w.conn?.takeIf { !it.isClosed }
         val highId = Ed2kState.isHighId(w.point.ip) && w.point.port != 0
         // A low ID can only be reached through the server it is logged on (eMule's callback).
-        val callback = conn == null && !highId && s.requestUploadCallback(w.server, w.point.ip)
+        val callback = conn == null && !highId && (s.requestUploadCallback(w.server, w.point.ip) ||
+            // a Partage P2P client: IPv6 or NAT traversal (step 9)
+            reachLowId(w.user, if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null))
         if (conn == null && !highId && !callback) return false
         val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now)
         slots[w.user] = slot
@@ -597,7 +601,7 @@ class Ed2kUploads(
             conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
         } else if (callback) {
-            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé à son serveur" }
+            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé" }
         } else {
             // Call back obfuscated when the client said it supports it (its user hash keys RC4).
             val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null

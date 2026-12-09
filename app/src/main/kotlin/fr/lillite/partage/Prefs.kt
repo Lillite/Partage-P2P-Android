@@ -138,6 +138,15 @@ data class EmuleSettings(
     val vpnGateway: String = "10.2.0.1",
     val vpnFixedTcp: Int = 0,
     val vpnFixedUdp: Int = 0,
+    // ---- Between Partage P2P apps (step 9) ----
+    /** Reach other Partage P2P users over IPv6 (no CGNAT there). */
+    val linkIpv6: Boolean = true,
+    /** UDP hole punching between two low ID Partage P2P users. */
+    val linkNatTraversal: Boolean = true,
+    /** UDP port of the NAT traversal; 0 = TCP port + 3. */
+    val linkNatPort: Int = 0,
+    /** STUN servers ("host:port"); empty = the built-in ones. */
+    val stunServers: List<String> = emptyList(),
     // ---- Kad (step 5) ----
     /** Publish our files in Kad: keywords, sources, notes. */
     val kadPublish: Boolean = true,
