@@ -54,17 +54,19 @@ class PrivateTorrentTest {
         throw AssertionError("délai dépassé : $what")
     }
 
-    private fun appAdded(id: String): List<String> {
-        val ours = (Trackers.builtIn + Trackers.builtInWebTorrent).toSet()
-        return trackersOf(id).filter { it in ours }
-    }
+    /** Every tracker of the torrent that its file or magnet did not bring: added by the app. */
+    private fun appAdded(id: String): List<String> = trackersOf(id).filter { it != publicTracker && it != privateTracker }
 
     @Test fun publicTorrentGetsOurExtras() = runBlocking {
         engine.start()
         val bytes = torrent("public", private = false, tracker = publicTracker)
         val id = engine.addTorrentBytes(bytes)
-        // control: WebTorrent trackers at once, fallback trackers once it starves
-        waitFor("trackers ajoutés au torrent public", seconds = 60) { appAdded(id).any { it in Trackers.builtIn } && appAdded(id).any { it in Trackers.builtInWebTorrent } }
+        // control: the public trackers (UDP, HTTP(S), WebTorrent) at once, recorded as the app's
+        waitFor("trackers ajoutés au torrent public", seconds = 60) {
+            appAdded(id).any { it.startsWith("udp://") } && appAdded(id).any { it.startsWith("wss://") } && appAdded(id).any { it.startsWith("http") }
+        }
+        assertTrue("chaque ajout est enregistré comme le nôtre", engine.publicTrackers.addedTo(id).containsAll(appAdded(id)))
+        assertTrue("le catalogue entier, pas une poignée", appAdded(id).size >= 100)
         assertFalse(engine.isPrivate(id))
         assertFalse(engine.hasPrivateFlags(id))
         assertTrue(engine.i2pDhtHost.torrents().any { it.first == id })

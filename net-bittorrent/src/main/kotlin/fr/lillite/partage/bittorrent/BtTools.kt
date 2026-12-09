@@ -139,6 +139,11 @@ data class CreateRequest(
     val pieceSize: Int = 0,
     val includeModificationTimes: Boolean = false,
     val skipHidden: Boolean = true,
+    /**
+     * Adds every working public tracker, one per tier, after the ones above (public torrents only,
+     * and only when the "public trackers in created torrents" setting is on).
+     */
+    val addPublicTrackers: Boolean = true,
 )
 
 object TorrentCreator {

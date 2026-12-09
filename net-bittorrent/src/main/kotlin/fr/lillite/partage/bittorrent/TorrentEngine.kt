@@ -40,6 +40,11 @@ import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.alerts.SaveResumeDataAlert
 import org.libtorrent4j.alerts.TorrentErrorAlert
+import org.libtorrent4j.alerts.TrackerErrorAlert
+import org.libtorrent4j.alerts.TrackerReplyAlert
+import fr.lillite.partage.core.trackers.FamilyChoice
+import fr.lillite.partage.core.trackers.NetworkContext
+import fr.lillite.partage.core.trackers.TrackerUrl
 import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
@@ -82,10 +87,15 @@ class TorrentEngine(
     val lowSpace: StateFlow<Boolean> = _lowSpace.asStateFlow()
     private val lastBoost = ConcurrentHashMap<String, Long>()
     private val boosted = ConcurrentHashMap.newKeySet<String>()
-    /** Public trackers added by [boostIfStarving] to a magnet whose file list was still unknown. */
+    /** Public trackers added to a magnet whose file list was still unknown (taken back if it turns out private). */
     private val fallbackAdded = ConcurrentHashMap<String, List<String>>()
-    @Volatile private var fallback: List<String> = Trackers.builtIn
-    @Volatile private var webTorrentTrackers: List<String> = Trackers.builtInWebTorrent
+    /** Every working public tracker (catalogue checked each day by our robot), for public torrents only. */
+    internal val publicTrackers = PublicTrackers(dataDir)
+    /** The user's own list ([BtSettings.fallbackTrackersUrl]), added like the catalogue. */
+    @Volatile private var personalTrackers: List<String> = emptyList()
+    /** Torrents being restored at start: their public trackers are added by [trackerLoop], spread out. */
+    private val restoring = ConcurrentHashMap.newKeySet<String>()
+    private var trackerJob: Job? = null
     @Volatile var settings: BtSettings = settings
         private set
 
@@ -132,6 +142,8 @@ class TorrentEngine(
             AlertType.METADATA_RECEIVED.swig(),
             AlertType.TORRENT_REMOVED.swig(),
             AlertType.DHT_DIRECT_RESPONSE.swig(),
+            AlertType.TRACKER_REPLY.swig(),
+            AlertType.TRACKER_ERROR.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
@@ -164,7 +176,8 @@ class TorrentEngine(
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         if (h.torrentFile() != null) applyFirstLast(h)
-                        addWebTorrentTrackers(h)
+                        // a restored torrent gets them from trackerLoop, one every 2 s
+                        if (idOf(h) !in restoring) addPublicTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -183,6 +196,8 @@ class TorrentEngine(
                     }
                 }
                 is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onPingAnswer(alert)
+                is TrackerReplyAlert -> onTrackerReply(alert)
+                is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> {
                     errors[idOf(alert.handle())] = alert.error().message
                     Journal.w(TAG, "Erreur du torrent ${idOf(alert.handle())} : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
@@ -236,11 +251,7 @@ class TorrentEngine(
         applyPeerClasses()
         restoreTorrents()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
-        scope.launch(Dispatchers.IO) {
-            fallback = Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl)
-            webTorrentTrackers = Trackers.load(File(dataDir, "trackers-webtorrent.txt"), Trackers.WEBTORRENT_LIST_URL, Trackers.builtInWebTorrent, minimum = 1)
-                .filter { it.startsWith("wss://") }
-        }
+        trackerJob = scope.launch(Dispatchers.IO) { trackerLoop() }
         ticker = scope.launch { tick() }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
         // Loading the index parses the whole file: done here in the background, not by the first search.
@@ -263,6 +274,9 @@ class TorrentEngine(
         Journal.i(TAG, "Arrêt demandé")
         ticker?.cancel()
         ticker = null
+        trackerJob?.cancel()
+        trackerJob = null
+        restoring.clear()
         ftpSeeds.stopAll()
         i2pDht.stop()
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
@@ -599,7 +613,7 @@ class TorrentEngine(
      */
     suspend fun createTorrent(req: CreateRequest, seed: Boolean, cancelled: () -> Boolean = { false }, progress: (Int, Int) -> Unit = { _, _ -> }): ByteArray =
         withContext(Dispatchers.IO) {
-            val bytes = TorrentCreator.create(req, cancelled, progress)
+            val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
                 addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED))
@@ -933,7 +947,7 @@ class TorrentEngine(
             .and_(TorrentFlags.PAUSED.inv())
         if (!settings.pex) flags = flags.or_(TorrentFlags.DISABLE_PEX)
         // Private torrent (flag, or a known private tracker even without it): its tracker only.
-        if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS)
+        if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS) else harvest(trackerUrls(atp))
         // A paused auto-managed torrent would be restarted by the queue: paused means out of the queue.
         if (opts.startPaused) flags = flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
         if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
@@ -956,7 +970,7 @@ class TorrentEngine(
             // Its file list is being fetched (add screen, DHT index): that temporary copy is about to go.
             if (existing != null && (hash in fetching || idOf(existing) in fetching)) error("Récupération de la liste des fichiers en cours, réessayez dans un instant")
             if (existing != null) {
-                if (isPrivate(atp)) markPrivate(existing)
+                if (isPrivate(atp)) { markPrivate(existing); stripOurTrackers(existing) }
                 mergeTrackers(existing, atp)
                 AddResult(hash, duplicate = true)
             } else {
@@ -972,6 +986,7 @@ class TorrentEngine(
     /** A torrent added twice keeps one copy; the new trackers and web seeds are added to it. */
     private fun mergeTrackers(h: TorrentHandle, atp: add_torrent_params) {
         if (isPrivate(h)) return
+        harvest(trackerUrls(atp))
         val known = h.trackers().map { it.url() }.toSet()
         val trackers = atp.trackers
         for (i in 0 until trackers.size) {
@@ -1042,13 +1057,14 @@ class TorrentEngine(
         }.sortedByDescending { it.downRate + it.upRate }
         val now = System.currentTimeMillis() / 1000
         val udpI2p = i2pDht.trackers.status(id)
+        val ours = publicTrackers.addedTo(id)
         val trackers = runCatching { h.trackers() }.getOrDefault(emptyList()).map { t ->
             // libtorrent cannot reach udp://name.i2p trackers: our client announces to them
             udpI2p[t.url()]?.let { u ->
                 return@map TrackerRow(
                     url = t.url(), tier = t.tier(), working = u.working, updating = u.updating,
                     message = u.message.ifBlank { if (u.working) "I2P : ${u.peers} pair(s), ${u.seeders} source(s) complète(s), ${u.leechers} en téléchargement" else "" },
-                    fails = u.fails, nextAnnounceIn = u.nextAnnounceIn,
+                    fails = u.fails, nextAnnounceIn = u.nextAnnounceIn, addedByApp = t.url() in ours,
                 )
             }
             // Only the slots of the hash versions this torrent has: an unused slot reads as
@@ -1072,6 +1088,7 @@ class TorrentEngine(
                 message = ihs.map { it.message() }.firstOrNull { it.isNotBlank() }.orEmpty(),
                 fails = ihs.maxOfOrNull { it.fails().toInt() } ?: 0,
                 nextAnnounceIn = next?.let { (it / 1000).coerceAtLeast(0) },
+                addedByApp = t.url() in ours,
             )
         }
         val seeds = runCatching { h.swig().get_url_seeds() }.getOrNull()?.let { v -> (0 until v.size).map { v.get(it) } }.orEmpty()
@@ -1092,6 +1109,8 @@ class TorrentEngine(
             trackers = trackers,
             webSeeds = seeds,
             magnet = runCatching { h.makeMagnetUri() }.getOrNull(),
+            magnetShort = runCatching { shortMagnet(h, id) }.getOrNull(),
+            restingTrackers = publicTrackers.rest.restingCount(id),
         )
     }
 
@@ -1208,6 +1227,7 @@ class TorrentEngine(
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
+        publicTrackers.forget(id)
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
@@ -1243,6 +1263,7 @@ class TorrentEngine(
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     if (n % 5 == 2) runCatching { ftpSeeds.step() }
+                    if (n % 60 == 50) runCatching { putBackRested() }
                 }
             }
             n++
@@ -1396,12 +1417,11 @@ class TorrentEngine(
         lastBoost[id] = now
         val ti = h.torrentFile()
         val isPrivate = isPrivate(h)
-        if (!isPrivate && settings.addFallbackTrackers && boosted.add(id)) {
-            val existing = h.trackers().map { it.url() }.toSet()
-            val added = fallback.filter { it !in existing }
-            added.forEach { h.addTracker(AnnounceEntry(it)) }
-            // A magnet does not say yet whether the torrent is private: remembered, to be taken back.
-            if (ti == null && added.isNotEmpty()) rememberAdded(id, added)
+        if (!isPrivate) {
+            // every tracker resting for this torrent comes back, and any public tracker it misses is added
+            val back = publicTrackers.rest.wakeAll(id)
+            if (back.isNotEmpty()) { putBack(h, back); Journal.d(TAG, "$id manque de pairs : ${back.size} tracker(s) au repos rappelé(s)") }
+            if (boosted.add(id) || ti == null) addPublicTrackers(h)
         }
         // DHT and local discovery: libtorrent itself skips private torrents.
         h.forceDHTAnnounce()
@@ -1424,13 +1444,20 @@ class TorrentEngine(
      */
     private fun keepPrivateTrackersOnly(h: TorrentHandle) {
         val id = idOf(h)
-        val added = fallbackAdded.remove(id)
-        if (!isPrivate(h)) return
+        if (!isPrivate(h)) { fallbackAdded.remove(id); return }
         markPrivate(h)
-        if (added.isNullOrEmpty()) return
-        val drop = added.toSet()
-        h.replaceTrackers(h.trackers().filter { it.url() !in drop })
-        Journal.i(TAG, "Torrent privé $id : ${drop.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
+        stripOurTrackers(h)
+    }
+
+    /** Takes off a torrent that turned out private every tracker the app added to it. */
+    private fun stripOurTrackers(h: TorrentHandle) {
+        val id = idOf(h)
+        val drop = fallbackAdded.remove(id).orEmpty().toSet() + publicTrackers.addedTo(id)
+        publicTrackers.forget(id)
+        if (drop.isEmpty()) return
+        val present = h.trackers().map { it.url() }.filter { it in drop }
+        present.forEach { h.removeTracker(it) }
+        if (present.isNotEmpty()) Journal.i(TAG, "Torrent privé $id : ${present.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
     }
 
     // ---- Private torrents (Idriss, 9 Dec. 2026) ----
@@ -1480,7 +1507,10 @@ class TorrentEngine(
      */
     private fun resumePrivate(atp: add_torrent_params) {
         atp.flags = atp.flags.or_(PRIVATE_FLAGS)
-        val ours = (fallback + webTorrentTrackers).toSet()
+        val id = atp.info_hashes.get_best().to_hex()
+        // what the app recorded adding, and the built-in lists of earlier versions
+        val ours = publicTrackers.addedTo(id) + Trackers.builtIn + Trackers.builtInWebTorrent
+        publicTrackers.forget(id)
         val all = trackerUrls(atp)
         if (all.none { it in ours }) return
         val tiers = atp.tracker_tiers.let { v -> (0 until v.size).map { v.get(it) } }
@@ -1540,18 +1570,228 @@ class TorrentEngine(
         _lowSpace.value = low
     }
 
+    // ---- Public trackers (cahier des charges « trackers publics », 9 Dec. 2026) ----
+
     /**
-     * Public torrents also announce to the WebTorrent trackers, to meet the browser peers
-     * (BEP-less WebRTC swarms). Never on private torrents: their tracker must stay the only one.
+     * Every 6 hours: a fresher catalogue if there is one, every public torrent completed with the
+     * trackers it misses (one torrent every 2 s, so that a phone with hundreds of torrents does not
+     * announce everywhere at once), then a test of the trackers harvested from torrents.
      */
-    private fun addWebTorrentTrackers(h: TorrentHandle) {
-        if (!settings.webtorrent || !settings.addWebTorrentTrackers) return
-        if (isPrivate(h)) return
-        val existing = h.trackers().map { it.url() }.toSet()
-        val added = webTorrentTrackers.filter { it !in existing }
-        added.forEach { h.addTracker(AnnounceEntry(it)) }
-        // A magnet may still turn out private: taken back with its metadata.
-        if (h.torrentFile() == null && added.isNotEmpty()) rememberAdded(idOf(h), added)
+    private suspend fun trackerLoop() {
+        while (scope.isActive) {
+            if (settings.addFallbackTrackers && settings.fallbackTrackersUrl.isNotBlank()) {
+                personalTrackers = runCatching {
+                    Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl, emptyList(), minimum = 1)
+                }.getOrDefault(personalTrackers)
+            }
+            if (settings.addFallbackTrackers || settings.addWebTorrentTrackers) runCatching { publicTrackers.refresh() }
+            // torrents restored at start whose add has not been confirmed yet are waited for (1 min at most)
+            var rounds = 0
+            do {
+                val ids = synchronized(sessionLock) {
+                    if (!session.isRunning) emptyList() else session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }.map { idOf(it) }
+                }
+                for (id in ids) {
+                    if (rounds > 0 && id !in restoring) continue
+                    val added = synchronized(sessionLock) { handle(id)?.let { h -> if (id !in fetching) runCatching { addPublicTrackers(h) }.getOrDefault(0) else 0 } ?: 0 }
+                    restoring -= id
+                    if (added > 0) delay(2_000)
+                }
+                if (restoring.isNotEmpty()) delay(2_000)
+            } while (restoring.isNotEmpty() && ++rounds < 30)
+            restoring.clear()
+            if (settings.harvestTrackers) runCatching { publicTrackers.testHarvested(max = 100) }
+            delay(6 * 3_600_000L)
+        }
+    }
+
+    fun publicTrackersStatus(): PublicTrackers.Status = publicTrackers.status()
+
+    /** « Actualiser maintenant » : a new catalogue, then every public torrent completed at once. Blocking. */
+    fun refreshPublicTrackers(): PublicTrackers.Status {
+        publicTrackers.refresh(force = true)
+        synchronized(sessionLock) { if (session.isRunning) forEachHandle { addPublicTrackers(it) } }
+        return publicTrackers.status()
+    }
+
+    /** Families of public trackers the settings allow. */
+    private fun familyChoice(): FamilyChoice {
+        val all = settings.addFallbackTrackers
+        return FamilyChoice(
+            udp = all,
+            http = all && settings.publicTrackersHttp,
+            https = all && settings.publicTrackersHttp,
+            webTorrent = settings.addWebTorrentTrackers,
+            i2p = all && settings.publicTrackersI2p,
+            ipv6 = settings.publicTrackersIpv6,
+            yggdrasil = all && settings.publicTrackersYggdrasil,
+        )
+    }
+
+    @Volatile private var interfacesAt = 0L
+    @Volatile private var interfaces = false to false
+
+    /**
+     * What this torrent can reach. A torrent of the I2P network stays on I2P unless mixed torrents
+     * are allowed, and I2P trackers go to the other torrents only when they are (the same rule as
+     * the I2P DHT).
+     */
+    private fun networkFor(trackerUrls: List<String>): NetworkContext {
+        val now = System.currentTimeMillis()
+        if (now - interfacesAt > 60_000) { interfaces = PublicTrackers.interfaces(); interfacesAt = now }
+        val (v6, ygg) = interfaces
+        val i2pRunning = settings.i2pBuiltIn || settings.proxyType == ProxyType.I2P
+        val i2pTorrent = trackerUrls.any { isI2pUrl(it) }
+        if (i2pTorrent && !settings.i2pMixed) return NetworkContext(ipv4 = false, ipv6 = false, i2p = i2pRunning, webTorrent = false, yggdrasil = false)
+        return NetworkContext(
+            ipv4 = true, ipv6 = v6, i2p = i2pRunning && (settings.i2pMixed || i2pTorrent),
+            webTorrent = settings.webtorrent, yggdrasil = ygg,
+        )
+    }
+
+    private fun isI2pUrl(url: String) = runCatching { URI(url).host?.lowercase()?.endsWith(".i2p") == true }.getOrDefault(false)
+
+    /**
+     * Adds to a public torrent every public tracker it does not have yet, in one tier after its own
+     * (every tier is announced to, [BtSettings.announceToAllTiers]). Never on a private torrent, and
+     * never a tracker resting for this torrent. Recorded, so that only these are ever rested or
+     * taken back.
+     */
+    private fun addPublicTrackers(h: TorrentHandle): Int {
+        if (!settings.addFallbackTrackers && !(settings.webtorrent && settings.addWebTorrentTrackers)) return 0
+        if (isPrivate(h)) return 0
+        val id = idOf(h)
+        val existing = h.trackers()
+        val urls = existing.map { it.url() }
+        val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
+        val candidates = publicTrackers.select(networkFor(urls), familyChoice()) +
+            if (settings.addFallbackTrackers) personalTrackers else emptyList()
+        val add = ArrayList<String>()
+        for (u in candidates) {
+            val key = TrackerUrl.parse(u)?.key ?: continue
+            if (!have.add(key)) continue
+            if (publicTrackers.rest.isResting(id, u)) continue
+            add += u
+        }
+        if (add.isEmpty()) return 0
+        val tier = ((existing.maxOfOrNull { it.tier() } ?: -1) + 1).coerceAtMost(Short.MAX_VALUE.toInt()).toShort()
+        add.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+        publicTrackers.recordAdded(id, add)
+        // A magnet does not say yet whether the torrent is private: remembered, to be taken back.
+        if (h.torrentFile() == null) rememberAdded(id, add)
+        Journal.d(TAG, "$id : ${add.size} tracker(s) public(s) ajouté(s)")
+        return add.size
+    }
+
+    /** Puts back trackers whose rest is over (or that the torrent needs now). */
+    private fun putBack(h: TorrentHandle, urls: List<String>) {
+        if (urls.isEmpty() || isPrivate(h)) return
+        val have = h.trackers().map { it.url() }.toHashSet()
+        val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
+        urls.filter { it !in have }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+    }
+
+    /** Once a minute: trackers whose 24 hours of rest are over come back. */
+    private fun putBackRested() {
+        forEachHandle { h ->
+            val back = publicTrackers.rest.dueBack(idOf(h))
+            if (back.isNotEmpty()) putBack(h, back)
+        }
+    }
+
+    /**
+     * A tracker answered. A public tracker the app added that, after 3 announces, still knows nobody
+     * for this torrent rests 24 hours for it ([fr.lillite.partage.core.trackers.TrackerRest]): it is
+     * taken off this torrent only (patch 0006: the others keep their state). Never one that knows the
+     * torrent, never while the torrent lacks peers, never for a torrent we seed alone.
+     */
+    private fun onTrackerReply(a: TrackerReplyAlert) {
+        val h = a.handle()
+        if (!h.isValid) return
+        val url = a.trackerUrl()
+        val id = idOf(h)
+        if (url !in publicTrackers.addedTo(id)) return
+        publicTrackers.health.success(url)
+        if (!settings.publicTrackersRest || id in fetching || isPrivate(h)) return
+        val peers = a.numPeers()
+        if (peers > 0) { publicTrackers.rest.reply(id, url, 0, 0, peers, mayRest = false); return }
+        // no peer given: what the tracker knows of the swarm (its counts include us)
+        var seeds = -1
+        var leechers = -1
+        h.trackers().firstOrNull { it.url() == url }?.endpoints()?.forEach { e ->
+            listOfNotNull(e.infohashV1(), e.infohashV2()).forEach { ih ->
+                seeds = maxOf(seeds, ih.swig().getScrape_complete())
+                leechers = maxOf(leechers, ih.swig().getScrape_incomplete())
+            }
+        }
+        val s = h.status()
+        if (s.isSeeding) seeds -= 1 else leechers -= 1
+        val alone = s.isSeeding && maxOf(s.numComplete(), s.listSeeds()) <= 1
+        val mayRest = !alone && s.numPeers() >= settings.boostBelowPeers
+        if (publicTrackers.rest.reply(id, url, seeds.coerceAtLeast(0), leechers.coerceAtLeast(0), 0, mayRest)) {
+            h.removeTracker(url)
+            Journal.d(TAG, "$id : $url ne connaît personne, au repos 24 h pour ce torrent")
+        }
+    }
+
+    private fun onTrackerError(a: TrackerErrorAlert) {
+        val h = a.handle()
+        if (!h.isValid) return
+        val url = a.trackerUrl()
+        if (url in publicTrackers.addedTo(idOf(h))) publicTrackers.health.failure(url)
+    }
+
+    /** Trackers met in a public torrent or magnet, to test and then use (setting « récolte »). */
+    private fun harvest(urls: List<String>) {
+        if (!settings.harvestTrackers || urls.isEmpty()) return
+        runCatching { publicTrackers.harvest(urls) }
+    }
+
+    /**
+     * Magnets seen in search results and RSS feeds, added or not: their public trackers are
+     * harvested (tested before use). A magnet of a private site is skipped whole.
+     */
+    fun harvestLinks(links: Collection<String>) {
+        if (!settings.harvestTrackers) return
+        for (l in links) {
+            if (!l.startsWith("magnet:", ignoreCase = true)) continue
+            val trs = l.substringAfter('?').split('&').filter { it.startsWith("tr=", ignoreCase = true) }
+                .mapNotNull { runCatching { java.net.URLDecoder.decode(it.substring(3), "UTF-8") }.getOrNull() }
+            if (trs.isEmpty() || PrivateTrackers.isPrivate(false, trs)) continue
+            harvest(trs)
+        }
+    }
+
+    /** A public torrent created here carries every public tracker, one per tier, after its own. */
+    private fun withPublicTrackers(req: CreateRequest): CreateRequest {
+        if (!req.addPublicTrackers || !settings.publicTrackersOnCreate || !settings.addFallbackTrackers) return req
+        val own = req.trackers.flatten()
+        if (req.isPrivate || PrivateTrackers.isPrivate(false, own)) return req
+        val have = own.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
+        val extra = (publicTrackers.select(networkFor(own), familyChoice()) + personalTrackers)
+            .filter { u -> TrackerUrl.parse(u)?.key?.let { have.add(it) } == true }
+        if (extra.isEmpty()) return req
+        return req.copy(trackers = req.trackers.filter { it.isNotEmpty() } + extra.map { listOf(it) })
+    }
+
+    /**
+     * A short magnet: the torrent's own trackers and the 20 best public ones, for a link that stays
+     * readable. [magnetOf] gives the complete one.
+     */
+    fun magnetShortOf(id: String): String? = withHandle(id) { h -> shortMagnet(h, id) }
+
+    private fun shortMagnet(h: TorrentHandle, id: String): String {
+        val full = h.makeMagnetUri()
+        val ours = publicTrackers.addedTo(id)
+        val urls = h.trackers().map { it.url() }
+        val best = publicTrackers.select(networkFor(urls), familyChoice()).filter { it in ours }.take(20).toSet()
+        val keep = urls.filter { it !in ours || it in best }.toSet()
+        val q = full.substringAfter('?', "")
+        val params = q.split('&').filter { p ->
+            if (!p.startsWith("tr=")) true
+            else runCatching { java.net.URLDecoder.decode(p.removePrefix("tr="), "UTF-8") }.getOrNull() in keep
+        }
+        return full.substringBefore('?') + "?" + params.joinToString("&")
     }
 
     /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */
@@ -1780,7 +2020,7 @@ class TorrentEngine(
             val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
-                if (isPrivate(atp)) resumePrivate(atp)
+                if (isPrivate(atp)) resumePrivate(atp) else restoring += atp.info_hashes.get_best().to_hex()
                 backfillHistory(atp)
                 if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())

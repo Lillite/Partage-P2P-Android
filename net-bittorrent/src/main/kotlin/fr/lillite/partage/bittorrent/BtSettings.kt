@@ -164,8 +164,31 @@ data class BtSettings(
     val announceToAllTiers: Boolean = true,
     val preferUdpTrackers: Boolean = true,
     val numWant: Int = 200,
+    /**
+     * Every working public tracker (catalogue checked each day, [PublicTrackers]) on every public
+     * torrent, from the moment it is added. Never on a private torrent.
+     */
     val addFallbackTrackers: Boolean = true,
+    /** The user's own list of trackers (HTTPS), added like the catalogue. */
     val fallbackTrackersUrl: String = Trackers.LIST_URL,
+    /** Public trackers over HTTP and HTTPS (a server that also answers over UDP is used over UDP). */
+    val publicTrackersHttp: Boolean = true,
+    /** I2P public trackers (with the built-in I2P router or an external one). */
+    val publicTrackersI2p: Boolean = true,
+    /** Trackers reachable over IPv6 only, when the device has IPv6. */
+    val publicTrackersIpv6: Boolean = true,
+    /** Yggdrasil trackers (200::/7), when a Yggdrasil address exists on the device. */
+    val publicTrackersYggdrasil: Boolean = true,
+    /**
+     * A public tracker that, after 3 announces, knows nobody for a torrent rests 24 hours for that
+     * torrent only ([fr.lillite.partage.core.trackers.TrackerRest]); back at once when the torrent
+     * lacks peers. Never for a tracker that knows the torrent, nor for a torrent we seed alone.
+     */
+    val publicTrackersRest: Boolean = true,
+    /** Trackers met in torrents and magnets are tested, then added like the catalogue's. */
+    val harvestTrackers: Boolean = true,
+    /** A public torrent created here carries every public tracker (one per tier). */
+    val publicTrackersOnCreate: Boolean = true,
     val boostBelowPeers: Int = 15,
     val boostIntervalMinutes: Int = 5,
     val reannounceOnIpChange: Boolean = true,
@@ -525,7 +548,14 @@ data class BtSettings(
             "dht.transmissionbt.com:6881",
             "dht.aelitis.com:6881",
             "router.bitcomet.com:6881",
+            // added 9 Dec. 2026 (cahier « trackers publics » : nœuds d'amorçage en service)
+            "router.silotis.us:6881",
+            "dht.anacrolix.link:42069",
+            "router.bittorrent.cloud:42069",
         )
+
+        /** Routers added to [DHT_ROUTERS] on 9 Dec. 2026: given to settings saved before. */
+        val DHT_ROUTERS_ADDED_DEC_2026 = listOf("router.silotis.us:6881", "dht.anacrolix.link:42069", "router.bittorrent.cloud:42069")
 
         /** All values of a profile. */
         fun preset(p: BtProfile): BtSettings = when (p) {

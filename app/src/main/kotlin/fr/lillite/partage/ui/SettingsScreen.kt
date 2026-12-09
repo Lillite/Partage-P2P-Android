@@ -79,6 +79,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "app" -> AppSettings(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
+            "trackers" -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
@@ -99,6 +100,7 @@ private fun pageTitle(p: String) = when (p) {
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
+    "trackers" -> "Trackers publics"
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
@@ -137,6 +139,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
+            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }

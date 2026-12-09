@@ -118,10 +118,16 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                             item("Limites de débit…") { dialog = "limits" }()
                             item("Déplacer les fichiers…") { dialog = "move" }()
                             item("Catégorie et étiquettes…") { onClose(); onCategory() }()
-                            item("Copier le lien magnet") {
+                            item("Copier le lien magnet court") {
+                                (detail?.magnetShort ?: detail?.magnet)?.let {
+                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", it))
+                                    vm.copyMessage("Lien magnet court copié (trackers du torrent et 20 meilleurs trackers publics)")
+                                }
+                            }()
+                            item("Copier le lien magnet complet") {
                                 detail?.magnet?.let {
                                     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", it))
-                                    vm.copyMessage("Lien magnet copié")
+                                    vm.copyMessage("Lien magnet complet copié (tous les trackers)")
                                 }
                             }()
                         }
@@ -353,6 +359,15 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                 TextButton({ adding = true }) { Text("Ajouter des trackers") }
                 TextButton({ seedAdding = true }) { Text("Ajouter un web seed") }
             }
+            val added = d.trackers.count { it.addedByApp }
+            if (added > 0 || d.restingTrackers > 0) {
+                Text(
+                    "$added tracker(s) public(s) ajouté(s) par l'appli" +
+                        if (d.restingTrackers > 0) " · ${d.restingTrackers} au repos pour ce torrent (ils ne connaissent personne ; retour dans 24 h, ou tout de suite si le torrent manque de pairs)" else "",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         items(d.trackers.distinctBy { it.url }, key = { it.url }) { tr ->
             Column(Modifier.fillMaxWidth().clickable { editing = tr.url }.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -364,7 +379,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                     else -> "pas encore contacté"
                 }
                 Text(
-                    "Niveau ${tr.tier} · $state" + (tr.nextAnnounceIn?.let { " · prochaine annonce dans ${duration(it)}" } ?: "") +
+                    "Niveau ${tr.tier} · $state" + (if (tr.addedByApp) " · ajouté par l'appli" else "") + (tr.nextAnnounceIn?.let { " · prochaine annonce dans ${duration(it)}" } ?: "") +
                         if (tr.message.isNotBlank()) " · ${tr.message}" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (!tr.working && tr.fails > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

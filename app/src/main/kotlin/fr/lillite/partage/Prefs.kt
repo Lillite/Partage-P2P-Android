@@ -385,19 +385,30 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
-    /** 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]). */
+    /**
+     * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
+     * ([maxed]); 2 once the DHT routers added that day were given to them.
+     */
     val defaultsRev: Int = 0,
 ) {
     /**
      * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
      * Settings saved before it move to the new values where they still hold the old defaults.
      */
-    fun maxed(): UserSettings = if (defaultsRev >= 1) this else copy(
-        lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
-        startOnBoot = true,
-        bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.withProfile(BtProfile.MAX_SPEED) else b },
-        defaultsRev = 1,
-    )
+    fun maxed(): UserSettings {
+        val s = if (defaultsRev >= 1) this else copy(
+            lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
+            startOnBoot = true,
+            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.withProfile(BtProfile.MAX_SPEED) else b },
+            defaultsRev = 1,
+        )
+        if (s.defaultsRev >= 2) return s
+        // the new DHT routers join the saved list (the ones the user removed stay removed)
+        return s.copy(
+            bt = s.bt?.let { b -> b.copy(dhtBootstrapNodes = b.dhtBootstrapNodes + BtSettings.DHT_ROUTERS_ADDED_DEC_2026.filter { it !in b.dhtBootstrapNodes }) },
+            defaultsRev = 2,
+        )
+    }
 }
 
 /** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */

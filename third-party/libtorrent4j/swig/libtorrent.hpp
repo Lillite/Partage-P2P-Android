@@ -25,6 +25,7 @@
 #include <libtorrent/aux_/escape_string.hpp>
 #include <libtorrent/i2p_stream.hpp>
 #include <libtorrent/extensions/i2p_dht.hpp>
+#include <libtorrent/remove_tracker.hpp>
 
 namespace lt = libtorrent;
 
@@ -412,6 +413,12 @@ void add_i2p_tracker_peer_ex(lt::torrent_handle const& h, std::vector<std::int8_
     lt::sha256_hash d;
     std::copy(hash.begin(), hash.end(), reinterpret_cast<std::int8_t*>(d.data()));
     lt::add_i2p_tracker_peer(h, d);
+}
+
+// One tracker off, the others keep their state (native patch 0006).
+void remove_tracker_ex(lt::torrent_handle const& h, std::string const& url)
+{
+    lt::remove_tracker(h, url);
 }
 
 #if defined(__ANDROID__) || defined(ANDROID)

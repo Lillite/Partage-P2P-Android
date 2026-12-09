@@ -27,6 +27,8 @@ data class TrackerRow(
     val fails: Int,
     /** Seconds until the next announce, or null when unknown. */
     val nextAnnounceIn: Long?,
+    /** A public tracker the app added (the torrent did not bring it). */
+    val addedByApp: Boolean = false,
 )
 
 data class FileRow(val index: Int, val path: String, val size: Long, val done: Long, val priority: FilePriority) {
@@ -52,7 +54,12 @@ data class BtDetail(
     val peers: List<PeerRow>,
     val trackers: List<TrackerRow>,
     val webSeeds: List<String>,
+    /** Complete magnet link: every tracker of the torrent. */
     val magnet: String?,
+    /** Short magnet link: the torrent's own trackers and the 20 best public ones. */
+    val magnetShort: String? = null,
+    /** Public trackers resting for this torrent (they know nobody for it; back in 24 h or when it lacks peers). */
+    val restingTrackers: Int = 0,
 ) {
     companion object { const val MAP_CELLS = 600 }
 }
