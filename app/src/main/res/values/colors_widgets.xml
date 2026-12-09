@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Couleurs des widgets (CF-72). -->
+<resources>
+    <color name="widget_fond">#FFF2F5FB</color>
+    <color name="widget_texte">#FF1B1B1F</color>
+    <color name="widget_accent">#FF1E5AA8</color>
+    <color name="widget_pastille">#FFDCE4F5</color>
+</resources>

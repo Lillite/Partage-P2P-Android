@@ -157,6 +157,41 @@
                 android:resource="@xml/widget_speed_info" />
         </receiver>
 
+        <!-- Widgets Material You (CF-72). -->
+        <receiver
+            android:name=".TransfersWidget"
+            android:exported="false"
+            android:label="Transferts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_transferts_info" />
+        </receiver>
+        <receiver
+            android:name=".MessagesWidget"
+            android:exported="false"
+            android:label="Messages">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_messages_info" />
+        </receiver>
+        <receiver
+            android:name=".SearchWidget"
+            android:exported="false"
+            android:label="Recherche">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recherche_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fichiers"
