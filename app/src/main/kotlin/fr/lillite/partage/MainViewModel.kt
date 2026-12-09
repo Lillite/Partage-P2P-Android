@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -683,6 +684,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The search screen is on view (app in front): only then does the shown tab stay live. */
     private val searchScreenOpen = MutableStateFlow(false)
     fun setSearchScreenOpen(open: Boolean) { searchScreenOpen.value = open }
+
+    /** New files seen on every network (live feed), newest first. */
+    val feedItems get() = engines.feed.items
+    private var feedJob: Job? = null
+
+    /** The feed on screen: its sites are asked for their latest files (3 times less often on mobile data). */
+    fun setFeedOpen(open: Boolean) {
+        feedJob?.cancel(); feedJob = null
+        if (!open) return
+        feedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
+                .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+            engines.feed.poll(engines.feedSources(), active)
+        }
+    }
 
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
     private val _goSearch = MutableStateFlow(0)

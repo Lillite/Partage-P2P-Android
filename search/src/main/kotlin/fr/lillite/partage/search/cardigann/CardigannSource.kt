@@ -51,7 +51,7 @@ class CardigannSource(
     /** Mirror chosen by the user; the definition's first address otherwise. */
     siteLink: String? = null,
     private val client: OkHttpClient = Http.client,
-) : PagedSearchSource, fr.lillite.partage.search.DownloadSource {
+) : PagedSearchSource, fr.lillite.partage.search.DownloadSource, fr.lillite.partage.core.RecentSource {
     private val def = definition
     override val name: String = def.name
     override val network = NetworkId.BITTORRENT
@@ -71,6 +71,11 @@ class CardigannSource(
      */
     val careful: Boolean = def.type != "public"
     override val liveEveryMillis = if (careful) fr.lillite.partage.core.LiveSearch.CAREFUL_MS else fr.lillite.partage.core.LiveSearch.PUBLIC_MS
+    override val feedOrigin = if (careful) fr.lillite.partage.core.FeedOrigin.ACCOUNTS else fr.lillite.partage.core.FeedOrigin.SITES
+    override val recentEveryMillis = if (careful) fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS else fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
+
+    /** The site's latest uploads: its search without words, as Prowlarr's RSS sync asks for them. */
+    override suspend fun recent(): List<SearchHit> = fetch(SearchQuery(""), 0)
 
     override fun pager(query: SearchQuery): SearchPager =
         NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }

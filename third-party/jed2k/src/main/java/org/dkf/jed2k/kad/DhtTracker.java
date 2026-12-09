@@ -514,6 +514,9 @@ public class DhtTracker extends Thread {
 
     public volatile ClientUdpHandler clientUdpHandler = null;
 
+    /** Files that other clients publish at our node (keyword publishes we keep for them). */
+    public volatile java.util.function.Consumer<org.dkf.jed2k.protocol.kad.KadSearchEntry> publishListener = null;
+
     /** Kad protections: IP filter, bans, LAN contacts, request limits. */
     public KadGuard getGuard() {
         return node.getGuard();

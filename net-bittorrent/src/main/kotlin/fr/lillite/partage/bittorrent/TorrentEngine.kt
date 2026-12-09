@@ -571,6 +571,9 @@ class TorrentEngine(
 
     // ---- DHT crawler (BEP 51) feeding the local index ----
 
+    /** Called for each torrent the DHT crawler adds to the index (the live feed). */
+    @Volatile var onDhtFound: ((DhtEntry) -> Unit)? = null
+
     val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
 
     data class CrawlStatus(val running: Boolean = false, val nodes: Int = 0, val sampled: Long = 0, val fetched: Long = 0, val indexed: Int = 0)
@@ -648,7 +651,8 @@ class TorrentEngine(
                     val files = p.files.filter { !it.padding }
                     val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
                     if (release.banned) continue
-                    dhtIndex.add(DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name))
+                    val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
+                    if (dhtIndex.add(entry)) onDhtFound?.let { f -> runCatching { f(entry) } }
                 }
             }
         }

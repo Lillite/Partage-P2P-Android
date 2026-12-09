@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -49,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import fr.lillite.partage.core.asMerged
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -155,6 +157,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showSaved by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
+    var showFeed by rememberSaveable { mutableStateOf(false) }
     // The open search stays live only while this screen is really in front.
     WhileVisible {
         vm.setSearchScreenOpen(true)
@@ -205,6 +208,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             IconButton({ showFilters = !showFilters }) {
                 Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            IconButton({ showFeed = true }) { Icon(Icons.Default.NewReleases, "Nouveautés en direct") }
             IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
             if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
             IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, "Réglages de la recherche") }
@@ -338,6 +342,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     }
     if (showSaved) SavedDialog(vm) { showSaved = false }
     if (showOptions) SearchOptionsDialog(vm) { showOptions = false }
+    if (showFeed) LiveFeedDialog(vm) { showFeed = false }
 }
 
 @Composable
@@ -654,4 +659,96 @@ private fun sourceColor(n: Int) = when {
     n >= 20 -> MaterialTheme.colorScheme.primary
     n >= 3 -> MaterialTheme.colorScheme.onSurface
     else -> MaterialTheme.colorScheme.error
+}
+
+
+/**
+ * Every new file seen on the networks the phone is on, as it comes: the DHT crawler's finds,
+ * what eMule clients publish at our Kad node, the sites' latest uploads. Filters by origin.
+ */
+@Composable
+private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
+    WhileVisible {
+        vm.setFeedOpen(true)
+        try { kotlinx.coroutines.awaitCancellation() } finally { vm.setFeedOpen(false) }
+    }
+    val items by vm.feedItems.collectAsState()
+    var hidden by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var chosen by remember { mutableStateOf<MergedHit?>(null) }
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    WhileVisible { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
+    val counts = remember(items) { items.groupingBy { it.origin }.eachCount() }
+    val shown = remember(items, hidden) { items.filter { it.origin.name !in hidden } }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Nouveautés en direct", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text("Fermer") }
+                }
+                Text(
+                    "Les fichiers que ton téléphone voit passer, en direct. Aucun réseau ne montre tout ce qui est ajouté dans le monde : " +
+                        "seulement ce qui arrive à tes nœuds DHT et Kad, et ce que les sites listent comme nouveau (toutes les 15 min, 30 pour les sites à compte).",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fr.lillite.partage.core.FeedOrigin.entries.forEach { o ->
+                        FilterChip(o.name !in hidden, { hidden = if (o.name in hidden) hidden - o.name else hidden + o.name }, label = { Text("${o.label} (${counts[o] ?: 0})") })
+                    }
+                }
+                Row(Modifier.padding(horizontal = 4.dp)) {
+                    TextButton({ hidden = emptySet() }) { Text("Tout") }
+                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.DHT.name }) { Text("DHT seule") }
+                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.KAD.name }) { Text("Kad seul") }
+                }
+                val above = remember(shown, clock, listState.firstVisibleItemIndex) {
+                    shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                        if (shown.isEmpty()) item(key = "vide") {
+                            Text(
+                                "Rien pour l'instant. Les torrents du DHT arrivent quand l'index DHT tourne (Réglages BitTorrent), les fichiers Kad quand eMule est connecté à Kad, " +
+                                    "et les sites dès leur première réponse.",
+                                Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        items(shown, key = { it.origin.name + (it.hit.id?.key ?: it.hit.link) }) { item ->
+                            val merged = remember(item) { item.hit.asMerged() }
+                            val lit = clock - item.at < NEW_MS
+                            NewGlow(lit) {
+                                Column {
+                                    HitRow(merged, fresh = lit) { chosen = merged }
+                                    Text(
+                                        "${item.origin.label} · ${item.hit.origin} · il y a ${feedAgo(clock - item.at)}",
+                                        Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                    if (above > 0) androidx.compose.material3.Surface(
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shadowElevation = 3.dp,
+                    ) {
+                        Text("▲ $above nouveau${if (above > 1) "x" else ""} plus haut", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+    chosen?.let { HitDialog(it, vm) { chosen = null } }
+}
+
+private fun feedAgo(ms: Long): String = when {
+    ms < 60_000 -> "${(ms / 1000).coerceAtLeast(0)} s"
+    ms < 3_600_000 -> "${ms / 60_000} min"
+    else -> "${ms / 3_600_000} h"
 }

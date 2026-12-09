@@ -13,6 +13,15 @@ import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 
+/** The entry as a search result (magnet with its name). */
+fun DhtEntry.toHit(origin: String): SearchHit? {
+    val id = Links.btih(hash) ?: return null
+    return SearchHit(
+        title = name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
+        link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
+    )
+}
+
 /** One torrent discovered on the DHT, with what its metadata says. */
 @Serializable
 data class DhtEntry(
@@ -122,11 +131,7 @@ class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.Page
 
     override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
         index.search(query.text, PAGE, page * PAGE).mapNotNull { e ->
-            val id = Links.btih(e.hash) ?: return@mapNotNull null
-            SearchHit(
-                title = e.name, size = e.size, network = NetworkId.BITTORRENT, origin = name, id = id,
-                link = "magnet:?xt=urn:btih:${e.hash}&dn=" + java.net.URLEncoder.encode(e.name, "UTF-8"),
-            )
+            e.toHit(name)
         }
     }
 

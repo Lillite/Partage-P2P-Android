@@ -16,6 +16,7 @@ import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
+import fr.lillite.partage.bittorrent.toHit
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
@@ -652,6 +653,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun totalRam(): Long = runCatching {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
+
+    /**
+     * New files seen on every network the phone is on (the live feed): torrents our DHT crawler
+     * adds, files other eMule clients publish at our Kad node, and the sites' latest uploads.
+     */
+    val feed = fr.lillite.partage.core.LiveFeed()
+
+    init {
+        scope.launch { feed.pump() }
+        torrent.onDhtFound = { e -> e.toHit("DHT")?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) } }
+        ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+    }
+
+    /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
+    fun feedSources(): List<fr.lillite.partage.core.RecentSource> {
+        val s = prefs.settings.value
+        val list = mutableListOf<fr.lillite.partage.core.RecentSource>()
+        if (s.internetArchive) list += InternetArchiveSource()
+        if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }.filterIsInstance<fr.lillite.partage.core.RecentSource>()
+        s.indexers.filter { it.enabled && it.kind == "peertube" }.forEach { list += fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/')) }
+        return list
+    }
 
     /**
      * Sources for one search. [emule] and [bittorrent] are the network selector; [mode] picks the
