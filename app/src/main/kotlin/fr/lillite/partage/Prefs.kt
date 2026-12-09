@@ -105,6 +105,16 @@ data class EmuleSettings(
     // ---- Mods (step 8) ----
     /** PowerShare: files (MD4) served before the queue, and how many slots they may take. */
     val powerShare: Set<String> = emptySet(),
+    // ---- lot 3: upload mods ----
+    /** Release Bonus: files we just released (MD4 hex); their downloaders count double waiting time. */
+    val releaseFiles: Set<String> = emptySet(),
+    val powerShareMaxCopies: Int = 0,
+    val spreadCredits: Boolean = true,
+    val payBackFirst: Boolean = false,
+    val fairPlay: Boolean = true,
+    val recycleSlowSlots: Boolean = true,
+    /** Enforce Ratio: download held to N × what we send (0 = off; never on by default). */
+    val enforceRatio: Int = 0,
     val powerShareSlots: Int = 1,
     val sotn: Boolean = false,
     /** Hide parts already sent this many times (0 = off). */
@@ -138,6 +148,20 @@ data class EmuleSettings(
     val antiLeechNames: List<String> = emptyList(),
     val antiLeechCreditThieves: Boolean = true,
     val antiLeechAggressive: Boolean = true,
+    val antiLeechNickThief: Boolean = true,
+    val antiLeechFakeMods: Boolean = true,
+    val antiLeechSxAbuse: Boolean = true,
+    /** Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. */
+    val antiLeechListUrl: String = "",
+    val antiLeechOnline: List<String> = emptyList(),
+    val antiLeechListUpdated: Long = 0,
+    /** White list (never filtered) and static filter (always blocked): IPs, CIDR or ranges. */
+    val ipWhitelist: List<String> = emptyList(),
+    val ipStaticBlock: List<String> = emptyList(),
+    /** VPN Guard: eMule stops while our public address is in one of these countries (ISO codes). */
+    val vpnGuardCountries: Set<String> = emptySet(),
+    /** A new random port at each start (off by default: useless, even harmful, with a forwarded port). */
+    val randomPort: Boolean = false,
     // ---- Community (step 8) ----
     /** Who may list our shared files: 0 nobody, 1 friends, 2 everybody. */
     val showShared: Int = 1,

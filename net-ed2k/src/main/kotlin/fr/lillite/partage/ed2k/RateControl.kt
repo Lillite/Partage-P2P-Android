@@ -123,6 +123,11 @@ data class RateConfig(
     val minUpload: Long = 3 * 1024,
     /** Ceiling when the user set no upload limit (USS / NAFC still need one). */
     val maxUpload: Long = 2 * 1024 * 1024,
+    /**
+     * Enforce Ratio (ScarAngel, StulleMule; off by default): the download is held to this many
+     * times what we really send (0 = off). Fair, but never imposed: the user's choice only.
+     */
+    val enforceRatio: Int = 0,
 )
 
 /** What the rates are now and why, for the screens. */
@@ -136,6 +141,8 @@ data class RateStatus(
     val latencyMs: Long? = null,
     val baselineMs: Long? = null,
     val otherAppsUp: Long = 0,
+    /** Enforce Ratio in force: the download cap it sets, else 0. */
+    val ratioCap: Long = 0,
 )
 
 /**

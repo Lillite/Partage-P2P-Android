@@ -221,6 +221,7 @@ class Ed2kEngine(
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
     private val uploads = Ed2kUploads(shared, credits)
+    private val queueFile = File(dataDir, "file-attente.tsv")
     /** ipfilter.dat, loaded at start, updated from the configured address. */
     val ipFilter = IpFilter(dataDir)
     @Volatile private var rsaKey: RsaKey? = null
@@ -284,7 +285,8 @@ class Ed2kEngine(
         // saturated line must not cut the download too.
         val cross = if (rc.crossLimits && base.enabled) CrossLimit.downCap(userUp) else 0
         val userDown = rule?.downKiB?.let { it * 1024L } ?: rc.downLimit
-        val down = if (pause) 1L else minLimit(userDown, cross)
+        val ratioCap = if (rc.enforceRatio > 0) maxOf(ourRate * rc.enforceRatio, ENFORCE_FLOOR) else 0L
+        val down = if (pause) 1L else minLimit(minLimit(userDown, cross), ratioCap)
         s.downloadRateLimit = down
         val conns = rule?.connections ?: options.connections
         val o = options
@@ -304,7 +306,7 @@ class Ed2kEngine(
             crossRatio = if (rc.crossLimits && base.enabled && !pause) CrossLimit.ratio(userUp) else null,
             rule = rule?.let { it.name.ifBlank { it.describe() } }, paused = pause,
             senseLimit = sensed, latencyMs = speedSense.lastLatency, baselineMs = speedSense.baseline,
-            otherAppsUp = speedSense.otherUp,
+            otherAppsUp = speedSense.otherUp, ratioCap = ratioCap,
         )
     }
 
@@ -344,6 +346,8 @@ class Ed2kEngine(
 
     private val MAX_FORBIDDEN = 500
     private val GRAPH_POINTS = 360
+    /** Enforce Ratio never holds the download below this (a start needs some data to share). */
+    private val ENFORCE_FLOOR = 10 * 1024L
     /** Clients met this session, and our private notes on them. */
     val metClients = MetClients(dataDir)
     /** What we sent to and received from [userHash], all sessions (clients.met). */
@@ -381,11 +385,16 @@ class Ed2kEngine(
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
+    @Volatile private var whitelist = IpRanges(emptyList())
+    @Volatile private var whitelistRaw: List<String> = emptyList()
+    @Volatile private var staticRaw: List<String> = emptyList()
+    @Volatile private var staticBlock = IpRanges(emptyList())
     private val peerFilter: org.dkf.jed2k.PeerFilter = object : org.dkf.jed2k.PeerFilter {
         // Loopback while a bridge is open: our own bridges (IPv6, NAT traversal), whose real address was checked before.
         private fun bridged(a: java.net.InetAddress) = a.isLoopbackAddress && links.bridge.active
         override fun blocked(address: java.net.InetAddress): Boolean =
-            !bridged(address) && (ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
+            !bridged(address) && !whitelist.contains(address) &&
+                (staticBlock.contains(address) || ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
 
         override fun bannedUser(userHash: org.dkf.jed2k.protocol.Hash, address: java.net.InetAddress?): Boolean =
             bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.takeIf { !bridged(it) }?.hostAddress) != null
@@ -665,6 +674,9 @@ class Ed2kEngine(
         uploads.leechCheck = antiLeech::onSlotRequest
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
+        uploads.onSxAbuse = antiLeech::sxAbuse
+        antiLeech.myNick = { options.nickname }
+        antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         links.allowed = bind == null
@@ -672,6 +684,7 @@ class Ed2kEngine(
         scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
         uploads.country = geoIp::country
         s.peerFilter = peerFilter
+        uploads.loadQueue(queueFile)
         uploads.sessionRef = s
         uploads.config = uploadConfig()
         s.uploadHandler = uploads
@@ -713,6 +726,11 @@ class Ed2kEngine(
         unmapPorts()
         srv.stop()
         links.stop()
+        runCatching {
+            val saved = java.util.concurrent.CountDownLatch(1)
+            s.post { uploads.saveQueue(queueFile); saved.countDown() }
+            if (!saved.await(2, java.util.concurrent.TimeUnit.SECONDS)) uploads.saveQueue(queueFile)
+        }
         s.uploadHandler = null
         s.peerFilter = null
         s.clientExtension = null
@@ -1500,6 +1518,8 @@ class Ed2kEngine(
         aich.corruptBanHours = c.corruptBanHours
         antiLeech.config = c.antiLeech
         community.config = c.community
+        if (whitelistRaw != c.whitelist) { whitelistRaw = c.whitelist; whitelist = IpRanges(c.whitelist) }
+        if (staticRaw != c.staticBlock) { staticRaw = c.staticBlock; staticBlock = IpRanges(c.staticBlock) }
         directory.config = c.directory
         directory.minContacts = kadPublisher.minContacts
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)

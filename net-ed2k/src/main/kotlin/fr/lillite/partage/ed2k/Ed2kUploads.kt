@@ -45,6 +45,21 @@ data class UploadConfig(
     val pushSmallFiles: Boolean = false,
     /** Clients asking for files few others want go up the queue. */
     val pushRareFiles: Boolean = false,
+    // ---- lot 3 (ScarAngel, StulleMule, eMule BB) ----
+    /** Release Bonus: files (MD4 hex) we just released; their downloaders count double waiting time. */
+    val releaseFiles: Set<String> = emptySet(),
+    /** PowerShare stops for a file once this many full copies went out (0: never). */
+    val powerShareMaxCopies: Int = 0,
+    /** Spread Credits Slot: every [spreadEveryMinutes], a slot for someone we never traded with. */
+    val spreadCredits: Boolean = true,
+    val spreadEveryMinutes: Int = 20,
+    /** PayBackFirst: clients who gave us more than we gave them are served first. */
+    val payBackFirst: Boolean = false,
+    /** Fair Play: at most half of the slots on one file, so other files move too. */
+    val fairPlay: Boolean = true,
+    /** eMule BB: a slot below [slowSlotRate] for a minute while others wait goes back to the queue (keeps its place). */
+    val recycleSlowSlots: Boolean = true,
+    val slowSlotRate: Long = 1024,
 )
 
 /** One upload in progress, for the Envois screen. */
@@ -57,10 +72,19 @@ data class UploadInfo(
     val since: Long,
     val credit: Double,
     val country: String? = null,
+    /** Seconds left in this session (one part at most), null when it does not move. */
+    val remainingSec: Long? = null,
+    /** Why the slot was given, when it was not the plain queue order. */
+    val reason: String? = null,
 )
 
 /** One client waiting in our queue. */
-data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean, val country: String? = null, val connected: Boolean = false)
+data class WaitingInfo(
+    val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean,
+    val country: String? = null, val connected: Boolean = false,
+    /** What changes the score, e.g. why it is zero (identity not verified, release bonus…). */
+    val note: String? = null,
+)
 
 data class UploadState(
     val uploads: List<UploadInfo> = emptyList(),
@@ -146,6 +170,9 @@ class Ed2kUploads(
         var udpPort: Int = 0,
         var udpVersion: Int = 0,
         var server: Endpoint? = null,
+        var reason: String? = null,
+        /** Since when the slot runs below the slow rate (0: it does not). */
+        var slowSince: Long = 0,
     ) {
         val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
         /** Ranges already sent: eMule asks again for its pending blocks with every request. */
@@ -517,6 +544,16 @@ class Ed2kUploads(
                 Journal.debug(TAG) { "Envoi à ${slot.name} à l'arrêt depuis ${idle / 1000} s : " + (slot.conn?.ioState() ?: "pas de connexion") + " · " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } }
             val unanswered = !slot.acceptSent && now - maxOf(slot.granted, slot.reachAt) > GRANT_TIMEOUT
             val stale = idle > IDLE_TIMEOUT
+            val slow = config.recycleSlowSlots && slot.acceptSent && slot.slowSince > 0 && now - slot.slowSince > SLOW_TIME &&
+                queue.values.any { it.retryAt <= now }
+            if (slow) {
+                // eMule BB: the slot goes to someone faster; this client keeps its waiting time
+                Journal.debug(TAG) { "Slot lent de ${slot.name} recyclé (${slot.rate} o/s)" }
+                slots.remove(slot.user)
+                slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
+                endSlot(slot, requeue = true)
+                continue
+            }
             if (over || unanswered || stale) {
                 Journal.debug(TAG) { "Fin du slot de ${slot.name} : " + when { over -> "session finie"; unanswered -> "pas de réponse"; else -> "inactif ${idle / 1000} s" } + ", ${slot.sent} o envoyés" }
                 slots.remove(slot.user)
@@ -541,7 +578,10 @@ class Ed2kUploads(
             rate = rateWindowBytes * 1000 / maxOf(1, now - rateWindowStart)
             rateWindowBytes = 0; rateWindowStart = now
             if (crypt.size > queue.size + slots.size) crypt.retainAll { it in queue || it in slots }
-            slots.values.forEach { it.rate = it.rateWindow / 5; it.rateWindow = 0 }
+            slots.values.forEach {
+                it.rate = it.rateWindow / 5; it.rateWindow = 0
+                it.slowSince = if (it.acceptSent && it.rate < config.slowSlotRate && now - it.granted > SLOW_TIME) (if (it.slowSince == 0L) now else it.slowSince) else 0
+            }
             adaptSlots(now)
         }
         countQueuedPerFile()
@@ -566,6 +606,11 @@ class Ed2kUploads(
         else if (perSlot < MIN_SLOT_RATE && autoSlots > MIN_SLOTS) { autoSlots--; lastSlotChange = now }
     }
 
+    /** Anti-XS: told of each source exchange request that came far too soon. */
+    @Volatile var onSxAbuse: (PeerConnection) -> Unit = {}
+
+    override fun onSxTooSoon(c: PeerConnection) = onSxAbuse(c)
+
     /** False for clients whose identity failed (eMule then counts no credits). */
     @Volatile var creditGate: (String) -> Boolean = { true }
 
@@ -583,20 +628,64 @@ class Ed2kUploads(
         val size = e?.known?.size ?: Long.MAX_VALUE
         val small = if (config.pushSmallFiles && size < Ed2kHasher.PART_SIZE) 2.0 else 1.0
         val rare = if (config.pushRareFiles) when (e?.queued ?: 0) { in 0..1 -> 3.0; in 2..5 -> 1.5; else -> 1.0 } else 1.0
-        return (waited * credit * prio.factor * small * rare / 10.0).toLong()
+        val release = if (w.file in config.releaseFiles) 2.0 else 1.0
+        return (waited * credit * prio.factor * small * rare * release / 10.0).toLong()
     }
 
-    private fun powerShared(hex: String) = hex in config.powerShare
+    /** PayBackFirst: we owe this client (it sent us more than we sent it, 1 MiB at least). */
+    private fun owed(user: String): Boolean {
+        if (!creditGate(user)) return false
+        val c = credits.get(user)
+        return c.downloaded >= 1_048_576L && c.downloaded > c.uploaded
+    }
+
+    private var lastSpread = 0L
+
+    /** Fair Play: this file already holds half the slots (and more than one). */
+    private fun crowded(hex: String): Boolean {
+        if (!config.fairPlay) return false
+        val onFile = slots.values.count { it.file.hex == hex }
+        return onFile >= 2 && onFile * 2 >= wantedSlots()
+    }
+
+    /** Full copies of a file sent (the least-sent block), for the PowerShare copy limit. */
+    fun copiesSent(hex: String): Int = spread[hex]?.minOrNull() ?: 0
+
+    private fun noteOf(w: Waiting): String? = when {
+        config.credits && !creditGate(w.user) -> "identité non vérifiée : crédits ignorés"
+        w.file in config.releaseFiles -> "bonus de sortie (×2)"
+        config.payBackFirst && owed(w.user) -> "on lui doit des données : servi d'abord"
+        powerShared(w.file) -> "PowerShare"
+        w.retryAt > now() -> "injoignable, nouvel essai bientôt"
+        else -> null
+    }
+
+    private fun powerShared(hex: String) = hex in config.powerShare &&
+        (config.powerShareMaxCopies <= 0 || copiesSent(hex) < config.powerShareMaxCopies)
+
+    /** Why the next slot goes to the client [best] picks (shown in the Envois tab). */
+    private var bestReason: String? = null
 
     private fun best(now: Long): Waiting? {
-        val ready = queue.values.filter { it.retryAt <= now }
+        bestReason = null
+        val all = queue.values.filter { it.retryAt <= now }
+        if (all.isEmpty()) return null
+        // Fair Play: a file holding half the slots waits, unless nothing else is asked for
+        val ready = all.filter { !crowded(it.file) }.ifEmpty { all }
         // PowerShare first, within its slot limit (ED-48)
         if (config.powerShare.isNotEmpty()) {
             val used = slots.values.count { powerShared(it.file.hex) }
             if (config.powerShareSlots <= 0 || used < config.powerShareSlots) {
-                ready.filter { powerShared(it.file) }.maxByOrNull { score(it, now) }?.let { return it }
+                ready.filter { powerShared(it.file) }.maxByOrNull { score(it, now) }?.let { bestReason = "PowerShare"; return it }
             }
         }
+        // Spread Credits Slot: now and then, someone we never traded with gets a turn
+        if (config.spreadCredits && config.credits && now - lastSpread > config.spreadEveryMinutes.coerceAtLeast(5) * 60_000L) {
+            ready.filter { credits.get(it.user).let { c -> c.uploaded == 0L && c.downloaded == 0L } }.maxByOrNull { now - it.since }?.let {
+                lastSpread = now; bestReason = "slot pour un nouveau venu"; return it
+            }
+        }
+        if (config.payBackFirst) ready.filter { owed(it.user) }.maxByOrNull { score(it, now) }?.let { bestReason = "on lui devait des données"; return it }
         return ready.maxByOrNull { score(it, now) }
     }
 
@@ -626,7 +715,7 @@ class Ed2kUploads(
         val callback = serverCallback || direct || linked
         if (conn == null && !highId && !callback) return false
         val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now,
-            ip = w.ip, udpPort = w.udpPort, udpVersion = w.udpVersion, server = w.server)
+            ip = w.ip, udpPort = w.udpPort, udpVersion = w.udpVersion, server = w.server, reason = bestReason)
         slots[w.user] = slot
         f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
         if (conn != null) {
@@ -784,15 +873,52 @@ class Ed2kUploads(
         val names = { hex: String -> shared.get(hex)?.known?.name ?: hex }
         val waiting = queue.values.map { it to score(it, now) }.sortedByDescending { it.second }
         _state.value = UploadState(
-            uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point)) },
+            uploads = slots.values.map {
+                val left = (SESSION_BYTES - it.sent).coerceAtLeast(0)
+                UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point),
+                    remainingSec = if (it.rate > 0) left / it.rate else null, reason = it.reason)
+            },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
-                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true)
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true, noteOf(w))
             },
             slots = wantedSlots(),
             rate = rate,
             sessionSent = sessionSent,
         )
     }
+
+    /**
+     * The queue survives a restart (ScarAngel): each client keeps its waiting time. Saved when
+     * eMule stops, read back before it starts; a client that does not ask again within the
+     * hour leaves as usual. Lines: user, file, since, ip, port, socket ip, udp port, udp version, name, software.
+     */
+    fun saveQueue(f: java.io.File) {
+        runCatching {
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeText(queue.values.joinToString("") { w ->
+                listOf(w.user, w.file, w.since, w.point.ip, w.point.port, w.ip, w.udpPort, w.udpVersion, clean(w.name), clean(w.software)).joinToString("\t") + "\n"
+            })
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }.onFailure { Journal.w(TAG, "File d'attente non enregistrée : ${it.message}") }
+    }
+
+    fun loadQueue(f: java.io.File, maxAgeMs: Long = QUEUE_KEEP) {
+        if (!f.isFile) return
+        val t = now()
+        runCatching {
+            f.readLines().forEach { l ->
+                val p = l.split('\t')
+                if (p.size < 10 || p[0].length != 32 || queue.size >= config.maxQueue) return@forEach
+                val since = p[2].toLongOrNull() ?: return@forEach
+                if (t - since > maxAgeMs) return@forEach
+                queue[p[0]] = Waiting(p[0], p[1], since, t, Endpoint(p[3].toInt(), p[4].toInt()), null, p[8], p[9],
+                    ip = p[5].toInt(), udpPort = p[6].toInt(), udpVersion = p[7].toInt())
+            }
+            Journal.i(TAG, "${queue.size} client(s) remis dans la file d'attente avec leur temps d'attente")
+        }.onFailure { Journal.w(TAG, "File d'attente illisible : ${it.message}") }
+    }
+
+    private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ')
 
     private fun sessionOf(c: PeerConnection): Session? = sessionRef
 
@@ -830,6 +956,8 @@ class Ed2kUploads(
         const val SESSION_BYTES = Ed2kHasher.PART_SIZE
         const val SESSION_TIME = 3_600_000L
         const val QUEUE_PURGE = 3_600_000L
+        /** A saved queue entry older than this is not restored. */
+        const val QUEUE_KEEP = 3L * 24 * 3_600_000L
         const val GRANT_TIMEOUT = 60_000L
         /** How long a direct try at a low ID without server may take before the next way. */
         const val DIRECT_TRY_MS = 10_000L
@@ -837,6 +965,8 @@ class Ed2kUploads(
         const val MIN_SLOTS = 2
         const val MAX_SLOTS = 40
         const val MIN_SLOT_RATE = 3 * 1024L
+        /** A slot slower than the slow rate for this long is recycled (eMule BB). */
+        const val SLOW_TIME = 60_000L
         const val MAX_PENDING = 256 * 1024
         const val DONE_MEMORY = 32
         const val MAX_SHOWN = 500

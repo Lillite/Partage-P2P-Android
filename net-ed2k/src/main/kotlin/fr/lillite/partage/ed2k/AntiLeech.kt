@@ -18,6 +18,12 @@ data class AntiLeechConfig(
      * Like every anti-leecher rule, it never stops a download from them.
      */
     val aggressive: Boolean = true,
+    /** Anti-Nick-Thief (StulleMule): someone else uses our own (custom) nickname. */
+    val nickThief: Boolean = true,
+    /** Fake mods: control characters in the name or mod, or a mod string that changes between connections. */
+    val fakeMods: Boolean = true,
+    /** Anti-XS: more source exchange requests than eMule ever sends. */
+    val sxAbuse: Boolean = true,
 )
 
 /**
@@ -37,9 +43,56 @@ class AntiLeech(
 
     private val asks = HashMap<String, ArrayDeque<Long>>()
 
+    /** Our nickname (Anti-Nick-Thief). */
+    @Volatile var myNick: () -> String = { "" }
+    /** Anti-Friend-Ban and Anti-Uploader-Ban: friends and clients that send us data are never banned. */
+    @Volatile var exempt: (String) -> Boolean = { false }
+    /** Mod string seen for each user this session (mod changers). */
+    private val mods = HashMap<String, String>()
+
     override fun onHelloDone(c: PeerConnection) {
-        val reason = verdict(c) ?: return
+        val reason = verdict(c) ?: extraVerdict(c) ?: return
         punish(c, reason)
+    }
+
+    private fun extraVerdict(c: PeerConnection): String? {
+        val cfg = config
+        if (!cfg.enabled) return null
+        val nick = c.remoteName().orEmpty()
+        val mod = c.remote().modVersion.orEmpty()
+        if (cfg.fakeMods) {
+            if ((nick + mod).any { it.isISOControl() }) return "mod falsifié (caractères de contrôle)"
+            val u = user(c)
+            val before = synchronized(mods) {
+                if (mods.size > 10_000) mods.clear()
+                mods.put(u, mod)
+            }
+            if (before != null && before != mod && before.isNotEmpty() && mod.isNotEmpty()) return "change de mod à chaque connexion (« $before » puis « $mod »)"
+        }
+        if (cfg.nickThief) {
+            val mine = myNick().trim()
+            if (mine.length >= 4 && !mine.equals(DEFAULT_NICK, ignoreCase = true) && nick.trim().equals(mine, ignoreCase = true)) {
+                return "vole ton pseudo « $mine »"
+            }
+        }
+        return null
+    }
+
+    private val sxAbuses = HashMap<String, Int>()
+
+    /**
+     * Anti-XS: jed2k already ignores a source exchange request that comes before eMule's
+     * 40 minutes; one that comes within 10 minutes counts here, and a client doing it again
+     * and again is a leecher (its upload stops, never our download from it).
+     */
+    fun sxAbuse(c: PeerConnection) {
+        if (!config.enabled || !config.sxAbuse) return
+        val u = user(c)
+        val n = synchronized(sxAbuses) {
+            if (sxAbuses.size > 10_000) sxAbuses.clear()
+            sxAbuses.merge(u, 1, Int::plus)!!
+        }
+        if (n >= SX_ABUSES) punish(c, "abus de l'échange de sources ($n demandes trop tôt)")
     }
 
     /** Called for each slot request; true when the client gets no upload (banned, now or before). */
@@ -80,6 +133,10 @@ class AntiLeech(
         val ip = c.socketAddress()?.address?.hostAddress
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: ip ?: u
         if (bans.find(u, ip, forUpload = true) != null) return
+        if (exempt(u)) {
+            Journal.i("eMule sécurité", "$name ressemble à un leecher ($reason) mais c'est un ami ou il t'envoie des données : pas de ban")
+            return
+        }
         // Upload refused only: we keep downloading from it (leecher mods often share rare files).
         bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L, uploadOnly = true)
         caught.merge(reason.substringBefore(" ("), 1, Int::plus)
@@ -93,6 +150,8 @@ class AntiLeech(
     companion object {
         private const val AGGRESSIVE_WINDOW = 10 * 60_000L
         private const val AGGRESSIVE_ASKS = 5
+        private const val SX_ABUSES = 5
+        const val DEFAULT_NICK = "Partage P2P"
 
         /**
          * Leecher mods and nicknames the DLP lists have carried for years (lower case, matched as

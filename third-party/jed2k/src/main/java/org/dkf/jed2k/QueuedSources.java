@@ -39,8 +39,11 @@ public class QueuedSources {
     /** eMule's MIN_REQUESTTIME: never ask a source twice within 10 minutes. */
     public static final long MIN_REQUEST = Time.minutes(10);
 
+    /** The random part: 2 minutes, or a tenth of the reask time when it is shorter (tests). */
+    static long spread() { return Math.max(1, Math.min(SPREAD, REASK / 10)); }
+
     public static long reaskAfter() {
-        return REASK + java.util.concurrent.ThreadLocalRandom.current().nextLong(SPREAD);
+        return REASK + java.util.concurrent.ThreadLocalRandom.current().nextLong(spread());
     }
 
     /** Wait for an OP_REASKACK before trying again. */
@@ -159,8 +162,8 @@ public class QueuedSources {
         int n = 0;
         for (Entry e : entries.values()) {
             if (e.kept != null) { e.kept.closeQuietly(); e.kept = null; }
-            long lastAsk = e.nextReask - REASK - SPREAD;
-            e.nextReask = Math.max(now, Math.min(e.nextReask, lastAsk + MIN_REQUEST + SPREAD));
+            long lastAsk = e.nextReask - REASK - spread();
+            e.nextReask = Math.max(now, Math.min(e.nextReask, lastAsk + MIN_REQUEST + spread()));
             e.tries = UDP_TRIES;
             n++;
         }

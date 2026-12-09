@@ -120,4 +120,8 @@ data class SecurityConfig(
     val antiLeech: AntiLeechConfig = AntiLeechConfig(),
     val community: CommunityConfig = CommunityConfig(),
     val directory: DirectoryConfig = DirectoryConfig(),
+    /** Addresses never filtered nor banned by address (ScarAngel's white list). */
+    val whitelist: List<String> = emptyList(),
+    /** Ranges always blocked, on top of ipfilter.dat (static filter). */
+    val staticBlock: List<String> = emptyList(),
 )

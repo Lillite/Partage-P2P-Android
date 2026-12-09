@@ -53,8 +53,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
 
+    /** Random port mode: the ports drawn for this run of the app. */
+    private val runPorts by lazy {
+        val tcp = java.util.concurrent.ThreadLocalRandom.current().nextInt(10_000, 60_001)
+        tcp to (if (tcp + 10 > 65_535) tcp - 10 else tcp + 10)
+    }
+
     /** eMule's TCP and UDP ports: picked at random (10000–60000) on first start, then kept. */
     private fun ed2kPorts(): Pair<Int, Int> {
+        if (prefs.settings.value.emule.randomPort) return runPorts
         var e = prefs.settings.value.emule
         if (e.tcpPort !in 1..65_535) {
             val tcp = java.util.concurrent.ThreadLocalRandom.current().nextInt(10_000, 60_001)
@@ -167,6 +174,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             speedSense = fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF },
             pingTolerance = e.pingTolerance.coerceIn(10, 2_000),
             maxUpload = lineCapacity(up = true).takeIf { it > 0 && link != Link.MOBILE } ?: (2 * 1024 * 1024L),
+            enforceRatio = e.enforceRatio.coerceIn(0, 100),
         )
     }
 
@@ -254,7 +262,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             ipFilter = e.ipFilter, ipFilterLevel = e.ipFilterLevel, filterServers = e.filterServers,
             secureIdent = e.secureIdent, obfuscation = e.obfuscation, aich = e.aich, corruptBanHours = e.corruptBanHours,
             antiLeech = fr.lillite.partage.ed2k.AntiLeechConfig(
-                enabled = e.antiLeech, banHours = e.antiLeechHours.coerceIn(1, 168), extraNames = e.antiLeechNames,
+                enabled = e.antiLeech, banHours = e.antiLeechHours.coerceIn(1, 168), extraNames = e.antiLeechNames + e.antiLeechOnline,
+                nickThief = e.antiLeechNickThief, fakeMods = e.antiLeechFakeMods, sxAbuse = e.antiLeechSxAbuse,
                 creditThieves = e.antiLeechCreditThieves, aggressive = e.antiLeechAggressive,
             ),
             community = fr.lillite.partage.ed2k.CommunityConfig(
@@ -262,6 +271,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly, captcha = e.chatCaptcha,
                 directoryOpen = e.directoryEnabled && e.directoryOpenList, directoryMember = e.directoryEnabled,
             ),
+            whitelist = e.ipWhitelist, staticBlock = e.ipStaticBlock,
             directory = fr.lillite.partage.ed2k.DirectoryConfig(
                 enabled = e.directoryEnabled, pseudo = e.directoryPseudo.ifBlank { e.nickname },
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
@@ -809,6 +819,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             hideOvershares = e.hideOvershares.coerceAtLeast(0),
             pushSmallFiles = e.pushSmallFiles,
             pushRareFiles = e.pushRareFiles,
+            releaseFiles = e.releaseFiles,
+            powerShareMaxCopies = e.powerShareMaxCopies.coerceAtLeast(0),
+            spreadCredits = e.spreadCredits,
+            payBackFirst = e.payBackFirst,
+            fairPlay = e.fairPlay,
+            recycleSlowSlots = e.recycleSlowSlots,
         )
     }
 
@@ -867,16 +883,58 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         val quota = link != Link.MOBILE || e.mobileQuotaMb <= 0 || mobileUsage.usedBytes() < e.mobileQuotaMb * 1_048_576L
         val cool = !e.heatPause || !hot
+        val guardOk = e.vpnGuardCountries.isEmpty() || guardCountry == null || guardCountry !in e.vpnGuardCountries
         ed2kPauseReason = when {
             !s.ed2k -> null
             !network -> if (link == Link.MOBILE) "En pause : eMule est coupé en données mobiles" else "En pause : eMule ne tourne qu'en données mobiles"
             !quota -> "En pause : quota de données mobiles atteint (${e.mobileQuotaMb / 1024} Go ce mois-ci)"
             !cool -> "En pause : le téléphone chauffe"
             e.vpnOnly && vpnAddress() == null -> "En attente du VPN (eMule est lié au VPN)"
+            !guardOk -> "En pause : VPN Guard, ton adresse publique est en $guardCountry"
             else -> null
         }
-        return s.ed2k && network && quota && cool && (!e.vpnOnly || vpnAddress() != null)
+        return s.ed2k && network && quota && cool && guardOk && (!e.vpnOnly || vpnAddress() != null)
     }
+
+    /** VPN Guard: the country of our public address, as Cloudflare sees it (null: unknown). */
+    @Volatile private var guardCountry: String? = null
+    @Volatile private var guardChecked = 0L
+    @Volatile private var guardNetwork: Link? = null
+
+    /** Every 2 min while VPN Guard has countries (and at once after a network change). */
+    private fun checkVpnGuard() {
+        val countries = prefs.settings.value.emule.vpnGuardCountries
+        if (countries.isEmpty()) { guardCountry = null; return }
+        val now = System.currentTimeMillis()
+        if (now - guardChecked < 120_000 && guardNetwork == link) return
+        guardChecked = now
+        guardNetwork = link
+        val before = guardCountry
+        guardCountry = runCatching {
+            String(fr.lillite.partage.ed2k.ServerList.download("https://www.cloudflare.com/cdn-cgi/trace", 4096))
+                .lineSequence().firstOrNull { it.startsWith("loc=") }?.substringAfter('=')?.trim()?.uppercase()
+        }.getOrNull() ?: before
+        if (guardCountry != before) Journal.i("Réseaux", "VPN Guard : adresse publique en ${guardCountry ?: "?"}")
+    }
+
+    /** Online anti-leecher list: fetched once a week when the user gave an address. */
+    private fun updateAntiLeechList(force: Boolean = false) {
+        val e = prefs.settings.value.emule
+        if (e.antiLeechListUrl.isBlank()) return
+        if (!force && System.currentTimeMillis() - e.antiLeechListUpdated < 7 * 86_400_000L) return
+        runCatching {
+            val names = String(fr.lillite.partage.ed2k.ServerList.download(e.antiLeechListUrl.trim(), 1_048_576))
+                .lineSequence().map { it.substringBefore('#').trim() }.filter { it.length >= 2 }.distinct().take(5_000).toList()
+            prefs.update { it.copy(emule = it.emule.copy(antiLeechOnline = names, antiLeechListUpdated = System.currentTimeMillis())) }
+            Journal.i("eMule sécurité", "Liste anti-leecher en ligne : ${names.size} nom(s)")
+        }.onFailure {
+            Journal.w("eMule sécurité", "Liste anti-leecher en ligne injoignable : ${it.message}")
+            if (force) throw it
+        }
+    }
+
+    /** « Mettre à jour » in the settings: the list now; returns how many names. */
+    fun updateAntiLeechListNow(): Int { updateAntiLeechList(force = true); return prefs.settings.value.emule.antiLeechOnline.size }
 
     /** eMule's traffic on mobile data this month (the quota). */
     val mobileUsage = MobileUsage(context)
@@ -896,6 +954,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     val wasHot = hot
                     hot = pm != null && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
                     if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
                     applyEd2kLink()
                     ed2k.stats.measureLine = link == Link.WIFI
                     measureLineIfDue()

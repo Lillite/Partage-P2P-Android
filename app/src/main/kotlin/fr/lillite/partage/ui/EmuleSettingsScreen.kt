@@ -209,6 +209,21 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(hideOvershares = v) } }
         Switch2("Pousser les petits fichiers", "Les clients qui veulent un fichier de moins de 9,28 Mo passent devant (×2)", e.pushSmallFiles) { v -> vm.updateEmule { it.copy(pushSmallFiles = v) } }
         Switch2("Pousser les fichiers rares", "Les clients d'un fichier que peu d'autres attendent passent devant (×1,5 à ×3)", e.pushRareFiles) { v -> vm.updateEmule { it.copy(pushRareFiles = v) } }
+        Count(
+            "Arrêter le PowerShare après",
+            if (e.powerShareMaxCopies == 0) "Jamais : le PowerShare dure tant que tu le laisses" else "${e.powerShareMaxCopies} copie(s) complète(s) envoyée(s) d'un fichier",
+            e.powerShareMaxCopies, max = 20,
+        ) { v -> vm.updateEmule { it.copy(powerShareMaxCopies = v) } }
+        Text("Bonus de sortie : ${e.releaseFiles.size} fichier(s) (à choisir dans Partagés) ; leurs demandeurs comptent double temps d'attente.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        Switch2("Slot pour les nouveaux venus", "Toutes les 20 min, un slot va à quelqu'un qui n'a encore rien échangé avec toi : les crédits ne bloquent pas les débutants", e.spreadCredits) { v -> vm.updateEmule { it.copy(spreadCredits = v) } }
+        Switch2("Rembourser d'abord (PayBackFirst)", "Ceux qui t'ont envoyé plus que tu ne leur as rendu passent avant les autres", e.payBackFirst) { v -> vm.updateEmule { it.copy(payBackFirst = v) } }
+        Switch2("Fair Play", "Un même fichier ne prend pas plus de la moitié des slots : les autres fichiers avancent aussi", e.fairPlay) { v -> vm.updateEmule { it.copy(fairPlay = v) } }
+        Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -> vm.updateEmule { it.copy(recycleSlowSlots = v) } }
+        Count(
+            "Imposer un ratio (Enforce Ratio)",
+            if (e.enforceRatio == 0) "Désactivé (conseillé) : ta réception n'est jamais bridée par ton envoi" else "Réception limitée à ${e.enforceRatio} fois ce que tu envoies vraiment (10 Ko/s au moins)",
+            e.enforceRatio, max = 10,
+        ) { v -> vm.updateEmule { it.copy(enforceRatio = v) } }
 
         Heading("Téléchargements")
         Count("Téléchargements simultanés", if (e.maxActiveDownloads == 0) "Tous en même temps (eMule)" else "Les autres attendent leur tour dans la file", e.maxActiveDownloads, max = 20) { v -> vm.updateEmule { it.copy(maxActiveDownloads = v) } }
@@ -334,11 +349,39 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Clients agressifs", "Plus d'envoi à qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
             Count("Durée du refus d'envoi", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
             Clickable("Noms et mods à bannir en plus", if (e.antiLeechNames.isEmpty()) "Aucun : la liste intégrée seulement" else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
+            Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
+            Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
+            Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Clickable(
+                "Liste anti-leecher en ligne",
+                (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +
+                    "\nUn nom ou un mod par ligne, téléchargé chaque semaine. Appuie pour changer l'adresse",
+            ) { editing = "leechUrl" }
+            if (e.antiLeechListUrl.isNotBlank()) TextButton({ vm.updateAntiLeechList() }, Modifier.padding(horizontal = 8.dp)) { Text("Mettre à jour maintenant") }
+            Text("Jamais banni : tes amis, et ceux qui t'ont envoyé au moins 1 Mo.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
+        Clickable(
+            "Liste blanche",
+            if (e.ipWhitelist.isEmpty()) "Aucune : adresses jamais filtrées ni bannies" else e.ipWhitelist.joinToString(", "),
+        ) { editing = "whitelist" }
+        Clickable(
+            "Filtre IP fixe",
+            if (e.ipStaticBlock.isEmpty()) "Aucun : plages bloquées à la main, en plus du filtre IP" else e.ipStaticBlock.joinToString(", "),
+        ) { editing = "staticBlock" }
         val banCount = remember(editing) { vm.bans().size }
         Clickable("Clients bannis", if (banCount == 0) "Aucun" else "$banCount client(s) : appuie pour voir ou lever") { editing = "bans" }
 
         Heading("VPN")
+        Clickable(
+            "VPN Guard",
+            (if (e.vpnGuardCountries.isEmpty()) "Désactivé" else "eMule s'arrête si ton adresse publique est en " + e.vpnGuardCountries.joinToString(", ")) +
+                "\nMets ton propre pays : si le VPN tombe et que ta vraie adresse apparaît, eMule se coupe. Vérifié toutes les 2 min (Cloudflare)",
+        ) { editing = "guard" }
+        Switch2(
+            "Port au hasard à chaque démarrage",
+            "Un nouveau port à chaque lancement de l'appli. Déconseillé si tu as ouvert un port sur ta box ou ton VPN : il ne servirait plus",
+            e.randomPort,
+        ) { v -> vm.updateEmule { it.copy(randomPort = v) } }
         Switch2(
             "Lier eMule au VPN",
             "Toutes les connexions eMule passent par l'adresse du VPN ; si le VPN tombe, eMule s'arrête aussitôt (aucune fuite) et repart avec lui",
@@ -518,6 +561,20 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "spamWords" -> ListEditor(
             "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
+        "whitelist" -> ListEditor(
+            "Liste blanche", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; jamais filtrées ni bannies par adresse",
+            e.ipWhitelist, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(ipWhitelist = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
+        "staticBlock" -> ListEditor(
+            "Filtre IP fixe", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; toujours bloquées",
+            e.ipStaticBlock, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(ipStaticBlock = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
+        "leechUrl" -> TextEditor("Liste anti-leecher en ligne", "Adresse https d'un fichier texte (un nom par ligne) ; vide = aucune", e.antiLeechListUrl, { editing = null }) { v ->
+            if (v.isBlank() || v.startsWith("https://") || v.startsWith("http://")) vm.updateEmule { it.copy(antiLeechListUrl = v.trim(), antiLeechListUpdated = 0) }
+        }
+        "guard" -> TextEditor("VPN Guard", "Codes pays à deux lettres séparés par des virgules (ex. FR) ; vide = désactivé", e.vpnGuardCountries.joinToString(", "), { editing = null }) { v ->
+            vm.updateEmule { it.copy(vpnGuardCountries = v.split(',', ' ', ';').map { c -> c.trim().uppercase() }.filter { c -> c.length == 2 && c.all(Char::isLetter) }.toSet()) }
+        }
         "leechNames" -> ListEditor(
             "Noms et mods à bannir", "Un mot par ligne (4 lettres au moins pour un pseudo) : tout pseudo ou mod qui le contient est banni",
             e.antiLeechNames, emptyList(), { editing = null },

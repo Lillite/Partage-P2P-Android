@@ -136,6 +136,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ipFilterInfo(): fr.lillite.partage.ed2k.IpFilterInfo = engines.ed2k.ipFilter.info()
     fun ipFilterHits(): List<fr.lillite.partage.ed2k.BlockedHit> = engines.ed2k.ipFilter.recentHits()
 
+    fun updateAntiLeechList() {
+        _message.value = "Téléchargement de la liste anti-leecher…"
+        app.io.launch {
+            runCatching { engines.updateAntiLeechListNow() }
+                .onSuccess { _message.value = "Liste anti-leecher : $it nom(s)" }
+                .onFailure { _message.value = "Liste injoignable : " + (it.message ?: "erreur") }
+        }
+    }
+
     fun updateIpFilterNow() {
         _message.value = "Téléchargement du filtre IP…"
         val url = settings.value.emule.ipFilterUrl
@@ -979,6 +988,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPowerShare(md4Hex: String, on: Boolean) = updateEmule {
         it.copy(powerShare = if (on) it.powerShare + md4Hex.lowercase() else it.powerShare - md4Hex.lowercase())
+    }
+
+    fun setReleaseBonus(md4Hex: String, on: Boolean) = updateEmule {
+        it.copy(releaseFiles = if (on) it.releaseFiles + md4Hex.lowercase() else it.releaseFiles - md4Hex.lowercase())
     }
 
     fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()
