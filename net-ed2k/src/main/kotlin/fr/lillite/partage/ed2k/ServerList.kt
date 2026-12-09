@@ -65,7 +65,9 @@ class ServerList(
         // Saved entries keep their own origin in memory only; what came from the app stays marked so.
         val app = bundled()
         val appIds = app.map { it.id }.toSet()
+        // Saved servers that the exclusion list now refuses go, unless the user chose them.
         val base = saved?.map { if (it.id in appIds) it.copy(origin = ServerOrigin.BUNDLED) else it }
+            ?.filter { it.origin == ServerOrigin.USER || it.static || it.forced || ServerTrust.excluded(it) == null }
         _servers.value = sorted(base ?: app)
         // New servers of an app update are added to an existing list.
         if (base != null) merge(app, ServerOrigin.BUNDLED)
@@ -101,6 +103,8 @@ class ServerList(
                     byId[e.id] = e.copy(origin = origin, static = e.static && origin == ServerOrigin.USER)
                     added++
                 } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT) {
+                    // A main list vouches for a server learnt elsewhere: it leaves quarantine.
+                    val trustedNow = old.origin in ServerTrust.QUARANTINED && origin !in ServerTrust.QUARANTINED
                     // A directory knows the name and figures better than an old file; never the user's choices.
                     byId[e.id] = old.copy(
                         name = if (old.origin == ServerOrigin.USER) old.name else e.name.ifEmpty { old.name },
@@ -110,6 +114,7 @@ class ServerList(
                         maxUsers = maxOf(old.maxUsers, e.maxUsers),
                         version = e.version.ifEmpty { old.version },
                         udpFlags = if (e.udpFlags != 0L) e.udpFlags else old.udpFlags,
+                        origin = if (trustedNow) origin else old.origin,
                     )
                 }
             }
@@ -141,8 +146,16 @@ class ServerList(
             udpFlags = s.udpFlags, lowIdUsers = s.lowIdUsers,
             udpObfuscationPort = s.udpObfuscationPort, tcpObfuscationPort = s.tcpObfuscationPort,
             udpKey = s.udpKey, pingMs = s.pingMs, lastSeen = now(), fails = 0,
+            // Two answers within a minute are one: the quarantine wants the server to last.
+            answers = if (now() - it.lastSeen >= 60) (it.answers + 1).coerceAtMost(100) else it.answers,
         )
     }
+
+    /** Why the server is not used yet (quarantine or exclusion), or null when it is. */
+    fun quarantine(e: ServerEntry): String? = ServerTrust.quarantine(e, _servers.value)
+
+    /** The user uses a server despite the quarantine (or stops forcing it). */
+    fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
 
     fun onDescription(id: String, name: String?, description: String?, version: String?) = change(id) {
         it.copy(
@@ -175,7 +188,9 @@ class ServerList(
      * Order in which servers are tried: priority, then those that answered, fewest
      * failures, then the busiest (more sources), then the closest.
      */
-    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.filterNot { ipFiltered(it) }.sortedWith(
+    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.let { all ->
+        all.filter { !ipFiltered(it) && ServerTrust.quarantine(it, all) == null }
+    }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }
             .thenBy { if (it.static) 0 else 1 }
             .thenBy { it.fails }
@@ -190,7 +205,10 @@ class ServerList(
      * Downloads a list (1 MiB at most) in any format [ServerSources] reads (server.met, .gz,
      * servers.json, text) and merges it. Returns the number added.
      */
-    fun updateFrom(url: String): Int = merge(ServerSources.read(download(url), ServerOrigin.DIRECTORY), ServerOrigin.DIRECTORY)
+    fun updateFrom(url: String): Int {
+        val origin = if (ServerTrust.isMainList(url)) ServerOrigin.DIRECTORY else ServerOrigin.SECONDARY
+        return merge(ServerSources.read(download(url), origin), origin)
+    }
 
     /** Reads a list picked by the user: server.met, server.met.gz, servers.json or text. */
     fun import(bytes: ByteArray): Int = merge(ServerSources.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
@@ -200,6 +218,10 @@ class ServerList(
     private fun acceptable(e: ServerEntry, origin: ServerOrigin): Boolean {
         if (e.port !in 1..65535 || e.host.isBlank() || e.host.length > 253) return false
         if (blocked(e)) return false
+        if (origin != ServerOrigin.USER) ServerTrust.excluded(e)?.let { why ->
+            Journal.i(TAG, "Serveur ${e.name} (${e.id}) écarté : $why")
+            return false
+        }
         if (e.host.all { it.isDigit() || it == '.' }) {
             val a = runCatching { InetAddress.getByName(e.host) as? Inet4Address }.getOrNull() ?: return false
             // Local, reserved or multicast addresses are never real public servers (and could
@@ -235,7 +257,8 @@ class ServerList(
          * - Shortypower: regenerated automatically, short and selective (aMule's documentation);
          * - Telemacore: every server probed by UDP every 6 h, open source; its JSON also gives
          *   users, files and version, and leaves out the servers it found dead;
-         * - gruk.org: frozen since 4 Sept. 2026, kept last as a fallback.
+         * - gruk.org: frozen since 4 Sept. 2026, kept as a fallback;
+         * - emuling.gitlab.io: anonymous, a secondary list whose servers wait in quarantine.
          * A list is only a list of addresses: each server is checked again by UDP.
          */
         val DEFAULT_URLS = listOf(
@@ -243,6 +266,8 @@ class ServerList(
             "https://shortypower.org/server.met",
             "https://telemacore.github.io/ed2k-server-list/servers.json",
             "http://www.gruk.org/server.met",
+            // Anonymous, unknown pace: its servers wait in quarantine (ServerTrust).
+            "https://emuling.gitlab.io/server.met",
         )
 
         /**

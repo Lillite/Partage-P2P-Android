@@ -15,6 +15,8 @@ enum class ServerPriority(val met: Long, val label: String) {
 enum class ServerOrigin(val label: String) {
     BUNDLED("liste de l'appli"), DIRECTORY("annuaire"), SERVER("annoncé par un serveur"),
     CLIENT("annoncé par un client"), USER("ajouté par toi"), LINK("lien ed2k"),
+    /** A list other than the main ones (see [ServerTrust.isMainList]); appended last, the ordinal is saved. */
+    SECONDARY("liste secondaire"),
 }
 
 /** A server with everything eMule keeps about it (server.met fields). */
@@ -44,6 +46,10 @@ data class ServerEntry(
     /** Static (favourite) servers are never removed automatically. */
     val static: Boolean = false,
     val origin: ServerOrigin = ServerOrigin.DIRECTORY,
+    /** Valid UDP status answers received, at least a minute apart (quarantine, [ServerTrust]). */
+    val answers: Int = 0,
+    /** The user chose to use it although the quarantine checks did not pass. */
+    val forced: Boolean = false,
 ) {
     val id: String get() = "$host:$port"
     fun toServer() = Ed2kServer(name, host, port, checked = lastSeen > 0 && fails == 0)
@@ -87,6 +93,10 @@ object ServerMet {
     private const val NAME_STATIC = "pp2p_static"
     /** Partage P2P's own record of where the entry came from ([ServerOrigin] ordinal + 1). */
     private const val NAME_ORIGIN = "pp2p_origin"
+    /** Partage P2P's own count of UDP answers (quarantine). */
+    private const val NAME_ANSWERS = "pp2p_answers"
+    /** Partage P2P's own flag: the user forced a server out of quarantine. */
+    private const val NAME_FORCED = "pp2p_forced"
 
     /** Reads a server.met; entries that cannot be read end the list (what came before is kept). */
     fun read(bytes: ByteArray, origin: ServerOrigin): List<ServerEntry> {
@@ -135,6 +145,8 @@ object ServerMet {
                     priority = ServerPriority.ofMet(num(ST_PREFERENCE)),
                     static = (named(NAME_STATIC) ?: 0) != 0L,
                     origin = named(NAME_ORIGIN)?.let { o -> ServerOrigin.entries.getOrNull(o.toInt() - 1) } ?: origin,
+                    answers = (named(NAME_ANSWERS) ?: 0).toInt().coerceIn(0, 100),
+                    forced = (named(NAME_FORCED) ?: 0) != 0L,
                 )
             }
         } catch (_: BufferUnderflowException) {
@@ -169,6 +181,8 @@ object ServerMet {
                 if (s.udpObfuscationPort != 0) add(Ed2kTag(ST_UDPPORTOBFUSCATION, null, TagValue.U16(s.udpObfuscationPort)))
                 if (s.static) add(Ed2kTag.named(NAME_STATIC, 1))
                 add(Ed2kTag.named(NAME_ORIGIN, s.origin.ordinal + 1L))
+                if (s.answers > 0) add(Ed2kTag.named(NAME_ANSWERS, s.answers.toLong()))
+                if (s.forced) add(Ed2kTag.named(NAME_FORCED, 1))
             }
             Triple(v4?.address ?: ByteArray(4), s.port, tags)
         }

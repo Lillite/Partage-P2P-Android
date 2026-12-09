@@ -123,8 +123,10 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 AssistChip({ exporter.launch("server.met") }, label = { Text("Exporter") })
             }
             val alive = servers.count { it.lastSeen > 0 && it.fails == 0 }
+            val waiting = servers.count { fr.lillite.partage.ed2k.ServerTrust.quarantine(it, servers) != null }
             Text(
                 "${servers.size} serveurs · $alive répondent" +
+                    (if (waiting > 0) " · $waiting en quarantaine" else "") +
                     (if (e.lastListUpdate > 0) " · liste mise à jour le " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.lastListUpdate)) else "") +
                     (if (e.globalSearch) " · recherche globale active" else ""),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -136,14 +138,14 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             }
         }
         items(shown, key = { it.id }) { s ->
-            ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites) { selected = s }
+            ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, fr.lillite.partage.ed2k.ServerTrust.quarantine(s, servers)) { selected = s }
             HorizontalDivider()
         }
     }
 
     selected?.let { s0 ->
         val s = servers.firstOrNull { it.id == s0.id } ?: s0
-        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx) { selected = null }
+        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx, fr.lillite.partage.ed2k.ServerTrust.quarantine(s, servers)) { selected = null }
     }
     if (adding) {
         var text by remember { mutableStateOf("") }
@@ -186,7 +188,7 @@ private fun LinkLine(kind: String, l: ServerLink) {
 }
 
 @Composable
-private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, onClick: () -> Unit) {
+private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, quarantine: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,17 +212,19 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
                     if (s.udpFlags and ServerEntry.UDP_FLAG_LARGEFILES != 0L) "fichiers > 4 Gio" else null,
                     if (wifiFav) "favori Wi-Fi" else null,
                     if (mobileFav) "favori mobile" else null,
+                    if (s.forced) "utilisé malgré la quarantaine" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (quarantine != null) Text("Non utilisé : $quarantine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         if (use != null) Text(use, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
-private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, close: () -> Unit) {
+private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, quarantine: String?, close: () -> Unit) {
     var confirmRemove by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = close,
@@ -238,6 +242,7 @@ private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFa
                         if (s.version.isNotEmpty()) "Version : ${s.version}" else null,
                         if (s.pingMs > 0) "Ping : ${s.pingMs} ms" else null,
                         "Origine : ${s.origin.label}",
+                        quarantine?.let { "Non utilisé pour l'instant : $it" },
                         "Échecs de suite : ${s.fails}",
                         if (s.lastSeen > 0) "Dernière réponse : " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastSeen * 1000)) else null,
                     ).joinToString("\n"),
@@ -245,6 +250,15 @@ private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFa
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (use != "principal") TextButton({ vm.connectEd2k(s); close() }) { Text("Se connecter (serveur principal)") }
+                if (quarantine != null && !s.forced) {
+                    Text(
+                        "Les serveurs appris d'un autre serveur, d'un lien ou d'une liste secondaire attendent d'avoir répondu deux fois, d'indexer des fichiers et de ne pas emprunter le nom d'un autre serveur : de faux serveurs espions ont existé sur eD2k.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton({ vm.setServerForced(s.id, true) }) { Text("L'utiliser quand même") }
+                } else if (s.forced) {
+                    TextButton({ vm.setServerForced(s.id, false) }) { Text("Remettre en quarantaine") }
+                }
                 Text("Priorité", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ServerPriority.entries.forEach { p -> FilterChip(s.priority == p, { vm.setServerPriority(s.id, p) }, label = { Text(p.label) }) }

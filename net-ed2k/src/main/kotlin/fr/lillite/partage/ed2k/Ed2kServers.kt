@@ -285,7 +285,17 @@ internal class Ed2kServers(
             if (t - lastAnswer < 5 * 60_000L && id !in slots.keys) list.onFailure(id)
         }
         if (pingQueue.isEmpty()) {
-            pingQueue = ArrayDeque(list.servers.value.filter { val last = lastPing[it.id] ?: 0; kotlin.math.abs(last) < t - PING_EVERY })
+            // Servers in quarantine are asked every few minutes so that a real one is used soon;
+            // excluded ones (usurpers, dead addresses kept by the user) are not asked at all.
+            pingQueue = ArrayDeque(
+                list.servers.value.filter {
+                    val last = lastPing[it.id] ?: 0
+                    val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
+                    val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
+                    ServerTrust.excluded(it).let { x -> x == null || it.origin == ServerOrigin.USER || it.static || it.forced } &&
+                        kotlin.math.abs(last) < t - every
+                },
+            )
         }
         repeat(PINGS_PER_TICK) {
             val e = pingQueue.removeFirstOrNull() ?: return
@@ -333,7 +343,7 @@ internal class Ed2kServers(
         return AutoCloseable { searchListeners -= onResults }
     }
 
-    val globalSearchTargets: Int get() = list.servers.value.count { it.fails < BACKOFF_FAILS }
+    val globalSearchTargets: Int get() = list.candidates().count { it.fails < BACKOFF_FAILS }
 
     private val listener = object : ServerUdpListener {
         override fun onStatus(serverId: String, status: ServerUdpStatus) {
@@ -364,6 +374,8 @@ internal class Ed2kServers(
         /** Servers that failed this often are tried last. */
         const val BACKOFF_FAILS = 2
         const val PING_EVERY = 30 * 60_000L
+        /** Status requests to a server in quarantine, until it answered [ServerTrust.ANSWERS_NEEDED] times. */
+        const val QUARANTINE_PING_EVERY = 3 * 60_000L
         const val PINGS_PER_TICK = 3
         const val UDP_SOURCES_EVERY = 20 * 60_000L
         const val PRUNE_EVERY = 60 * 60_000L

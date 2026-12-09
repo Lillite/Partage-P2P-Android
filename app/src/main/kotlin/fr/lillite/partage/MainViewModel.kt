@@ -43,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectEd2kServers() { background { engines.ed2k.disconnectServers() } }
     fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
+    fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
     fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
 
     /** Favourite on Wi-Fi or on mobile data: tried first on that network. */

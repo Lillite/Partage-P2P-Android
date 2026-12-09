@@ -215,6 +215,8 @@ class Ed2kEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var session: Session? = null
     private var kad: DhtTracker? = null
+    /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
+    private val kadPeers = KadPeerBootstrap({ kad })
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
@@ -775,7 +777,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
