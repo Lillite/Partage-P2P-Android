@@ -18,7 +18,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
       # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
       - name: aMule pour les tests d'interopérabilité eD2k
         run: |
