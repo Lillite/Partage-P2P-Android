@@ -1,0 +1,21 @@
+import os ;
+
+ANDROID_TOOLCHAIN = [ os.environ ANDROID_TOOLCHAIN ] ;
+
+using clang : x86_64 : $(ANDROID_TOOLCHAIN)/bin/x86_64-linux-android26-clang++ :
+    <cxxflags>-fPIC
+    <cxxflags>-DANDROID
+    <cxxflags>-fno-strict-aliasing
+    <cxxflags>-fvisibility=hidden
+    <cxxflags>-D_FORTIFY_SOURCE=2
+    <cxxflags>-fstack-protector-strong
+    <linkflags>-static-libstdc++
+    <linkflags>-fuse-ld=lld
+    <linkflags>-Wl,--build-id=sha1
+    # 16 KB memory pages (Android 15 and later devices)
+    <linkflags>-Wl,-z,max-page-size=16384
+    # remove when API >= 29
+    <linkflags>-Wl,--no-rosegment
+    # debug information
+    <cxxflags>-g
+    ;

@@ -1,6 +1,7 @@
 // BitTorrent through libtorrent-rasterbar (C++), reached from Kotlin via libtorrent4j.
-// libtorrent4j is kept over jlibtorrent: it is on Maven Central (no access token needed
-// to build) and wraps the newer libtorrent branch (WebTorrent, BEP 51 sampling, pread disk I/O).
+// Since Dec. 2026 both sides are built from source: the Java bindings are :third-party:libtorrent4j
+// and libtorrent4j.so comes from native/build-native.sh (CI: .github/workflows/moteur-natif.yml),
+// because the Maven Central packages stayed on a libtorrent snapshot older than 2.1.0.
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)
@@ -10,6 +11,8 @@ android {
     namespace = "fr.lillite.partage.bittorrent"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 26 }
+    // native/out/jniLibs/<abi>/libtorrent4j.so, from native/build-native.sh android-*
+    sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("native/out/jniLibs"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -20,16 +23,16 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
-// JVM tests load the desktop (x86-64 Linux) libtorrent from the libtorrent4j-linux jar.
-val desktopNative = configurations.create("desktopNative")
-dependencies { desktopNative(libs.libtorrent4j.linux) }
-val extractDesktopNative = tasks.register<Sync>("extractDesktopNative") {
-    from({ desktopNative.map { zipTree(it) } }) { include("lib/x86_64/libtorrent4j.so") }
-    into(layout.buildDirectory.dir("desktop-native"))
-}
+// JVM tests load the desktop (x86-64 Linux) build of the same libtorrent.
+val desktopNative = rootProject.file("native/out/linux-x86_64/libtorrent4j.so")
 android.testOptions.unitTests.all {
-    it.dependsOn(extractDesktopNative)
-    it.systemProperty("libtorrent4j.jni.path", layout.buildDirectory.file("desktop-native/lib/x86_64/libtorrent4j.so").get().asFile.absolutePath)
+    it.doFirst {
+        check(desktopNative.isFile) {
+            "Moteur natif absent : lancer native/build-native.sh linux-x86_64 (voir native/README.md)"
+        }
+    }
+    it.inputs.file(desktopNative).withPropertyName("desktopNative").optional()
+    it.systemProperty("libtorrent4j.jni.path", desktopNative.absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
     // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler
@@ -44,14 +47,9 @@ android.testOptions.unitTests.all {
 
 dependencies {
     api(project(":core"))
-    api(libs.libtorrent4j)
-    implementation(libs.libtorrent4j.arm64)
-    implementation(libs.libtorrent4j.arm)
-    implementation(libs.libtorrent4j.x64)
+    api(project(":third-party:libtorrent4j"))
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
-    // Desktop build of the same libtorrent, to run real transfers in JVM tests.
-    testImplementation(libs.libtorrent4j.linux)
 }

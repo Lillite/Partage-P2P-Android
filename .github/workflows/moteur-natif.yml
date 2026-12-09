@@ -1,0 +1,92 @@
+# Moteur BitTorrent natif : libtorrent (versions dans native/versions.properties) et ses
+# liaisons Java, compilés pour les 3 ABI Android de l'APK et pour Linux x86-64 (tests JVM).
+# Appelé par build.yml ; le résultat est mis en cache tant que ni les versions, ni le script,
+# ni les fichiers SWIG ne changent (une compilation complète prend environ 30 minutes par cible).
+name: Moteur natif
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  natif:
+    name: Natif (${{ matrix.cible }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        cible: [android-arm64, android-arm, android-x86_64, linux-x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache du moteur compilé
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: native/out
+          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'third-party/libtorrent4j/swig/**') }}
+      - name: Compiler libtorrent et les liaisons
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: native/build-native.sh ${{ matrix.cible }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: natif-${{ matrix.cible }}
+          path: |
+            native/out
+            !native/out/**/*.debug
+          if-no-files-found: error
+          retention-days: 14
+      # Symboles de débogage, pour lire la pile d'un plantage natif remonté par un rapport.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: symboles-${{ matrix.cible }}
+          path: native/out/**/*.debug
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Les liaisons Java (third-party/libtorrent4j) sont générées par SWIG depuis les en-têtes de
+  # libtorrent : ce job les régénère et échoue si celles du dépôt ne correspondent plus.
+  liaisons:
+    name: Liaisons SWIG à jour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versions
+        id: v
+        run: |
+          for k in libtorrent boost swig; do echo "$k=$(sed -n "s/^$k=//p" native/versions.properties | tr -d '\r')" >> "$GITHUB_OUTPUT"; done
+      - name: Cache de SWIG
+        id: swig
+        uses: actions/cache@v5
+        with:
+          path: ~/swig
+          key: swig-${{ steps.v.outputs.swig }}-ubuntu-24.04
+      - name: Compiler SWIG
+        if: steps.swig.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libpcre2-dev bison autoconf automake
+          git clone -q --depth 1 --branch "v${{ steps.v.outputs.swig }}" https://github.com/swig/swig "$RUNNER_TEMP/swig-src"
+          cd "$RUNNER_TEMP/swig-src"
+          ./autogen.sh >/dev/null
+          ./configure --prefix="$HOME/swig" --without-alllang >/dev/null
+          make -j"$(nproc)" >/dev/null
+          make install >/dev/null
+      - name: Sources de libtorrent et de Boost
+        run: |
+          git clone -q --depth 1 --branch "v${{ steps.v.outputs.libtorrent }}" https://github.com/arvidn/libtorrent "$RUNNER_TEMP/libtorrent"
+          b=${{ steps.v.outputs.boost }}
+          curl -fsSL --retry 5 "https://github.com/boostorg/boost/releases/download/boost-$b/boost-$b-b2-nodocs.tar.xz" | tar xJ -C "$RUNNER_TEMP"
+      - name: Régénérer et comparer
+        working-directory: third-party/libtorrent4j/swig
+        run: |
+          SWIG="$HOME/swig/bin/swig" BOOST_ROOT="$RUNNER_TEMP/boost-${{ steps.v.outputs.boost }}" \
+            LIBTORRENT_ROOT="$RUNNER_TEMP/libtorrent" ./run-swig.sh
+          cd "$GITHUB_WORKSPACE"
+          if ! git diff --quiet -- third-party/libtorrent4j || [ -n "$(git status --porcelain -- third-party/libtorrent4j)" ]; then
+            git status --short -- third-party/libtorrent4j | head -40
+            git diff --stat -- third-party/libtorrent4j | tail -5
+            echo "::error::Les liaisons ne correspondent plus aux en-têtes de libtorrent : lancer third-party/libtorrent4j/swig/run-swig.sh et valider le résultat."
+            exit 1
+          fi

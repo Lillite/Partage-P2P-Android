@@ -21,6 +21,18 @@ enum class Encryption {
     REQUIRED,
 }
 
+/**
+ * How libtorrent reads and writes the files. Memory-mapped files (libtorrent's mmap back-end)
+ * are not offered: on Android's shared storage (FUSE) a fault on a mapped page kills the app.
+ */
+@Serializable
+enum class DiskIo {
+    /** pread/pwrite on a pool of threads ([BtSettings.aioThreads], [BtSettings.hashingThreads]). */
+    PREAD,
+    /** Portable C file functions on one thread: slower, kept as a fallback. */
+    POSIX,
+}
+
 @Serializable
 enum class ProxyType { NONE, SOCKS4, SOCKS5, HTTP, I2P }
 
@@ -148,6 +160,8 @@ data class BtSettings(
     val maxPeerlistSize: Int = 8000,
 
     // Disk and memory
+    /** Read at engine start: changing it applies at the next start. */
+    val diskIo: DiskIo = DiskIo.PREAD,
     val aioThreads: Int = 4,
     val hashingThreads: Int = 2,
     val maxQueuedDiskMiB: Int = 4,

@@ -7,3 +7,7 @@ local.properties
 captures/
 *.keystore
 *.jks
+
+# Moteur natif compilé (native/build-native.sh)
+native/work/
+native/out/

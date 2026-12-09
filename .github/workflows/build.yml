@@ -9,11 +9,22 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # libtorrent compilé par nos soins (voir native/README.md), en cache entre deux exécutions.
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
   build:
+    needs: moteur
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@v8
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
