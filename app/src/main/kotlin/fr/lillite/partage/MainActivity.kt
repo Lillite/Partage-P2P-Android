@@ -65,6 +65,17 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CLIPBOARD = "presse-papiers"
     }
 
+    /**
+     * Opening the app starts the networks (Réglages › Appli › « Démarrer les réseaux à
+     * l'ouverture »). Before, nothing started them until a search or a download, and the Home
+     * screen showed « démarrage en cours… » meanwhile. The first-launch assistant keeps its own
+     * button; a foreground service may be started here because the activity is visible.
+     */
+    override fun onStart() {
+        super.onStart()
+        vm.startOnOpen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

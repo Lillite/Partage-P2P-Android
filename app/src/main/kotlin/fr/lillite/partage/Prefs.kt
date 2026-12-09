@@ -422,6 +422,12 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    /**
+     * Start the networks as soon as the app is opened (screen shown), not only at the first
+     * search or download. On by default: without it the Home screen stayed on
+     * « démarrage en cours… » until the user did something.
+     */
+    val startOnOpen: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,

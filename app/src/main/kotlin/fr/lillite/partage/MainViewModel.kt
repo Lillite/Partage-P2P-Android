@@ -689,6 +689,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         TransferService.start(app)
     }
 
+    /** Called each time the app comes to the screen: starts the networks if the setting allows it. */
+    fun startOnOpen() {
+        val s = settings.value
+        if (!s.startOnOpen || !s.onboardingDone || engines.started) return
+        if (!s.bittorrent && !s.ed2k && !s.kad) return
+        fr.lillite.partage.core.Journal.i("Réseaux", "Démarrage à l'ouverture de l'appli")
+        runCatching { ensureRunning() }
+            .onFailure { fr.lillite.partage.core.Journal.w("Réseaux", "Démarrage à l'ouverture impossible : ${it.message}") }
+    }
+
+    /** « Démarrer les réseaux » on the Home screen, when they are stopped. */
+    fun startNetworks() {
+        fr.lillite.partage.core.Journal.action("démarrer les réseaux (accueil)")
+        runCatching { ensureRunning() }
+            .onFailure { _message.value = "Impossible de démarrer les réseaux : " + (it.message ?: "erreur") }
+    }
+
+    /** True once the networks were started in this run of the app (false after « Tout arrêter »). */
+    val networksStarted get() = engines.started
+
     /** One search tab (ED-24): its query, the networks asked, and the live results. */
     data class SearchTab(
         val id: Long,
