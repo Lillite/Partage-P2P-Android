@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       # Cache Gradle : jamais pour une version (étiquette v*), compilée entièrement à neuf.
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2 # zizmor: ignore[cache-poisoning]
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 # zizmor: ignore[cache-poisoning]
         with:
           cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
       # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
@@ -121,7 +121,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       # Publication : sans cache, pour qu'aucun fichier en cache ne puisse influencer ce qui est publié.
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
       # SBOM : la liste complète des bibliothèques dans l'APK (nom, version, licence, empreinte),
