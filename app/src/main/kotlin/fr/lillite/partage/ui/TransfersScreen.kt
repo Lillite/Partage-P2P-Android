@@ -45,6 +45,7 @@ fun TransfersScreen(vm: MainViewModel, modifier: Modifier) {
         return
     }
     LazyColumn(modifier.fillMaxSize()) {
+        item(key = "held") { HeldBanner(vm) }
         items(list.distinctBy { it.network.name + it.id }, key = { it.network.name + it.id }) { t ->
             TransferRow(t, vm) { deleting = t }
             HorizontalDivider()
@@ -110,4 +111,17 @@ private fun stateLabel(s: TransferState) = when (s) {
     TransferState.PAUSED -> "en pause"
     TransferState.FINISHED -> "terminé"
     TransferState.ERROR -> "erreur"
+}
+
+/** Says why every transfer is paused (low battery, no charger, Wi-Fi only) and lets the user go on anyway. */
+@Composable
+internal fun HeldBanner(vm: MainViewModel) {
+    val held by vm.held.collectAsState()
+    val reason = held ?: return
+    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Transferts en pause : $reason.", Modifier.weight(1f), style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+            androidx.compose.material3.TextButton({ vm.startAnyway() }) { Text("Démarrer quand même") }
+        }
+    }
 }

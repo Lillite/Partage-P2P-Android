@@ -31,6 +31,8 @@ class TransferService : LifecycleService() {
     private lateinit var wifi: WifiManager.WifiLock
     /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
     private val autoPaused = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
+    /** Transfers already paused during the current hold (see [update]). */
+    private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -122,11 +124,19 @@ class TransferService : LifecycleService() {
             prefs.lowBatteryPercent > 0 && !battery.charging && battery.percent in 0 until prefs.lowBatteryPercent -> "batterie sous ${prefs.lowBatteryPercent} %"
             else -> null
         }
-        val wifiOnlyBlocked = blockedBy != null
-        if (blockedBy != lastBlocked) {
-            fr.lillite.partage.core.Journal.i("Service", if (blockedBy == null) "Transferts autorisés" else "Transferts en pause : $blockedBy (batterie ${battery.percent} %, en charge ${battery.charging})")
-            lastBlocked = blockedBy
+        if (blockedBy == null) app.engines.holdOverridden = false
+        // « Démarrer quand même » lifts the hold until its cause goes away.
+        val wifiOnlyBlocked = blockedBy != null && !app.engines.holdOverridden
+        app.engines.held.value = if (!wifiOnlyBlocked) null else when {
+            blockedBy!!.startsWith("batterie") -> "batterie à ${battery.percent} %, sous le seuil de ${prefs.lowBatteryPercent} % choisi dans les réglages"
+            else -> blockedBy
         }
+        val logged = blockedBy?.let { if (app.engines.holdOverridden) "$it, levé à la main" else it }
+        if (logged != lastBlocked) {
+            fr.lillite.partage.core.Journal.i("Service", if (logged == null) "Transferts autorisés" else "Transferts en pause : $logged (batterie ${battery.percent} %, en charge ${battery.charging})")
+            lastBlocked = logged
+        }
+        if (blockedBy == null) pausedThisHold.clear()
         // Every change of state of a transfer (started, paused, finished, error…).
         val now = list.associate { (it.network to it.id) to it }
         now.forEach { (k, t) ->
@@ -136,9 +146,12 @@ class TransferService : LifecycleService() {
         (lastStates.keys - now.keys).forEach { k -> fr.lillite.partage.core.Journal.i("Transferts", "${k.first.label} ${k.second} retiré") }
         lastStates.clear(); now.forEach { (k, t) -> lastStates[k] = t.state }
         // Pause and resume take the session lock: off the main thread.
-        if (wifiOnlyBlocked && active.isNotEmpty()) {
-            active.forEach { autoPaused += it.network to it.id }
-            app.io.launch { active.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
+        // Each transfer is paused once per hold: one the user starts again by hand (resume, force
+        // start) is left running, instead of being paused again two seconds later.
+        val toPause = if (wifiOnlyBlocked) active.filter { pausedThisHold.add(it.network to it.id) } else emptyList()
+        if (toPause.isNotEmpty()) {
+            toPause.forEach { autoPaused += it.network to it.id }
+            app.io.launch { toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
         }
         if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
             val back = list.filter { (it.network to it.id) in autoPaused }

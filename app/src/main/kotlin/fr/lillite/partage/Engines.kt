@@ -416,6 +416,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var onStartFailure: (String, Throwable) -> Unit = { _, _ -> }
 
     /** Why a network did not start, by network; shown on the Networks screen instead of "stopped". */
+    /**
+     * Why every transfer is held right now (Wi-Fi only, charger, low battery), shown on the
+     * transfer screens; null = nothing held. Set by TransferService.
+     */
+    val held = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** « Démarrer quand même »: the current hold is lifted until its cause goes away. */
+    @Volatile var holdOverridden = false
+
     private val startErrors = kotlinx.coroutines.flow.MutableStateFlow<Map<fr.lillite.partage.core.NetworkId, String>>(emptyMap())
 
     /** The thread running [start] right now, so a start that never ends can be reported with its stack. */

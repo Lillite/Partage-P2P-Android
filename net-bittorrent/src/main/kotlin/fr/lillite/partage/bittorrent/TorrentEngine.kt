@@ -1085,7 +1085,7 @@ class TorrentEngine(
 
     override fun resume(id: String) { synchronized(sessionLock) { handle(id)?.let { it.setFlags(TorrentFlags.AUTO_MANAGED); it.resume() } } }
 
-    override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles) } }
+    override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
     private fun removeLocked(id: String, deleteFiles: Boolean) {
         val h = handle(id) ?: return
@@ -1145,6 +1145,18 @@ class TorrentEngine(
         publishStatus()
     }
 
+    /**
+     * The torrent's name. The cheap status call does not fill it in (libtorrent needs the
+     * query_name flag): from the metadata once known, kept; before that, the magnet's name.
+     */
+    private val names = ConcurrentHashMap<String, String>()
+    private fun nameOf(h: TorrentHandle, id: String): String {
+        names[id]?.let { return it }
+        val fromMeta = runCatching { h.torrentFile()?.name() }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (fromMeta != null) { names[id] = fromMeta; return fromMeta }
+        return runCatching { h.status(TorrentHandle.QUERY_NAME).name() }.getOrNull()?.takeIf { it.isNotBlank() } ?: id
+    }
+
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
             val s = h.status()
             val id = idOf(h)
@@ -1154,7 +1166,7 @@ class TorrentEngine(
             if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
             detailed += BtTorrent(
                 id = id,
-                name = s.name().ifBlank { id },
+                name = nameOf(h, id),
                 state = state,
                 progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
                 totalWanted = s.totalWanted(),
@@ -1186,7 +1198,7 @@ class TorrentEngine(
             return TransferInfo(
                 id = id,
                 network = NetworkId.BITTORRENT,
-                name = s.name().ifBlank { id },
+                name = nameOf(h, id),
                 state = stateOf(s, id),
                 totalBytes = s.totalWanted(),
                 doneBytes = s.totalWantedDone(),

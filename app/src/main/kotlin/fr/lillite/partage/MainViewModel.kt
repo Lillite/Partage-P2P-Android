@@ -650,6 +650,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val torrents get() = engines.torrent.torrents
+    /** Why transfers are held (battery, charger, Wi-Fi only); null = they are not. */
+    val held get() = engines.held
+    fun startAnyway() { engines.holdOverridden = true }
     val bt get() = engines.torrent
     fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
     fun copyMessage(text: String) { _message.value = text }

@@ -39,11 +39,14 @@ class TransferTest {
             seeder.start(); leecher.start()
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            // The name, not the info-hash (the cheap status call leaves it empty).
+            assertEquals("donnees.bin", seeder.transfers.value.first { it.id == id }.name)
 
             val magnet = "magnet:?xt=urn:btih:$id&dn=donnees.bin&x.pe=127.0.0.1:$seedPort"
             assertEquals(id, leecher.add(Links.parse(magnet)!!))
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(payload, File(leecherDl, "donnees.bin").readBytes())
+            assertEquals("donnees.bin", leecher.transfers.value.first { it.id == id }.name)
 
             // Restart: the torrent must come back from resume data, already complete.
             leecher.stop()
