@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -92,11 +95,17 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     if (adding) AddFriendDialog(vm) { adding = false }
     chats.firstOrNull { it.key == chatWith }?.let { c ->
         LaunchedEffect(c.key, c.messages.size) { vm.markRead(c.key) }
-        ChatDialog(c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null }) { chatWith = null }
+        ChatDialog(
+            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
+            conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
+        ) { chatWith = null }
     }
     newChat?.let { f ->
         val existing = chats.firstOrNull { it.key == f.key || (it.host == f.host && it.port == f.port) }
-        ChatDialog(f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null) { newChat = null }
+        ChatDialog(
+            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
+            conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
+        ) { newChat = null }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
 }
@@ -162,8 +171,16 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
 }
 
 @Composable
-internal fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?, close: () -> Unit) {
+internal fun ChatDialog(
+    name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?,
+    conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null, close: () -> Unit,
+) {
     var text by rememberSaveable { mutableStateOf("") }
+    var answer by rememberSaveable { mutableStateOf("") }
+    val captcha = conversation?.captcha
+    val picture = remember(captcha) {
+        captcha?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -177,6 +194,19 @@ internal fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.Cha
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             color = if (m.incoming) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+                conversation?.captchaNote?.let { Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                if (picture != null && onCaptcha != null) {
+                    Text("$name demande de recopier ces lettres avant de lire ton message :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.foundation.Image(
+                        picture, "Lettres à recopier",
+                        Modifier.padding(vertical = 4.dp).height(80.dp).background(androidx.compose.ui.graphics.Color.White),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f), label = { Text("Lettres") }, singleLine = true)
+                        TextButton({ onCaptcha(answer); answer = "" }, enabled = answer.isNotBlank()) { Text("Valider") }
                     }
                 }
                 OutlinedTextField(

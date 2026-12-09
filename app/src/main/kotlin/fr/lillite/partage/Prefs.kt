@@ -143,6 +143,8 @@ data class EmuleSettings(
     val showShared: Int = 1,
     val messages: Boolean = true,
     val messagesFriendsOnly: Boolean = true,
+    /** Strangers copy a few letters before their first message reaches us (eMule's chat captcha). */
+    val chatCaptcha: Boolean = true,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
     // ---- Notifications (step 8) ----

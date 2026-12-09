@@ -704,7 +704,10 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
     )
     if (chatting) {
         val existing = chats.firstOrNull { it.host == s.address && it.port == s.port }
-        ChatDialog(name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(s.address, s.port, name, it) }, onForget = null) { chatting = false }
+        ChatDialog(
+            name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(s.address, s.port, name, it) }, onForget = null,
+            conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
+        ) { chatting = false }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
     if (banning) androidx.compose.material3.AlertDialog(

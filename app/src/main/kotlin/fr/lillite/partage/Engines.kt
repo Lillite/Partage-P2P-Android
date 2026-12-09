@@ -259,7 +259,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             ),
             community = fr.lillite.partage.ed2k.CommunityConfig(
                 showShared = e.showShared.coerceIn(0, 2), messages = e.messages, spamFilter = e.spamFilter,
-                spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly,
+                spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly, captcha = e.chatCaptcha,
             ),
         )
     }

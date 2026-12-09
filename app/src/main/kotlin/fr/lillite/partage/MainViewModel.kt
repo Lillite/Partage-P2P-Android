@@ -900,6 +900,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeFriend(key: String) = engines.ed2k.community.removeFriend(key)
     fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
     fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
+    fun answerCaptcha(key: String, answer: String) = background { engines.ed2k.community.answerCaptcha(key, answer) }
     fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
     fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
 

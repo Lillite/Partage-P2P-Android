@@ -401,6 +401,8 @@ public class PeerConnection extends Connection {
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
+        /** Chat captchas (eMule 0.49+): it can receive and answer one. */
+        public boolean supportsCaptcha() { return misc2.supportCaptcha(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
         /** Reads ratings and comments (OP_FILEDESC). */
