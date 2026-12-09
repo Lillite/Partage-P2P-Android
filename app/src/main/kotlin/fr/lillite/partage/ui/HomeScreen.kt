@@ -51,6 +51,9 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     val settings by vm.settings.collectAsState()
     val chats by vm.conversations.collectAsState()
     var searching by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    val asked by vm.homePage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) { asked?.let { page = it; vm.homePageShown() } }
     val space by produceState(0L to 0L) {
         while (true) { value = vm.freeSpace() to vm.totalSpace(); delay(10_000) }
     }
@@ -58,6 +61,15 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         while (true) { value = runCatching { vm.vpnUp() }.getOrDefault(false); delay(5_000) }
     }
 
+    page?.let { p ->
+        Column(modifier.fillMaxSize()) {
+            when (p) {
+                "transferts" -> FullPage("Tous les transferts", { page = null }) { AllTransfersScreen(vm) }
+                else -> FullPage("Mes fichiers", { page = null }) { LibraryScreen(vm) }
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedCard(Modifier.fillMaxWidth().clickable { searching = true }) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -92,6 +104,14 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
             }
         }
 
+        HomeCard("Tous les transferts", { page = "transferts" }) {
+            Text("BitTorrent et eMule dans une seule liste, avec démarrage programmé. Un appui ouvre la fiche complète du réseau.", style = MaterialTheme.typography.bodySmall)
+        }
+
+        HomeCard("Mes fichiers", { page = "fichiers" }) {
+            Text("Tes fichiers terminés par type, avec recherche, aperçus, extraction, corbeille et place occupée.", style = MaterialTheme.typography.bodySmall)
+        }
+
         val unread = chats.sumOf { it.unread }
         HomeCard("Messages", { vm.openChat("") }) {
             Text(
@@ -105,13 +125,17 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         }
 
         HomeCard("Réseaux", { openTab(Tabs.SETTINGS) }) {
-            Text("BitTorrent : " + if (settings.bittorrent) bt.headline else "désactivé", style = MaterialTheme.typography.bodyMedium)
+            // The engine's line already starts with « BitTorrent » (« BitTorrent actif · … »): not twice.
+            Text("BitTorrent : " + if (settings.bittorrent) bt.headline.removePrefix("BitTorrent").trimStart(' ', ':', '·').ifBlank { bt.headline } else "désactivé", style = MaterialTheme.typography.bodyMedium)
             if (settings.ed2k || settings.kad) {
                 Text("eMule : " + reachText(ed2k.reachability), style = MaterialTheme.typography.bodyMedium)
                 Text(ed2k.serverLine(), style = MaterialTheme.typography.bodySmall)
                 Text(ed2k.kadLine(), style = MaterialTheme.typography.bodySmall)
             } else Text("eMule : désactivé", style = MaterialTheme.typography.bodyMedium)
             Text(if (vpn) "VPN actif" else "Pas de VPN", style = MaterialTheme.typography.bodySmall)
+            // Stopped (nothing asked for them yet, or « Tout arrêter »): one touch starts them again.
+            if ((settings.bittorrent || settings.ed2k || settings.kad) && !bt.running && ed2k.reachability == Reachability.STOPPED && !vm.networksStarted)
+                TextButton({ vm.startNetworks() }) { Text("Démarrer les réseaux") }
         }
 
         val (free, total) = space

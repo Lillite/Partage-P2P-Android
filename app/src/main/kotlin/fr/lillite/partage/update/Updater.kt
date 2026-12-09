@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -51,7 +53,7 @@ class Updater(private val app: PartageApp) {
         val assets: List<Asset> = emptyList(),
     ) {
         /** versionCode of the APKs of this release: 1000 + the CI build number in the tag (see app/build.gradle.kts). */
-        val versionCode: Long? get() = Regex("build\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { 1000 + it }
+        val versionCode: Long? get() = UpdatePolicy.versionCode(tag)
     }
 
     sealed interface State {
@@ -84,7 +86,8 @@ class Updater(private val app: PartageApp) {
 
     /** The APK for this phone: its first supported ABI, else the universal one. */
     fun pickAsset(r: Release): Asset? {
-        val apks = r.assets.filter { it.name.endsWith(".apk") }
+        // The RAR extension is another app, published next to ours: never taken for an update of this one.
+        val apks = r.assets.filter { it.name.endsWith(".apk") && !it.name.startsWith(EXTENSION_PREFIX) }
         return Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
             ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
     }
@@ -94,13 +97,7 @@ class Updater(private val app: PartageApp) {
         if (!enabled) return@withContext State.Idle.also { _state.value = it }
         if (!auto) _state.value = State.Checking
         val result = runCatching {
-            val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/releases?per_page=20")
-                .header("Accept", "application/vnd.github+json").header("User-Agent", "PartageP2P").build()
-            val body = fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
-                check(r.isSuccessful) { "GitHub a répondu HTTP ${r.code}" }
-                r.body.string()
-            }
-            val releases = json.decodeFromString<List<Release>>(body)
+            val releases = releases()
             val mine = installed()
             val wanted = app.prefs.settings.value.preReleases
             val best = releases.filter { !it.draft && (wanted || !it.prerelease) && it.versionCode != null }
@@ -115,11 +112,63 @@ class Updater(private val app: PartageApp) {
             }
         }.getOrElse { State.Failed("Vérification impossible : ${it.message}") }
         if (!auto || result is State.Available) _state.value = result
+        // Nothing newer for this user (installed, or test versions turned off): no more check on opening for it.
+        if (result is State.UpToDate) prefs.edit { remove("annoncee") }
         if (auto && result is State.Available && prefs.getString("annoncee", null) != result.release.tag) {
             prefs.edit { putString("annoncee", result.release.tag) }
-            notifyAvailable(result.release)
+            // App on screen: its window already shows the new version, no notification on top of it.
+            if (!onScreen()) notifyAvailable(result.release)
         }
         result
+    }
+
+    // ---- The window that opens by itself in the app when a new version is out ----
+
+    /** True when the window may offer [tag]: the user did not choose « Ignorer cette version » for it. */
+    fun offered(tag: String): Boolean = prefs.getString("versionIgnoree", null) != tag
+
+    /** « Ignorer cette version »: the window stays closed for [tag]; the next version opens it again. */
+    fun ignore(tag: String) = prefs.edit { putString("versionIgnoree", tag) }
+
+    /**
+     * On opening the app: the daily check when it is due, or again when a version was already
+     * announced (the app may have been closed since; its window needs the release to show it).
+     * Never more than the daily request otherwise.
+     */
+    suspend fun checkOnOpen() {
+        val ask = UpdatePolicy.checkOnOpen(
+            enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
+            due = due(),
+            announced = prefs.getString("annoncee", null).let { UpdatePolicy.announcedNewer(it, versionCode(installed())) && it != null && offered(it) },
+        )
+        if (ask) check(auto = true)
+    }
+
+    /** One download or installation at a time: a second touch on the button waits, then finds it done. */
+    private val busy = Mutex()
+
+    /** The last APK downloaded and checked: « Réessayer » after a refused installation does not download it again. */
+    @Volatile private var verified: State.Ready? = null
+
+    /** True when the app is on screen (its activity in front). */
+    private fun onScreen(): Boolean = runCatching {
+        android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }.importance ==
+            android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(false)
+
+    /**
+     * « Télécharger et installer » (also « Réessayer »): downloads and checks the APK, unless the
+     * same version is already downloaded and checked, then installs it when Android allows it.
+     */
+    suspend fun downloadAndInstall(r: Release, a: Asset) {
+        if (!busy.tryLock()) return
+        try {
+            val ready = verified?.takeIf { it.release.tag == r.tag && it.file.isFile } ?: fetchChecked(r, a)
+            if (ready is State.Ready) _state.value = ready
+            if (UpdatePolicy.installNow(ready, canInstall())) withContext(Dispatchers.IO) { install((ready as State.Ready).file) }
+        } finally {
+            busy.unlock()
+        }
     }
 
     /** True when the daily check is due. */
@@ -127,34 +176,18 @@ class Updater(private val app: PartageApp) {
         System.currentTimeMillis() - prefs.getLong("derniereVerification", 0) > 24 * 3600_000L
 
     /** Downloads and checks the APK: its SHA-256 (published by GitHub) and its signing key (the installed app's). */
-    suspend fun download(r: Release, a: Asset): State = withContext(Dispatchers.IO) {
+    suspend fun download(r: Release, a: Asset): State = busy.withLock { fetchChecked(r, a) }
+
+    private suspend fun fetchChecked(r: Release, a: Asset): State = withContext(Dispatchers.IO) {
+        _state.value = State.Downloading(r, 0, a.size)
+        verified = null
         val result = runCatching {
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-            val req = Request.Builder().url(a.url).header("User-Agent", "PartageP2P").build()
-            val md = MessageDigest.getInstance("SHA-256")
-            // Big file and redirects to GitHub's storage: a client without the short call timeout of searches.
-            val client = fr.lillite.partage.search.Http.client.newBuilder().callTimeout(java.time.Duration.ofMinutes(30)).followSslRedirects(true).build()
-            client.newCall(req).execute().use { resp ->
-                check(resp.isSuccessful) { "Téléchargement refusé (HTTP ${resp.code})" }
-                val total = resp.body.contentLength().takeIf { it > 0 } ?: a.size
-                resp.body.byteStream().use { input ->
-                    file.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024); var done = 0L; var last = 0L
-                        while (true) {
-                            val n = input.read(buf); if (n < 0) break
-                            out.write(buf, 0, n); md.update(buf, 0, n); done += n
-                            if (done - last > 512 * 1024) { last = done; _state.value = State.Downloading(r, done, total) }
-                        }
-                    }
-                }
-            }
-            val sha = md.digest().joinToString("") { "%02x".format(it) }
-            val expected = a.digest?.removePrefix("sha256:")?.lowercase()
-            check(expected == null || expected == sha) { file.delete(); "Le fichier téléchargé ne correspond pas à celui publié (empreinte différente) : il a été supprimé" }
+            val expected = fetch(a, file) { done, total -> _state.value = State.Downloading(r, done, total) }
             checkSignature(file)
             Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte" + (if (expected == null) " non publiée" else " identique") + ", même clé de signature)")
-            State.Ready(r, file)
+            State.Ready(r, file).also { verified = it }
         }.getOrElse { State.Failed(it.message ?: "Téléchargement impossible") }
         _state.value = result
         result
@@ -189,10 +222,15 @@ class Updater(private val app: PartageApp) {
     /** Installs the checked APK with PackageInstaller; Android asks the user unless it allows a silent update. */
     fun install(file: File) {
         _state.value = State.Installing
-        runCatching {
+        runCatching { installPackage(file, app.packageName, extension = false) }
+            .onFailure { _state.value = State.Failed("Installation impossible : ${it.message}"); Journal.w("Mises à jour", "Installation", it) }
+    }
+
+    private fun installPackage(file: File, packageName: String, extension: Boolean) {
+        run {
             val installer = app.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(app.packageName)
+                setAppPackageName(packageName)
                 setSize(file.length())
                 if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
@@ -201,12 +239,109 @@ class Updater(private val app: PartageApp) {
             installer.openSession(id).use { s ->
                 s.openWrite("partage.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-                val pi = PendingIntent.getBroadcast(app, 7400, Intent(app, InstallResult::class.java).setPackage(app.packageName), flags)
+                val pi = PendingIntent.getBroadcast(app, if (extension) 7402 else 7400,
+                    Intent(app, InstallResult::class.java).setPackage(app.packageName).putExtra(EXTRA_EXTENSION, extension), flags)
                 Journal.i("Mises à jour", "Installation de ${file.name} demandée à Android")
                 s.commit(pi.intentSender)
             }
-        }.onFailure { _state.value = State.Failed("Installation impossible : ${it.message}"); Journal.w("Mises à jour", "Installation", it) }
+        }
     }
+
+    /** The project's latest releases, newest first. */
+    private fun releases(): List<Release> {
+        val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/releases?per_page=20")
+            .header("Accept", "application/vnd.github+json").header("User-Agent", "PartageP2P").build()
+        val body = fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
+            check(r.isSuccessful) { "GitHub a répondu HTTP ${r.code}" }
+            r.body.string()
+        }
+        return json.decodeFromString<List<Release>>(body)
+    }
+
+    /** Downloads [a] into [file] and checks its SHA-256 against GitHub's; returns the expected one (null: not published). */
+    private fun fetch(a: Asset, file: File, onProgress: (Long, Long) -> Unit): String? {
+        val req = Request.Builder().url(a.url).header("User-Agent", "PartageP2P").build()
+        val md = MessageDigest.getInstance("SHA-256")
+        // Big file and redirects to GitHub's storage: a client without the short call timeout of searches.
+        val client = fr.lillite.partage.search.Http.client.newBuilder().callTimeout(java.time.Duration.ofMinutes(30)).followSslRedirects(true).build()
+        client.newCall(req).execute().use { resp ->
+            check(resp.isSuccessful) { "Téléchargement refusé (HTTP ${resp.code})" }
+            val total = resp.body.contentLength().takeIf { it > 0 } ?: a.size
+            resp.body.byteStream().use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024); var done = 0L; var last = 0L
+                    while (true) {
+                        val n = input.read(buf); if (n < 0) break
+                        out.write(buf, 0, n); md.update(buf, 0, n); done += n
+                        if (done - last > 512 * 1024) { last = done; onProgress(done, total) }
+                    }
+                }
+            }
+        }
+        val sha = md.digest().joinToString("") { "%02x".format(it) }
+        val expected = a.digest?.removePrefix("sha256:")?.lowercase()
+        check(expected == null || expected == sha) { file.delete(); "Le fichier téléchargé ne correspond pas à celui publié (empreinte différente) : il a été supprimé" }
+        return expected
+    }
+
+    // ---- RAR extension (separate app, UnRAR): found in the same releases, checked the same way ----
+
+    sealed interface ExtensionState {
+        data object Idle : ExtensionState
+        data object Searching : ExtensionState
+        data class Downloading(val done: Long, val total: Long) : ExtensionState
+        data object Installing : ExtensionState
+        data object Installed : ExtensionState
+        data class Failed(val message: String) : ExtensionState
+    }
+
+    private val _extension = MutableStateFlow<ExtensionState>(ExtensionState.Idle)
+    val extension: StateFlow<ExtensionState> = _extension.asStateFlow()
+
+    /**
+     * Finds the newest RAR extension in the releases (test versions included: it is published with
+     * each build), downloads it, checks its SHA-256 and that it is signed by this app's own key, and
+     * asks Android to install it. Works in builds without the built-in update too: the user asked.
+     */
+    suspend fun installExtension(): ExtensionState = withContext(Dispatchers.IO) {
+        _extension.value = ExtensionState.Searching
+        val result = runCatching {
+            val found = releases().filter { !it.draft }.sortedByDescending { it.versionCode ?: 0 }
+                .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(EXTENSION_PREFIX) && it.name.endsWith(".apk") }?.let { r to it } }
+                ?: error("L'extension RAR n'est pas encore publiée dans les versions du projet")
+            val (r, a) = found
+            val folder = File(app.cacheDir, "extension-rar").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val file = File(folder, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            fetch(a, file) { done, total -> _extension.value = ExtensionState.Downloading(done, total) }
+            checkExtension(file)
+            Journal.i("Mises à jour", "Extension RAR ${r.tag} téléchargée et vérifiée (même clé de signature que l'appli)")
+            _extension.value = ExtensionState.Installing
+            installPackage(file, EXTENSION_PACKAGE, extension = true)
+            ExtensionState.Installing
+        }.getOrElse { ExtensionState.Failed(it.message ?: "Installation impossible") }
+        _extension.value = result
+        result
+    }
+
+    @Suppress("DEPRECATION")
+    private fun checkExtension(file: File) {
+        val pm = app.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error("Le fichier n'est pas une appli Android valide") }
+        check(apk.packageName == EXTENSION_PACKAGE) { file.delete(); "Ce fichier n'est pas l'extension RAR : refusé" }
+        val theirs = signers(apk)
+        check(theirs.isNotEmpty() && theirs == signers(installed())) {
+            file.delete()
+            "Cette extension n'est pas signée par la même clé que l'appli installée : elle refuserait de lui parler. " +
+                "C'est le cas si l'appli vient d'ailleurs (F-Droid, compilation maison)."
+        }
+    }
+
+    internal fun extensionResult(ok: Boolean, message: String?) {
+        _extension.value = if (ok) ExtensionState.Installed else ExtensionState.Failed("Android a refusé l'installation : ${message ?: "erreur"}")
+    }
+
+    fun resetExtension() { _extension.value = ExtensionState.Idle }
 
     fun reset() { _state.value = State.Idle }
 
@@ -224,6 +359,10 @@ class Updater(private val app: PartageApp) {
 
     companion object {
         const val EXTRA_UPDATE = "mise-a-jour"
+        const val EXTRA_EXTENSION = "extension-rar"
+        const val EXTENSION_PACKAGE = fr.lillite.partage.rar.contrat.RarContract.PACKAGE
+        /** Name of the extension's APK in the releases (build.yml). */
+        const val EXTENSION_PREFIX = "ExtensionRAR-"
         private val json = Json { ignoreUnknownKeys = true }
     }
 }
@@ -233,17 +372,21 @@ class InstallResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val app = context.applicationContext as PartageApp
+        val extension = intent.getBooleanExtra(Updater.EXTRA_EXTENSION, false)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
             }
-            PackageInstaller.STATUS_SUCCESS -> Journal.i("Mises à jour", "Nouvelle version installée")
+            PackageInstaller.STATUS_SUCCESS -> {
+                Journal.i("Mises à jour", if (extension) "Extension RAR installée" else "Nouvelle version installée")
+                if (extension) app.updater.extensionResult(true, null)
+            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur $status"
                 Journal.w("Mises à jour", "Installation refusée : $msg")
-                app.updater.failed("Android a refusé l'installation : $msg")
+                if (extension) app.updater.extensionResult(false, msg) else app.updater.failed("Android a refusé l'installation : $msg")
             }
         }
     }

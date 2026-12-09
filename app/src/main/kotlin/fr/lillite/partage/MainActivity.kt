@@ -63,6 +63,17 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CLIPBOARD = "presse-papiers"
     }
 
+    /**
+     * Opening the app starts the networks (Réglages › Appli › « Démarrer les réseaux à
+     * l'ouverture »). Before, nothing started them until a search or a download, and the Home
+     * screen showed « démarrage en cours… » meanwhile. The first-launch assistant keeps its own
+     * button; a foreground service may be started here because the activity is visible.
+     */
+    override fun onStart() {
+        super.onStart()
+        vm.startOnOpen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -115,7 +126,8 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
-        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, false) == true) { vm.openHomePage("fichiers"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
@@ -255,6 +267,10 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
+        // A new version: its window opens by itself, wherever the user is (Réglages › Mises à jour stays).
+        val ctx = LocalContext.current
+        val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
+        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -276,12 +292,15 @@ private fun Root(vm: MainViewModel) {
         },
     ) { padding ->
         val m = Modifier.padding(padding)
-        when (tab) {
-            Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
-            Tabs.SEARCH -> SearchScreen(vm, m)
-            Tabs.TORRENTS -> TorrentsScreen(vm, m)
-            Tabs.EMULE -> EmuleScreen(vm, m)
-            else -> SettingsScreen(vm, m)
+        // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
+        fr.lillite.partage.ui.KeptPages(tab) { shown ->
+            when (shown) {
+                Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+                Tabs.SEARCH -> SearchScreen(vm, m)
+                Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                Tabs.EMULE -> EmuleScreen(vm, m)
+                else -> SettingsScreen(vm, m)
+            }
         }
     }
 }
