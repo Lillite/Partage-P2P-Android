@@ -29,13 +29,18 @@ class WebUiServer(
     bindAll: Boolean = true,
     /** Other networks shown on the same page (eMule), each with its own links and actions. */
     private val others: List<fr.lillite.partage.core.TransferEngine> = emptyList(),
+    /** Guest account (eMule's low-rights web user): sees the list and speeds, changes nothing. */
+    private val guestPassword: String? = null,
 ) : AutoCloseable {
-    init { require(password.length >= 8) { "Mot de passe de 8 caractères minimum" } }
+    init {
+        require(password.length >= 8) { "Mot de passe de 8 caractères minimum" }
+        require(guestPassword.isNullOrEmpty() || (guestPassword.length >= 8 && guestPassword != password)) { "Mot de passe invité : 8 caractères minimum, différent de l'autre" }
+    }
 
     private val server = ServerSocket(port, 50, if (bindAll) null else InetAddress.getLoopbackAddress())
     private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "web-ui").apply { isDaemon = true } }
-    /** Session id -> time it was created; a session lasts [SESSION_MS]. */
-    private val sessions = ConcurrentHashMap<String, Long>()
+    /** Session id -> (time it was created, full rights); a session lasts [SESSION_MS]. */
+    private val sessions = ConcurrentHashMap<String, Pair<Long, Boolean>>()
     private val failures = ConcurrentHashMap<String, Pair<Int, Long>>()
     private val json = Json { encodeDefaults = true }
     @Volatile private var open = true
@@ -54,7 +59,7 @@ class WebUiServer(
     }
 
     @Serializable data class Row(val id: String, val net: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)
-    @Serializable data class Snapshot(val torrents: List<Row>, val down: Long, val up: Long, val turtle: Boolean)
+    @Serializable data class Snapshot(val torrents: List<Row>, val down: Long, val up: Long, val turtle: Boolean, val admin: Boolean = true)
 
     private fun serve(socket: Socket) {
         socket.soTimeout = 15_000
@@ -78,8 +83,10 @@ class WebUiServer(
         val ip = socket.inetAddress.hostAddress
         val token = headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("sid=") }?.substringAfter("sid=")
         val now = System.currentTimeMillis()
-        sessions.entries.removeIf { now - it.value > SESSION_MS }
-        val authed = token != null && sessions.containsKey(token)
+        sessions.entries.removeIf { now - it.value.first > SESSION_MS }
+        val session = token?.let { sessions[it] }
+        val authed = session != null
+        val admin = session?.second == true
 
         when {
             // A name that resolves to us only by DNS rebinding is refused: the page is reached by IP address.
@@ -88,11 +95,16 @@ class WebUiServer(
             method == "POST" && path == "/login" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
             method == "POST" && path == "/login" -> {
                 val f = failures[ip]
-                if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < 60_000) return text(out, 429, "Trop d'essais, réessayez dans une minute")
-                if (constantEquals(form["password"].orEmpty(), password)) {
+                if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < lockMs(f.first)) {
+                    return text(out, 429, "Trop d'essais, réessayez dans ${(lockMs(f.first) / 60_000)} minute(s)")
+                }
+                val given = form["password"].orEmpty()
+                val full = constantEquals(given, password)
+                val guest = !full && !guestPassword.isNullOrEmpty() && constantEquals(given, guestPassword)
+                if (full || guest) {
                     failures.remove(ip)
                     val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-                    sessions[sid] = System.currentTimeMillis()
+                    sessions[sid] = System.currentTimeMillis() to full
                     write(out, "HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 } else {
                     failures[ip] = ((f?.first ?: 0) + 1) to System.currentTimeMillis()
@@ -100,13 +112,15 @@ class WebUiServer(
                 }
             }
             !authed -> text(out, 401, "Connexion requise")
+            method == "POST" && path == "/logout" -> { token?.let { sessions.remove(it) }; text(out, 200, "ok") }
+            method == "POST" && !admin -> text(out, 403, "Compte invité : lecture seule")
             // Every state change is a POST from the page itself (SameSite cookie + Origin check).
             method == "POST" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
             method == "GET" && path == "/api/torrents" -> {
                 val list = engine.torrents.value.map { Row(it.id, "BitTorrent", it.name, it.state.name, it.progress, it.totalWanted, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, it.ratio.toDouble()) } +
                     others.flatMap { e -> e.transfers.value.map { Row(it.id, e.network.label, it.name, it.state.name, it.progress, it.totalBytes, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, 0.0) } }
                 val st = engine.stats.value
-                jsonOut(out, json.encodeToString(Snapshot.serializer(), Snapshot(list, list.sumOf { it.down }, list.sumOf { it.up }, st.altSpeedActive)))
+                jsonOut(out, json.encodeToString(Snapshot.serializer(), Snapshot(list, list.sumOf { it.down }, list.sumOf { it.up }, st.altSpeedActive, admin)))
             }
             method == "POST" && path == "/api/add" -> {
                 val link = form["link"].orEmpty().trim()
@@ -152,7 +166,6 @@ class WebUiServer(
                 engine.apply(engine.settings.copy(altSpeed = form["on"] == "1"))
                 text(out, 200, "ok")
             }
-            method == "POST" && path == "/logout" -> { token?.let { sessions.remove(it) }; text(out, 200, "ok") }
             else -> text(out, 404, "Introuvable")
         }
     }
@@ -169,6 +182,9 @@ class WebUiServer(
         val origin = h["origin"] ?: return true // non-browser clients
         return origin.substringAfter("://") == h["host"]
     }
+
+    /** Lockout after 5 wrong passwords: 1 minute, then doubling up to an hour. */
+    private fun lockMs(fails: Int): Long = 60_000L * (1L shl (fails - 5).coerceIn(0, 6)).coerceAtMost(60)
 
     private fun constantEquals(a: String, b: String): Boolean =
         MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(a.toByteArray()), MessageDigest.getInstance("SHA-256").digest(b.toByteArray()))
@@ -212,8 +228,8 @@ class WebUiServer(
 <input type="password" name="password" placeholder="Mot de passe" autofocus><button>Se connecter</button></form></body></html>"""
 
         private val PAGE = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
-<body><header><b>Partage P2P</b><span id="rates"></span><input id="link" size="50" placeholder="Lien magnet, ed2k:// ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>
-<label><input type="checkbox" id="turtle" onchange="post('/api/turtle','on='+(this.checked?1:0))"> Vitesse réduite</label></header>
+<body><header><b>Partage P2P</b><span id="rates"></span><span id="ctl"><input id="link" size="50" placeholder="Lien magnet, ed2k:// ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>
+<label><input type="checkbox" id="turtle" onchange="post('/api/turtle','on='+(this.checked?1:0))"> Vitesse réduite</label></span><span id="guest" hidden>Invité : lecture seule</span></header>
 <table><thead><tr><th>Nom</th><th>Réseau</th><th>État</th><th>Progression</th><th>Taille</th><th>↓</th><th>↑</th><th>Pairs</th><th>Ratio</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <script>
 const fmt=b=>{const u=['o','Kio','Mio','Gio','Tio'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
@@ -223,8 +239,9 @@ function act(id,d){if((d=='delete')&&!confirm('Supprimer aussi les fichiers ?'))
 function add(){const l=document.getElementById('link');post('/api/add','link='+encodeURIComponent(l.value));l.value=''}
 async function refresh(){const r=await fetch('/api/torrents');if(r.status==401){location.reload();return}const s=await r.json();
 document.getElementById('rates').textContent='↓ '+fmt(s.down)+'/s · ↑ '+fmt(s.up)+'/s';document.getElementById('turtle').checked=s.turtle;
+document.getElementById('ctl').hidden=!s.admin;document.getElementById('guest').hidden=s.admin;
 document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.net+'</td><td>'+t.state+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
-(t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+t.id+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
+(!s.admin?[]:t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+t.id+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
     }

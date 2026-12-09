@@ -72,17 +72,20 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         val status by vm.ed2kStatus.collectAsState()
         StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
             allowMobile = { vm.allowEmuleOnMobile() }) { diagnostic = true }
+        val tabs = if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS
+        if (tab >= tabs.size) tab = 0
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
         Box(Modifier.weight(1f)) {
-            when (tab) {
-                0 -> Ed2kDownloadsTab(vm)
-                1 -> EmuleSharedTab(vm)
-                2 -> EmuleUploadsTab(vm)
-                3 -> EmuleServersTab(vm, state)
-                4 -> EmuleKadTab(vm, state)
-                5 -> EmuleClientsTab(vm, state)
+            when (tabs[tab]) {
+                "Transferts" -> Ed2kDownloadsTab(vm)
+                "Partagés" -> EmuleSharedTab(vm)
+                "Envois" -> EmuleUploadsTab(vm)
+                "Serveurs" -> EmuleServersTab(vm, state)
+                "Kad" -> EmuleKadTab(vm, state)
+                "Clients" -> EmuleClientsTab(vm, state)
+                "IRC" -> EmuleIrcTab(vm)
                 else -> StatsTab(vm, state)
             }
         }

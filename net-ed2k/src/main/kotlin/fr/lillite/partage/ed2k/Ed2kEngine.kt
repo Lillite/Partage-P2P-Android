@@ -74,6 +74,21 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * SOCKS5 proxy (eMule's Proxy settings) for every outgoing TCP connection: servers and
+ * clients. It does not carry UDP (Kad, server UDP, callbacks) nor incoming connections:
+ * those still use the phone's own address, so it is not an anonymity tool; a VPN is.
+ */
+data class ProxyConfig(
+    val enabled: Boolean = false,
+    val host: String = "",
+    val port: Int = 1080,
+    val user: String = "",
+    val password: String = "",
+    /** Tests: loopback and LAN through the proxy too. */
+    val localToo: Boolean = false,
+)
+
 data class Ed2kOptions(
     val tcpPort: Int = 4662,
     val kadPort: Int = 4672,
@@ -155,6 +170,8 @@ class Ed2kEngine(
     private val linksConfig: () -> LinksConfig = { LinksConfig() },
     /** Reserves [size] bytes for [file] on disk (Android: posix_fallocate); false when impossible. */
     private val reserve: (File, Long) -> Boolean = { f, n -> runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(n) }; true }.getOrDefault(false) },
+    /** SOCKS5 proxy for outgoing TCP; read every few seconds. */
+    private val proxyConfig: () -> ProxyConfig = { ProxyConfig() },
     /** NF-09: seals the RSA key on disk (Android Keystore in the app); null keeps eMule's plain cryptkey.dat. */
     sealer: SecretSealer? = null,
 ) : TransferEngine {
@@ -381,6 +398,16 @@ class Ed2kEngine(
     val mediaInfo = MediaInfoStore(dataDir)
     /** Set by the app: reads a file's media details (Android's MediaMetadataRetriever). */
     @Volatile var mediaExtractor: ((KnownFile) -> MediaInfo?)? = null
+    /** Rarity of the shared files on Kad (one lookup every 3 min, each file once a day). */
+    val rarity = Rarity(dataDir, { md4, size ->
+        val k = kad ?: return@Rarity null
+        // An almost empty routing table would find nothing and call every file rare.
+        val nodes = runCatching { k.routingTableSize.let { it.left + it.right } }.getOrDefault(0)
+        if (nodes < 50) return@Rarity null
+        val me = KadId(userHash())
+        kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
+    })
+
     val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known } }, ::kadMe, media = mediaInfo::get)
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
@@ -405,6 +432,24 @@ class Ed2kEngine(
 
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
+    /** Partage clients on the same local network (off unless [setLanCast]). */
+    val lanCast = LanCast({ userHash().getValue() }, { options.tcpPort })
+    @Volatile private var lanWanted = false
+
+    /**
+     * LanCast on or off (the app turns it on only on Wi-Fi, with the user's setting, and holds
+     * a multicast lock meanwhile). Applied now if eMule runs, else at the next start.
+     */
+    fun setLanCast(on: Boolean) {
+        if (on == lanWanted) return
+        lanWanted = on
+        if (session == null) return
+        scope.launch(Dispatchers.IO) { if (on) lanCast.start() else { lanCast.stop(); lanGiven.clear() } }
+    }
+
+    /** "peer|download" pairs already given to jed2k, so a LAN client is added once per file. */
+    private val lanGiven = ConcurrentHashMap.newKeySet<String>()
+
     @Volatile private var filterServers = true
     @Volatile private var whitelist = IpRanges(emptyList())
     @Volatile private var whitelistRaw: List<String> = emptyList()
@@ -413,8 +458,10 @@ class Ed2kEngine(
     private val peerFilter: org.dkf.jed2k.PeerFilter = object : org.dkf.jed2k.PeerFilter {
         // Loopback while a bridge is open: our own bridges (IPv6, NAT traversal), whose real address was checked before.
         private fun bridged(a: java.net.InetAddress) = a.isLoopbackAddress && links.bridge.active
+        // A Partage client heard on our own Wi-Fi (LanCast): IP filters list private ranges as bogons.
+        private fun lanPeer(a: java.net.InetAddress) = lanCast.running && lanCast.isPeer(a)
         override fun blocked(address: java.net.InetAddress): Boolean =
-            !bridged(address) && !whitelist.contains(address) &&
+            !bridged(address) && !whitelist.contains(address) && !lanPeer(address) &&
                 (staticBlock.contains(address) || ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
 
         override fun bannedUser(userHash: org.dkf.jed2k.protocol.Hash, address: java.net.InetAddress?): Boolean =
@@ -677,11 +724,14 @@ class Ed2kEngine(
         val bind = bindAddress()
         s.bindAddress = bind
         boundTo = bind?.hostAddress
+        proxyApplied = null
+        applyProxy(s, now = true)
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         if (options.portMapping) mapPorts() else mappingNote = options.noMappingReason
         if (options.kad) startKad(s)
+        if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         loadDownloadsState()
         restoreTransfers(s)
         serverList.ensureLoaded()
@@ -747,6 +797,7 @@ class Ed2kEngine(
         unmapPorts()
         srv.stop()
         links.stop()
+        lanCast.stop(); lanGiven.clear()
         runCatching {
             val saved = java.util.concurrent.CountDownLatch(1)
             s.post { uploads.saveQueue(queueFile); saved.countDown() }
@@ -1333,7 +1384,7 @@ class Ed2kEngine(
                 if (tick % 30 == 8) { links.config = linksConfig(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
-                if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s) }
+                if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s); applyProxy(s) }
                 if (tick % 1500 == 17) saveSources(s)
                 if (tick % 1500 == 19) stats.save()
                 if (tick % 5 == 1) { completeFinished(s); manageQueue() }
@@ -1348,6 +1399,9 @@ class Ed2kEngine(
                 if (tick % 5 == 2) metClients.tick()
                 if (tick % 25 == 21) watchPublicAddress(s)
                 if (tick % 50 == 9) sampleGraphs()
+                if (tick % 150 == 77) { val f = shared.files.value; rarity.apply(f); scope.launch(Dispatchers.IO) { runCatching { rarity.tick(f) } } }
+                if (tick % 1500 == 23) rarity.save(shared.files.value)
+                if (tick % 25 == 17 && lanCast.running) { lanCast.tick(); giveLanPeers(s) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1705,6 +1759,44 @@ class Ed2kEngine(
                 Journal.i(TAG, "${points.size} source(s) du lien ajoutée(s)")
             }
         }
+    }
+
+    @Volatile private var proxyApplied: ProxyConfig? = null
+
+    /**
+     * Gives the proxy to jed2k. A name that does not resolve blocks outgoing TCP instead of
+     * going direct: someone who set a proxy does not want his address shown by surprise.
+     */
+    private fun applyProxy(s: Session, now: Boolean = false) {
+        val c = proxyConfig()
+        if (c == proxyApplied) return
+        proxyApplied = c
+        val work = {
+            val on = c.enabled && c.host.isNotBlank() && c.port in 1..65535
+            val addr = if (!on) null else runCatching { InetSocketAddress(InetAddress.getByName(c.host.trim()), c.port) }
+                .onFailure { Journal.w(TAG, "Proxy ${c.host} introuvable : connexions sortantes bloquées") }
+                .getOrElse { InetSocketAddress(InetAddress.getLoopbackAddress(), 9) }
+            s.proxyUser = c.user.takeIf { on && it.isNotEmpty() }
+            s.proxyPass = c.password
+            s.proxyLocalToo = c.localToo
+            s.proxy = addr
+            if (addr != null) Journal.i(TAG, "Connexions sortantes par le proxy SOCKS5 ${c.host}:${c.port}")
+        }
+        if (now) work() else scope.launch(Dispatchers.IO) { work() }
+    }
+
+    /** Adds every LAN client to every unfinished download, once (LanCast). */
+    private fun giveLanPeers(s: Session) {
+        val peers = lanCast.peers()
+        if (peers.isEmpty()) return
+        val ids = metas.values.filter { it.finishedAt == 0L }.map { it.id }
+        for (id in ids) {
+            val fresh = peers.filter { lanGiven.add(it.userHash + "|" + it.address.hostAddress + ":" + it.tcpPort + "|" + id) }
+            if (fresh.isEmpty()) continue
+            val points = fresh.mapNotNull { runCatching { Endpoint(InetSocketAddress(it.address, it.tcpPort)) }.getOrNull() }
+            runCatching { s.addPeers(Hash.fromString(id.uppercase()), points, PeerInfo.LINK) }
+        }
+        if (lanGiven.size > 20_000) lanGiven.clear()
     }
 
     private fun ports() = Ed2kPorts(options.tcpPort, options.udpPort, if (options.kad) options.kadPort else null)

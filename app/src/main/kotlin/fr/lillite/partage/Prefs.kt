@@ -163,6 +163,12 @@ data class EmuleSettings(
     val vpnGuardCountries: Set<String> = emptySet(),
     /** A new random port at each start (off by default: useless, even harmful, with a forwarded port). */
     val randomPort: Boolean = false,
+    /** LanCast: other Partage phones on the same Wi-Fi become sources (off: it tells the LAN we run the app). */
+    val lanCast: Boolean = false,
+    /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
+    val proxy: String = "",
+    val proxyUser: String = "",
+    val proxyPassword: String = "",
     // ---- Community (step 8) ----
     /** Who may list our shared files: 0 nobody, 1 friends, 2 everybody. */
     val showShared: Int = 1,
@@ -170,6 +176,14 @@ data class EmuleSettings(
     val messagesFriendsOnly: Boolean = true,
     /** Strangers copy a few letters before their first message reaches us (eMule's chat captcha). */
     val chatCaptcha: Boolean = true,
+    // ---- IRC (eMule's chat window), off by default ----
+    val ircEnabled: Boolean = false,
+    val ircServer: String = fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER,
+    val ircPort: Int = 6667,
+    val ircTls: Boolean = false,
+    val ircNick: String = "",
+    val ircChannels: List<String> = listOf("#emule"),
+    val ircShowJoins: Boolean = false,
     // ---- Partage P2P directory (voluntary; each field is the user's choice) ----
     val directoryEnabled: Boolean = false,
     val directoryPseudo: String = "",
@@ -310,6 +324,8 @@ data class UserSettings(
     val webUi: Boolean = false,
     val webUiPort: Int = 8080,
     val webUiPassword: String = "",
+    /** Guest account of the web interface: read only (empty: none). */
+    val webUiGuestPassword: String = "",
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,

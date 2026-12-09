@@ -98,7 +98,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         )
     }
 
+    /** Réglages › eMule › Proxy as engine settings. */
+    private fun proxyConfig(): fr.lillite.partage.ed2k.ProxyConfig {
+        val e = prefs.settings.value.emule
+        val host = e.proxy.substringBeforeLast(':').trim().removePrefix("[").removeSuffix("]")
+        val port = e.proxy.substringAfterLast(':', "").trim().toIntOrNull() ?: 1080
+        return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
+    }
+
     val ed2k = Ed2kEngine(
+        proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
         downloadDir = File(downloadRoot, "eMule"),
@@ -432,6 +441,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
+            runCatching { applyIrc() }
+            runCatching { applyLanCast() }
         } finally {
             startingThread = null
         }
@@ -488,6 +499,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
+        runCatching { irc.disconnect() }; ircApplied = null
     }
 
     @Volatile private var link = Link.WIFI
@@ -497,6 +509,25 @@ class Engines(private val context: Context, val prefs: Prefs) {
         link = l
         torrent.apply(torrentSettings(l))
         applyEd2kLink()
+        applyLanCast()
+        applyIrc()
+    }
+
+    private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+    /** LanCast only on Wi-Fi, with the setting on and the local network allowed; holds a multicast lock meanwhile. */
+    @Synchronized
+    private fun applyLanCast() {
+        val on = prefs.settings.value.emule.lanCast && link == Link.WIFI && LocalNetwork.granted(context)
+        runCatching {
+            if (on && multicastLock == null) {
+                val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                multicastLock = wm.createMulticastLock("partage-lancast").apply { setReferenceCounted(false); acquire() }
+            } else if (!on) {
+                multicastLock?.release(); multicastLock = null
+            }
+        }.onFailure { Journal.w("Réseaux", "Verrou multicast : ${it.message}") }
+        ed2k.setLanCast(on)
     }
 
     /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
@@ -540,24 +571,51 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun applySettings() {
         torrent.apply(torrentSettings(link))
         ed2k.reconfigure(ed2kOptions())
+        applyLanCast()
         applyServerRules()
         applyEd2kLink()
         applyWebUi()
+        applyIrc()
+    }
+
+    /** eMule's IRC chat (off by default). Connects once; after a drop it waits for the user's button. */
+    val irc = fr.lillite.partage.ed2k.IrcClient()
+    @Volatile private var ircApplied: fr.lillite.partage.ed2k.IrcConfig? = null
+
+    fun ircConfig(): fr.lillite.partage.ed2k.IrcConfig {
+        val e = prefs.settings.value.emule
+        return fr.lillite.partage.ed2k.IrcConfig(e.ircServer.trim(), e.ircPort.coerceIn(1, 65_535), e.ircTls, e.ircNick.ifBlank { e.nickname }, e.ircChannels, e.ircShowJoins)
+    }
+
+    @Synchronized fun applyIrc(force: Boolean = false) {
+        val e = prefs.settings.value.emule
+        if (!e.ircEnabled || !started || link == Link.NONE) {
+            if (ircApplied != null) { irc.disconnect(); ircApplied = null }
+            return
+        }
+        val c = ircConfig()
+        if (!force && c == ircApplied) return
+        ircApplied = c
+        scope.launch(Dispatchers.IO) { irc.connect(c) }
     }
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
         private set
 
+    /** Passwords the running web interface was started with (a change restarts it). */
+    private var webUiKeys = ""
+
     /** Starts, restarts or stops the web interface to match the settings. */
     @Synchronized fun applyWebUi() {
         val s = prefs.settings.value
         val want = s.webUi && started && s.webUiPassword.length >= 8
         val cur = webUi
-        if (cur != null && (!want || cur.port != s.webUiPort)) { cur.close(); webUi = null }
+        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != s.webUiPassword + "\u0000" + s.webUiGuestPassword)) { cur.close(); webUi = null }
+        webUiKeys = s.webUiPassword + "\u0000" + s.webUiGuestPassword
         if (want && webUi == null) {
             webUiError = null
-            webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k)) }
+            webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k), guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword }) }
                 .onFailure { webUiError = it.message; Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it) }.getOrNull()
         }
     }

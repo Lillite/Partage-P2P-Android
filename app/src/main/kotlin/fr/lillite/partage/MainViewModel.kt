@@ -965,6 +965,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val friends get() = engines.ed2k.community.friends
     val conversations get() = engines.ed2k.community.conversations
     val metClients get() = engines.ed2k.metClients.clients
+    val ircState: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.ed2k.IrcState> get() = engines.irc.state
+    fun ircReconnect() { background { engines.applyIrc(force = true) } }
+    fun ircDisconnect() { background { engines.irc.disconnect() } }
+    fun ircSay(target: String, text: String) { background { engines.irc.say(target, text) } }
+    fun ircJoin(channel: String) { background { engines.irc.join(channel) } }
+    fun ircPart(name: String) { background { engines.irc.part(name) } }
+    fun ircList() { background { engines.irc.list() } }
+    fun ircRead(name: String) { engines.irc.markRead(name) }
     val clientNotes get() = engines.ed2k.metClients.notes
     fun setClientNote(key: String, text: String) = background { engines.ed2k.metClients.setNote(key, text) }
     fun clearMetClients() = background { engines.ed2k.metClients.clear() }

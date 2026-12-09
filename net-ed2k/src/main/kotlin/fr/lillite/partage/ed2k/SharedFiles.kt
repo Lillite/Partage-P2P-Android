@@ -77,6 +77,8 @@ class SharedEntry(@Volatile var known: KnownFile, val source: ShareSource) {
     @Volatile var lastRequest = known.lastRequest
     /** Clients waiting for this file (filled by the upload queue), for the auto priority. */
     @Volatile var queued = 0
+    /** Other sources the network knows for this file (Kad), -1 while unknown: see [Rarity]. */
+    @Volatile var networkSources = -1
 
     fun snapshot() = known.copy(
         requests = requests.get(), accepts = accepts.get(), transferred = transferred.get(), lastRequest = lastRequest,

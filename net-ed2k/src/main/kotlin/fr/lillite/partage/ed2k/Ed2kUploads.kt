@@ -630,7 +630,10 @@ class Ed2kUploads(
         }
         val size = e?.known?.size ?: Long.MAX_VALUE
         val small = if (config.pushSmallFiles && size < Ed2kHasher.PART_SIZE) 2.0 else 1.0
-        val rare = if (config.pushRareFiles) when (e?.queued ?: 0) { in 0..1 -> 3.0; in 2..5 -> 1.5; else -> 1.0 } else 1.0
+        val rare = if (config.pushRareFiles) maxOf(
+            when (e?.queued ?: 0) { in 0..1 -> 3.0; in 2..5 -> 1.5; else -> 1.0 },
+            when (e?.networkSources ?: -1) { -1 -> 1.0; in 0..2 -> 3.0; in 3..5 -> 1.5; else -> 1.0 },
+        ) else 1.0
         val release = if (w.file in config.releaseFiles) 2.0 else 1.0
         return (waited * credit * prio.factor * small * rare * release / 10.0).toLong()
     }

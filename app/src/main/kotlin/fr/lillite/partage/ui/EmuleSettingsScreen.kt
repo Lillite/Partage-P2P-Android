@@ -337,6 +337,21 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
         }
 
+        Heading("Chat IRC")
+        Switch2(
+            "Chat IRC",
+            "Un onglet IRC dans eMule, comme la fenêtre IRC d'eMule : salons publics et messages privés, liens ed2k cliquables. " +
+                "Coupé par défaut ; les gens du salon voient ton pseudo et ton adresse IP (sauf masquage par le serveur)",
+            e.ircEnabled,
+        ) { v -> vm.updateEmule { it.copy(ircEnabled = v) } }
+        if (e.ircEnabled) {
+            Clickable("Serveur IRC", "${e.ircServer}:${e.ircPort}" + if (e.ircTls) " (TLS)" else "") { editing = "ircServer" }
+            Switch2("Connexion chiffrée (TLS)", "Le port est souvent 6697 en TLS, 6667 sans", e.ircTls) { v -> vm.updateEmule { it.copy(ircTls = v) } }
+            Clickable("Pseudo IRC", e.ircNick.ifBlank { "Le même que sur eMule (${e.nickname})" }) { editing = "ircNick" }
+            Clickable("Salons rejoints à la connexion", e.ircChannels.joinToString(", ").ifEmpty { "Aucun" }) { editing = "ircChannels" }
+            Switch2("Arrivées et départs", "Affiche qui entre et sort des salons", e.ircShowJoins) { v -> vm.updateEmule { it.copy(ircShowJoins = v) } }
+        }
+
         Heading("Pays")
         Switch2("Drapeaux", "Le drapeau du pays devant chaque client et serveur, d'après une base locale (rien n'est envoyé)", e.flags) { v ->
             vm.updateEmule { it.copy(flags = v) }
@@ -397,6 +412,22 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             "Un nouveau port à chaque lancement de l'appli. Déconseillé si tu as ouvert un port sur ta box ou ton VPN : il ne servirait plus",
             e.randomPort,
         ) { v -> vm.updateEmule { it.copy(randomPort = v) } }
+        Switch2(
+            "LanCast (même Wi-Fi)",
+            "Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources de tes téléchargements, à la vitesse du réseau local. " +
+                "Seulement en Wi-Fi. Coupé par défaut : ton réseau local saurait que tu as l'appli (pas ce que tu partages)",
+            e.lanCast,
+        ) { v -> vm.updateEmule { it.copy(lanCast = v) } }
+        Clickable(
+            "Proxy SOCKS5",
+            (e.proxy.ifBlank { "Aucun" }) + (if (e.proxyUser.isNotEmpty()) " · identifiant ${e.proxyUser}" else "") +
+                "\nPour les connexions sortantes (serveurs et clients). Kad, l'UDP et les connexions entrantes n'y passent pas : " +
+                "ce n'est pas un outil d'anonymat, un VPN l'est. Si le proxy ne répond pas, rien ne sort (pas de repli direct)",
+        ) { editing = "proxy" }
+        if (e.proxy.isNotBlank()) {
+            Clickable("Identifiant du proxy", e.proxyUser.ifBlank { "Aucun" }) { editing = "proxyUser" }
+            Clickable("Mot de passe du proxy", if (e.proxyPassword.isEmpty()) "Aucun" else "••••••") { editing = "proxyPass" }
+        }
         Switch2(
             "Lier eMule au VPN",
             "Toutes les connexions eMule passent par l'adresse du VPN ; si le VPN tombe, eMule s'arrête aussitôt (aucune fuite) et repart avec lui",
@@ -587,6 +618,20 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "leechUrl" -> TextEditor("Liste anti-leecher en ligne", "Adresse https d'un fichier texte (un nom par ligne) ; vide = aucune", e.antiLeechListUrl, { editing = null }) { v ->
             if (v.isBlank() || v.startsWith("https://") || v.startsWith("http://")) vm.updateEmule { it.copy(antiLeechListUrl = v.trim(), antiLeechListUpdated = 0) }
         }
+        "ircServer" -> TextEditor("Serveur IRC", "hôte:port (ex. ${fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER}:6667)", "${e.ircServer}:${e.ircPort}", { editing = null }) { v ->
+            val host = v.substringBeforeLast(':').trim()
+            val port = v.substringAfterLast(':', "").trim().toIntOrNull()?.takeIf { it in 1..65_535 } ?: e.ircPort
+            if (host.isNotEmpty()) vm.updateEmule { it.copy(ircServer = host, ircPort = port) }
+        }
+        "ircNick" -> TextEditor("Pseudo IRC", "Lettres, chiffres et _-[]{}|^` ; vide = ton pseudo eMule", e.ircNick, { editing = null }) { v -> vm.updateEmule { it.copy(ircNick = fr.lillite.partage.ed2k.IrcClient.clean(v)) } }
+        "ircChannels" -> TextEditor("Salons à rejoindre", "Séparés par des virgules (ex. #emule, #partage)", e.ircChannels.joinToString(", "), { editing = null }) { v ->
+            vm.updateEmule { it.copy(ircChannels = v.split(',', ' ').map { c -> c.trim() }.filter { c -> c.length > 1 }.map { c -> if (c.startsWith("#") || c.startsWith("&")) c else "#$c" }.distinct().take(20)) }
+        }
+        "proxy" -> TextEditor("Proxy SOCKS5", "hôte:port (ex. 127.0.0.1:1080) ; vide = aucun", e.proxy, { editing = null }) { v ->
+            vm.updateEmule { it.copy(proxy = v.trim()) }
+        }
+        "proxyUser" -> TextEditor("Identifiant du proxy", "Vide si le proxy n'en demande pas", e.proxyUser, { editing = null }) { v -> vm.updateEmule { it.copy(proxyUser = v.trim()) } }
+        "proxyPass" -> TextEditor("Mot de passe du proxy", "Gardé sur le téléphone seulement", e.proxyPassword, { editing = null }) { v -> vm.updateEmule { it.copy(proxyPassword = v) } }
         "guard" -> TextEditor("VPN Guard", "Codes pays à deux lettres séparés par des virgules (ex. FR) ; vide = désactivé", e.vpnGuardCountries.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnGuardCountries = v.split(',', ' ', ';').map { c -> c.trim().uppercase() }.filter { c -> c.length == 2 && c.all(Char::isLetter) }.toSet()) }
         }

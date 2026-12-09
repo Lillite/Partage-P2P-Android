@@ -778,6 +778,7 @@ public class PeerConnection extends Connection {
 
     /** Address the connection really comes from. */
     public java.net.InetSocketAddress socketAddress() {
+        if (proxyTarget != null) return proxyTarget;
         try { return (java.net.InetSocketAddress) socket.getRemoteAddress(); } catch (Exception e) { return null; }
     }
 
