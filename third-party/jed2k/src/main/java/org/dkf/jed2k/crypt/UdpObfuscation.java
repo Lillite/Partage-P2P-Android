@@ -1,6 +1,5 @@
 package org.dkf.jed2k.crypt;
 
-import java.security.MessageDigest;
 
 /**
  * eMule's obfuscated client UDP (EncryptedDatagramSocket), ed2k case: clients that know we
@@ -38,7 +37,7 @@ public final class UdpObfuscation {
             key[20] = (byte) MAGIC_UDP;
             key[21] = in[1];
             key[22] = in[2];
-            Rc4 rc4 = new Rc4(MessageDigest.getInstance("MD5").digest(key));
+            Rc4 rc4 = Rc4.md5Keyed(key);
             byte[] head = new byte[5];
             System.arraycopy(in, 3, head, 0, 5);
             rc4.crypt(head, 0, 5);
@@ -88,7 +87,7 @@ public final class UdpObfuscation {
         try {
             key[key.length - 2] = in[1];
             key[key.length - 1] = in[2];
-            Rc4 rc4 = new Rc4(MessageDigest.getInstance("MD5").digest(key));
+            Rc4 rc4 = Rc4.md5Keyed(key);
             byte[] head = new byte[5];
             System.arraycopy(in, 3, head, 0, 5);
             rc4.crypt(head, 0, 5);
@@ -115,7 +114,7 @@ public final class UdpObfuscation {
             byte r1 = (byte) rnd.nextInt(256), r2 = (byte) rnd.nextInt(256);
             key[16] = r1;
             key[17] = r2;
-            Rc4 rc4 = new Rc4(MessageDigest.getInstance("MD5").digest(key));
+            Rc4 rc4 = Rc4.md5Keyed(key);
             byte[] out = new byte[HEADER + 8 + plain.length];
             byte marker;
             do {
@@ -147,7 +146,7 @@ public final class UdpObfuscation {
             byte r1 = (byte) rnd.nextInt(256), r2 = (byte) rnd.nextInt(256);
             key[21] = r1;
             key[22] = r2;
-            Rc4 rc4 = new Rc4(MessageDigest.getInstance("MD5").digest(key));
+            Rc4 rc4 = Rc4.md5Keyed(key);
             byte[] out = new byte[HEADER + plain.length];
             byte marker;
             do {
