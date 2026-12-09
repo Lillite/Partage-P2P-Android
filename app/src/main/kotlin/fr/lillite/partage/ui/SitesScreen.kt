@@ -85,31 +85,29 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                         // Settings set on the view itself, by explicit calls, so that code analysis follows them.
                         view.getSettings().setAllowContentAccess(false)
                         view.getSettings().setAllowFileAccess(false)
-                        view.apply {
-                            // Cloudflare's check and captchas are JavaScript: without it nothing can be passed.
-                            // The page gets nothing else: no bridge to the app, no files, no content:// links,
-                            // no plain HTTP inside HTTPS, and Safe Browsing stays on.
-                            val ws = getSettings()
-                            ws.setJavaScriptEnabled(true)
-                            ws.setDomStorageEnabled(true)
-                            ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW)
-                            ws.setSafeBrowsingEnabled(true)
-                            ws.setGeolocationEnabled(false)
-                            agent[0] = ws.getUserAgentString()
-                            CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                            webViewClient = object : WebViewClient() {
-                                // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                    !(request.url.scheme == "https" || request.url.scheme == "http")
-                                override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
-                                override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
-                            }
-                            webChromeClient = object : android.webkit.WebChromeClient() {
-                                override fun onProgressChanged(view: WebView, p: Int) { progress = p }
-                            }
-                            loadUrl(url)
+                        // Cloudflare's check and captchas are JavaScript: without it nothing can be passed.
+                        // The page gets nothing else: no bridge to the app, no files, no content:// links,
+                        // no plain HTTP inside HTTPS, and Safe Browsing stays on.
+                        view.getSettings().setJavaScriptEnabled(true)
+                        view.getSettings().setDomStorageEnabled(true)
+                        view.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW)
+                        view.getSettings().setSafeBrowsingEnabled(true)
+                        view.getSettings().setGeolocationEnabled(false)
+                        agent[0] = view.getSettings().getUserAgentString()
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+                        view.webViewClient = object : WebViewClient() {
+                            // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                                !(request.url.scheme == "https" || request.url.scheme == "http")
+                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
+                            override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
                         }
+                        view.webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onProgressChanged(view: WebView, p: Int) { progress = p }
+                        }
+                        view.loadUrl(url)
+                        view
                     },
                     onRelease = { v ->
                         // Already off since creation; repeated here because code analysis looks at each WebView on its own.
