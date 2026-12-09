@@ -136,6 +136,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ipFilterInfo(): fr.lillite.partage.ed2k.IpFilterInfo = engines.ed2k.ipFilter.info()
     fun ipFilterHits(): List<fr.lillite.partage.ed2k.BlockedHit> = engines.ed2k.ipFilter.recentHits()
 
+    fun updateAntiLeechList() {
+        _message.value = "Téléchargement de la liste anti-leecher…"
+        app.io.launch {
+            runCatching { engines.updateAntiLeechListNow() }
+                .onSuccess { _message.value = "Liste anti-leecher : $it nom(s)" }
+                .onFailure { _message.value = "Liste injoignable : " + (it.message ?: "erreur") }
+        }
+    }
+
     fun updateIpFilterNow() {
         _message.value = "Téléchargement du filtre IP…"
         val url = settings.value.emule.ipFilterUrl
@@ -296,6 +305,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kRemoveHistory(md4: String) = background { engines.ed2k.removeHistory(md4) }
     fun ed2kClearHistory() = background { engines.ed2k.clearHistory() }
     fun ed2kAddSources(id: String, list: List<String>) = background { engines.ed2k.addSources(id, list) }
+    fun ed2kFileSettings(id: String, maxSources: Int, dropNoNeeded: Int) = background { engines.ed2k.setFileSettings(id, maxSources, dropNoNeeded) }
+    fun ed2kDropSources(id: String, kind: Int, rank: Int = 0) = background {
+        val n = engines.ed2k.dropSources(id, kind, rank)
+        _message.value = if (n == 0) "Aucune source de ce genre à retirer" else "$n source(s) retirée(s) ; elles pourront revenir dans 45 min"
+    }
+    fun ed2kForbidSource(id: String, host: String, port: Int) = background { engines.ed2k.forbidSource(id, host, port) }
+    fun ed2kUnforbidSources(id: String) = background { engines.ed2k.unforbidSources(id) }
+    fun ed2kDroppedSources(id: String): List<Pair<String, Int>> = engines.ed2k.droppedSources(id)
+    fun ed2kGraph(id: String): List<fr.lillite.partage.ed2k.GraphPoint> = engines.ed2k.graph(id)
 
     suspend fun ed2kSources(id: String): List<fr.lillite.partage.ed2k.SourceInfo> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.sources(id) }.getOrDefault(emptyList()) }
@@ -357,6 +375,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Full eMule backup as one zip: settings (reglages-emule.json), friends, credits, known
+     * files, notes, bans, categories, history, server list, statistics, and the identity.
+     */
+    fun exportBackup(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val files = engines.ed2k.backupFiles()
+                app.contentResolver.openOutputStream(uri, "wt")!!.use { os ->
+                    java.util.zip.ZipOutputStream(os).use { z ->
+                        z.putNextEntry(java.util.zip.ZipEntry("reglages-emule.json")); z.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()); z.closeEntry()
+                        files.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry("emule/$n")); z.write(b); z.closeEntry() }
+                    }
+                }
+                files.size
+            }.onSuccess { _message.value = "Sauvegarde complète faite ($it fichiers). Elle contient ton identité : garde-la privée" }
+                .onFailure { _message.value = "Sauvegarde impossible : ${it.message}" }
+        }
+    }
+
+    fun importBackup(uri: android.net.Uri) {
+        background {
+            runCatching {
+                val files = HashMap<String, ByteArray>()
+                var settings: String? = null
+                app.contentResolver.openInputStream(uri)!!.use { input ->
+                    java.util.zip.ZipInputStream(input).use { z ->
+                        var total = 0L
+                        while (true) {
+                            val e = z.nextEntry ?: break
+                            val bytes = z.readUpTo(64 * 1024 * 1024)
+                            total += bytes.size
+                            require(total < 256L * 1024 * 1024) { "sauvegarde trop grosse" }
+                            when {
+                                e.name == "reglages-emule.json" -> settings = String(bytes)
+                                e.name.startsWith("emule/") && !e.name.contains("..") -> files[e.name.removePrefix("emule/")] = bytes
+                            }
+                        }
+                    }
+                }
+                require(settings != null || files.isNotEmpty()) { "ce n'est pas une sauvegarde eMule de Partage P2P" }
+                val wasRunning = engines.ed2k.state.value.running
+                if (wasRunning) engines.ed2k.stop()
+                val n = engines.ed2k.restoreFiles(files)
+                settings?.let { t -> val next = EmuleProfile.import(t, app.prefs.settings.value.emule); app.prefs.update { it.copy(emule = next) } }
+                engines.applySettings()
+                n
+            }.onSuccess { _message.value = "Sauvegarde restaurée ($it fichiers). Redémarre l'appli pour tout recharger" }
+                .onFailure { _message.value = "Restauration impossible : ${it.message}" }
+        }
+    }
+
     fun importEmuleSettings(uri: android.net.Uri) {
         background {
             runCatching {
@@ -407,10 +477,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             downloadLimitWifi = st.maxDownload ?: e.downloadLimitWifi,
                             lineDownKb = st.lineDown ?: e.lineDownKb,
                             lineUpKb = st.lineUp ?: e.lineUpKb,
-                            maxConnections = st.maxConnections?.coerceIn(20, 2_000) ?: e.maxConnections,
-                            halfOpen = st.halfOpen?.coerceIn(5, 500) ?: e.halfOpen,
-                            newConnectionsPer5s = st.newConnectionsPer5s?.coerceIn(5, 500) ?: e.newConnectionsPer5s,
-                            maxSourcesPerFile = st.maxSourcesPerFile?.coerceIn(10, 5_000) ?: e.maxSourcesPerFile,
+                            // a PC's connection values only raise ours (Windows XP's 9 half-open
+                            // connections would cripple a phone), and its source limit is not taken:
+                            // no setting may make a file or a source be missed
+                            maxConnections = maxOf(st.maxConnections?.coerceIn(20, 10_000) ?: 0, e.maxConnections),
+                            halfOpen = maxOf(st.halfOpen?.coerceIn(5, 1_000) ?: 0, e.halfOpen),
+                            newConnectionsPer5s = maxOf(st.newConnectionsPer5s?.coerceIn(5, 1_000) ?: 0, e.newConnectionsPer5s),
+                            maxSourcesPerFile = if (e.maxSourcesPerFile <= 0) 0 else maxOf(st.maxSourcesPerFile ?: 0, e.maxSourcesPerFile),
                             obfuscation = st.obfuscation ?: e.obfuscation,
                         ))
                     }
@@ -425,6 +498,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** eMule's mobile data this month, bytes. */
     fun mobileUsed(): Long = engines.mobileUsage.usedBytes()
     fun resetMobileUsage() { engines.mobileUsage.reset(); background { engines.applySettings() } }
+
+    /** « Autoriser en données mobiles » from the eMule tab and the search. */
+    fun allowEmuleOnMobile() {
+        updateEmule { it.copy(onMobile = true, networkMode = 0) }
+        _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
+    }
 
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }
@@ -759,7 +838,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "Test de pare-feu Kad lancé"
     }
 
-    /** Our rating (0 to 5) and comment of a shared file, published on Kad. */
+    /** Our note (rating, comment) of a file, shared or still downloading. */
+    fun myNote(md4Hex: String): Pair<Int, String>? = engines.ed2k.myNote(md4Hex)
+
+    /** Our rating (0 to 5) and comment of a file (shared or downloading), sent to other clients. */
     fun setNote(md4Hex: String, rating: Int, comment: String) {
         background { engines.ed2k.setNote(md4Hex, rating, comment) }
     }
@@ -883,14 +965,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val friends get() = engines.ed2k.community.friends
     val conversations get() = engines.ed2k.community.conversations
+    val metClients get() = engines.ed2k.metClients.clients
+    val ircState: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.ed2k.IrcState> get() = engines.irc.state
+    fun ircReconnect() { background { engines.applyIrc(force = true) } }
+    fun ircDisconnect() { background { engines.irc.disconnect() } }
+    fun ircSay(target: String, text: String) { background { engines.irc.say(target, text) } }
+    fun ircJoin(channel: String) { background { engines.irc.join(channel) } }
+    fun ircPart(name: String) { background { engines.irc.part(name) } }
+    fun ircList() { background { engines.irc.list() } }
+    fun ircRead(name: String) { engines.irc.markRead(name) }
+    val clientNotes get() = engines.ed2k.metClients.notes
+    fun setClientNote(key: String, text: String) = background { engines.ed2k.metClients.setNote(key, text) }
+    fun clearMetClients() = background { engines.ed2k.metClients.clear() }
+    val directoryMembers get() = engines.ed2k.directory.members
+    val directoryState get() = engines.ed2k.directory.state
+    fun directoryRefresh() {
+        app.io.launch {
+            runCatching { engines.ed2k.directoryRefresh() }
+                .onSuccess { if (it.isEmpty()) _message.value = "Personne dans l'annuaire pour l'instant" }
+                .onFailure { _message.value = "Annuaire : " + (it.message ?: "erreur") }
+        }
+    }
+    fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
+    fun clientCredit(userHash: String): fr.lillite.partage.ed2k.Credit = engines.ed2k.creditOf(userHash)
     val remoteFiles get() = engines.ed2k.community.browse
 
     fun addFriend(name: String, host: String, port: Int) = background { engines.ed2k.community.addFriend(name, host, port) }
     fun removeFriend(key: String) = engines.ed2k.community.removeFriend(key)
     fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
     fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
+    fun answerCaptcha(key: String, answer: String) = background { engines.ed2k.community.answerCaptcha(key, answer) }
     fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
     fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
+
+    /** Bans an eMule client (by user hash and address) for [hours]: no exchange at all with it. */
+    fun ed2kBanClient(userHash: String?, address: String?, name: String, hours: Int) {
+        if (userHash == null && address == null) return
+        background {
+            engines.ed2k.bans.ban(userHash, address, name, "banni à la main", hours * 3_600_000L)
+            _message.value = "$name banni pendant $hours h"
+        }
+    }
     fun markRead(key: String) = engines.ed2k.community.markRead(key)
     fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
     fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
@@ -927,6 +1042,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun clientSoftware(): Map<String, Int> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.ed2k.clientSoftware() }.getOrDefault(emptyMap()) }
 
+    suspend fun softwareTraffic(): List<fr.lillite.partage.ed2k.SoftwareTraffic> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { engines.ed2k.softwareTraffic() }.getOrDefault(emptyList()) }
+
+    private var lastCpu = 0L to 0L
+
+    /** The app's memory (Java + native, MiB) and CPU use (% of one core) since the last call. */
+    fun appLoad(): Pair<Long, Int> {
+        val rt = Runtime.getRuntime()
+        val mem = (rt.totalMemory() - rt.freeMemory() + android.os.Debug.getNativeHeapAllocatedSize()) / 1_048_576
+        val cpu = android.os.Process.getElapsedCpuTime()
+        val wall = android.os.SystemClock.elapsedRealtime()
+        val (c0, w0) = lastCpu
+        lastCpu = cpu to wall
+        val pct = if (w0 == 0L || wall <= w0) 0 else ((cpu - c0) * 100 / (wall - w0)).toInt().coerceAtLeast(0)
+        return mem to pct
+    }
+
     /** The latest eMule lines of the app's log (all categories). */
     fun emuleLog(): List<String> = fr.lillite.partage.core.Journal.recent().filter { it.contains("] eMule") }
 
@@ -934,6 +1066,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPowerShare(md4Hex: String, on: Boolean) = updateEmule {
         it.copy(powerShare = if (on) it.powerShare + md4Hex.lowercase() else it.powerShare - md4Hex.lowercase())
+    }
+
+    fun setReleaseBonus(md4Hex: String, on: Boolean) = updateEmule {
+        it.copy(releaseFiles = if (on) it.releaseFiles + md4Hex.lowercase() else it.releaseFiles - md4Hex.lowercase())
     }
 
     fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()

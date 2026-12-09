@@ -35,6 +35,8 @@ public interface UploadHandler {
     }
 
     default void onUdpReask(Session s, java.net.InetSocketAddress from, byte[] payload) {}
+    /** A source exchange request came far sooner than eMule ever sends one (Anti-XS). */
+    default void onSxTooSoon(PeerConnection c) {}
     /** About once a second: slots, queue upkeep, sending within the rate limit. */
     void secondTick(Session s, long now);
 }

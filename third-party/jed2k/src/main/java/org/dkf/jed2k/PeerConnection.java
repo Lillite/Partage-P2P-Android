@@ -401,6 +401,8 @@ public class PeerConnection extends Connection {
         public MiscOptions misc1 = new MiscOptions();
         public MiscOptions2 misc2 = new MiscOptions2();
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
+        /** Chat captchas (eMule 0.49+): it can receive and answer one. */
+        public boolean supportsCaptcha() { return misc2.supportCaptcha(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
         /** Reads ratings and comments (OP_FILEDESC). */
@@ -776,6 +778,7 @@ public class PeerConnection extends Connection {
 
     /** Address the connection really comes from. */
     public java.net.InetSocketAddress socketAddress() {
+        if (proxyTarget != null) return proxyTarget;
         try { return (java.net.InetSocketAddress) socket.getRemoteAddress(); } catch (Exception e) { return null; }
     }
 
@@ -952,7 +955,7 @@ public class PeerConnection extends Connection {
                 // eMule's "no needed parts": asked again 29 minutes later, dropped after a while
                 if (peer != null) {
                     if (peer.noNeededSince == 0) peer.noNeededSince = Time.currentTime();
-                    peer.setNextConnection(Time.currentTime() + QueuedSources.REASK);
+                    peer.setNextConnection(Time.currentTime() + QueuedSources.reaskAfter());
                 }
                 // A corrupt part of ours waits for AICH recovery data, and this client can send it:
                 // keep the link a minute (the request goes out from the client extension).

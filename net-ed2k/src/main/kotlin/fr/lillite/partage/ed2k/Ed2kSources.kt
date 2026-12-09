@@ -10,9 +10,9 @@ import org.dkf.jed2k.protocol.Endpoint
 
 /** Source settings (Réglages › eMule › Sources), applied live. */
 data class SourceConfig(
-    /** Sources kept per file, and for every file together (0: no global limit). */
-    val maxPerFile: Int = 600,
-    val maxTotal: Int = 5_000,
+    /** Sources kept per file, and for every file together (0: no limit). */
+    val maxPerFile: Int = 0,
+    val maxTotal: Int = 0,
     /** Lowers the per file limit so that every download gets its share of the global one. */
     val autoHardLimit: Boolean = true,
     /** Source exchange with other clients, and the most sources we give in one answer. */
@@ -21,19 +21,19 @@ data class SourceConfig(
     /** LAN addresses from exchanges (only useful on a home network with other clients). */
     val lanSources: Boolean = false,
     /** Dropping of useless sources: minutes without a needed part (0: never), full queue, rank. */
-    val dropNoNeededMinutes: Int = 40,
-    val dropFullQueue: Boolean = true,
-    val dropRankAbove: Int = 3_000,
+    val dropNoNeededMinutes: Int = 0,
+    val dropFullQueue: Boolean = false,
+    val dropRankAbove: Int = 0,
     /** Minutes a dropped source is not taken back. */
     val droppedMemoryMinutes: Int = 45,
     /** Source saver: sources kept between two runs, how many per file and for how long. */
     val saveSources: Boolean = true,
-    val savedPerFile: Int = 30,
-    val savedMaxAgeHours: Int = 72,
+    val savedPerFile: Int = 500,
+    val savedMaxAgeHours: Int = 168,
 ) {
     fun applyTo(s: Settings) {
-        s.maxSourcesPerFile = maxPerFile.coerceIn(10, 5_000)
-        s.maxSourcesTotal = maxTotal.coerceIn(0, 50_000)
+        s.maxSourcesPerFile = if (maxPerFile <= 0) Int.MAX_VALUE else maxPerFile.coerceAtLeast(10)
+        s.maxSourcesTotal = maxTotal.coerceAtLeast(0)
         s.autoHardLimit = autoHardLimit
         s.sourceExchange = sourceExchange
         s.sourceExchangeMaxAnswer = sxMaxAnswer.coerceIn(1, 500)

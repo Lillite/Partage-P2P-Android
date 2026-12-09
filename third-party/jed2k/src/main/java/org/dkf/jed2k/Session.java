@@ -602,6 +602,12 @@ public class Session extends Thread {
      * another interface, and stops if that address goes away. Null: any interface.
      */
     public volatile java.net.InetAddress bindAddress = null;
+    /** SOCKS5 proxy for outgoing TCP (servers and clients), null for none. LAN and loopback stay direct. */
+    public volatile java.net.InetSocketAddress proxy = null;
+    public volatile String proxyUser = null;
+    public volatile String proxyPass = null;
+    /** Tests only: send loopback and LAN connections through the proxy as well. */
+    public volatile boolean proxyLocalToo = false;
     /** Our Kad UDP port, announced in hellos (CT_EMULE_UDPPORTS): Kad callbacks and firewall acks go there. 0 without Kad. */
     public volatile int kadPort = 0;
     /** Most random padding bytes in a handshake (eMule: 128). */
@@ -1134,6 +1140,16 @@ public class Session extends Thread {
         Map<Endpoint, Long> m = dropped.get(h);
         if (m == null) dropped.put(h, m = new HashMap<>());
         for (Endpoint e : eps) m.put(e, until);
+    }
+
+    /** Dropped sources of a file still kept out, with the time (ms) left before they may come back. */
+    java.util.Map<Endpoint, Long> droppedFor(Hash h) {
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) return java.util.Collections.emptyMap();
+        long now = Time.currentTime();
+        Map<Endpoint, Long> out = new HashMap<>();
+        for (Map.Entry<Endpoint, Long> e : m.entrySet()) if (e.getValue() >= now) out.put(e.getKey(), e.getValue() - now);
+        return out;
     }
 
     boolean wasDropped(Hash h, Endpoint ep) {
