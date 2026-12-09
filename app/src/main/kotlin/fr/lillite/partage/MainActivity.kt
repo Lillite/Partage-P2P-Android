@@ -271,7 +271,7 @@ private fun Root(vm: MainViewModel) {
     var barDialog by rememberSaveable { mutableStateOf(false) }
     if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
     if (barDialog) fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { barDialog = false }
-    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    val wide = Tabs.useRail(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
     androidx.compose.foundation.layout.Row {
         if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, tab, badge, { tab = it }) { barDialog = true }
         Scaffold(

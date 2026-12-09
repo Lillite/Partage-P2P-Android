@@ -532,6 +532,14 @@ object Tabs {
     fun bar(saved: List<String>) = order(saved).take(BAR)
     /** The pages behind « Plus », in order. */
     fun more(saved: List<String>) = order(saved).drop(BAR)
+    /** BB-1: the badge of « Plus », the sum of the badges of the pages it holds. */
+    fun moreBadge(saved: List<String>, badge: (String) -> Int) = more(saved).sumOf(badge)
+    /** BB-3: [order] with the page at [from] moved to [to]; unchanged when [to] is outside. */
+    fun move(order: List<String>, from: Int, to: Int): List<String> =
+        if (from !in order.indices || to !in order.indices) order else order.toMutableList().apply { add(to, removeAt(from)) }
+    /** BB-7: from this width (dp, Material « medium » window), a side rail shows every page instead of the bar. */
+    const val RAIL_WIDTH_DP = 600
+    fun useRail(widthDp: Int) = widthDp >= RAIL_WIDTH_DP
 }
 
 /** User settings, stored as one JSON document in private app storage. */

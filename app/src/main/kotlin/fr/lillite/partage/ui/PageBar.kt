@@ -98,7 +98,7 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
         }
         NavigationBarItem(
             current in more, openMore,
-            { BadgedBox(badge = { more.sumOf(badge).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
+            { BadgedBox(badge = { Tabs.moreBadge(order, badge).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
             label = { Text("Plus", maxLines = 1) },
         )
     }
@@ -167,7 +167,7 @@ fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: ()
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     var dragged by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
-    fun move(from: Int, to: Int) { if (to in order.indices) order = order.toMutableList().apply { add(to, removeAt(from)) } }
+    fun move(from: Int, to: Int) { order = Tabs.move(order, from, to) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Barre du bas") },
