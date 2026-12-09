@@ -1087,6 +1087,10 @@ class Ed2kEngine(
     /** eMule's "swap every A4AF to this file now" (null: back to automatic). */
     fun forceA4af(id: String?) { session?.forceA4af(id?.let { Hash.fromString(it.uppercase()) }) }
 
+    /** Files still being downloaded (the library and the space manager leave them alone). */
+    fun unfinishedFiles(): Set<String> = metas.entries.filter { it.value.finishedAt == 0L }
+        .mapNotNull { (id, _) -> runCatching { handle(id)?.file?.absolutePath }.getOrNull() }.toSet()
+
     /** Where a finished download's file is now (after a rename or a move), or null while it downloads. */
     fun finishedFile(id: String): File? = metas[id]?.takeIf { it.finishedAt > 0 }?.path?.let(::File)
 

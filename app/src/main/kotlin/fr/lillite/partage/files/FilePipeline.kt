@@ -170,6 +170,10 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         when (r) {
             is Extractor.Result.Done -> {
                 Journal.i(TAG, "Extrait : ${f.name} → ${r.dir.name} (${r.files} fichiers)")
+                synchronized(done) {
+                    val set = done.getStringSet("extraits", emptySet()).orEmpty()
+                    done.edit().putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()).apply()
+                }
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
                 if (settings.deleteArchive) trash.put(f)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
@@ -179,6 +183,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         }
         return r
     }
+
+    /** Folders made by an extraction: never taken for leftovers of a removed torrent. */
+    fun extractedFolders(): Set<String> = done.getStringSet("extraits", emptySet()).orEmpty()
 
     // ---- Safety (CF-52) ----
 

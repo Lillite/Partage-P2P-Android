@@ -14,13 +14,17 @@ object Fingerprint {
 
     private const val BLOCK = 16 * 1024
 
-    fun of(f: File, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): Result {
+    fun of(f: File, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): Result =
+        f.inputStream().use { of(it, cancelled, progress) }
+
+    /** Same from a stream (a file picked through Android's document picker). */
+    fun of(stream: java.io.InputStream, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): Result {
         val sha1 = MessageDigest.getInstance("SHA-1")
         val sha256 = MessageDigest.getInstance("SHA-256")
         val leaf = MessageDigest.getInstance("SHA-256")
         val leaves = ArrayList<ByteArray>()
         var done = 0L
-        f.inputStream().buffered(1 shl 20).use { input ->
+        stream.buffered(1 shl 20).let { input ->
             val buf = ByteArray(BLOCK)
             while (true) {
                 if (cancelled()) throw InterruptedException("calcul annulé")
