@@ -78,39 +78,34 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
-        KeptPages(page ?: HOME, forget = { it != HOME }) { p -> SettingsPage(vm, bt, p, query, { query = it }) { page = it } }
-    }
-}
-
-private const val HOME = ""
-
-@Composable
-private fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, query: String, onQuery: (String) -> Unit, open: (String?) -> Unit) {
-    when (p) {
-        HOME -> Home(vm, bt, query, onQuery) { open(it) }
-        "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
-        "emule" -> EmuleSettingsScreen(vm)
-        "app" -> AppSettings(vm)
-        "create" -> CreateTorrentScreen(vm)
-        "ipfilter" -> IpFilterScreen(vm)
-        "schedule" -> SchedulerScreen(vm)
-        "stats" -> StatsScreen(vm)
-        "rss" -> RssScreen(vm)
-        "crashes" -> CrashScreen(vm)
-        "journal" -> JournalScreen(vm)
-        "health" -> {
-            var report by remember { mutableStateOf(false) }
-            HealthScreen(vm) { report = true }
-            if (report) BugReportDialog(vm, null) { report = false }
+        KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
+        when (val p = page) {
+            null -> Home(vm, bt, query, { query = it }) { page = it }
+            "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "emule" -> EmuleSettingsScreen(vm)
+            "app" -> AppSettings(vm)
+            "create" -> CreateTorrentScreen(vm)
+            "ipfilter" -> IpFilterScreen(vm)
+            "schedule" -> SchedulerScreen(vm)
+            "stats" -> StatsScreen(vm)
+            "rss" -> RssScreen(vm)
+            "crashes" -> CrashScreen(vm)
+            "journal" -> JournalScreen(vm)
+            "health" -> {
+                var report by remember { mutableStateOf(false) }
+                HealthScreen(vm) { report = true }
+                if (report) BugReportDialog(vm, null) { report = false }
+            }
+            "bug" -> BugReportDialog(vm, null) { page = null }
+            "keepalive" -> KeepAliveScreen(vm)
+            "update" -> UpdateScreen(vm)
+            "raw" -> RawEditor(vm, bt)
+            "backup" -> Backup(vm, bt)
+            "help" -> GlossaryScreen()
+            else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
+                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
+            }
         }
-        "bug" -> BugReportDialog(vm, null) { open(null) }
-        "keepalive" -> KeepAliveScreen(vm)
-        "update" -> UpdateScreen(vm)
-        "raw" -> RawEditor(vm, bt)
-        "backup" -> Backup(vm, bt)
-        "help" -> GlossaryScreen()
-        else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
-            ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
         }
     }
 }
