@@ -24,6 +24,11 @@ data class AntiLeechConfig(
     val fakeMods: Boolean = true,
     /** Anti-XS: more source exchange requests than eMule ever sends. */
     val sxAbuse: Boolean = true,
+    /**
+     * The strict lists of the SDC DLP (SdcDlp): several hundred leecher mods and nicknames. Off by
+     * default: they also catch some mods other communities find normal.
+     */
+    val sdcLists: Boolean = false,
 )
 
 /**
@@ -69,6 +74,7 @@ class AntiLeech(
             }
             if (before != null && before != mod && before.isNotEmpty() && mod.isNotEmpty()) return "change de mod à chaque connexion (« $before » puis « $mod »)"
         }
+        if (cfg.sdcLists) SdcDlp.judge(nick, mod, c.software().orEmpty())?.let { return it }
         if (cfg.nickThief) {
             val mine = myNick().trim()
             if (mine.length >= 4 && !mine.equals(DEFAULT_NICK, ignoreCase = true) && nick.trim().equals(mine, ignoreCase = true)) {

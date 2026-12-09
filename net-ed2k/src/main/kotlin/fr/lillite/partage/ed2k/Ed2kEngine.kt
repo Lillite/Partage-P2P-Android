@@ -215,6 +215,17 @@ class Ed2kEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var session: Session? = null
     private var kad: DhtTracker? = null
+    /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
+    private val kadPeers = KadPeerBootstrap({ kad })
+    /**
+     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum). Silent until the
+     * UDP punch transport is connected ([ServerNatT.udpSend], [ServerNatT.transport]).
+     */
+    val serverNatT = ServerNatT(
+        userHash = { session?.settings?.userAgent?.value },
+        udpPort = { if (kad?.isUdpOpen == true) session?.kadPort ?: 0 else 0 },
+        cryptMode = { session?.obfuscationMode ?: 0 },
+    )
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
@@ -439,6 +450,23 @@ class Ed2kEngine(
         firewalled = { !kadTcpOpen() },
         blocked = { a -> peerFilter.blocked(a) },
     )
+
+    /**
+     * eMule Qt's IPv6 extension on servers (SE-18): our IPv6 in the login, IPv6 sources dialled
+     * directly through Partage's IPv6 link, the server's verdict and the IPv6 callback.
+     */
+    val serverIpv6 = ServerIpv6(
+        ours = { links.ipv6Address() },
+        reach = { file, at, hash, crypt -> links.reachIpv6(file, at, hash, crypt) },
+        callBack = { at, obfuscate -> links.ipv6ForUpload(at, obfuscate) },
+        blocked = { a -> peerFilter.blocked(a) },
+        onServerAddress = { sc, v6 -> serverList.setIpv6(sc.identifier, v6.hostAddress.substringBefore('%')) },
+        fallback = { sc, lowId, file -> serverNatT.lowToLow(sc, lowId, file) },
+    )
+
+    init {
+        srv.ipv6Sources = { hash, list -> serverIpv6.udpSources(Hash.fromBytes(hash), list) }
+    }
 
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
@@ -778,8 +806,10 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
+        s.serverNatT = serverNatT
+        s.serverIpv6 = serverIpv6
         val bind = bindAddress()
         s.bindAddress = bind
         boundTo = bind?.hostAddress
@@ -869,6 +899,8 @@ class Ed2kEngine(
         s.uploadHandler = null
         s.peerFilter = null
         s.clientExtension = null
+        s.serverNatT = null
+        s.serverIpv6 = null
         bans.save()
         uploads.sessionRef = null
         shared.stop()
@@ -920,6 +952,8 @@ class Ed2kEngine(
             if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
         }
         addLinkSources(s, hash, f.sources)
+        // s6= (eMule Qt): IPv6 sources, dialled directly whatever our IPv4 ID
+        if (f.sourcesV6.isNotEmpty()) serverIpv6.linkSources(hash, f.sourcesV6)
         aich.trustLink(f.hash.hex, f.aichRoot)
         // Record it now: jed2k only emits resume data once bytes have arrived,
         // and a queued download must survive a restart too.
@@ -1808,6 +1842,22 @@ class Ed2kEngine(
         }
         byName["server.met"]?.let { b -> step("server.met") { "${serverList.import(b)} serveur(s) ajouté(s)" } }
         byName["nodes.dat"]?.let { b -> step("nodes.dat") { "${kadImportNodes(b)} contact(s) Kad" } }
+        byName["staticservers.dat"]?.let { b ->
+            step("staticservers.dat") {
+                val l = ConfigImport.staticServers(String(b, Charsets.UTF_8))
+                l.forEach { e -> if (!serverList.add(e)) serverList.setStatic(e.id, true) }
+                "${l.size} serveur(s) statique(s)"
+            }
+        }
+        val listUrls = byName["addresses.dat"]?.let { ConfigImport.addresses(String(it, Charsets.UTF_8)) }.orEmpty()
+        if ("addresses.dat" in byName) lines += "addresses.dat : ${listUrls.size} adresse(s) de liste de serveurs"
+        byName["emfriends.met"]?.let { b ->
+            step("emfriends.met") {
+                val f = ConfigImport.friends(b)
+                f.forEach { runCatching { community.addFriend(it.name, it.host, it.port, it.userHash) } }
+                "${f.size} ami(s)"
+            }
+        }
         byName["clients.met"]?.let { b -> step("clients.met") { "${credits.importMerge(Credits.read(b))} client(s) et leurs crédits" }; credits.save() }
         byName["known.met"]?.let { b -> step("known.met") { "statistiques de ${shared.importStats(KnownMet.read(b))} fichier(s) (reprises une fois chaque fichier haché ici)" } }
         (byName["ipfilter.dat"] ?: byName["guarding.p2p"] ?: byName["ipfilter_static.dat"])?.let { b ->
@@ -1839,7 +1889,7 @@ class Ed2kEngine(
             synchronized(this) { stop(); start() }
         }
         Journal.i(TAG, "Import de configuration : " + lines.joinToString(" ; "))
-        return ConfigImportReport(lines, settings, identity)
+        return ConfigImportReport(lines, settings, identity, listUrls)
     }
 
     /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */
@@ -2215,7 +2265,11 @@ class Ed2kEngine(
     private fun fetchNodes(): ByteArray? {
         for (url in kadConfig().nodesUrls) {
             val b = runCatching { ServerList.download(url, 1 shl 20) }.getOrNull() ?: continue
-            val ok = runCatching { KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }.contacts.isNotEmpty() }.getOrDefault(false)
+            // A bootstrap nodes.dat (version 3) holds its contacts in bootstrapEntries only.
+            val ok = runCatching {
+                KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }
+                    .let { it.contacts.isNotEmpty() || !it.bootstrapEntries?.list.isNullOrEmpty() }
+            }.getOrDefault(false)
             if (ok) return b
             Journal.w(TAG, "nodes.dat refusé (vide ou illisible) : $url")
         }
@@ -2308,12 +2362,30 @@ class Ed2kEngine(
 
     companion object {
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
-        /** Where Kad finds contacts when it has none: eMule Security first, then fallbacks. */
+        /**
+         * Where Kad finds contacts when it has none (eMule sources report, 9 Dec. 2026):
+         * eMule Security (updated almost daily, aMule's default), then Emule-Mods.it (by hand,
+         * older, but a few live contacts are enough to join Kad).
+         */
         val DEFAULT_NODES_URLS = listOf(
             NODES_URL,
             "http://upd.emule-security.org/nodes.dat",
-            "http://www.nodes-dat.com/dl.php?load=nodes",
+            "https://emulemods.altervista.org/download/nodes.dat",
         )
+
+        /**
+         * Former defaults that never give a nodes.dat, taken out of saved lists once:
+         * nodes-dat.com answers this address with its HTML page (the file needs a "trace"
+         * value that changes), checked on 9 Dec. 2026. It can still be imported by hand.
+         */
+        val RETIRED_NODES_URLS = listOf("http://www.nodes-dat.com/dl.php?load=nodes")
+
+        /** A saved list of nodes.dat addresses with the new defaults added once and the retired ones gone. */
+        fun withNewNodesDefaults(saved: List<String>, offered: List<String>): List<String> {
+            val out = saved.filterNot { it in RETIRED_NODES_URLS }.toMutableList()
+            for (u in DEFAULT_NODES_URLS) if (u !in offered && u !in out) out += u
+            return out
+        }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
         private const val KAD_SEARCH_WAIT = 40_000L

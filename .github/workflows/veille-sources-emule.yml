@@ -1,0 +1,46 @@
+# Veille des sources eMule : listes de serveurs, nodes.dat et filtre IP que l'appli télécharge
+# (adresses lues dans le code : ServerList.DEFAULT_URLS, Ed2kEngine.DEFAULT_NODES_URLS,
+# IpFilter.DEFAULT_URL et FALLBACK_URLS). Chaque lundi, chaque adresse est téléchargée et lue
+# comme l'appli la lirait ; si l'une est morte, vide ou illisible, un ticket est ouvert (un seul à
+# la fois), et il est fermé dès que tout répond de nouveau. Voir le cahier des sources eMule.
+name: Veille sources eMule
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  veille:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Télécharger et lire chaque source
+        id: check
+        run: |
+          set +e
+          python3 -I .github/scripts/sources_emule.py check > rapport.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat rapport.md >> "$GITHUB_STEP_SUMMARY"
+          cat rapport.md
+      - name: Ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          title="Sources eMule : une liste ne répond plus"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 0 ]; then
+            [ -z "$n" ] || gh issue close "$n" --comment "Toutes les sources répondent de nouveau ($(date -u +%F)).
+
+          _Fermé par le robot « Veille sources eMule »._"
+            exit 0
+          fi
+          body="$(cat rapport.md)
+
+          Une seule panne peut être passagère : le robot repasse chaque lundi. Si la même source échoue deux semaines de suite, la remplacer ou la retirer dans le code (avec la raison) et mettre à jour le cahier des sources eMule.
+
+          _Ouvert par le robot « Veille sources eMule »._"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

@@ -36,6 +36,8 @@ interface ServerUdpListener {
     fun onDescription(serverId: String, name: String?, description: String?, version: String?) {}
     fun onSearchResults(serverId: String, entries: List<SearchEntry>) {}
     fun onSources(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {}
+    /** Sources given by IPv6 (eMule Qt's extension), dialled directly. */
+    fun onSourcesV6(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {}
 }
 
 /**
@@ -183,13 +185,24 @@ class ServerUdp(
                     val hash = ByteArray(16).also { b.get(it) }
                     val n = b.get().toInt() and 0xFF
                     val out = ArrayList<InetSocketAddress>(n)
+                    val v6 = ArrayList<InetSocketAddress>()
                     repeat(n) {
+                        if (b.remaining() < 6) return@repeat
                         val ip = ByteArray(4).also { b.get(it) }
                         val port = b.short.toInt() and 0xFFFF
+                        if (ip.all { it == 0xFF.toByte() }) {
+                            // eMule Qt's IPv6 record: the 16 address bytes must be read, or the
+                            // rest of the datagram is misread (a short read ends the block)
+                            if (b.remaining() < 16) { b.position(b.limit()); return@repeat }
+                            val a = ByteArray(16).also { b.get(it) }
+                            if (port != 0) v6 += InetSocketAddress(InetAddress.getByAddress(a), port)
+                            return@repeat
+                        }
                         // ID basse (last byte 0 in this order): reachable only by a TCP callback.
                         if (ip[3].toInt() != 0 && port != 0) out += InetSocketAddress(InetAddress.getByAddress(ip), port)
                     }
                     listener.onSources(id, hash, out)
+                    if (v6.isNotEmpty()) listener.onSourcesV6(id, hash, v6)
                 }
                 else -> return
             }
