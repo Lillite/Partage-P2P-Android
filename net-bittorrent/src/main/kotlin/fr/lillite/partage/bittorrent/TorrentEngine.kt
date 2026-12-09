@@ -1084,20 +1084,40 @@ class TorrentEngine(
         forEachHandle { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
     }
 
+    /**
+     * Set by the app when the previous run crashed: the next start restores every torrent paused
+     * (taken out of the queue), so one that brings the app down cannot do it again at each launch.
+     * Used once, then cleared.
+     */
+    @Volatile var startPaused = false
+
+    /** Torrents put on hold by the last safe start (see [startPaused]). */
+    @Volatile var safeModePaused = 0
+        private set
+
     private fun restoreTorrents() {
         val files = resumeDir.listFiles { f -> f.name.endsWith(".resume") } ?: emptyArray()
-        Journal.i(TAG, "Reprise de ${files.size} torrent(s)")
+        val safe = startPaused
+        startPaused = false
+        Journal.i(TAG, "Reprise de ${files.size} torrent(s)" + if (safe) " en pause (l'appli s'est fermée brutalement la dernière fois)" else "")
+        var held = 0
         files.forEach { f ->
             val ec = error_code()
             val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
+                if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
+                    atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+                    held++
+                }
                 session.swig().async_add_torrent(atp)
             } else {
                 Journal.w(TAG, "Données de reprise illisibles, mises de côté : ${f.name} (${ec.message()})")
                 f.renameTo(File(f.path + ".bad"))
             }
         }
+        safeModePaused = held
+        if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
     }
 
     /** Fetches a .torrent over HTTP(S) with strict limits: no redirects to other schemes, 10 MiB max. */

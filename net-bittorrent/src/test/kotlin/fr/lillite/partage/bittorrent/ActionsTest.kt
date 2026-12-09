@@ -87,6 +87,15 @@ class ActionsTest {
             val exported = leecher.exportTorrent(id)
             assertNotNull(leecher.lastExportError ?: "fichier de reprise absent", exported)
             assertEquals(id, leecher.preview(exported!!).id)
+
+            // Safe start after a crash: the running torrent comes back paused and out of the queue.
+            leecher.stop()
+            leecher.startPaused = true
+            leecher.start()
+            waitFor(30) { leecher.transfers.value.any { it.id == id && it.state in setOf(TransferState.PAUSED, TransferState.FINISHED) } }
+            assertEquals(1, leecher.safeModePaused)
+            assertFalse(leecher.torrents.value.single { it.id == id }.autoManaged)
+            assertFalse("used once", leecher.startPaused)
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()

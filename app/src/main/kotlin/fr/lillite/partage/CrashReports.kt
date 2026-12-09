@@ -19,6 +19,13 @@ class CrashReports(private val context: Context) {
     private val dir = File(context.filesDir, "plantages").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("plantages", Context.MODE_PRIVATE)
 
+    /**
+     * Whether the previous run ended in a crash. Then the transfers that were running come back
+     * paused, so a torrent that kills the app cannot make it crash again at every launch.
+     */
+    @Volatile var abnormalExit = false
+        private set
+
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -63,6 +70,8 @@ class CrashReports(private val context: Context) {
         val am = context.getSystemService(ActivityManager::class.java)
         val last = prefs.getLong("derniereSortie", 0)
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
+        // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
+        abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
         for (i in infos.sortedBy { it.timestamp }) {
             fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio" +

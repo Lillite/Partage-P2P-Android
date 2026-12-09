@@ -802,7 +802,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
         val n = runCatching { app.crashes.unseen() }.getOrDefault(0)
-        if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Rapports de plantage"
+        if (app.crashes.abnormalExit) _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Rapports de plantage"
+        else if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Rapports de plantage"
     }
 
     // ---- Tools ----
