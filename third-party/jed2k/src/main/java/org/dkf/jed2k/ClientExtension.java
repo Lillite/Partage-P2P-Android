@@ -23,6 +23,12 @@ public interface ClientExtension {
     default java.util.List<org.dkf.jed2k.protocol.tag.Tag> extraHelloTags() { return java.util.Collections.emptyList(); }
 
     /**
+     * Our own Hello tags for this connection. When answering, [c].remote() holds the other
+     * side's Hello; when we speak first it is still empty.
+     */
+    default java.util.List<org.dkf.jed2k.protocol.tag.Tag> extraHelloTags(PeerConnection c) { return extraHelloTags(); }
+
+    /**
      * A Kad source of [t]; [extra] holds its string-named tags (our extensions). Return true
      * when the application reaches it itself (IPv6, NAT traversal): jed2k then skips it.
      * [sourceType] is eMule's (1/4 open, 3/5 firewalled with buddy, 6 direct callback).

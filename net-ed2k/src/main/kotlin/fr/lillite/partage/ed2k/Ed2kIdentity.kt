@@ -41,7 +41,8 @@ class Ed2kIdentity(
         var challengeFor = 0L     // we sent it: the client signs it
         var challengeFrom = 0L    // it sent it: we sign it
         var wantSignature = false // it asked for our signature (key may not be known yet)
-        var signed = false
+        /** Challenge we last signed: eMule sends a new one with each Hello, and checks only the latest. */
+        var signedFor = 0L
         var verified = false
     }
 
@@ -146,7 +147,7 @@ class Ed2kIdentity(
     /** Signs the client's key + its challenge (+ an IP for clients that only do v2). */
     private fun sendSignature(c: PeerConnection) {
         val t = tag(c)
-        if (t.signed || t.challengeFrom == 0L) return
+        if (t.challengeFrom == 0L || t.signedFor == t.challengeFrom) return
         val theirKey = credits.get(user(c)).publicKey
         if (theirKey.isEmpty()) return // signed once its key arrives
         val mine = key() ?: return
@@ -161,7 +162,7 @@ class Ed2kIdentity(
         val msg = theirKey + le(4) { putInt(t.challengeFrom.toInt()) } + if (v2) ip + byteArrayOf(kind.toByte()) else ByteArray(0)
         val sig = mine.sign(msg)
         c.send(RawPacket(EMULE, OP_SIGNATURE, byteArrayOf(sig.size.toByte()) + sig + if (v2) byteArrayOf(kind.toByte()) else ByteArray(0)))
-        t.signed = true
+        t.signedFor = t.challengeFrom
     }
 
     override fun onDisconnect(c: PeerConnection) { c.extTag = null }

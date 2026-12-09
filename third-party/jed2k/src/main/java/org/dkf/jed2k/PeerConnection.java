@@ -488,7 +488,7 @@ public class PeerConnection extends Connection {
         if (session.settings.ics) hello.properties.add(Tag.tag(Tag.ET_INCOMPLETEPARTS, null, 1));
         if (ext != null) {
             try {
-                hello.properties.addAll(ext.extraHelloTags());
+                hello.properties.addAll(ext.extraHelloTags(this));
             } catch (RuntimeException e) {
                 log.warn("[hello] extension tags {}", e.toString());
             }

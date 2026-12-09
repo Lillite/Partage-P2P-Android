@@ -285,7 +285,8 @@ data class EmuleSettings(
     val clientSourcesMinutes: Int = 40,
     /** Name and mod other clients see. */
     val nickname: String = "Partage P2P",
-    val modShown: String = "Partage P2P",
+    /** Anti-leech mods ban "Partage P2P" (ModName): older saved values are shown as ModName.DEFAULT. */
+    val modShown: String = fr.lillite.partage.ed2k.ModName.DEFAULT,
     // ---- Profile and display (step 10, ED-78) ----
     /** Last profile applied (EmuleProfile name). */
     val profile: String = "MAX_SPEED",

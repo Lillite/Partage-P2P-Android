@@ -549,7 +549,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Demande de sources aux serveurs", "Toutes les ${e.serverSourcesMinutes} min par fichier (jamais moins de 14 : règle d'eMule)") { editing = "srvSrc" }
         Clickable("Échange de sources avec un client", "Toutes les ${e.clientSourcesMinutes} min (jamais moins de 40 : règle d'eMule)") { editing = "cliSrc" }
         Clickable("Pseudo affiché", e.nickname.ifBlank { "Partage P2P" }) { editing = "nick" }
-        Clickable("Mod affiché aux autres clients", e.modShown.ifBlank { "Partage P2P" }) { editing = "modShown" }
+        Clickable("Mod affiché aux autres clients", fr.lillite.partage.ed2k.ModName.shown(e.modShown)) { editing = "modShown" }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -688,10 +688,21 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "srvSrc" -> NumberEditor("Demande de sources aux serveurs", "Minutes, 14 au moins", e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
         "cliSrc" -> NumberEditor("Échange de sources avec un client", "Minutes, 40 au moins", e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
         "nick" -> TextEditor("Pseudo affiché", "Le nom que voient les autres clients (50 caractères au plus)", e.nickname, { editing = null }) { v -> vm.updateEmule { it.copy(nickname = v.trim().take(50)) } }
-        "modShown" -> TextEditor("Mod affiché", "Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est", e.modShown, { editing = null }) { v ->
-            val clean = v.trim().take(50)
-            if (!clean.contains("emule", ignoreCase = true)) vm.updateEmule { it.copy(modShown = clean) }
-        }
+        "modShown" -> TextEditor(
+            "Mod affiché",
+            "Lettres, chiffres, espaces, points et tirets, par exemple « Partage v1.2 ». Les anti-leechers d'eMuleAI et de nombreux mods " +
+                "bloquent les envois vers un mod au nom suspect (ponctuation, lettre collée après un chiffre comme dans « P2P »). Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est",
+            fr.lillite.partage.ed2k.ModName.shown(e.modShown), { editing = null },
+            problem = { v ->
+                when {
+                    v.isEmpty() -> null
+                    v.length > 50 -> "50 caractères au plus"
+                    v.contains("emule", ignoreCase = true) -> "« eMule » est interdit"
+                    !fr.lillite.partage.ed2k.ModName.accepted(v) -> "Nom refusé par les anti-leechers : retire la ponctuation, ou sépare un chiffre de la lettre qui le suit"
+                    else -> null
+                }
+            },
+        ) { v -> vm.updateEmule { it.copy(modShown = v.ifEmpty { fr.lillite.partage.ed2k.ModName.DEFAULT }) } }
         "natPort" -> NumberEditor("Port UDP de la traversée", "0 = port TCP + 3", e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
         "stun" -> TextEditor("Serveurs STUN", "hôte:port séparés par des virgules ; vide = les serveurs intégrés", e.stunServers.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(stunServers = v.split(',', ' ', '\n').map { s -> s.trim() }.filter { s -> s.contains(':') }.take(8)) }
@@ -892,18 +903,25 @@ private fun obfuscationLabel(m: Int) = when (m) {
 }
 
 @Composable
-private fun TextEditor(title: String, help: String, current: String, close: () -> Unit, save: (String) -> Unit) {
+private fun TextEditor(
+    title: String, help: String, current: String, close: () -> Unit,
+    problem: (String) -> String? = { null }, save: (String) -> Unit,
+) {
     var text by remember { mutableStateOf(current) }
+    val wrong = problem(text.trim())
     AlertDialog(
         onDismissRequest = close,
         title = { Text(title) },
         text = {
             Column {
                 Text(help, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true)
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    isError = wrong != null, supportingText = wrong?.let { w -> { Text(w) } },
+                )
             }
         },
-        confirmButton = { TextButton({ save(text.trim()); close() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ save(text.trim()); close() }, enabled = wrong == null) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
 }

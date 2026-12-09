@@ -135,7 +135,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             idleTimeout = e.idleTimeout.coerceIn(10, 600),
             diskBufferMb = e.diskBufferMb.coerceIn(4, 256),
             nickname = e.nickname.ifBlank { "Partage P2P" }.take(50),
-            modName = e.modShown.ifBlank { "Partage P2P" }.take(50),
+            modName = fr.lillite.partage.ed2k.ModName.shown(e.modShown),
             serverSourcesMinutes = e.serverSourcesMinutes.coerceAtLeast(14),
             sxClientMinutes = e.clientSourcesMinutes.coerceAtLeast(40),
         )

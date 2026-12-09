@@ -139,7 +139,38 @@ class Ed2kLinks(
 
     override fun extraHelloTags(): List<Tag> = tags()
 
+    /**
+     * eMuleAI lowers the score of a client whose Hello carries a tag it does not know, string
+     * names included ("Unknown tag: 0x0", score x0.9): our tags go only to Partage clients, those
+     * that identified themselves in their own Hello (when we answer) or that we met before.
+     */
+    override fun extraHelloTags(c: PeerConnection): List<Tag> =
+        if (isPartage(c) || metBefore(c)) tags() else emptyList()
+
+    /** TCP endpoints of Partage clients met (bounded), so that a Hello we send first carries our tags. */
+    private val partagePeers = object : LinkedHashMap<Long, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Boolean>?) = size > 4_096
+    }
+
+    private fun key(ip: Int, port: Int) = (ip.toLong() and 0xFFFFFFFFL shl 16) or (port.toLong() and 0xFFFF)
+
+    private fun metBefore(c: PeerConnection): Boolean = runCatching {
+        c.hasEndpoint() && synchronized(partagePeers) { partagePeers.containsKey(key(c.endpoint.ip, c.endpoint.port)) }
+    }.getOrDefault(false)
+
+    private fun rememberPartage(c: PeerConnection) {
+        runCatching {
+            val keys = ArrayList<Long>(2)
+            if (c.hasEndpoint()) keys += key(c.endpoint.ip, c.endpoint.port)
+            val at = c.socketAddress()
+            val port = c.remote().point.port
+            if (at != null && port > 0) keys += key(Endpoint.fromInet(InetSocketAddress(at.address, port)).ip, port)
+            synchronized(partagePeers) { keys.forEach { partagePeers[it] = true } }
+        }
+    }
+
     override fun onHelloDone(c: PeerConnection) {
+        if (isPartage(c)) rememberPartage(c)
         val named = c.remote().named
         if (named.isEmpty()) return
         val user = c.remote().userHash.toString().lowercase()
@@ -253,6 +284,11 @@ class Ed2kLinks(
     companion object {
         private const val TAG = "eMule client"
         const val TAG_VERSION = "PPx"
+
+        /** A Partage P2P client: our Hello tag, or our mod string (sent even when our tags are not). */
+        fun isPartage(c: PeerConnection): Boolean = runCatching {
+            c.remote().named.containsKey(TAG_VERSION) || ModName.isPartage(c.remote().modVersion)
+        }.getOrDefault(false)
         const val TAG_IPV6 = "PPv6"
         const val TAG_NAT = "PPnt"
         const val VERSION = 1

@@ -209,7 +209,7 @@ class Community(
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
         val friend = friendOf(u, ip, c.remotePoint().port)
         // A directory member may write to the other members: that is what the directory is for.
-        val member = cfg.directoryMember && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
+        val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
         if (!cfg.messages || (cfg.friendsOnly && friend == null && !member)) { spamBlocked++; return }
         val known = _chats.value.firstOrNull { it.key == u }
         var text = raw
@@ -375,7 +375,7 @@ class Community(
             2 -> true
             1 -> friendOf(u, ip, c.remotePoint().port) != null
             else -> false
-        } || (config.directoryOpen && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION))
+        } || (config.directoryOpen && Ed2kLinks.isPartage(c))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         val files = shared().take(MAX_LISTED)
         val parts = files.map { f ->

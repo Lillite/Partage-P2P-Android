@@ -110,7 +110,7 @@ data class Ed2kOptions(
     val diskBufferMb: Int = 32,
     /** Name and mod other clients see (never "eMule": NF-02). */
     val nickname: String = "Partage P2P",
-    val modName: String = "Partage P2P",
+    val modName: String = ModName.DEFAULT,
     /** Minutes between source requests to servers (never under 14) and exchanges with a client (never under 40). */
     val serverSourcesMinutes: Int = 20,
     val sxClientMinutes: Int = 40,
@@ -349,7 +349,7 @@ class Ed2kEngine(
             it.serverSourcesMinutes = o.serverSourcesMinutes
             it.sxClientMinutes = o.sxClientMinutes
             it.clientName = o.nickname.ifBlank { "Partage P2P" }
-            it.modName = o.modName.ifBlank { "Partage P2P" }
+            it.modName = ModName.shown(o.modName)
         }
         _rates.value = RateStatus(
             upLimit = if (pause) 0 else up, downLimit = if (pause) 0 else down,
@@ -798,7 +798,7 @@ class Ed2kEngine(
         val st = Settings().apply {
             userAgent = userHash()
             clientName = options.nickname.ifBlank { "Partage P2P" }
-            modName = options.modName.ifBlank { "Partage P2P" }
+            modName = ModName.shown(options.modName)
             listenPort = options.tcpPort
             udpPort = options.udpPort
             sessionConnectionsLimit = options.connections

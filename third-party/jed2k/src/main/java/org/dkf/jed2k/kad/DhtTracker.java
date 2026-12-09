@@ -629,19 +629,22 @@ public class DhtTracker extends Thread {
         t.setDaemon(true);
         return t;
     });
+    public static final long PROBE_EVERY_MS = 240_000;
     private final java.util.Map<InetAddress, Long> lastProbe = new java.util.HashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger pendingProbes = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * Someone asked us to test its TCP port: connect (no data is needed to prove it is open),
-     * then acknowledge to its Kad address. At most one test per address every 10 minutes.
+     * then acknowledge to its Kad address. At most one test per address every PROBE_EVERY_MS:
+     * shorter than our own recheck on a small network (FirewallCheck.RECHECK_SMALL_MS), else a
+     * node that asked us 5 minutes ago would get no acknowledgement and believe its port closed.
      */
     void probeTcp(final InetSocketAddress kadAddress, final int tcpPort) {
         final InetAddress ip = kadAddress.getAddress();
         if (ip == null || tcpPort <= 0) return;
         long now = Time.currentTime();
         Long last = lastProbe.get(ip);
-        if (last != null && now - last < 600_000) return;
+        if (last != null && now - last < PROBE_EVERY_MS) return;
         if (pendingProbes.get() >= 8) return;
         if (lastProbe.size() > 4096) lastProbe.clear();
         lastProbe.put(ip, now);

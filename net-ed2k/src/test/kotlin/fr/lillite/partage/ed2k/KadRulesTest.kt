@@ -55,6 +55,11 @@ class KadRulesTest {
         assertEquals(-1L, NodeImpl.buddyAnswerTime(now - 1_000, now))
     }
 
+    /** A node rechecking its port after 5 minutes (small network) must get its TCP test again. */
+    @Test fun tcpProbeLimitAllowsOurOwnRecheck() {
+        assertTrue(org.dkf.jed2k.kad.DhtTracker.PROBE_EVERY_MS < org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS)
+    }
+
     @Test fun repairsDoubleEncodedText() {
         assertEquals("Très bonne copie", KadNote.fixUtf8("TrÃ¨s bonne copie"))
         assertEquals("Très bonne copie", KadNote.fixUtf8("Très bonne copie"))
