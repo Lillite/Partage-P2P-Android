@@ -24,7 +24,10 @@ n=$(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -exe
   | grep -o '[0-9]*' | paste -sd+ - | bc 2>/dev/null || echo 0)
 echo "Tests exécutés sur l'émulateur : ${n:-0}"
 if [ "${n:-0}" -eq 0 ]; then
-  echo "::error::Aucun test n'a tourné sur l'émulateur (l'appli a sans doute planté au démarrage : voir logcat.txt)."
+  echo "::error::Aucun test n'a tourné sur l'émulateur (voir logcat.txt)."
+  find app/build/outputs/androidTest-results app/build/reports/androidTests -type f 2>/dev/null | head -20
+  grep -E "TestRunner|AndroidRuntime|Orchestrator|FATAL|Instrumentation|crash" emulateur/logcat.txt | tail -80
+  adb logcat -b crash -d | tail -60 || true
   status=1
 fi
 

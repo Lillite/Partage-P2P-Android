@@ -12,4 +12,5 @@ for _ in $(seq 1 150); do
   sleep 2
 done
 echo "::error::L'émulateur n'est jamais devenu prêt."
+adb logcat -b crash -d | tail -60 || true
 exit 1

@@ -31,7 +31,8 @@ jobs:
             image: default
           - api: 37
             nom: '17'
-            image: google_apis
+            # Image AOSP : l'image google_apis 37.0 redémarre ses services en boucle sur la CI.
+            image: default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
