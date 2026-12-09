@@ -139,12 +139,14 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 val d = detail
                 if (t == null || d == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else when (tab) {
-                    0 -> InfoTab(t, d)
-                    1 -> FilesTab(vm, id, d)
-                    2 -> PeersTab(vm, id, d)
-                    3 -> TrackersTab(vm, id, d)
-                    else -> PiecesTab(d)
+                } else KeptPages(tab) { shown ->
+                    when (shown) {
+                        0 -> InfoTab(t, d)
+                        1 -> FilesTab(vm, id, d)
+                        2 -> PeersTab(vm, id, d)
+                        3 -> TrackersTab(vm, id, d)
+                        else -> PiecesTab(d)
+                    }
                 }
             }
         }

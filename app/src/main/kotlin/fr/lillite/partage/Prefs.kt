@@ -454,6 +454,12 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    /**
+     * Start the networks as soon as the app is opened (screen shown), not only at the first
+     * search or download. On by default: without it the Home screen stayed on
+     * « démarrage en cours… » until the user did something.
+     */
+    val startOnOpen: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
@@ -480,6 +486,8 @@ data class UserSettings(
     val preReleases: Boolean = true,
     /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
     val autoDownloadUpdate: Boolean = true,
+    /** What happens to finished files (lot F). */
+    val files: FilesSettings = FilesSettings(),
     /**
      * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
      * ([maxed]); 2 once the DHT routers added that day were given to them.
@@ -509,6 +517,35 @@ data class UserSettings(
 
 /** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
 fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
+
+/** Finished files (lot F): names, tidying, archives, trash, safety checks. */
+@Serializable
+data class FilesSettings(
+    /** CF-49: dots and underscores become spaces, site adverts go away. */
+    val cleanNames: Boolean = true,
+    /** CF-49: the user's own replacements, after the built-in ones. */
+    val nameRules: List<NameRule> = emptyList(),
+    /** CF-50: films, series and music go to their folders (Kodi, Plex and Jellyfin layouts). */
+    val organize: Boolean = true,
+    val moviesFolder: String = "Films",
+    val seriesFolder: String = "Séries",
+    val musicFolder: String = "Musique",
+    /** CF-34: archives are unpacked next to themselves (kept: they are still shared). */
+    val extract: Boolean = true,
+    /** Delete the archive once unpacked (it is then no longer shared). */
+    val deleteArchive: Boolean = false,
+    /** CF-47: days a deleted file stays in the trash (0: deleted at once, after the « Annuler » delay). */
+    val trashDays: Int = 7,
+    /** CF-52: warn before opening a program, a script or a disguised file. */
+    val warnDangerous: Boolean = true,
+    /** CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). */
+    val virusTotal: Boolean = false,
+    /** Check every finished program or archive automatically (otherwise: on demand). */
+    val virusTotalAuto: Boolean = true,
+)
+
+@Serializable
+data class NameRule(val find: String, val replace: String = "", val regex: Boolean = false)
 
 /** Bottom tabs, by stable id (CF-57). */
 object Tabs {

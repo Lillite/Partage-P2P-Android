@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Extension RAR de Partage P2P. Pas d'Internet, pas d'accès aux fichiers : elle ne lit que les
+     archives que l'appli lui confie et n'écrit que dans les fichiers que l'appli a créés. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Déclarée aussi par l'appli : niveau « signature », donc seule une appli signée par la même
+         clé peut l'obtenir, quel que soit l'ordre d'installation des deux. -->
+    <permission
+        android:name="fr.lillite.partage.permission.EXTENSION_RAR"
+        android:label="@string/permission_label"
+        android:description="@string/permission_description"
+        android:protectionLevel="signature" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@android:drawable/ic_menu_agenda"
+        android:label="@string/app_name"
+        android:supportsRtl="true">
+
+        <service
+            android:name=".RarService"
+            android:exported="true"
+            android:permission="fr.lillite.partage.permission.EXTENSION_RAR">
+            <intent-filter>
+                <action android:name="fr.lillite.partage.rar.EXTRAIRE" />
+            </intent-filter>
+        </service>
+
+        <!-- Ce qu'est l'extension et la licence d'UnRAR ; ouvert depuis l'appli. -->
+        <activity
+            android:name=".AboutActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault" />
+    </application>
+</manifest>

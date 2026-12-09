@@ -528,12 +528,14 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                     Text("Ce téléchargement n'est plus dans la liste.", Modifier.padding(16.dp))
                 } else {
                     Box(Modifier.weight(1f)) {
-                        when (tab) {
-                            0 -> InfosTab(vm, d, categories)
-                            1 -> SourcesTab(vm, d)
-                            2 -> PartsTab(d)
-                            3 -> NotesTab(vm, d)
-                            else -> LinksTab(vm, d)
+                        KeptPages(tab) { shown ->
+                            when (shown) {
+                                0 -> InfosTab(vm, d, categories)
+                                1 -> SourcesTab(vm, d)
+                                2 -> PartsTab(d)
+                                3 -> NotesTab(vm, d)
+                                else -> LinksTab(vm, d)
+                            }
                         }
                     }
                 }

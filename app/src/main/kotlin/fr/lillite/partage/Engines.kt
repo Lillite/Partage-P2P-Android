@@ -188,7 +188,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
         },
+        // Names, folders, archives and checks first (lot F), then the copy above.
+        onFinishedDownload = { id, file, cat -> files.ed2kFinished(id, file, cat?.folder) },
     )
+
+    /** Transfers started later, at a time or on Wi-Fi (CF-48). */
+    val schedules by lazy { fr.lillite.partage.files.StartSchedules(context, { engines }, { link == Link.WIFI }) }
+
+    /** Keys of the file tools (VirusTotal), sealed by the keystore. */
+    val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
+
+    /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
+    val files: fr.lillite.partage.files.FilePipeline by lazy {
+        fr.lillite.partage.files.FilePipeline(
+            context, this,
+            fr.lillite.partage.files.Trash(downloadRoot) { prefs.settings.value.files.trashDays },
+            fr.lillite.partage.search.VirusTotal({ if (prefs.settings.value.files.virusTotal) fileKeys.virusTotal else null }),
+        ).also { p -> torrent.onTorrentFinished = p::torrentFinished }
+    }
 
     private fun sourceConfig(): fr.lillite.partage.ed2k.SourceConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.SourceConfig(
@@ -492,6 +509,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         try {
             val s = prefs.settings.value
             Journal.i("Réseaux", "Démarrage · BitTorrent ${s.bittorrent} · eD2k ${s.ed2k} · Kad ${s.kad} · lien $link")
+            // Finished-file processing must listen before the first torrent finishes.
+            files.hashCode()
+            schedules.hashCode()
             if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             applyServerRules()
             if (ed2kAllowed()) {
@@ -523,6 +543,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
+        startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
         try {
             block()
             startErrors.value = startErrors.value - id
@@ -583,16 +604,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
         !st.running && started -> st
+        // Nothing has asked for the networks yet in this run (or « Tout arrêter » was touched):
+        // saying « démarrage en cours » here left the Home screen waiting forever.
+        !st.running && startingThread == null -> fr.lillite.partage.core.EngineStatus(false, "$name arrêté",
+            listOf("Les réseaux démarrent à l'ouverture de l'appli, à la première recherche ou au premier téléchargement"))
         !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : démarrage en cours…")
         else -> st
     }
 
     /** Engine states for the screens, with the reason when a network could not start. */
+    /** Bumped when a network begins to start, so the states above are worked out again. */
+    private val startPhase = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     val torrentStatus: StateFlow<fr.lillite.partage.core.EngineStatus> =
-        combine(torrent.status, startErrors) { st, e -> withStartError(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent", { prefs.settings.value.bittorrent }, st, e) }
+        combine(torrent.status, startErrors, startPhase) { st, e, _ -> withStartError(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent", { prefs.settings.value.bittorrent }, st, e) }
             .stateIn(scope, SharingStarted.Eagerly, torrent.status.value)
     val ed2kStatus: StateFlow<fr.lillite.partage.core.EngineStatus> =
-        combine(ed2k.status, startErrors) { st, e -> withStartError(fr.lillite.partage.core.NetworkId.ED2K, "eMule", { prefs.settings.value.ed2k }, st, e) }
+        combine(ed2k.status, startErrors, startPhase) { st, e, _ -> withStartError(fr.lillite.partage.core.NetworkId.ED2K, "eMule", { prefs.settings.value.ed2k }, st, e) }
             .stateIn(scope, SharingStarted.Eagerly, ed2k.status.value)
 
     private suspend fun ensureStarted() { if (!started) kotlinx.coroutines.withContext(Dispatchers.IO) { start() } }
