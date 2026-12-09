@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -32,7 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -75,6 +77,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refreshLocalNetwork() // the user may have changed it in the system settings
+    }
+
+    /** Android lets an app read the clipboard only while it has the focus: checked each time it comes back (CF-31). */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
+        val text = runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this) }.getOrNull()
+        vm.checkClipboard(text)
     }
 
     /** Asked again from the Networks screen after a refusal. */
@@ -155,7 +166,12 @@ private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Uni
 
 @Composable
 private fun Root(vm: MainViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val prefs by vm.settings.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
+    // Back on another tab returns to the opening tab before leaving the app (CF-57).
+    BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
+    val goTab by vm.goTab.collectAsState()
+    LaunchedEffect(goTab) { goTab?.let { tab = it; vm.tabShown() } }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
@@ -163,7 +179,7 @@ private fun Root(vm: MainViewModel) {
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
-    LaunchedEffect(goSearch) { if (goSearch > 0) tab = 0 }
+    LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
     pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
@@ -199,29 +215,50 @@ private fun Root(vm: MainViewModel) {
             dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text("Annuler") } },
         )
     }
+    val clip by vm.clipLink.collectAsState()
+    clip?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
     val conversations by vm.conversations.collectAsState()
     val unread = conversations.sumOf { it.unread }
+    val transfers by vm.transfers.collectAsState()
+    // badges (CF-57): unread messages on eMule, transfers in error on their network
+    val btErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.state == fr.lillite.partage.core.TransferState.ERROR }
+    val ed2kErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.ED2K && it.state == fr.lillite.partage.core.TransferState.ERROR }
+    if (!prefs.onboardingDone) fr.lillite.partage.ui.OnboardingScreen(vm)
+    else fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
-                NavigationBarItem(tab == 2, { tab = 2 }, {
-                    androidx.compose.material3.BadgedBox(badge = {
-                        if (unread > 0) androidx.compose.material3.Badge { Text(if (unread > 99) "99+" else unread.toString()) }
-                    }) { Icon(Icons.Default.Hub, null) }
-                }, label = { Text("eMule") })
-                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
+                Tabs.order(prefs.tabOrder).forEach { id ->
+                    val badge = when (id) {
+                        Tabs.EMULE -> unread + ed2kErrors
+                        Tabs.TORRENTS -> btErrors
+                        else -> 0
+                    }
+                    NavigationBarItem(tab == id, { tab = id }, {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            if (badge > 0) androidx.compose.material3.Badge { Text(if (badge > 99) "99+" else badge.toString()) }
+                        }) { Icon(tabIcon(id), null) }
+                    }, label = { Text(Tabs.label(id)) })
+                }
             }
         },
     ) { padding ->
         val m = Modifier.padding(padding)
         when (tab) {
-            0 -> SearchScreen(vm, m)
-            1 -> TorrentsScreen(vm, m)
-            2 -> EmuleScreen(vm, m)
+            Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+            Tabs.SEARCH -> SearchScreen(vm, m)
+            Tabs.TORRENTS -> TorrentsScreen(vm, m)
+            Tabs.EMULE -> EmuleScreen(vm, m)
             else -> SettingsScreen(vm, m)
         }
     }
+}
+
+private fun tabIcon(id: String) = when (id) {
+    Tabs.HOME -> Icons.Default.Home
+    Tabs.SEARCH -> Icons.Default.Search
+    Tabs.TORRENTS -> Icons.Default.Download
+    Tabs.EMULE -> Icons.Default.Hub
+    else -> Icons.Default.Settings
 }

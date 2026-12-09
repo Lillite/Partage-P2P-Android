@@ -1,0 +1,18 @@
+# Messagerie instantanée et anti-spam
+- Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
+- Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
+- Pièces jointes partagées avec le seul destinataire, téléchargées toutes seules de la part d'un ami.
+- Réponse directe depuis la notification, compteur de messages non lus sur l'onglet eMule.
+- Bloquer un expéditeur, « C'est un spam », filtre qui apprend, pièges des spammeurs reconnus.
+- Amis en ligne, favoris, groupes, QR code de ton lien ami ; annuaire avec présentation, intérêts, tri et salons.
+- Fichiers partagés avec tes amis seulement.
+
+# Accueil, assistant et aide
+- Nouvel onglet Accueil : débits, transferts en cours, messages, état des réseaux et espace libre d'un coup d'œil.
+- Une seule recherche trouve un réglage, un transfert, un ami, un fichier partagé ou une conversation.
+- Assistant de premier lancement : réseaux, dossier, autorisations expliquées, test du port.
+- Glossaire et boutons d'aide pour comprendre chaque mot (ID basse, ratio, DHT, Kad…).
+- Un lien magnet ou ed2k copié ailleurs est proposé au retour dans l'appli.
+- Glisser une ligne eMule pour la mettre en pause ou la reprendre ; préréglages d'ajout nommés.
+- Onglet d'ouverture et ordre des onglets au choix, pastilles sur les onglets, geste retour partout.
+- Vraie icône (adaptée aux icônes à thème) et écran de démarrage.

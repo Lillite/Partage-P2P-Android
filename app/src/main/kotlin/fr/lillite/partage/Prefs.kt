@@ -22,6 +22,16 @@ data class Indexer(
 const val AUTO_LIMIT = -1
 
 /** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
+/** One named way of adding ed2k links (CF-35). [priority]: an Ed2kPriority name, null = automatic. */
+@Serializable
+data class AddPreset(
+    val name: String,
+    val category: Int? = null,
+    val priority: String? = null,
+    val paused: Boolean = false,
+    val sequential: Boolean = false,
+)
+
 @Serializable
 data class EmuleSettings(
     /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
@@ -225,6 +235,8 @@ data class EmuleSettings(
     val directoryHidden: List<String> = emptyList(),
     /** Spammers the user reported (user hashes), shared only with [sharedSpamList]. */
     val spamReports: List<String> = emptyList(),
+    /** Named add presets for ed2k links: category (and its folder), priority, paused, in order (CF-35). */
+    val addPresets: List<AddPreset> = emptyList(),
     // ---- Notifications (step 8) ----
     val notifyFinished: Boolean = true,
     val notifyHighIdLost: Boolean = true,
@@ -387,7 +399,33 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    // ---- Lot S (socle) ----
+    /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
+    val clipboardLinks: Boolean = true,
+    /** Tab shown when the app opens (CF-57): one of [Tabs.ALL]. */
+    val startTab: String = "search",
+    /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
+    val tabOrder: List<String> = Tabs.ALL,
+    /** The first-launch assistant was completed or skipped (CF-55). */
+    val onboardingDone: Boolean = false,
+    /** Titles of the « Nouveautés » sections already shown (CF-60). */
+    val newsSeen: List<String> = emptyList(),
 )
+
+/** Bottom tabs, by stable id (CF-57). */
+object Tabs {
+    const val HOME = "home"
+    const val SEARCH = "search"
+    const val TORRENTS = "torrents"
+    const val EMULE = "emule"
+    const val SETTINGS = "settings"
+    val ALL = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    fun label(id: String) = when (id) {
+        HOME -> "Accueil"; SEARCH -> "Recherche"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
+    }
+    /** The saved order, cleaned: unknown ids dropped, new tabs appended. */
+    fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+}
 
 /** User settings, stored as one JSON document in private app storage. */
 class Prefs(context: Context) {
