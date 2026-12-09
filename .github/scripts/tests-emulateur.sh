@@ -32,13 +32,14 @@ status=${PIPESTATUS[0]}
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
 # revienne, et on relance les tests une fois.
-if [ "$status" -ne 0 ] && grep -q 'System has crashed' emulateur/tests.txt; then
+systeme_tombe() { grep -rqs 'System has crashed' emulateur/tests.txt app/build/outputs/androidTest-results; }
+if [ "$status" -ne 0 ] && systeme_tombe; then
   echo "::warning::Le système de l'émulateur a planté pendant les tests : diagnostic puis seconde tentative."
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1
   ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
   status=${PIPESTATUS[0]}
-  if [ "$status" -ne 0 ] && grep -q 'System has crashed' emulateur/tests.txt; then diagnostic_systeme; fi
+  if [ "$status" -ne 0 ] && systeme_tombe; then diagnostic_systeme; fi
 fi
 # Si l'appli plante avant le premier test, Gradle peut annoncer un succès sans rien avoir lancé.
 n=$(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -exec grep -ho 'tests="[0-9]*"' {} + 2>/dev/null \
@@ -54,29 +55,45 @@ fi
 
 .github/scripts/attendre-android.sh || exit 1
 
-# Singe : 3 000 gestes au hasard (touches, glissements, retour…) dans l'appli seule.
-# La graine change à chaque exécution et s'affiche : un plantage se rejoue avec la même graine.
+# Singe : gestes au hasard (touches, glissements, retour…) dans l'appli seule, en partant d'une
+# appli neuve (assistant de premier lancement compris). La graine s'affiche : un plantage se
+# rejoue avec la même graine. Les graines qui ont déjà trouvé un plantage (graines-singe.txt)
+# sont rejouées à chaque fois, pour vérifier qu'il ne revient pas ; puis une graine nouvelle.
+singe() { # graine, nombre de gestes
+  local graine=$1 gestes=$2 sortie="emulateur/singe-$1.txt"
+  adb shell pm clear "$pkg" >/dev/null 2>&1 || true
+  for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK; do
+    adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
+  done
+  adb logcat -b crash -c >/dev/null 2>&1 || true
+  echo "Singe : graine ${graine}, ${gestes} gestes"
+  adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
+    --ignore-security-exceptions -v "$gestes" > "$sortie" 2>&1 || true
+  if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie"; then
+    echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${graine}). Détails : artefact, fichier singe-${graine}.txt."
+    echo "--- Derniers gestes avant le plantage ---"
+    grep -iB40 -m1 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | grep -E '^:|Sending|Switch|Allowing' | tail -40
+    echo "--- Plantage ---"
+    grep -iA150 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | head -220
+    echo "--- Pile complète (journal des plantages d'Android) ---"
+    adb logcat -b crash -d | tail -150 || true
+    status=1
+  elif grep -q 'System appears to have crashed' "$sortie"; then
+    # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
+    echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
+    tail -3 "$sortie"
+    diagnostic_systeme
+  else
+    tail -3 "$sortie"
+  fi
+}
+
 ./gradlew :app:installDebug || status=$?
-for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK; do
-  adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
-done
-echo "Singe : graine ${SEED}"
-adb shell monkey -p "$pkg" -s "$SEED" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
-  --ignore-security-exceptions -v 3000 > emulateur/singe.txt 2>&1 || true
-if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt; then
-  echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${SEED}). Détails : artefact, fichier singe.txt."
-  grep -iA150 -E '// (CRASH|NOT RESPONDING)|monkey aborted' emulateur/singe.txt | head -220
-  echo "--- Pile complète (journal des plantages d'Android) ---"
-  adb logcat -b crash -d | tail -150 || true
-  status=1
-elif grep -q 'System appears to have crashed' emulateur/singe.txt; then
-  # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
-  echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
-  tail -3 emulateur/singe.txt
-  diagnostic_systeme
-else
-  tail -3 emulateur/singe.txt
-fi
+while read -r graine gestes _; do
+  case "$graine" in ''|'#'*) continue ;; esac
+  singe "$graine" "${gestes:-3000}"
+done < .github/scripts/graines-singe.txt
+singe "$SEED" 3000
 
 kill "$logcat" 2>/dev/null || true
 exit "$status"
