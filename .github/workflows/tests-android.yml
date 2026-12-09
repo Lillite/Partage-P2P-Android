@@ -20,7 +20,7 @@ concurrency:
 jobs:
   emulateur:
     name: Android ${{ matrix.nom }} (API ${{ matrix.api }})
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -31,11 +31,11 @@ jobs:
             image: default
           - api: 37
             nom: '17'
-            # Le système d'Android 17 plante (system_server, TaskSnapshotPersister : assertion
-            # « !hasReadColorBufferDma » de gfxstream) quand l'émulateur annonce la lecture DMA des
-            # tampons de couleur. « -gpu guest » n'y change rien (l'image 37 garde gfxstream) :
-            # on retire cette fonction de l'émulateur.
-            options: -feature -ReadColorBufferDma
+            # Sur ubuntu-24.04, le gfxstream de l'émulateur annonce ANDROID_EMU_read_color_buffer_dma,
+            # que l'image 37 refuse : system_server abandonne (« !hasReadColorBufferDma ») et le
+            # système redémarre en boucle. Ni « -gpu guest » ni « -feature » n'y changent rien
+            # (nom de fonction refusé par l'émulateur 37.3). Le même émulateur est sain sur 26.04.
+            runner: ubuntu-26.04
             # Image AOSP : l'image google_apis 37.0 redémarre ses services en boucle sur la CI.
             image: default
     steps:
@@ -72,7 +72,7 @@ jobs:
           arch: x86_64
           ram-size: 6144M
           disk-size: 6000M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot ${{ matrix.options }}
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/tests-emulateur.sh
       - name: Tests en échec (résumé et annotations dans la PR)
