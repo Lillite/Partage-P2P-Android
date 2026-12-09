@@ -62,7 +62,13 @@ public class QueuedSources {
         PeerConnection kept;
         Peer peer;
 
+        /** Reasks sent over the kept TCP connection. */
+        public int tcpReasks;
+
         Entry(Hash userHash) { this.userHash = userHash; }
+
+        /** True while the TCP connection is kept open (we are not reachable). */
+        public boolean isKept() { return kept != null && !kept.isDisconnecting(); }
     }
 
     private final Session session;
@@ -147,6 +153,7 @@ public class QueuedSources {
                 if (!e.kept.isDisconnecting()) {
                     // reask over the open connection: the source answers with our new rank
                     e.kept.reaskOverTcp();
+                    e.tcpReasks++;
                     e.nextReask = now + REASK;
                     continue;
                 }

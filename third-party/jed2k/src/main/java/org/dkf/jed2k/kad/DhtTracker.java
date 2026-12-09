@@ -176,6 +176,28 @@ public class DhtTracker extends Thread {
     }
 
     private static final byte[][] FALLBACK_IPS = { new byte[4], { 127, 0, 0, 1 } };
+    /**
+     * This machine's own IPv4 addresses: an aMule on the same machine or network without a
+     * public address keys with its host name's address (m_localip), not the one it sends from.
+     */
+    private static volatile byte[][] localIps;
+    private static byte[][] localIps() {
+        byte[][] l = localIps;
+        if (l != null) return l;
+        java.util.List<byte[]> out = new java.util.ArrayList<>();
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress()) out.add(a.getAddress());
+                }
+            }
+        } catch (Exception ignored) {
+            // no interface list: the fixed fallbacks only
+        }
+        l = out.toArray(new byte[0][]);
+        localIps = l;
+        return l;
+    }
 
     private void onReadable() {
         try {
@@ -196,6 +218,12 @@ public class DhtTracker extends Thread {
                 if (ours != null) {
                     for (int i = 0; plain == null && i < FALLBACK_IPS.length; i++) {
                         plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), FALLBACK_IPS[i]);
+                    }
+                    if (plain == null && (address.getAddress().isSiteLocalAddress() || address.getAddress().isLoopbackAddress())) {
+                        byte[][] local = localIps();
+                        for (int i = 0; plain == null && i < local.length; i++) {
+                            plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), local[i]);
+                        }
                     }
                 }
                 if (plain == null) {

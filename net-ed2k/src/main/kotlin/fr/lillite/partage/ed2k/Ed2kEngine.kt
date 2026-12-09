@@ -1484,7 +1484,7 @@ class Ed2kEngine(
     fun queuedSources(): List<QueuedSource> = session?.let { s ->
         runCatching {
             s.queued.snapshot().map { e ->
-                QueuedSource(e.transfer.toString().lowercase(), e.endpoint?.toString() ?: "?", e.rank, e.since, e.lastAck, e.acks, e.udpPort > 0)
+                QueuedSource(e.transfer.toString().lowercase(), e.endpoint?.toString() ?: "?", e.rank, e.since, e.lastAck, e.acks, e.udpPort > 0, e.isKept, e.tcpReasks)
             }
         }.getOrNull()
     } ?: emptyList()

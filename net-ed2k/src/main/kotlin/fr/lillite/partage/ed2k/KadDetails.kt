@@ -65,4 +65,7 @@ data class QueuedSource(
     val lastUdpAnswer: Long,
     val udpAnswers: Int,
     val udp: Boolean,
+    /** Connection kept open (we are firewalled): reasks go over TCP. */
+    val kept: Boolean = false,
+    val tcpReasks: Int = 0,
 )

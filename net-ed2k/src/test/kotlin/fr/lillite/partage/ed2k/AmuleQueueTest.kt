@@ -39,6 +39,7 @@ class AmuleQueueTest {
         assumeTrue("adresses 10.77.0.1-4 absentes : test ignoré", listOf(AMULE, "10.77.0.2", "10.77.0.3", "10.77.0.4").all { bindable(it) })
         root = Files.createTempDirectory("amule-queue").toFile()
         QueuedSources.REASK = 20_000
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
     }
 
     @After fun tearDown() {
@@ -71,6 +72,7 @@ class AmuleQueueTest {
             Port=$tcp
             UDPPort=${freeUdp(AMULE)}
             UDPEnable=1
+            NewVersionCheck=0
             Autoconnect=0
             Reconnect=0
             ConnectToED2K=0
@@ -140,7 +142,8 @@ class AmuleQueueTest {
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(3_000) }.getOrDefault("")
+    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(3_000) }.getOrDefault("") +
+        "\n--- journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(60).joinToString("\n")
 
     @Test fun waitsInAmuleQueueThenGetsTheFile() {
         val shared = File(root, "partage").apply { mkdirs() }

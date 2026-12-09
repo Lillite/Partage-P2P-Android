@@ -77,6 +77,7 @@ class AmuleKadTest {
             Port=${freeTcp(AMULE)}
             UDPPort=$udp
             UDPEnable=1
+            NewVersionCheck=0
             Autoconnect=1
             Reconnect=1
             ConnectToED2K=0

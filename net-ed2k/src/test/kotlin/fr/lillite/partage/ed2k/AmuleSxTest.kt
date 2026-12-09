@@ -74,6 +74,7 @@ class AmuleSxTest {
             Port=$tcp
             UDPPort=${freeUdp(AMULE)}
             UDPEnable=1
+            NewVersionCheck=0
             Autoconnect=0
             Reconnect=0
             ConnectToED2K=1
