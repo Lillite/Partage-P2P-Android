@@ -186,16 +186,14 @@ class ServerList(
 
     fun get(id: String) = _servers.value.firstOrNull { it.id == id }
 
-    /** Downloads a server.met (1 MiB at most) and merges it. Returns the number added. */
-    fun updateFrom(url: String): Int {
-        val bytes = download(url)
-        val list = ServerMet.read(bytes, ServerOrigin.DIRECTORY)
-        if (list.isEmpty()) throw TagFormatException("aucun serveur dans ce fichier")
-        return merge(list, ServerOrigin.DIRECTORY)
-    }
+    /**
+     * Downloads a list (1 MiB at most) in any format [ServerSources] reads (server.met, .gz,
+     * servers.json, text) and merges it. Returns the number added.
+     */
+    fun updateFrom(url: String): Int = merge(ServerSources.read(download(url), ServerOrigin.DIRECTORY), ServerOrigin.DIRECTORY)
 
-    /** Reads a server.met picked by the user. */
-    fun import(bytes: ByteArray): Int = merge(ServerMet.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
+    /** Reads a list picked by the user: server.met, server.met.gz, servers.json or text. */
+    fun import(bytes: ByteArray): Int = merge(ServerSources.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
 
     fun export(): ByteArray { ensureLoaded(); return ServerMet.write(_servers.value) }
 
@@ -232,13 +230,36 @@ class ServerList(
         private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
 
         /**
-         * Public server.met directories. Most only offer plain HTTP: a list from there is
-         * only a list of addresses, checked again by UDP before it is trusted.
+         * Public server lists, all read and merged (see the eMule sources report, 9 Dec. 2026):
+         * - eMule Security: hand-checked, updated almost daily, aMule's default (https tried first);
+         * - Shortypower: regenerated automatically, short and selective (aMule's documentation);
+         * - Telemacore: every server probed by UDP every 6 h, open source; its JSON also gives
+         *   users, files and version, and leaves out the servers it found dead;
+         * - gruk.org: frozen since 4 Sept. 2026, kept last as a fallback.
+         * A list is only a list of addresses: each server is checked again by UDP.
          */
         val DEFAULT_URLS = listOf(
             "http://upd.emule-security.org/server.met",
+            "https://shortypower.org/server.met",
+            "https://telemacore.github.io/ed2k-server-list/servers.json",
             "http://www.gruk.org/server.met",
         )
+
+        /**
+         * Lists that were defaults in earlier versions or that a new version adds: a saved list
+         * of addresses gets the new ones once (never again after the user removes them).
+         */
+        fun withNewDefaults(saved: List<String>, offered: List<String>): List<String> {
+            val add = DEFAULT_URLS.filter { it !in offered && it !in saved }
+            if (add.isEmpty()) return saved
+            // Each new address goes right after the default that precedes it, so the order stays.
+            val out = saved.toMutableList()
+            for (u in add) {
+                val before = DEFAULT_URLS.subList(0, DEFAULT_URLS.indexOf(u)).lastOrNull { it in out }
+                out.add(if (before == null) 0 else out.indexOf(before) + 1, u)
+            }
+            return out
+        }
 
         fun prioRank(p: ServerPriority) = when (p) { ServerPriority.HIGH -> 0; ServerPriority.NORMAL -> 1; ServerPriority.LOW -> 2 }
 

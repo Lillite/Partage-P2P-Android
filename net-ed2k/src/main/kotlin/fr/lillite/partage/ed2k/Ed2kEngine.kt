@@ -2207,7 +2207,11 @@ class Ed2kEngine(
     private fun fetchNodes(): ByteArray? {
         for (url in kadConfig().nodesUrls) {
             val b = runCatching { ServerList.download(url, 1 shl 20) }.getOrNull() ?: continue
-            val ok = runCatching { KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }.contacts.isNotEmpty() }.getOrDefault(false)
+            // A bootstrap nodes.dat (version 3) holds its contacts in bootstrapEntries only.
+            val ok = runCatching {
+                KadNodesDat().apply { get(ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)) }
+                    .let { it.contacts.isNotEmpty() || !it.bootstrapEntries?.list.isNullOrEmpty() }
+            }.getOrDefault(false)
             if (ok) return b
             Journal.w(TAG, "nodes.dat refusé (vide ou illisible) : $url")
         }
@@ -2300,12 +2304,30 @@ class Ed2kEngine(
 
     companion object {
         const val NODES_URL = "https://upd.emule-security.org/nodes.dat"
-        /** Where Kad finds contacts when it has none: eMule Security first, then fallbacks. */
+        /**
+         * Where Kad finds contacts when it has none (eMule sources report, 9 Dec. 2026):
+         * eMule Security (updated almost daily, aMule's default), then Emule-Mods.it (by hand,
+         * older, but a few live contacts are enough to join Kad).
+         */
         val DEFAULT_NODES_URLS = listOf(
             NODES_URL,
             "http://upd.emule-security.org/nodes.dat",
-            "http://www.nodes-dat.com/dl.php?load=nodes",
+            "https://emulemods.altervista.org/download/nodes.dat",
         )
+
+        /**
+         * Former defaults that never give a nodes.dat, taken out of saved lists once:
+         * nodes-dat.com answers this address with its HTML page (the file needs a "trace"
+         * value that changes), checked on 9 Dec. 2026. It can still be imported by hand.
+         */
+        val RETIRED_NODES_URLS = listOf("http://www.nodes-dat.com/dl.php?load=nodes")
+
+        /** A saved list of nodes.dat addresses with the new defaults added once and the retired ones gone. */
+        fun withNewNodesDefaults(saved: List<String>, offered: List<String>): List<String> {
+            val out = saved.filterNot { it in RETIRED_NODES_URLS }.toMutableList()
+            for (u in DEFAULT_NODES_URLS) if (u !in offered && u !in out) out += u
+            return out
+        }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
         private const val KAD_SEARCH_WAIT = 40_000L
