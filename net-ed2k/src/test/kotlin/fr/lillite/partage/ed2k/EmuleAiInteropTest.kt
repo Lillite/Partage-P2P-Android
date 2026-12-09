@@ -100,7 +100,7 @@ class EmuleAiInteropTest {
         if (!Files.exists(start, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
         Files.walkFileTree(start, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
             override fun visitFile(f: java.nio.file.Path, a: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                Files.deleteIfExists(f); return java.nio.file.FileVisitResult.CONTINUE
+                runCatching { Files.deleteIfExists(f) }; return java.nio.file.FileVisitResult.CONTINUE
             }
             override fun visitFileFailed(f: java.nio.file.Path, e: java.io.IOException): java.nio.file.FileVisitResult {
                 runCatching { Files.deleteIfExists(f) }; return java.nio.file.FileVisitResult.CONTINUE
@@ -228,10 +228,18 @@ class EmuleAiInteropTest {
     }
 
     private fun startEmuleAi() {
-        // The image re-executes itself as PUID: uid 0 would loop forever, so root runs it as 1000
-        val asRoot = run("id", "-u") == "0"
-        val uid = if (asRoot) "1000" else run("id", "-u")
-        val gid = if (asRoot) "1000" else run("id", "-g")
+        // The image re-executes itself as PUID and its own files belong to 1000: any other uid
+        // cannot replace its configuration and the container stops (GitHub runners are 1001).
+        // So always 1000, with /data open to it (no symlink is followed: plain files we wrote).
+        val uid = "1000"
+        val gid = "1000"
+        Files.walk(File(root, "eai").toPath()).use { paths ->
+            paths.filter { !Files.isSymbolicLink(it) }.forEach { p ->
+                val f = p.toFile()
+                f.setReadable(true, false); f.setWritable(true, false)
+                if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) f.setExecutable(true, false)
+            }
+        }
         docker(
             "run", "-d", "--name", CONTAINER, "--network", NETWORK, "--ip", EAI,
             "-e", "DISPLAY_MODE=novnc", "-e", "PUID=$uid", "-e", "PGID=$gid",
