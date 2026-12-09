@@ -8,15 +8,15 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
  * A site definition in the Cardigann format (Prowlarr, Jackett): how to search the site and read its
  * result rows. Only what the search needs is read; the definition stays a tree of maps and lists.
  */
-class CardigannDefinition(val raw: Map<String, Any?>) {
-    val id: String = str(raw["id"]) ?: error("Définition sans id")
-    val name: String = str(raw["name"]) ?: id
-    val description: String = str(raw["description"]).orEmpty()
-    val language: String = str(raw["language"]).orEmpty()
+class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.search.SiteInfo {
+    override val id: String = str(raw["id"]) ?: error("Définition sans id")
+    override val name: String = str(raw["name"]) ?: id
+    override val description: String = str(raw["description"]).orEmpty()
+    override val language: String = str(raw["language"]).orEmpty()
     /** public, semi-private or private. */
-    val type: String = str(raw["type"]) ?: "public"
+    override val type: String = str(raw["type"]) ?: "public"
     val encoding: String = str(raw["encoding"]) ?: "UTF-8"
-    val links: List<String> = list(raw["links"]).mapNotNull { str(it) }.map { if (it.endsWith("/")) it else "$it/" }
+    override val links: List<String> = list(raw["links"]).mapNotNull { str(it) }.map { if (it.endsWith("/")) it else "$it/" }
     val requestDelay: Double = str(raw["requestDelay"])?.toDoubleOrNull() ?: 0.0
     val settings: List<Map<String, Any?>> = list(raw["settings"]).mapNotNull { map(it) }
     val login: Map<String, Any?>? = map(raw["login"])
@@ -32,7 +32,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) {
     }
 
     /** Settings' defaults: the values a definition expects in .Config.* when nobody set them. */
-    fun defaultConfig(): Map<String, Any?> = settings.associate { s ->
+    override fun defaultConfig(): Map<String, Any?> = settings.associate { s ->
         val name = str(s["name"]) ?: ""
         val type = str(s["type"]).orEmpty().lowercase()
         name to when (type) {
@@ -48,7 +48,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) {
      * What only the user can give: the settings the searches or downloads use (API key, passkey,
      * RSS key…). Login fields are not asked: the user signs in on the site itself, in the app's page.
      */
-    val requiredFields: List<String> by lazy {
+    override val requiredFields: List<String> by lazy {
         val used = (search.toString() + download.toString() + login.toString())
         settings.filter { s ->
             val n = str(s["name"]) ?: return@filter false
@@ -58,7 +58,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) {
     }
 
     /** A signed-in session on the site is needed (login form, cookie), not just keys. */
-    val needsSession: Boolean get() {
+    override val needsSession: Boolean get() {
         val l = login ?: return type != "public" && requiredFields.isEmpty()
         val method = str(l["method"]).orEmpty().lowercase()
         val text = l.toString()
@@ -67,7 +67,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) {
     }
 
     /** The settings shown to the user: everything but login fields and Prowlarr-only notes. */
-    val userSettings: List<Map<String, Any?>> get() = settings.filter { s ->
+    override val userSettings: List<Map<String, Any?>> get() = settings.filter { s ->
         val n = str(s["name"]).orEmpty().lowercase()
         val t = str(s["type"]).orEmpty().lowercase()
         n !in LOGIN_FIELDS && !t.startsWith("info_") && !(t == "info" && n in setOf("flaresolverr", "useragent", "cookie"))

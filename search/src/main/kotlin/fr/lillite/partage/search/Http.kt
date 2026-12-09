@@ -59,6 +59,11 @@ object Http {
         execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").build())
 
+    /** A JSON request with the site's [headers] (API keys), for trackers with an API. */
+    suspend fun postJsonWith(client: OkHttpClient, url: String, json: String, headers: Map<String, String>): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+            .post(json.toRequestBody("application/json".toMediaType())).build())
+
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
             .post(json.toRequestBody("application/json".toMediaType())).build())

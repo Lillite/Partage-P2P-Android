@@ -1,6 +1,5 @@
 package fr.lillite.partage.search
 
-import fr.lillite.partage.search.cardigann.CardigannSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -20,12 +19,12 @@ object SearchDownloads {
     }
 
     private const val MAX_TORRENT = 10 * 1024 * 1024
-    private val pending = object : LinkedHashMap<String, CardigannSource>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CardigannSource>?) = size > 5000
+    private val pending = object : LinkedHashMap<String, DownloadSource>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DownloadSource>?) = size > 5000
     }
 
     /** Called by the sources: [url] is a details page that [source] knows how to read. */
-    fun remember(url: String, source: CardigannSource) { synchronized(pending) { pending[url] = source } }
+    fun remember(url: String, source: DownloadSource) { synchronized(pending) { pending[url] = source } }
 
     /** True when [url] must go through [resolve] rather than straight to the engine. */
     fun handles(url: String): Boolean {
@@ -38,16 +37,20 @@ object SearchDownloads {
         val source = synchronized(pending) { pending[url] }
         val target = source?.resolveDownload(url) ?: url
         if (target.startsWith("magnet:", true)) return Result.Magnet(target)
-        return torrent(target, client)
+        return torrent(target, client, source?.downloadHeaders(target).orEmpty())
     }
 
     /** A .torrent file with the site's cookies; a redirection to a magnet gives the magnet. */
-    suspend fun torrent(url: String, client: OkHttpClient = Http.client): Result = withContext(Dispatchers.IO) {
+    suspend fun torrent(url: String, client: OkHttpClient = Http.client, headers: Map<String, String> = emptyMap()): Result = withContext(Dispatchers.IO) {
         val c = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
         var target = url
+        // A key in the headers only goes to the site that gave it, never to a redirection elsewhere.
+        val keyHost = url.toHttpUrlOrNull()?.host
         repeat(6) {
             val u = target.toHttpUrlOrNull() ?: throw IOException("Adresse non prise en charge")
-            c.newCall(Request.Builder().url(u).header("User-Agent", Http.BROWSER_UA).header("Referer", u.newBuilder().encodedPath("/").query(null).build().toString()).build()).execute().use { r ->
+            val rb = Request.Builder().url(u).header("User-Agent", Http.BROWSER_UA).header("Referer", u.newBuilder().encodedPath("/").query(null).build().toString())
+            if (u.host == keyHost) headers.forEach { (k, v) -> rb.header(k, v) }
+            c.newCall(rb.build()).execute().use { r ->
                 when {
                     r.isRedirect -> {
                         val loc = r.header("Location") ?: throw IOException("Redirection sans adresse")

@@ -165,7 +165,7 @@ class CardigannTest {
             assertEquals(id, id !in setOf("subsplease", "academictorrents"), src.requests(SearchQuery("linux"), 1).isNotEmpty())
         }
         assertTrue(cat.sites().map { it.id }.containsAll(CardigannCatalog.BUILTIN))
-        assertTrue(cat.sources().map { it.definition.id }.containsAll(CardigannCatalog.BUILTIN - "rutracker-org"))
+        assertTrue(cat.sources().filterIsInstance<CardigannSource>().map { it.definition.id }.containsAll(CardigannCatalog.BUILTIN - "rutracker-org"))
     }
 
     @Test fun detailsPageGivesTheMagnet() = runTest {

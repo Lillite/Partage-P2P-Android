@@ -192,7 +192,7 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
     val catalog = vm.siteCatalog
     val state by catalog.state.collectAsState()
     val secrets by catalog.secrets.collectAsState()
-    val def = remember(id, state) { catalog.definition(id) }
+    val def = remember(id, state) { catalog.info(id) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(def?.name ?: id) },
@@ -216,6 +216,7 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
                     val name = s["name"]?.toString() ?: continue
                     val type = s["type"]?.toString()?.lowercase().orEmpty()
                     val label = s["label"]?.toString() ?: name
+                    s["help"]?.toString()?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     when (type) {
                         "info" -> Text(htmlText(s["default"]?.toString().orEmpty()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
                         "checkbox" -> Row(verticalAlignment = Alignment.CenterVertically) {

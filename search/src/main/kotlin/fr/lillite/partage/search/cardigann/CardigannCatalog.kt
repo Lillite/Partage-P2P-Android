@@ -2,6 +2,8 @@ package fr.lillite.partage.search.cardigann
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.search.Http
+import fr.lillite.partage.search.trackers.NativeTracker
+import fr.lillite.partage.search.trackers.NativeTrackers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,8 +63,12 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     fun sites(): List<Site> {
         val list = _state.value.sites.filter { it.id !in BLOCKED }
         val known = list.map { it.id }.toSet()
-        return (list + BUILTIN.filter { it !in known }.mapNotNull { builtin(it) }.map { siteOf(it) }).sortedBy { it.name.lowercase() }
+        val natives = NativeTrackers.ALL.filter { it.id !in known }.map { siteOf(it) }
+        return (list + BUILTIN.filter { it !in known }.mapNotNull { builtin(it) }.map { siteOf(it) } + natives).sortedBy { it.name.lowercase() }
     }
+
+    /** What the settings screen shows for a site: its definition, or the tracker coded in the app. */
+    fun info(id: String): fr.lillite.partage.search.SiteInfo? = NativeTrackers.get(id) ?: definition(id)
 
     fun isStale(now: Long = System.currentTimeMillis()) = now - _state.value.updatedAt > WEEK_MS
 
@@ -99,7 +105,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         }
         var ok = 0
         for (id in enabledIds()) {
-            if (id in BLOCKED || id in BUILTIN) continue
+            if (id in BLOCKED || id in BUILTIN || NativeTrackers.get(id) != null) continue
             val text = runCatching { fetchDefinition(id) }
                 .onFailure { Journal.w(TAG, "Définition $id indisponible : ${it.message}") }.getOrNull()
             if (text != null && runCatching { CardigannDefinition.parse(text) }.isSuccess) {
@@ -122,7 +128,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
 
     /** Downloads one definition now (the user just switched the site on). */
     suspend fun fetchNow(id: String): Boolean {
-        if (id in BUILTIN) return true
+        if (id in BUILTIN || NativeTrackers.get(id) != null) return true
         val text = runCatching { fetchDefinition(id) }.getOrNull() ?: return false
         if (runCatching { CardigannDefinition.parse(text) }.isFailure) return false
         defsDir.mkdirs()
@@ -143,9 +149,12 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     }
 
     /** One search source per chosen site whose definition is here. */
-    fun sources(): List<CardigannSource> {
+    fun sources(): List<fr.lillite.partage.core.PagedSearchSource> {
         val s = _state.value
-        return enabledIds(s).filter { it !in BLOCKED }.sorted().mapNotNull { id ->
+        val natives = enabledIds(s).mapNotNull { NativeTrackers.get(it) }.map { t ->
+            t.source((s.config[t.id].orEmpty() + _secrets.value[t.id].orEmpty()), s.mirrors[t.id], client)
+        }
+        return natives + enabledIds(s).filter { it !in BLOCKED && NativeTrackers.get(it) == null }.sorted().mapNotNull { id ->
             val d = definition(id) ?: return@mapNotNull null
             runCatching { CardigannSource(d, s.config[id].orEmpty() + _secrets.value[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
         }
@@ -201,6 +210,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     }
 
     private fun siteOf(d: CardigannDefinition) = Site(d.id, d.name, d.description, d.type, d.language, d.links, d.login != null)
+    private fun siteOf(t: NativeTracker) = Site(t.id, t.name, t.description, t.type, t.language, t.links, t.needsSession)
 
     // ---- keys (API key, passkey…): sealed apart, never in catalogue.json ----
 
@@ -288,7 +298,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         val BUILTIN = setOf("subsplease", "audiobookbay", "rutracker-org", "academictorrents", "fitgirl", "dodi")
 
         /** Public sites that only Jackett describes: added to Prowlarr's list. */
-        val JACKETT_EXTRA = listOf("therarbg", "anirena", "rutracker-ru", "uztracker")
+        val JACKETT_EXTRA = listOf("therarbg", "anirena", "rutracker-ru", "uztracker", "hdtorrents")
 
         /** Clones of closed sites that redirect to scams or malware (see the search sources document). */
         val BLOCKED = setOf(

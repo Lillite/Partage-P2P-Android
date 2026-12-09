@@ -13,6 +13,7 @@ import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.search.Http
+import fr.lillite.partage.search.SitePolicy
 import fr.lillite.partage.search.PublicSources
 import fr.lillite.partage.search.SiteAccess
 import fr.lillite.partage.search.cardigann.CardigannDefinition.Companion.list
@@ -50,7 +51,7 @@ class CardigannSource(
     /** Mirror chosen by the user; the definition's first address otherwise. */
     siteLink: String? = null,
     private val client: OkHttpClient = Http.client,
-) : PagedSearchSource {
+) : PagedSearchSource, fr.lillite.partage.search.DownloadSource {
     private val def = definition
     override val name: String = def.name
     override val network = NetworkId.BITTORRENT
@@ -71,7 +72,7 @@ class CardigannSource(
     val careful: Boolean = def.type != "public"
 
     override fun pager(query: SearchQuery): SearchPager =
-        NumberedPager(maxPages = if (careful) CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
+        NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
 
     // ---- requests ----
 
@@ -183,14 +184,12 @@ class CardigannSource(
         val out = ArrayList<SearchHit>()
         for (r in requests(query, page)) {
             val key = def.id + "\u0000" + r.method + r.url + r.form
-            cached(key)?.let { out += it; continue }
+            SitePolicy.cached(key)?.let { out += it; continue }
             pace()
             val (body, finalUrl) = try {
                 Http.fetch(client, r.url, r.method, r.form, r.headers, charset)
             } catch (e: java.io.IOException) {
-                // The site asks to slow down: it is left alone for a while.
-                if (careful && (e.message.orEmpty().startsWith("HTTP 429") || e.message.orEmpty().startsWith("HTTP 503")))
-                    cooldown[def.id] = System.currentTimeMillis() + COOLDOWN_MS
+                SitePolicy.failed(def.id, careful, e)
                 throw e
             }
             if (def.login != null && looksLikeLogin(finalUrl)) {
@@ -198,7 +197,7 @@ class CardigannSource(
                 throw NeedsVerification(finalUrl, "${def.name} : la session a expiré, reconnectez-vous")
             }
             val hits = parse(body, finalUrl, r.type, r.noResults, query)
-            synchronized(answers) { answers[key] = System.currentTimeMillis() to hits }
+            SitePolicy.remember(key, hits)
             out += hits
         }
         return out
@@ -209,36 +208,8 @@ class CardigannSource(
         return !path.contains("{{") && url.substringBefore('?').endsWith(path.substringBefore('?').trimStart('/')) && path.trim('/').isNotEmpty()
     }
 
-    private fun cached(key: String): List<SearchHit>? = synchronized(answers) {
-        val (at, hits) = answers[key] ?: return null
-        if (System.currentTimeMillis() - at > CACHE_MS) { answers.remove(key); null } else hits
-    }
-
-    /** The definition's pause between two requests to the same site, and the care rules above. */
-    private suspend fun pace() {
-        val key = def.id
-        if (careful) {
-            val now = System.currentTimeMillis()
-            cooldown[key]?.let { until -> if (until > now)
-                throw java.io.IOException("${def.name} a demandé de ralentir : pause jusqu'à ${(until - now + 59_999) / 60_000} min, par prudence") }
-            val recent = budget.getOrPut(key) { java.util.ArrayDeque() }
-            synchronized(recent) {
-                while (recent.isNotEmpty() && now - recent.peekFirst() > BUDGET_WINDOW_MS) recent.pollFirst()
-                if (recent.size >= CAREFUL_BUDGET)
-                    throw java.io.IOException("${def.name} : $CAREFUL_BUDGET recherches en 10 min, on s'arrête là par prudence (réessayez dans quelques minutes)")
-                recent.addLast(now)
-            }
-        }
-        val gap = maxOf((def.requestDelay * 1000).toLong(), if (careful) CAREFUL_GAP_MS else 0L)
-        if (gap <= 0) return
-        while (true) {
-            val now = System.currentTimeMillis()
-            val last = lastRequest[key] ?: 0L
-            val wait = last + gap - now
-            if (wait <= 0) { if (lastRequest.replace(key, last, now) || lastRequest.putIfAbsent(key, now) == null) return else continue }
-            delay(wait)
-        }
-    }
+    /** The definition's pause between two requests to the same site, and the care rules ([SitePolicy]). */
+    private suspend fun pace() = SitePolicy.pace(def.id, def.name, careful, (def.requestDelay * 1000).toLong())
 
     // ---- parsing ----
 
@@ -337,7 +308,7 @@ class CardigannSource(
      * The real link of a result whose download address is a details page: the definition's
      * download selectors are tried in order on that page. Returns a magnet or a .torrent address.
      */
-    suspend fun resolveDownload(url: String): String {
+    override suspend fun resolveDownload(url: String): String {
         val block = def.download ?: return url
         val selectors = list(block["selectors"]).mapNotNull { map(it) }
         if (selectors.isEmpty() && block["infohash"] == null) return url
@@ -490,17 +461,6 @@ class CardigannSource(
             "acgrip" to { u, p -> if (u.substringBefore('?').count { it == '/' } == 3) u.substringBefore('?').trimEnd('/') + "/page/${p + 1}" + u.substring(u.substringBefore('?').length) else null },
         )
         private val lastRequest = ConcurrentHashMap<String, Long>()
-        private val cooldown = ConcurrentHashMap<String, Long>()
-        private val budget = ConcurrentHashMap<String, java.util.ArrayDeque<Long>>()
-        private val answers = object : LinkedHashMap<String, Pair<Long, List<SearchHit>>>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<SearchHit>>>?) = size > 300
-        }
-        const val CAREFUL_PAGES = 5
-        const val CAREFUL_GAP_MS = 2_000L
-        const val CAREFUL_BUDGET = 30
-        const val BUDGET_WINDOW_MS = 10 * 60_000L
-        const val COOLDOWN_MS = 30 * 60_000L
-        const val CACHE_MS = 15 * 60_000L
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         private val BRACKET = Regex("\\[([0-9]+)]")
