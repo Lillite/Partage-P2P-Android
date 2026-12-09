@@ -64,6 +64,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
     BackHandler(enabled = page != null) { page = null }
+    androidx.compose.runtime.LaunchedEffect(page) { page?.let { fr.lillite.partage.core.Journal.action("réglages : $it") } }
     val asked by vm.settingsPage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
         asked?.let { (p, q) -> page = p; query = q; vm.settingsPageShown() }

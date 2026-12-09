@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -34,7 +35,7 @@ class PartageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Journal.open(java.io.File(filesDir, "journal"))
+        Journal.open(java.io.File(filesDir, "journal"), freeSpace = { filesDir.usableSpace })
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
@@ -47,10 +48,29 @@ class PartageApp : Application() {
         engines = Engines(this, prefs)
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
+        crashes.context = { fr.lillite.partage.diag.ReportContext.build(this) }
+        fr.lillite.partage.diag.AppWatch.install(this)
+        watchSettings()
         watchNetwork()
     }
 
+    /** Every settings change goes to the log (JR-21): names, and values of numbers and switches only. */
+    private fun watchSettings() {
+        var before = prefs.settings.value
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            prefs.settings.collect { now ->
+                if (now != before) {
+                    val changes = runCatching { fr.lillite.partage.diag.ReportContext.diff(before, now) }.getOrDefault(emptyList())
+                    if (changes.isNotEmpty()) Journal.i("Réglages", "Modifiés : " + changes.joinToString())
+                    before = now
+                }
+            }
+        }
+    }
+
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */
+    @Volatile private var lastVpn: Boolean? = null
+
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -62,6 +82,12 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                // JR-40: a VPN that drops while something downloads.
+                if (lastVpn == true && !vpn && engines.transfers.value.any { it.state == fr.lillite.partage.core.TransferState.DOWNLOADING }) {
+                    Journal.anomaly("VPN coupé", "vpn", "Le VPN s'est coupé pendant un téléchargement : le trafic passe maintenant sans lui")
+                }
+                lastVpn = vpn
                 if (_link.value != l) {
                     Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l

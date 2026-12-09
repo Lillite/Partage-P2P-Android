@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,10 +27,30 @@ class CrashReports(private val context: Context) {
     @Volatile var abnormalExit = false
         private set
 
+    /** The app's state, joined to every crash (JR-33); set once the engines exist. */
+    @Volatile var context: (() -> String)? = null
+
+    /**
+     * What surrounds a crash (JR-11, 23, 32): its signature, the state of the app, the user's
+     * last actions and the last lines of the log, all written before the process dies.
+     */
+    private fun around(trace: String): String = buildString {
+        appendLine("Signature : ${fr.lillite.partage.core.CrashSignature.of(trace)} · ${fr.lillite.partage.core.CrashSignature.title(trace)}")
+        runCatching { context?.invoke() }.getOrNull()?.let { appendLine(); appendLine("--- Contexte"); append(it) }
+        appendLine(); appendLine("--- Dernières actions")
+        fr.lillite.partage.core.Journal.actions().takeLast(30).forEach { appendLine(it) }
+        appendLine(); appendLine("--- Dernières lignes du journal")
+        fr.lillite.partage.core.Journal.ring().takeLast(300).forEach { appendLine(it.text()) }
+    }
+
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching { write("java", "Fil : ${t.name}\n\n" + e.stackTraceToString()) }
+            runCatching {
+                val trace = e.stackTraceToString()
+                write("java", "Fil : ${t.name}\n\n" + trace + "\n\n" + runCatching { around(trace) }.getOrDefault(""))
+                prefs.edit(commit = true) { putBoolean("aSignaler", true) }
+            }
             runCatching { fr.lillite.partage.core.Journal.e("Plantage", "Exception non gérée dans ${t.name}", e); fr.lillite.partage.core.Journal.flush() }
             previous?.uncaughtException(t, e)
         }
@@ -39,6 +60,10 @@ class CrashReports(private val context: Context) {
     /** A non-fatal failure worth a report (a network that could not start, a frozen start…). */
     fun record(kind: String, e: Throwable) = runCatching { write(kind, e.stackTraceToString()) }
     fun record(kind: String, text: String) = runCatching { write(kind, text) }
+
+    /** A crash happened since the user last answered the « send the report? » banner (JR-34). */
+    fun pendingReport(): Boolean = prefs.getBoolean("aSignaler", false)
+    fun reportHandled() = prefs.edit { putBoolean("aSignaler", false) }
 
     fun describeApp(): String = "Partage P2P ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.firstOrNull()}"
 
@@ -93,7 +118,8 @@ class CrashReports(private val context: Context) {
                 else -> trace.toString(Charsets.UTF_8)
             }
             val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
-            write(kind, signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            if (kind in setOf("natif", "signal", "blocage")) prefs.edit { putBoolean("aSignaler", true) }
+            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(text)} · ${fr.lillite.partage.core.CrashSignature.title(text)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }

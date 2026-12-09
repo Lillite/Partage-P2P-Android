@@ -127,6 +127,7 @@ internal class Ed2kServers(
         slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id) }
         slots[e.id] = ServerSlot(e, primary = true, since = now())
         Journal.i(TAG, "Connexion au serveur ${e.name} (${e.id})")
+        Journal.reconnect("serveur eD2k", e.id)
         s.connectoTo(e.id, e.host, e.port)
     }
 
@@ -271,6 +272,7 @@ internal class Ed2kServers(
             val next = c.firstOrNull { it.fails == 0 && it.lastSeen > 0 } ?: c.firstOrNull { it.fails < BACKOFF_FAILS } ?: return
             slots[next.id] = ServerSlot(next, primary = false, since = t)
             Journal.i(TAG, "Connexion secondaire à ${next.name} (${next.id})")
+            Journal.reconnect("serveur eD2k", next.id)
             s.connectSecondary(next.id, next.host, next.port)
         }
     }

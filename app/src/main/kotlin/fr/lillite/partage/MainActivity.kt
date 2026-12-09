@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refreshLocalNetwork() // the user may have changed it in the system settings
+        window.decorView.post { fr.lillite.partage.diag.AppWatch.firstFrame() }
     }
 
     /** Android lets an app read the clipboard only while it has the focus: checked each time it comes back (CF-31). */
@@ -172,6 +173,8 @@ private fun Root(vm: MainViewModel) {
     BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
     val goTab by vm.goTab.collectAsState()
     LaunchedEffect(goTab) { goTab?.let { tab = it; vm.tabShown() } }
+    // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
+    LaunchedEffect(tab) { fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab)) }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
