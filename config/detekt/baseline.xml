@@ -111,6 +111,7 @@
     <ID>ComplexCondition:FileCheck.kt:FileCheck$(ext == "wmv" || ext == "wma" || ext == "asf") &amp;&amp; (indexOf(head, ASF_ENCRYPTION) &gt;= 0 || indexOf(head, ASF_EXT_ENCRYPTION) &gt;= 0)</ID>
     <ID>ComplexCondition:FileCheck.kt:FileCheck$ext == "avi" &amp;&amp; !(head.startsWith("RIFF") &amp;&amp; head.size &gt;= 12 &amp;&amp; String(head, 8, 4, Charsets.ISO_8859_1) == "AVI ")</ID>
     <ID>ComplexCondition:FileCheck.kt:FileCheck$ext == "zip" || ext == "cbz" || ext == "epub" || ext == "docx"</ID>
+    <ID>ComplexCondition:HomeScreen.kt:(settings.bittorrent || settings.ed2k || settings.kad) &amp;&amp; !bt.running &amp;&amp; ed2k.reachability == Reachability.STOPPED &amp;&amp; !vm.networksStarted</ID>
     <ID>ComplexCondition:Journal.kt:Journal$e == null &amp;&amp; l != null &amp;&amp; l.lv == lv &amp;&amp; l.tag == tag &amp;&amp; l.msg == msg &amp;&amp; l.fields == f &amp;&amp; now - l.since &lt; BURST_MS</ID>
     <ID>ComplexCondition:KadPeerBootstrap.kt:KadPeerBootstrap$addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress</ID>
     <ID>ComplexCondition:MainViewModel.kt:MainViewModel$(!force &amp;&amp; !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length &gt; 64 * 1024</ID>
@@ -181,6 +182,7 @@
     <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun visibleParts: BooleanArray?</ID>
     <ID>CyclomaticComplexMethod:Engines.kt:Engines$fun searchSources: List&lt;SearchSource&gt;</ID>
     <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun ed2kAllowed: Boolean</ID>
+    <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun withStartError</ID>
     <ID>CyclomaticComplexMethod:FakeCheck.kt:FakeCheck$fun inspect: HitCheck</ID>
     <ID>CyclomaticComplexMethod:FakeEd2kServer.kt:FakeEd2kServer$private fun serve</ID>
     <ID>CyclomaticComplexMethod:FallbackDns.kt:FallbackDns$private fun resolve: Pair&lt;List&lt;InetAddress&gt;, Long&gt;?</ID>
@@ -323,6 +325,7 @@
     <ID>Indentation:TorrentEngine.kt:TorrentEngine$ </ID>
     <ID>Kdoc:Ed2kEngine.kt:Ed2kEngine$/**</ID>
     <ID>Kdoc:Ed2kUploads.kt:Ed2kUploads$/**</ID>
+    <ID>Kdoc:Engines.kt:Engines$/**</ID>
     <ID>Kdoc:PeerBridge.kt:PeerBridge$/**</ID>
     <ID>Kdoc:Prefs.kt:/**</ID>
     <ID>Kdoc:TorrentEngine.kt:TorrentEngine$/**</ID>
@@ -598,6 +601,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Slot$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:Engines$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:NumberedPager$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer.Login$/**</ID>
