@@ -61,6 +61,9 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     var metFilter by rememberSaveable { mutableStateOf("") }
     var metOpen by rememberSaveable { mutableStateOf(false) }
     var noting by remember { mutableStateOf<fr.lillite.partage.ed2k.MetClient?>(null) }
+    val spam by vm.spamMessages.collectAsState()
+    var spamOpen by rememberSaveable { mutableStateOf(false) }
+    var spamReply by remember { mutableStateOf<fr.lillite.partage.ed2k.SpamMessage?>(null) }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -76,7 +79,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         item { SectionTitle("Messages") }
         if (chats.isEmpty()) item {
             Text(
-                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam sont filtrés (${vm.spamBlocked()} cette session).",
+                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam vont dans le dossier Spam, plus bas : tu peux les lire et y répondre.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -86,6 +89,22 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                 c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else "Toi : ") + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             }
             HorizontalDivider()
+        }
+        item {
+            Row(Modifier.fillMaxWidth().clickable { spamOpen = !spamOpen }, verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Spam (${spam.size})" + if (spamOpen) "" else " ▸")
+            }
+        }
+        if (spamOpen) {
+            if (spam.isEmpty()) item {
+                Text(
+                    "Rien ici. Les messages que les filtres retiennent (liens d'inconnus, mots de spam, captcha, amis seulement) arrivent ici au lieu d'être jetés.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            } else item {
+                TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text("Tout effacer") }
+            }
+            items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m.key) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
         }
         item { SectionTitle("Amis") }
         if (friends.isEmpty()) item {
@@ -144,6 +163,13 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
             conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
         ) { newChat = null }
+    }
+    spamReply?.let { m ->
+        // Its held messages are shown; answering moves them into a normal conversation.
+        val held = spam.filter { it.key == m.key }.sortedBy { it.time }.map { fr.lillite.partage.ed2k.ChatMessage(true, it.text, it.time) }
+        ChatDialog(
+            m.name, held, onSend = { vm.replyToSpam(m.key, it); spamReply = null; chatWith = m.key }, onForget = null,
+        ) { spamReply = null }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
 }
@@ -346,3 +372,23 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
 
 private fun copy(ctx: Context, text: String) =
     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))
+
+
+/** One held message: who, when, why, the text, and what to do with it. */
+@Composable
+private fun SpamRow(m: fr.lillite.partage.ed2k.SpamMessage, onReply: () -> Unit, onNotSpam: () -> Unit, onDelete: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(
+            m.name + " · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(m.time)),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+        )
+        Text(m.text, style = MaterialTheme.typography.bodyMedium)
+        Text("Retenu : " + m.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton(onReply) { Text("Répondre") }
+            TextButton(onNotSpam) { Text("Pas un spam") }
+            TextButton(onDelete) { Text("Effacer") }
+        }
+    }
+    HorizontalDivider()
+}
