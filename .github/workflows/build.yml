@@ -66,7 +66,15 @@ jobs:
             echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
             echo "PARTAGE_KEY_ALIAS=partage"
           } >> "$GITHUB_ENV"
+      - name: Listes eMule fraîches dans l'APK
+        # server.met et nodes.dat d'eMule Security du jour, après contrôle (10 serveurs, 50 contacts
+        # au moins) ; en cas d'échec, les fichiers du dépôt restent (testés par BundledDataTest).
+        if: github.event_name != 'pull_request'
+        run: python3 -I .github/scripts/sources_emule.py refresh app/src/main/assets
       - name: APK de débogage
+        env:
+          # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
         run: ./gradlew :app:assembleDebug
       - name: Effacer la clé du disque
         if: always()

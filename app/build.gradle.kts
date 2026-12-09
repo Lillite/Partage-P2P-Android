@@ -34,6 +34,13 @@ android {
         versionCode = ciBuild?.let { 1000 + it } ?: 100
         versionName = "1.0.0-alpha1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // Relais des rapports de bug (Cloudflare Worker d'Idriss, dossier relais/) : adresse donnée par la CI
+        // (variable du dépôt PARTAGE_RELAIS_URL). Vide : l'appli propose seulement le ticket pré-rempli et le partage.
+        val relais = providers.environmentVariable("PARTAGE_RELAIS_URL").orElse(providers.gradleProperty("relaisUrl")).getOrElse("")
+        buildConfigField("String", "RELAIS_URL", "\"" + relais.replace("\"", "") + "\"")
+        buildConfigField("String", "DEPOT", "\"Lillite/Partage-P2P-Android\"")
+        // Mise à jour intégrée : coupée par -PsansMiseAJour (version F-Droid, qui fait ses propres mises à jour).
+        buildConfigField("boolean", "MISE_A_JOUR", (!providers.gradleProperty("sansMiseAJour").isPresent).toString())
     }
 
     signingConfigs {
@@ -76,7 +83,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true

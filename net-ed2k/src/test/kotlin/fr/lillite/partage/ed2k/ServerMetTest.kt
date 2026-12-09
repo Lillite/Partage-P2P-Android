@@ -102,6 +102,9 @@ class ServerMetTest {
         val app = l.get("176.123.5.89:4725")!!
         assertEquals(ServerPriority.LOW, app.priority)
         assertEquals(99, app.users)
+        // Learnt from a server: in quarantine until it answered twice with files (ServerTrust).
+        assertTrue(l.candidates().none { it.id == "srv.example.org:4242" })
+        repeat(2) { t += 120; l.onStatus("srv.example.org:4242", ServerUdpStatus(users = 1, files = 1)) }
         assertEquals("srv.example.org:4242", l.candidates().last { it.priority == ServerPriority.NORMAL }.id)
         assertEquals("176.123.5.89:4725", l.candidates().last().id)
 

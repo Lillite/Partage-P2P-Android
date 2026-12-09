@@ -43,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectEd2kServers() { background { engines.ed2k.disconnectServers() } }
     fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
+    fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
     fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
 
     /** Favourite on Wi-Fi or on mobile data: tried first on that network. */
@@ -56,6 +57,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Adds a server typed by the user (address and port, or an ed2k://|server| link). */
     fun addServer(text: String) {
         val t = text.trim()
+        // Several servers pasted at once (links from a web page, or one "address:port" per line).
+        val many = runCatching { fr.lillite.partage.ed2k.ServerSources.readText(t, fr.lillite.partage.ed2k.ServerOrigin.USER) }.getOrDefault(emptyList())
+        if (many.size > 1) {
+            background {
+                val n = many.count { engines.ed2kServers.add(it) }
+                engines.ed2kServers.save()
+                _message.value = "$n serveur(s) ajouté(s) sur ${many.size}"
+            }
+            return
+        }
         val raw = if (t.startsWith("ed2k://", true)) t else {
             val host = t.substringBeforeLast(':').trim(); val port = t.substringAfterLast(':', "").trim()
             "ed2k://|server|$host|$port|/"
@@ -63,7 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
         if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
         background {
-            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port))
+            val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port, ipv6 = link.ipv6.orEmpty()))
             engines.ed2kServers.save()
             _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
         }
@@ -490,6 +501,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     engines.applySettings()
                 }
+                if (report.listUrls.isNotEmpty()) {
+                    // Addresses of the PC's addresses.dat join the list (http only towards the
+                    // eMule list sites, as anywhere else in the app).
+                    val ok = report.listUrls.filter { u -> u.startsWith("https://", true) || fr.lillite.partage.core.LocalHosts.allowedUrl(u) || runCatching { fr.lillite.partage.core.LocalHosts.isHttpListSite(java.net.URI(u).host) }.getOrDefault(false) }
+                    app.prefs.update { u -> u.copy(emule = u.emule.copy(listUrls = (u.emule.listUrls + ok).distinct())) }
+                }
                 report.lines.joinToString("\n")
             }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }
                 .onFailure { _message.value = "Import impossible : ${it.message}" }
@@ -520,6 +537,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val label: String
         data class Link(val link: String, override val label: String) : Pending
         class Torrent(val bytes: ByteArray, override val label: String) : Pending
+        /** An eMule collection shared from another app (CF-75): its links, added together once confirmed. */
+        class Links(val links: List<String>, override val label: String) : Pending
     }
 
     private val _pending = MutableStateFlow<Pending?>(null)
@@ -534,6 +553,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (p) {
             is Pending.Link -> download(p.link, p.label)
             is Pending.Torrent -> addTorrentFile(p.bytes)
+            is Pending.Links -> p.links.forEach { l -> download(l, (fr.lillite.partage.core.Links.parse(l) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k") }
+        }
+    }
+
+    /** A collection file shared from another app (CF-75): proposed with all its files. */
+    fun openCollection(uri: android.net.Uri) {
+        viewModelScope.launch {
+            readCollection(uri)?.let { c -> propose(Pending.Links(c.files.map { it.link() }, "Collection « ${c.name} » : ${c.files.size} fichier(s)")) }
         }
     }
 
@@ -966,6 +993,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val crashes get() = app.crashes
 
+    /** A new bug report (JR-55); built only when the user opens « Signaler un bug ». */
+    fun bugReport() = fr.lillite.partage.diag.BugReport(app)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
@@ -1277,6 +1307,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val goTab: StateFlow<String?> = _goTab.asStateFlow()
     fun goTo(tab: String) { _goTab.value = tab }
 
+    // Built-in update (lot N).
+    val updater get() = app.updater
+    fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
+    fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        viewModelScope.launch { app.updater.download(r, a) }
+    }
+    fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
+
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
     /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
     val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
@@ -1290,11 +1328,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val clipLink: StateFlow<String?> = _clipLink.asStateFlow()
 
     /** Looks at the clipboard text when the app comes back to the front; the same text is never offered twice. */
-    fun checkClipboard(text: CharSequence?) {
-        if (!settings.value.clipboardLinks || text.isNullOrBlank() || text.length > 64 * 1024) return
-        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: return
+    fun checkClipboard(text: CharSequence?, force: Boolean = false) {
+        // [force]: asked by the « Ajouter le lien copié » tile (CF-73), even if already offered or the option is off.
+        if ((!force && !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length > 64 * 1024) return
+        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: run { if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"; return }
         val sig = link.hashCode().toString() + ":" + link.length
-        if (clipPrefs.getString("dernier", null) == sig) return
+        if (!force && clipPrefs.getString("dernier", null) == sig) return
         clipPrefs.edit { putString("dernier", sig) }
         if (fr.lillite.partage.core.Links.parse(link) == null) return
         _clipLink.value = link

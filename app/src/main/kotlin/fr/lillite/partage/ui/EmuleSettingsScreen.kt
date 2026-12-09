@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +43,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val e = prefs.emule
     var editing by remember { mutableStateOf<String?>(null) }
+    var serverList by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.addShareFolder(it) } }
     val geoImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importGeoIp(it) } }
     val ipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIpFilter(it) } }
@@ -52,6 +55,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it) } }
     val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
     val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importEmuleConfig(uris) }
+
+    if (serverList) ServerListDialog(vm) { serverList = false }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Profil")
@@ -75,7 +80,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { configImport.launch(arrayOf("*/*")) }
         Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
         if (!e.expert) {
-            SimpleEmuleSettings(vm, e, prefs, open = { editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
+            SimpleEmuleSettings(vm, e, prefs, open = { if (it == "serverList") serverList = true else editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
         } else {
         Heading("Connexion")
         Switch2(
@@ -93,6 +98,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Délais", "Ouverture d'une connexion : ${e.connectTimeout} s · client inactif : ${e.idleTimeout} s") { editing = "timeouts" }
 
         Heading("Serveurs")
+        Clickable("Liste des serveurs", SERVER_LIST_HELP) { serverList = true }
         Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
         Switch2("Connexion automatique", "Au démarrage et après une coupure", e.autoConnect) { v -> vm.updateEmule { it.copy(autoConnect = v) } }
         Switch2("Serveurs favoris seulement", "Les connexions TCP n'utilisent que les serveurs statiques", e.favoritesOnly) { v -> vm.updateEmule { it.copy(favoritesOnly = v) } }
@@ -398,6 +404,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
             Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
             Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Switch2("Listes strictes SDC", "Listes anti-profiteurs des mods chinois (environ 500 noms). Plus strictes : elles visent aussi des mods jugés normaux ailleurs, d'où l'arrêt par défaut. Ne coupe que notre envoi, jamais votre téléchargement", e.antiLeechSdc) { v -> vm.updateEmule { it.copy(antiLeechSdc = v) } }
             Clickable(
                 "Liste anti-leecher en ligne",
                 (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +
@@ -815,6 +822,7 @@ private fun SimpleEmuleSettings(
         )
     }
     Heading("Serveurs et Kad")
+    Clickable("Liste des serveurs", SERVER_LIST_HELP) { open("serverList") }
     Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
     Switch2("Mise à jour de la liste au démarrage", "Depuis les annuaires de serveurs, au plus toutes les 6 h", e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
     Switch2("Kad", "Le réseau sans serveur : sources et recherche", prefs.kad) { v -> vm.update { it.copy(kad = v) } }
@@ -969,4 +977,28 @@ private fun NumberEditor(title: String, help: String, current: Int, close: () ->
         confirmButton = { TextButton({ value?.let(save); close() }, enabled = value != null) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
+}
+
+private const val SERVER_LIST_HELP =
+    "Tous les serveurs connus, avec utilisateurs, fichiers et ping : connexion, favoris, priorité, ajout et import de server.met " +
+        "(la même liste que l'onglet eMule › Serveurs)"
+
+/** Réglages › eMule › Liste des serveurs: the eMule tab's server window, full screen. */
+@Composable
+private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
+    val state by vm.ed2kState.collectAsState()
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Serveurs eMule", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text("Fermer") }
+                }
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { EmuleServersTab(vm, state) }
+            }
+        }
+    }
 }

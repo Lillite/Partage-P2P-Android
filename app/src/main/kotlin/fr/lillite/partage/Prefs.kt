@@ -61,6 +61,8 @@ data class EmuleSettings(
     val udpSources: Boolean = true,
     val updateListOnStart: Boolean = true,
     val listUrls: List<String> = fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS,
+    /** Default list addresses already offered to this install (see [withSources]). */
+    val offeredListUrls: List<String> = emptyList(),
     /** Unix time (ms) of the last list update, shown on the Servers screen. */
     val lastListUpdate: Long = 0,
     val addAnnouncedServers: Boolean = true,
@@ -162,6 +164,8 @@ data class EmuleSettings(
     val antiLeechNickThief: Boolean = true,
     val antiLeechFakeMods: Boolean = true,
     val antiLeechSxAbuse: Boolean = true,
+    /** Strict SDC leecher lists (Chinese mods' DLP): off by default, catches some normal mods. */
+    val antiLeechSdc: Boolean = false,
     /** Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. */
     val antiLeechListUrl: String = "",
     val antiLeechOnline: List<String> = emptyList(),
@@ -271,6 +275,8 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
+    /** Default nodes.dat addresses already offered to this install (see [withSources]). */
+    val offeredNodesUrls: List<String> = emptyList(),
     /** ED-17: keep every keyword answer for offline searches (local index). */
     val localIndex: Boolean = true,
     // ---- Downloads and sources (step 6) ----
@@ -347,6 +353,23 @@ data class EmuleSettings(
         limitsRev = 1,
     )
 
+    /**
+     * Lists of server and nodes.dat addresses with what a new version adds (once: an address
+     * the user removed later stays removed) and the retired nodes.dat addresses taken out.
+     */
+    fun withSources(): EmuleSettings {
+        val lists = fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS
+        val nodes = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS
+        if (offeredListUrls == lists && offeredNodesUrls == nodes &&
+            kadNodesUrls.none { it in fr.lillite.partage.ed2k.Ed2kEngine.RETIRED_NODES_URLS }) return this
+        return copy(
+            listUrls = fr.lillite.partage.ed2k.ServerList.withNewDefaults(listUrls, offeredListUrls),
+            kadNodesUrls = fr.lillite.partage.ed2k.Ed2kEngine.withNewNodesDefaults(kadNodesUrls, offeredNodesUrls),
+            offeredListUrls = (offeredListUrls + lists).distinct(),
+            offeredNodesUrls = (offeredNodesUrls + nodes).distinct(),
+        )
+    }
+
     /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
     fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
 }
@@ -410,6 +433,21 @@ data class UserSettings(
     val onboardingDone: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
+    // ---- Lot N (notifications et Android) ----
+    /** One notification per running download, with progress, Pause and Open (CF-32). */
+    val transferNotifications: Boolean = true,
+    /** Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). */
+    val liveUpdates: Boolean = true,
+    /** Quiet hours (CF-70): notifications silent between [quietFrom] and [quietTo] (minutes of the day), a summary after. */
+    val quietHours: Boolean = false,
+    val quietFrom: Int = 23 * 60,
+    val quietTo: Int = 7 * 60,
+    /** Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. */
+    val autoUpdateCheck: Boolean = true,
+    /** Offer test versions (pre-releases) too: every published version is one until v1.0.0. */
+    val preReleases: Boolean = true,
+    /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
+    val autoDownloadUpdate: Boolean = true,
 )
 
 /** Bottom tabs, by stable id (CF-57). */
@@ -436,7 +474,7 @@ class Prefs(context: Context) {
 
     private fun load(): UserSettings =
         (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
-            .let { it.copy(emule = it.emule.unlimited()) }
+            .let { it.copy(emule = it.emule.unlimited().withSources()) }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value

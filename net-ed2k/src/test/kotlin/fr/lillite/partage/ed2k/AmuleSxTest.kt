@@ -154,6 +154,13 @@ class AmuleSxTest {
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
+    /** Linux only: TCP connections touching [port] (state, queues), to tell who stopped reading. */
+    private fun tcpTo(port: Int): String = listOf("/proc/net/tcp", "/proc/net/tcp6").flatMap { n ->
+        runCatching { File(n).readLines().drop(1) }.getOrDefault(emptyList())
+    }.map { it.trim().split(Regex("\\s+")) }.filter { p ->
+        p.size > 4 && (p[1].substringAfterLast(':').toIntOrNull(16) == port || p[2].substringAfterLast(':').toIntOrNull(16) == port)
+    }.joinToString("\n") { p -> "${p[1]} -> ${p[2]} état ${p[3]} files ${p[4]}" }
+
     private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("")
 
     @Test fun exchangesSourcesWithAmule() {
@@ -194,7 +201,8 @@ class AmuleSxTest {
             (c.sourceExchangeStats()?.answersSent ?: 0) > 0
         }
 
-        bRate = 0 // the exchanges are checked: full speed for the end of the test
+        // B stays slow until D got its answer: at full speed aMule finishes in seconds, and aMule
+        // then answers for a complete file with its uploaders only, not B or C (race seen in CI).
         // D only knows aMule: it asks aMule for its sources (SX2 in OP_MULTIPACKET) and gets B and C
         val d = engine("d", D)
         d.start()
@@ -204,6 +212,7 @@ class AmuleSxTest {
         }
         val stats = d.sourceExchangeStats()!!
         assertTrue("demandes et réponses comptées : $stats", stats.requestsSent >= 1 && stats.answersReceived >= 1)
+        bRate = 0 // the exchanges are checked: full speed for the end of the test
 
         waitFor("D a le fichier", 300_000, { d.transfers.value.toString() + " " + d.sources(id) }) {
             d.transfers.value.firstOrNull()?.state == TransferState.FINISHED
@@ -249,6 +258,16 @@ class AmuleSxTest {
         amulecmd(ec, "connect $AMULE:${fake.port}")
         waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() >= 2 }
         amulecmd(ec, "add $link")
+        // Diagnostics: every change of the TCP connections to B and to the server, timestamped.
+        val tcpLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val sampler = Thread {
+            var last = ""
+            while (!Thread.currentThread().isInterrupted) {
+                val now = "B:\n" + tcpTo(bPort) + "\nserveur:\n" + tcpTo(fake.port)
+                if (now != last) { tcpLog += java.time.LocalTime.now().toString() + "\n" + now; last = now }
+                try { Thread.sleep(100) } catch (_: InterruptedException) { break }
+            }
+        }.apply { isDaemon = true; start() }
         waitFor("aMule dans la file de B", 60_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) {
             b.uploadState.value.queue.any { it.lowId && it.software.contains("aMule", ignoreCase = true) }
         }
@@ -259,7 +278,12 @@ class AmuleSxTest {
         bRate = 0
         waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }
         val got = File(root, "amule-recus/rappel.bin")
-        waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
+        waitFor("aMule a le fichier", 180_000, {
+            b.uploadState.value.toString() + "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" +
+                fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it }.takeLast(300).joinToString("\n") +
+                "\n" + amuleLog()
+        }) { got.isFile && got.length() == data.size.toLong() }
+        sampler.interrupt()
         assertArrayEquals(data, got.readBytes())
     }
 
