@@ -52,6 +52,9 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     val settings by vm.settings.collectAsState()
     val chats by vm.conversations.collectAsState()
     var searching by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    val asked by vm.homePage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) { asked?.let { page = it; vm.homePageShown() } }
     val space by produceState(0L to 0L) {
         while (true) { value = vm.freeSpace() to vm.totalSpace(); delay(10_000) }
     }
@@ -59,6 +62,15 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         while (true) { value = runCatching { vm.vpnUp() }.getOrDefault(false); delay(5_000) }
     }
 
+    page?.let { p ->
+        Column(modifier.fillMaxSize()) {
+            when (p) {
+                "transferts" -> FullPage("Tous les transferts", { page = null }) { AllTransfersScreen(vm) }
+                else -> FullPage("Mes fichiers", { page = null }) { LibraryScreen(vm) }
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedCard(Modifier.weight(1f).clickable { searching = true }) {
@@ -95,6 +107,14 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
                 TextButton({ openTab(Tabs.TORRENTS) }) { Text("Torrents") }
                 TextButton({ openTab(Tabs.EMULE) }) { Text("eMule") }
             }
+        }
+
+        HomeCard("Tous les transferts", { page = "transferts" }) {
+            Text("BitTorrent et eMule dans une seule liste, avec démarrage programmé. Un appui ouvre la fiche complète du réseau.", style = MaterialTheme.typography.bodySmall)
+        }
+
+        HomeCard("Mes fichiers", { page = "fichiers" }) {
+            Text("Tes fichiers terminés par type, avec recherche, aperçus, extraction, corbeille et place occupée.", style = MaterialTheme.typography.bodySmall)
         }
 
         val unread = chats.sumOf { it.unread }

@@ -7,13 +7,13 @@ import org.junit.Test
 class TabsTest {
     @Test fun defaultBar() {
         assertEquals(listOf("home", "search", "feed", "torrents", "emule"), Tabs.bar(Tabs.ALL))
-        assertEquals(listOf("settings"), Tabs.more(Tabs.ALL))
+        assertEquals(listOf("settings", "files", "transfers"), Tabs.more(Tabs.ALL))
     }
 
     @Test fun orderSavedBeforeTheFeedKeepsItsOrderAndFeedTakesTheSettingsPlace() {
         val old = listOf("emule", "settings", "search", "home", "torrents")
         assertEquals(listOf("emule", "feed", "search", "home", "torrents"), Tabs.bar(old))
-        assertEquals(listOf("settings"), Tabs.more(old))
+        assertEquals(listOf("settings", "files", "transfers"), Tabs.more(old))
     }
 
     @Test fun oldDefaultOrderBecomesTheNewDefault() {
@@ -23,7 +23,7 @@ class TabsTest {
     @Test fun aChosenOrderIsKeptAndUnknownPagesDropped() {
         val mine = listOf("settings", "feed", "gone", "home", "search", "emule", "torrents")
         assertEquals(listOf("settings", "feed", "home", "search", "emule"), Tabs.bar(mine))
-        assertEquals(listOf("torrents"), Tabs.more(mine))
+        assertEquals(listOf("torrents", "files", "transfers"), Tabs.more(mine))
     }
 
     @Test fun newPagesLandBehindPlus() {

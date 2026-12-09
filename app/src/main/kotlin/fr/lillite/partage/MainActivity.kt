@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, false) == true) { vm.openHomePage("fichiers"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
@@ -289,6 +290,8 @@ private fun Root(vm: MainViewModel) {
                     Tabs.TORRENTS -> TorrentsScreen(vm, m)
                     Tabs.EMULE -> EmuleScreen(vm, m)
                     Tabs.FEED -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.RssScreen(vm) }
+                    Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }
+                    Tabs.TRANSFERS -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.AllTransfersScreen(vm) }
                     else -> SettingsScreen(vm, m)
                 }
             }

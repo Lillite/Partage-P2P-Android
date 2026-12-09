@@ -98,6 +98,9 @@ class TorrentEngine(
     private val bansFile = File(dataDir, "bans.txt")
     @Volatile private var ipRanges: List<IpRange>? = null
 
+    /** Called (off the alert thread) with a torrent's id each time it finishes downloading. */
+    @Volatile var onTorrentFinished: ((String) -> Unit)? = null
+
     /** Whether the alternative ("turtle") limits are in force right now. */
     @Volatile private var altActive = false
 
@@ -156,6 +159,10 @@ class TorrentEngine(
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) keepPrivateTrackersOnly(h)
+                    if (h != null && h.isValid && alert.type() == AlertType.TORRENT_FINISHED) {
+                        val id = idOf(h)
+                        onTorrentFinished?.let { cb -> Thread({ runCatching { cb(id) }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) } }, "fin-torrent").start() }
+                    }
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }

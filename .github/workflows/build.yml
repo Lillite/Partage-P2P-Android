@@ -30,6 +30,13 @@ jobs:
           for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
+      # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
+      # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
+      - name: Tests natifs de l'extension RAR (UnRAR)
+        run: |
+          cmake -S extension-rar/src/main/cpp -B "$RUNNER_TEMP/unrar-hote" -DPARTAGE_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build "$RUNNER_TEMP/unrar-hote" -j"$(nproc)"
+          ctest --test-dir "$RUNNER_TEMP/unrar-hote" --output-on-failure
       - name: Diagnostic d'un plantage natif (hs_err)
         if: failure()
         run: |
@@ -62,7 +69,7 @@ jobs:
         env:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug :extension-rar:assembleDebug
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
@@ -70,6 +77,11 @@ jobs:
         with:
           name: apk-debug
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension-rar
+          path: extension-rar/build/outputs/apk/debug/*.apk
           retention-days: 14
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
@@ -86,6 +98,10 @@ jobs:
         with:
           name: apk-debug
           path: apk
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension-rar
+          path: extension
       - name: Publier la release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,6 +125,14 @@ jobs:
             cp "$f" "$out"
             files+=("$out")
           done
+          # Extension RAR (appli séparée, UnRAR) : un seul APK pour tous les téléphones. Son nom commence par
+          # « ExtensionRAR- » : la mise à jour intégrée ne la prend jamais pour une nouvelle version de l'appli.
+          for f in extension/*.apk; do
+            [ -f "$f" ] || continue
+            out="ExtensionRAR-${tag}.apk"
+            cp "$f" "$out"
+            files+=("$out")
+          done
           ls -la "${files[@]}"
           # Empreinte du certificat de signature : elle doit rester la même d'une version à l'autre.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
@@ -125,6 +149,8 @@ jobs:
           Installation : sur un téléphone récent (OnePlus 15 compris), prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
           ${signature}
           Empreinte SHA-256 du certificat : \`${cert}\`
+
+          **Extension RAR** (facultative) : le fichier \`ExtensionRAR-…apk\` ouvre les archives RAR, même protégées par un mot de passe. Le plus simple est de l'installer depuis l'appli (Réglages › Fichiers terminés › Extension RAR), qui vérifie sa signature. Elle utilise UnRAR, d'Alexander Roshal, sous sa propre licence (voir l'extension) ; son code à nous est sous Apache-2.0.
 
           Changements : voir les pull requests fusionnées dans ce commit.
           NOTES

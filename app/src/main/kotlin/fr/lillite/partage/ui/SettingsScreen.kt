@@ -99,6 +99,12 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "bug" -> BugReportDialog(vm, null) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
+            "files" -> FilesSettingsScreen(vm)
+            "library" -> LibraryScreen(vm)
+            "transfers" -> AllTransfersScreen(vm)
+            "trash" -> TrashScreen(vm)
+            "space" -> SpaceScreen(vm)
+            "fingerprint" -> FingerprintScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
@@ -117,6 +123,12 @@ private fun pageTitle(p: String) = when (p) {
     "bug" -> "Signaler un bug"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
+    "files" -> "Fichiers terminés"
+    "library" -> "Mes fichiers"
+    "transfers" -> "Tous les transferts"
+    "trash" -> "Corbeille"
+    "space" -> "Place occupée"
+    "fingerprint" -> "Empreintes d'un fichier"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -163,6 +175,12 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
+            Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
+            Entry("Tous les transferts", "BitTorrent et eMule ensemble, démarrage programmé à une heure ou en Wi-Fi") { open("transfers") }
+            Entry("Fichiers terminés", "Noms nettoyés, rangement automatique, extraction des archives, fichiers dangereux, VirusTotal") { open("files") }
+            Entry("Empreintes d'un fichier", "ed2k, SHA-1, SHA-256, BitTorrent ; comparer et retrouver sur les réseaux") { open("fingerprint") }
+            Entry("Place occupée", "Ce qui prend de la place, restes de téléchargements, corbeille") { open("space") }
+            Entry("Corbeille", "Fichiers supprimés gardés quelques jours, à restaurer") { open("trash") }
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }

@@ -48,3 +48,33 @@ jobs:
           swig|swig/swig|^v[0-9]+\.[0-9]+\.[0-9]+$|v
           ndk|android/ndk|^r[0-9]+[a-z]?$|
           LIST
+      # UnRAR (extension RAR) : RARLAB ne publie pas sur GitHub. On lit sa page de téléchargement, et on
+      # vérifie aussi que l'archive de notre version a toujours une empreinte connue (RARLAB a déjà
+      # republié une version sous le même nom).
+      - name: UnRAR (extension RAR)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=extension-rar/src/main/cpp/unrar-source.cmake
+          ours=$(sed -n 's/^set(UNRAR_VERSION "\(.*\)")$/\1/p' "$f")
+          page=$(curl -fsSL --retry 3 https://www.rarlab.com/rar_add.htm || true)
+          latest=$(printf '%s' "$page" | grep -oE 'unrarsrc-[0-9]+(\.[0-9]+)+\.tar\.gz' | sed -E 's/unrarsrc-(.*)\.tar\.gz/\1/' | sort -V | tail -1)
+          [ -n "$latest" ] || { echo "::warning::UnRAR : version publiée illisible sur rarlab.com"; exit 0; }
+          echo "UnRAR : nous $ours, dernière $latest"
+          ticket() {
+            n=$(gh issue list --state open --search "\"$1\" in:title" --json number --jq 'length')
+            [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; return; }
+            gh issue create --title "$1" --body "$2
+
+          _Ouvert par le robot « Veille moteur natif »._"
+          }
+          if [ "$(printf '%s\n%s\n' "$ours" "$latest" | sort -V | tail -1)" != "$ours" ]; then
+            ticket "Extension RAR : UnRAR $latest disponible (actuel : $ours)" "RARLAB publie UnRAR **$latest** (https://www.rarlab.com/rar_add.htm). L'extension RAR compile **$ours**.
+
+          Pour mettre à jour : dans \`$f\`, changer la version et remplacer les empreintes SHA-256 par celle de la nouvelle archive, recoupée avec une source indépendante (MacPorts, NixOS, FreeBSD…). Relire la licence : la compilation s'arrête si elle a changé."
+          fi
+          curl -fsSL --retry 3 -o unrar.tgz "https://www.rarlab.com/rar/unrarsrc-$ours.tar.gz" || exit 0
+          sum=$(sha256sum unrar.tgz | cut -d' ' -f1)
+          if ! grep -q "\"$sum\"" "$f"; then
+            ticket "Extension RAR : l'archive UnRAR $ours a changé d'empreinte" "L'archive officielle \`unrarsrc-$ours.tar.gz\` a maintenant l'empreinte SHA-256 \`$sum\`, absente de \`$f\` : la compilation de l'extension va s'arrêter. RARLAB republie parfois une version sous le même nom ; recouper cette empreinte avec une source indépendante avant de l'ajouter."
+          fi

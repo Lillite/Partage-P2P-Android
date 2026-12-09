@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -70,6 +72,8 @@ fun pageIcon(id: String): ImageVector = when (id) {
     Tabs.FEED -> Icons.Default.RssFeed
     Tabs.TORRENTS -> Icons.Default.Download
     Tabs.EMULE -> Icons.Default.Hub
+    Tabs.FILES -> Icons.Default.Folder
+    Tabs.TRANSFERS -> Icons.Default.SwapVert
     else -> Icons.Default.Settings
 }
 
@@ -103,7 +107,7 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
 /** On a tablet or a wide screen (BB-7): a side rail showing every page, no « Plus » needed. */
 @Composable
 fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit) {
-    NavigationRail {
+    NavigationRail(Modifier.verticalScroll(rememberScrollState())) {
         Tabs.order(order).forEach { id ->
             NavigationRailItem(current == id, { open(id) }, { PageIcon(id, badge(id)) }, label = { Text(Tabs.label(id), maxLines = 1) })
         }
