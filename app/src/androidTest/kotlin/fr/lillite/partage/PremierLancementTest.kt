@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,7 +64,8 @@ class PremierLancementTest {
         prefs.update { it.copy(onboardingDone = true, newsSeen = emptyList()) }
         compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés", substring = true).fetchSemanticsNodes().isNotEmpty() }
         Clavier.quitterLeModeTactile(compose)
-        compose.onNodeWithText("Nouveautés", substring = true).assertIsDisplayed()
+        // Le titre (« Nouveautés de la version … ») et parfois une ligne du contenu contiennent ce mot.
+        compose.onAllNodesWithText("Nouveautés", substring = true).onFirst().assertIsDisplayed()
     }
 
     @Test
