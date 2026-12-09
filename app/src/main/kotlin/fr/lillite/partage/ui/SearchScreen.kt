@@ -363,16 +363,12 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
 }
 
 @Composable
-<<<<<<< HEAD
-private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> Unit) {
-=======
-private fun SourcesLine(sources: Map<String, SourceState>) {
+private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> Unit, settings: (String) -> Unit = {}) {
     var why by remember { mutableStateOf<Pair<String, String>?>(null) }
     why?.let { (n, m) ->
         androidx.compose.material3.AlertDialog(onDismissRequest = { why = null }, title = { Text(n) }, text = { Text(m) },
             confirmButton = { androidx.compose.material3.TextButton({ why = null }) { Text("OK") } })
     }
->>>>>>> origin/main
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         sources.forEach { (name, st) ->
             val label = when (st) {
@@ -383,16 +379,22 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
                     st.note != null -> " (${st.note})"
                     else -> ""
                 }
-                is SourceState.Failed -> if (st.verifyUrl != null) "$name : à vérifier ›" else "$name : échec"
+                is SourceState.Failed -> when {
+                    st.verifyUrl != null -> "$name : à vérifier ›"
+                    st.settingsFor != null -> "$name : clé à entrer ›"
+                    else -> "$name : échec ›"
+                }
                 SourceState.TimedOut -> "$name : délai dépassé"
             }
-<<<<<<< HEAD
-            // A site behind a check or a sign-in: touching it opens the app's page for that site.
-            val url = (st as? SourceState.Failed)?.verifyUrl
-            AssistChip(onClick = { url?.let(verify) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
-=======
-            AssistChip(onClick = { if (st is SourceState.Failed) why = name to st.message }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
->>>>>>> origin/main
+            // A site behind a check or a sign-in opens the app's page for it; one that needs a key
+            // opens its settings; any other failure shows why.
+            AssistChip(onClick = {
+                if (st is SourceState.Failed) when {
+                    st.verifyUrl != null -> verify(st.verifyUrl)
+                    st.settingsFor != null -> settings(st.settingsFor)
+                    else -> why = name to st.message
+                }
+            }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
         }
     }
 }
