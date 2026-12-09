@@ -31,6 +31,13 @@ if [ "${n:-0}" -eq 0 ]; then
   status=1
 fi
 
+# Le système de l'émulateur (pas l'appli) a-t-il planté pendant les tests ? On montre pourquoi.
+if grep -q 'FATAL EXCEPTION IN SYSTEM PROCESS' emulateur/logcat.txt; then
+  echo "::warning::Le système Android de l'émulateur a planté pendant les tests (voir ci-dessous)."
+  grep -A25 'FATAL EXCEPTION IN SYSTEM PROCESS' emulateur/logcat.txt | head -60
+fi
+.github/scripts/attendre-android.sh || exit 1
+
 # Singe : 3 000 gestes au hasard (touches, glissements, retour…) dans l'appli seule.
 # La graine change à chaque exécution et s'affiche : un plantage se rejoue avec la même graine.
 ./gradlew :app:installDebug || status=$?
