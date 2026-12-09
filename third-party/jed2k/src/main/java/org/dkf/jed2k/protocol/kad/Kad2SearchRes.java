@@ -15,6 +15,15 @@ public class Kad2SearchRes implements Serializable {
     private KadId target = new KadId();
     private Container<UInt16, KadSearchEntry> results = Container.makeShort(KadSearchEntry.class);
 
+    public Kad2SearchRes() {
+    }
+
+    /** An answer from [source] (our Kad ID) for [target]: requesters match answers on the target. */
+    public Kad2SearchRes(final KadId source, final KadId target) {
+        this.source = source;
+        this.target = target;
+    }
+
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
         return results.get(target.get(source.get(src)));

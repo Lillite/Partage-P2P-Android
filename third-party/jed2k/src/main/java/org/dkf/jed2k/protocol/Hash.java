@@ -51,6 +51,11 @@ public class Hash implements Serializable, Comparable<Hash> {
         return res;
     }
 
+    /** A copy of the 16 bytes. */
+    public byte[] getValue() {
+        return value.clone();
+    }
+
     public static Hash fromBytes(byte[] value) {
         assert(value.length == MD4.HASH_SIZE);
         if (value.length != MD4.HASH_SIZE) return INVALID;

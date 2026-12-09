@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferState
 
 private enum class StateFilter(val label: String) {
@@ -100,8 +99,6 @@ private enum class SortKey(val label: String) {
 @Composable
 fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     val torrents by vm.torrents.collectAsState()
-    val others by vm.transfers.collectAsState()
-    val ed2k = others.filter { it.network != NetworkId.BITTORRENT }
     val ctx = LocalContext.current
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -202,7 +199,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             }
 
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                if (shown.isEmpty() && ed2k.isEmpty()) {
+                if (shown.isEmpty()) {
                     item {
                         Text(
                             if (torrents.isEmpty()) "Aucun torrent. Touchez + pour ajouter un lien magnet ou un fichier .torrent, ou lancez une recherche."
@@ -222,13 +219,6 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             ),
                     ) { TorrentRow(t, vm) }
                     HorizontalDivider()
-                }
-                if (ed2k.isNotEmpty()) {
-                    item { Text("eMule", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
-                    items(ed2k, key = { it.network.name + it.id }) { t ->
-                        TransferRow(t, vm) { vm.remove(t, false) }
-                        HorizontalDivider()
-                    }
                 }
             }
             val down = torrents.sumOf { it.downRate }

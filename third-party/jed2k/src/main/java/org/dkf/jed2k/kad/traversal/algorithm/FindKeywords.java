@@ -11,8 +11,15 @@ import org.dkf.jed2k.protocol.kad.KadId;
  */
 public class FindKeywords extends FindData {
 
+    private final org.dkf.jed2k.protocol.Serializable expression;
+
     public FindKeywords(NodeImpl ni, KadId t, final Listener l) {
+        this(ni, t, null, l);
+    }
+
+    public FindKeywords(NodeImpl ni, KadId t, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) {
         super(ni, t, 0, l);
+        this.expression = expression;
     }
 
     @Override
@@ -22,6 +29,6 @@ public class FindKeywords extends FindData {
 
     @Override
     protected Direct newTraversal() throws JED2KException {
-        return new SearchKeywords(nodeImpl, target, sink);
+        return new SearchKeywords(nodeImpl, target, expression, sink);
     }
 }

@@ -43,6 +43,7 @@ class TransferService : LifecycleService() {
         wifi = getSystemService(WifiManager::class.java).createWifiLock(
             if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "partage:wifi")
         fr.lillite.partage.core.Journal.i("Service", "Service de transfert lancé")
+        runCatching { ContextCompat.registerReceiver(this, screenReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED) }
         // A start that never ends (a lock, a native call stuck) is reported with every thread's stack.
         lifecycleScope.launch {
             delay(45_000)
@@ -56,20 +57,32 @@ class TransferService : LifecycleService() {
         lifecycleScope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.start() } }
                 .onFailure { fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux", it) }
-            var n = 0
+            // Every 2 s while something moves or the screen is on; once a minute when idle with
+            // the screen off (NF-06: no wake-up more than once a minute). Periodic jobs go by time.
+            var lastRetry = 0L; var lastRss = 0L; var lastSaved = System.currentTimeMillis() - 30_000; var lastWidget = 0L
+            var updates = 0
             while (isActive) {
-                runCatching { update(app) }.onFailure { if (n % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
-                if (n % 30 == 29) launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } }
-                if (n % 30 == 0 && rssRunning.compareAndSet(false, true)) launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } // every minute; each feed keeps its own interval
-                if (n % 5 == 0) runCatching { SpeedWidget.refresh(this@TransferService) }
-                n++
-                delay(2000)
+                val t = System.currentTimeMillis()
+                runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
+                updates++
+                if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } } }
+                if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
+                if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
+                if (t - lastWidget >= 10_000) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) } }
+                val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L
+                kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_ALT_RATES) {
+            val app = application as PartageApp
+            app.prefs.update { it.copy(emule = it.emule.copy(altRates = !it.emule.altRates)) }
+            fr.lillite.partage.core.Journal.i("Service", "Débits alternatifs eMule : " + if (app.prefs.settings.value.emule.altRates) "activés" else "désactivés")
+            runCatching { update(app) }
+        }
         if (intent?.action == ACTION_STOP) {
             fr.lillite.partage.core.Journal.i("Service", "« Tout arrêter » touché")
             // Stopping waits for resume data (up to several seconds): never on the main thread.
@@ -81,12 +94,22 @@ class TransferService : LifecycleService() {
 
     override fun onDestroy() {
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
+        runCatching { unregisterReceiver(screenReceiver) }
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         val app = application as PartageApp
         app.io.launch { runCatching { app.engines.stop() }.onFailure { fr.lillite.partage.core.Journal.e("Service", "Arrêt des réseaux", it) } }
         super.onDestroy()
     }
+
+    @Volatile private var lastBusy = true
+    /** The screen came on: refresh now instead of at the end of an idle minute. */
+    private val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: Intent) { poke.trySend(Unit) }
+    }
+
+    private fun screenOn(): Boolean = runCatching { (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
 
     private fun update(app: PartageApp) {
         val list = app.engines.transfers.value
@@ -122,7 +145,9 @@ class TransferService : LifecycleService() {
             autoPaused.clear()
             app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } } }
         }
-        val busy = active.isNotEmpty() && !wifiOnlyBlocked
+        // eMule's uploads to other clients keep the phone awake too (sharing is what earns credits).
+        val busy = !wifiOnlyBlocked && (active.isNotEmpty() || runCatching { app.engines.ed2k.uploadState.value.uploads.isNotEmpty() }.getOrDefault(false))
+        lastBusy = busy
         if (busy && !wake.isHeld) wake.acquire(6 * 3600_000L)
         if (!busy && wake.isHeld) wake.release()
         if (busy && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
@@ -145,6 +170,7 @@ class TransferService : LifecycleService() {
     private var lastBlocked: String? = null
     private var lastText: String? = null
     private val rssRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val savedRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     private val lastStates = HashMap<Pair<fr.lillite.partage.core.NetworkId, String>, fr.lillite.partage.core.TransferState>()
 
     private class Battery(val percent: Int, val charging: Boolean)
@@ -157,7 +183,10 @@ class TransferService : LifecycleService() {
     private fun build(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TransferService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
+        val app = application as PartageApp
+        val e = app.prefs.settings.value
+        val alt = PendingIntent.getService(this, 2, Intent(this, TransferService::class.java).setAction(ACTION_ALT_RATES), PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Partage P2P")
             .setContentText(text)
@@ -165,7 +194,9 @@ class TransferService : LifecycleService() {
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(0, "Tout arrêter", stop)
-            .build()
+        // eMule's alternative rates, one tap away (Réglages › eMule › Débits)
+        if (e.ed2k) b.addAction(0, if (e.emule.altRates) "Débits normaux" else "Débits réduits (${e.emule.altPercent} %)", alt)
+        return b.build()
     }
 
     private fun channel() {
@@ -177,6 +208,7 @@ class TransferService : LifecycleService() {
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"
+        private const val ACTION_ALT_RATES = "debits-alternatifs"
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
 
         fun start(context: Context) {

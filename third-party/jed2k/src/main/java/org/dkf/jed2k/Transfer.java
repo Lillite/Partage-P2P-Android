@@ -92,6 +92,18 @@ public class Transfer {
 
     private SpeedMonitor speedMon = new SpeedMonitor(30);
 
+    // ---- download options (eMule) ----
+    public static final int PRIO_LOW = 0, PRIO_NORMAL = 1, PRIO_HIGH = 2;
+    /** Download priority: which file gets connections and shared sources first. */
+    public volatile int priority = PRIO_NORMAL;
+    /** eMule's "auto" priority: high for rare files, low for common ones. */
+    public volatile boolean autoPriority = false;
+    /** Sources kept for this file (0: the session's limit). */
+    public volatile int maxSources = 0;
+    /** A4AF: sources that also have other files are asked for this one first. */
+    public volatile boolean a4afAuto = false;
+    private long nextDropCheck = 0;
+
     public Transfer(Session s, final AddTransferParams atp) throws JED2KException {
         assert(s != null);
         this.hash = atp.getHash();
@@ -198,6 +210,20 @@ public class Transfer {
         return (picker != null)?picker.numHave():numPieces;
     }
 
+    /** Our parts as eMule writes them (OP_REASKFILEPING, file status): a bit per part we have. */
+    public org.dkf.jed2k.protocol.BitField partStatus() {
+        org.dkf.jed2k.protocol.BitField b = new org.dkf.jed2k.protocol.BitField(numPieces());
+        if (hasPicker()) {
+            for (int i = 0; i != picker.numPieces(); ++i) if (picker.havePiece(i)) b.setBit(i);
+        }
+        return b;
+    }
+
+    /** Complete sources known for the file (eMule's m_nCompleteSourcesCount); 0 when unknown. */
+    public int completeSources() {
+        return 0;
+    }
+
     public int numPieces() {
         return numPieces;
     }
@@ -233,6 +259,11 @@ public class Transfer {
         return abort;
     }
 
+    /** Asks a server that just logged in for sources, whatever the timer says. */
+    void requestSourcesFrom(final ServerConnection sc) {
+        if (!isPaused() && !isAborted() && !isFinished()) sc.sendFileSourcesRequest(hash, size);
+    }
+
     final boolean wantMorePeers() {
         return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
     }
@@ -241,8 +272,65 @@ public class Transfer {
         stat.add(s);
     }
 
+    final void addPeer(Endpoint endpoint, int sourceFlag, byte[] userHash, int cryptOptions) throws JED2KException {
+        if (session.blocked(endpoint)) return;
+        Peer p = new Peer(endpoint, true, sourceFlag);
+        p.userHash = userHash;
+        p.cryptOptions = cryptOptions;
+        policy.addPeer(p);
+    }
+
+    /** Priority used now (auto: from the number of sources, like eMule: ≤ 100 high, < 200 normal). */
+    public int effectivePriority() {
+        if (!autoPriority) return priority;
+        int n = policy.size();
+        return n <= 100 ? PRIO_HIGH : n < 200 ? PRIO_NORMAL : PRIO_LOW;
+    }
+
+    /** Sources this file may keep: per file limit, lowered so that every file fits in the global one. */
+    int sourceLimit() {
+        if (session == null) return Policy.MAX_PEER_LIST_SIZE;
+        Settings s = session.settings;
+        int lim = maxSources > 0 ? maxSources : s.maxSourcesPerFile;
+        if (s.autoHardLimit && s.maxSourcesTotal > 0) {
+            int active = Math.max(1, session.activeTransfers());
+            lim = Math.min(lim, Math.max(50, s.maxSourcesTotal / active));
+        }
+        return Math.max(1, lim);
+    }
+
+    boolean globalLimitReached() {
+        return session != null && session.settings.maxSourcesTotal > 0 && session.totalSources() >= session.settings.maxSourcesTotal;
+    }
+
+    boolean wasDropped(Endpoint ep) {
+        return session != null && session.wasDropped(hash, ep);
+    }
+
+    /** One connection per client: A4AF sources go to the file chosen for them, and never twice. */
+    boolean mayConnect(Peer p) {
+        if (session == null) return true;
+        if (session.hasConnectionTo(p.getEndpoint())) return false;
+        Transfer owner = session.a4afOwner(p.getEndpoint());
+        return owner == null || owner == this;
+    }
+
+    /** Known sources (for the A4AF choice): null if [ep] is not one. */
+    Peer findSource(Endpoint ep) { return policy.findPeer(ep); }
+
+    int numSources() { return policy.size(); }
+
     final void addPeer(Endpoint endpoint, int sourceFlag) throws JED2KException {
+        if (session.blocked(endpoint)) return;
         policy.addPeer(new Peer(endpoint, true, sourceFlag));
+    }
+
+    /** Banned or filtered since it was added. */
+    boolean isBlocked(Peer p) { return session.blocked(p.getEndpoint()); }
+
+    /** Obfuscation required and no key for this source: eMule does not even try. */
+    boolean canReach(Peer p) {
+        return session.obfuscationMode < 3 || ((p.cryptOptions & 0x01) != 0 && p.userHash != null);
     }
 
     final void removePeerConnection(PeerConnection c) {
@@ -256,6 +344,7 @@ public class Transfer {
         peerInfo.setLastConnected(Time.currentTime());
         peerInfo.setNextConnection(0);
         PeerConnection c = PeerConnection.make(session, peerInfo.getEndpoint(), this, peerInfo);
+        if ((peerInfo.cryptOptions & 0x01) != 0) c.obfuscateTo(peerInfo.userHash);
         session.connections.add(c);
         connections.add(c);
         policy.setConnection(peerInfo, c);
@@ -279,6 +368,12 @@ public class Transfer {
     }
 
     void disconnectAll(BaseErrorCode ec) {
+        if (session != null && Time.currentTime() >= nextDropCheck) {
+            nextDropCheck = Time.currentTime() + Time.seconds(10);
+            List<Endpoint> dropped = policy.dropUseless(Time.currentTime(), session.settings);
+            if (!dropped.isEmpty()) session.rememberDropped(hash, dropped);
+        }
+
         Iterator<PeerConnection> itr = connections.iterator();
         while(itr.hasNext()) {
             PeerConnection c = itr.next();
@@ -296,13 +391,17 @@ public class Transfer {
 
 	void secondTick(final Statistics accumulator, long tickIntervalMS) {
 
-        if (!isPaused() && !isAborted() && !isFinished() && connections.isEmpty()) {
-
+        if (!isPaused() && !isAborted() && !isFinished()) {
+            // eMule's pace (SERVERREASKTIME, 800 s): a server is asked again for a file every
+            // 20 min by default, never under 14; faster looks like flooding and gets banned (NF-02).
             if (nextTimeForSourcesRequest < Time.currentTime()) {
                 log.debug("[transfer] request peers on server {}", hash);
                 session.sendSourcesRequest(hash, size);
-                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(1);
+                nextTimeForSourcesRequest = Time.currentTime() + Time.minutes(Math.max(14, session.settings.serverSourcesMinutes));
             }
+        }
+
+        if (!isPaused() && !isAborted() && !isFinished() && connections.isEmpty()) {
 
             if (nextTimeForDhtSourcesRequest < Time.currentTime()) {
                 log.debug("[transfer] request peers on KAD {}", hash);
@@ -379,6 +478,86 @@ public class Transfer {
         }
     }
 
+    /** True once the part hashes are known (from a source or from the link). */
+    boolean hasHashSet() { return !hashSet.isEmpty(); }
+
+    /**
+     * Part hashes given by an ed2k link (p=): checked against the file hash, then used at once,
+     * so sources are not asked for them. False when they do not match.
+     */
+    public boolean setPartHashes(List<Hash> parts) {
+        ArrayList<Hash> list = new ArrayList<Hash>(parts);
+        // a size that is an exact multiple of the part size: eMule adds the hash of an empty part
+        if (list.size() == numPieces + 1 && size % Constants.PIECE_SIZE == 0) {
+            if (!hash.equals(Hash.fromHashSet(list))) return false;
+            list.remove(list.size() - 1);
+        } else {
+            if (list.size() != numPieces) return false;
+            if (numPieces > 1 ? !hash.equals(Hash.fromHashSet(list)) : !hash.equals(list.get(0))) return false;
+        }
+        setHashSet(hash, list);
+        return true;
+    }
+
+    /** Corrupt pieces waiting for AICH recovery data (kept as they are meanwhile). */
+    private final java.util.Set<Integer> aichPending = new java.util.HashSet<>();
+
+    public boolean isAichPending(int pieceIndex) { return aichPending.contains(pieceIndex); }
+
+    /** True when a piece waiting for AICH recovery is one this source has. */
+    boolean hasAichPendingIn(org.dkf.jed2k.protocol.BitField parts) {
+        if (aichPending.isEmpty() || parts == null) return false;
+        for (int i : aichPending) if (i < parts.size() && parts.getBit(i)) return true;
+        return false;
+    }
+
+    /** AICH gave up (no data, timeout…): download the whole piece again. Session thread. */
+    public void restorePieceFully(int pieceIndex) {
+        if (!aichPending.remove(pieceIndex)) return;
+        picker.restorePiece(pieceIndex);
+        wakeIdleSources();
+        needSaveResumeData = true;
+    }
+
+    /**
+     * A piece is wanted again (corrupt, or its AICH repair ended): the sources we left because
+     * they had nothing more for us are asked again now, not 29 minutes later.
+     */
+    void wakeIdleSources() {
+        for (Peer p : policy) {
+            if (p.noNeededSince != 0) {
+                p.noNeededSince = 0;
+                p.setNextConnection(0);
+            }
+        }
+    }
+
+    /**
+     * AICH found the corrupt part of a piece: blocks marked good are read back from disk,
+     * the others are downloaded again; the piece hash is then checked as usual. Session thread.
+     * @return number of blocks to download again
+     */
+    public int repairPiece(int pieceIndex, boolean[] goodBlocks) {
+        if (!aichPending.remove(pieceIndex)) return -1;
+        picker.restorePiece(pieceIndex);
+        wakeIdleSources();
+        int bad = 0;
+        for (boolean g : goodBlocks) if (!g) bad++;
+        if (bad == 0 || isPaused() || isAborted()) { needSaveResumeData = true; return goodBlocks.length; }
+        picker.downloadPiece(pieceIndex);
+        for (int i = 0; i < goodBlocks.length; ++i) {
+            if (!goodBlocks[i]) continue;
+            PieceBlock b = new PieceBlock(pieceIndex, i);
+            ByteBuffer buffer = null;
+            try { buffer = session.allocatePoolBuffer(); } catch (JED2KException e) { /* download it again */ }
+            if (buffer == null) { bad++; continue; }
+            picker.markAsWriting(b);
+            asyncRestoreBlock(b, buffer);
+        }
+        needSaveResumeData = true;
+        return bad;
+    }
+
     void piecePassed(int pieceIndex) {
         boolean was_finished = (numPieces == numHave());
         log.debug("piece passed, was finished: {}", was_finished?"true":"false");
@@ -438,7 +617,19 @@ public class Transfer {
                     , pieceIndex
                     , hashSet.get(pieceIndex)
                     , hash);
-            picker.restorePiece(pieceIndex);
+            ClientExtension ext = session.clientExtension;
+            org.dkf.jed2k.protocol.Endpoint[] writers = picker.blockWriters(pieceIndex);
+            boolean handled = false;
+            if (ext != null) {
+                try { handled = ext.onPieceCorrupted(this, pieceIndex, writers); }
+                catch (RuntimeException e) { log.error("piece corrupted hook {}", e.toString()); }
+            }
+            if (handled) {
+                aichPending.add(pieceIndex); // data stays on disk until repairPiece / restorePieceFully
+            } else {
+                picker.restorePiece(pieceIndex);
+                wakeIdleSources();
+            }
         }
         else {
             piecePassed(pieceIndex);
@@ -480,6 +671,7 @@ public class Transfer {
 
             List<DownloadingPiece> downloadingQueue = picker.getDownloadingQueue();
             for(final DownloadingPiece dp: downloadingQueue) {
+                if (aichPending.contains(dp.pieceIndex)) continue; // corrupt: download again after a restart
                 for(int j = 0; j < dp.getBlocksCount(); ++j) {
                     if (dp.isFinished(j)) trd.downloadedBlocks.add(new PieceBlock(dp.pieceIndex, j));
                 }
@@ -599,5 +791,170 @@ public class Transfer {
 
     boolean isNeedSaveResumeData() {
         return needSaveResumeData;
+    }
+
+    /** A known source, for the source list and the source saver. */
+    public static final class SourceRecord {
+        public Endpoint endpoint;
+        public byte[] userHash;
+        public int cryptOptions;
+        public int sourceFlag;
+        public long lastSeen;
+        public int failCount;
+        public boolean connected;
+        public boolean lowId;
+        public boolean noNeededParts;
+        public boolean queueFull;
+        public int queueRank;
+        public String clientName;
+        /** Software and version ("eMule v0.70b"), known once connected. */
+        public String software;
+        public org.dkf.jed2k.protocol.BitField parts;
+        /** Live connection only: speed (bytes/s) and bytes received. */
+        public long downloadRate;
+        public long downloaded;
+        /** Live connection only: obfuscated, and the client's software. */
+        public boolean obfuscated;
+        /** The source is asked for another file now (A4AF). */
+        public boolean a4af;
+    }
+
+    /** Every known source with its state (on the session thread or under the session lock). */
+    public List<SourceRecord> sources() {
+        List<SourceRecord> res = new ArrayList<SourceRecord>();
+        for (Peer p : policy) {
+            SourceRecord r = new SourceRecord();
+            r.endpoint = p.getEndpoint();
+            r.userHash = p.userHash;
+            r.cryptOptions = p.cryptOptions;
+            r.sourceFlag = p.getSourceFlag();
+            r.lastSeen = p.lastSeen;
+            r.failCount = p.getFailCount();
+            r.lowId = p.lowId;
+            r.noNeededParts = p.noNeededSince != 0;
+            r.queueFull = p.queueFull;
+            r.queueRank = p.queueRank;
+            r.clientName = p.clientName;
+            r.software = p.software;
+            r.parts = p.parts;
+            PeerConnection c = p.getConnection();
+            if (c != null) {
+                r.connected = true;
+                Hash uh = c.userHash();
+                if (uh != null) r.userHash = uh.getValue();
+                r.cryptOptions = c.remoteCryptOptions();
+                r.downloadRate = (long) c.statistics().downloadPayloadRate();
+                r.downloaded = c.statistics().totalPayloadDownload();
+                r.obfuscated = c.isObfuscated();
+                if (c.remoteName() != null) r.clientName = c.remoteName();
+                if (c.software() != null) r.software = c.software();
+                if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
+                if (c.queueRank > 0) r.queueRank = c.queueRank;
+            }
+            if (session != null && !r.connected) {
+                Transfer owner = session.a4afOwner(p.getEndpoint());
+                r.a4af = owner != null && owner != this;
+            }
+            res.add(r);
+        }
+        return res;
+    }
+
+    /** Sources worth saving for the next run: seen within [maxAgeMs], best first, at most [max]. */
+    public List<SourceRecord> sourcesToSave(long now, long maxAgeMs, int max) {
+        List<SourceRecord> all = new ArrayList<SourceRecord>();
+        for (SourceRecord r : sources()) {
+            if (r.lowId || r.lastSeen == 0 || now - r.lastSeen > maxAgeMs) continue;
+            all.add(r);
+        }
+        Collections.sort(all, new Comparator<SourceRecord>() {
+            @Override
+            public int compare(SourceRecord a, SourceRecord b) { return Long.compare(b.lastSeen, a.lastSeen); }
+        });
+        return all.size() > max ? new ArrayList<SourceRecord>(all.subList(0, max)) : all;
+    }
+
+    /** Sources saved by the previous run (source loader). */
+    public void loadSources(List<SourceRecord> saved) {
+        for (SourceRecord r : saved) {
+            try {
+                if (session != null && session.blocked(r.endpoint)) continue;
+                Peer p = new Peer(r.endpoint, true, PeerInfo.SAVED);
+                p.userHash = r.userHash;
+                p.cryptOptions = r.cryptOptions;
+                p.lastSeen = r.lastSeen;
+                policy.addPeer(p);
+            } catch (JED2KException e) {
+                break;
+            }
+        }
+    }
+
+    /** Adds a source by hand or from a link. */
+    public void addSource(Endpoint ep, int flag) throws JED2KException { addPeer(ep, flag); }
+
+    /** Adds a source whose user hash is known (obfuscation keys on it); [cryptOptions] as in Kad. */
+    public void addSource(Endpoint ep, int flag, byte[] userHash, int cryptOptions) throws JED2KException {
+        if (userHash == null) addPeer(ep, flag); else addPeer(ep, flag, userHash, cryptOptions);
+    }
+
+    /** Forgets a source (not connected). */
+    public boolean removeSource(Endpoint ep) { return policy.remove(ep); }
+
+    /** Parts already present here (for the part bar). */
+    public boolean[] havePieces() {
+        boolean[] res = new boolean[numPieces];
+        if (hasPicker()) for (int i = 0; i < numPieces; ++i) res[i] = picker.havePiece(i);
+        return res;
+    }
+
+    /** Part states for the part bar: 0 missing, 1 downloading, 2 complete, 3 corrupt (AICH repair). */
+    public byte[] partStates() {
+        byte[] res = new byte[numPieces];
+        if (!hasPicker()) return res;
+        for (DownloadingPiece dp : picker.getDownloadingQueue()) res[dp.pieceIndex] = 1;
+        for (int i = 0; i < numPieces; ++i) {
+            if (picker.havePiece(i)) res[i] = 2;
+            else if (aichPending.contains(i)) res[i] = 3;
+        }
+        return res;
+    }
+
+    /** Sources having each part (connected ones). */
+    public int[] availability() {
+        return hasPicker() ? picker.availabilitySnapshot() : new int[numPieces];
+    }
+
+    /** Download order of this file. */
+    public void setOrder(boolean sequential, boolean firstLastFirst) {
+        if (!hasPicker()) return;
+        picker.sequential = sequential;
+        picker.firstLastFirst = firstLastFirst;
+    }
+
+    /** eMule's "stop": paused, and the source list is emptied (found again at the next start). */
+    public void stopAndForgetSources() {
+        pause();
+        List<Endpoint> all = new ArrayList<Endpoint>();
+        for (Peer p : policy) if (!p.hasConnection()) all.add(p.getEndpoint());
+        for (Endpoint e : all) policy.remove(e);
+    }
+
+    /** Part hashes (empty until known). */
+    public List<Hash> partHashes() { return new ArrayList<Hash>(hashSet); }
+
+    /** True once the first [n] bytes are on disk and checked (for a preview). */
+    public boolean hasPrefix(long n) {
+        if (!hasPicker()) return false;
+        int last = (int) Math.min(numPieces - 1, Math.max(0, (n - 1) / Constants.PIECE_SIZE));
+        for (int i = 0; i <= last; ++i) if (!picker.havePiece(i)) return false;
+        return true;
+    }
+
+    /** Pieces being downloaded now. */
+    public boolean[] downloadingPieces() {
+        boolean[] res = new boolean[numPieces];
+        if (hasPicker()) for (DownloadingPiece dp : picker.getDownloadingQueue()) res[dp.pieceIndex] = true;
+        return res;
     }
 }

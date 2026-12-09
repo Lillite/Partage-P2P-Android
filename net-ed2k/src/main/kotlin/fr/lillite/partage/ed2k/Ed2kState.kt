@@ -1,0 +1,75 @@
+package fr.lillite.partage.ed2k
+
+/** Ports eMule listens on; [kad] is null when Kad is off. */
+data class Ed2kPorts(val tcp: Int, val udp: Int, val kad: Int?)
+
+/** The server we are logged on to, and what it told us. */
+data class ServerLink(
+    val server: Ed2kServer,
+    /** Client ID given by the server: our IP when we are reachable (high ID), a small number otherwise. */
+    val clientId: Int,
+    val users: Int,
+    val files: Int,
+) {
+    val highId: Boolean get() = Ed2kState.isHighId(clientId)
+}
+
+data class KadInfo(val contacts: Int, val firewalled: Boolean)
+
+/** Snapshot of the eMule engine for the eMule tab's status banner and its screens. */
+data class Ed2kState(
+    val running: Boolean = false,
+    val server: ServerLink? = null,
+    /** Server being contacted while [server] is null. */
+    val connecting: Ed2kServer? = null,
+    /** Null when Kad is off. */
+    val kad: KadInfo? = null,
+    val downRate: Long = 0,
+    val upRate: Long = 0,
+    val ports: Ed2kPorts,
+    /** Outcome of opening the ports on the router, null before the first attempt. */
+    val portMapping: String? = null,
+    /** Public address reported by the router, when it gave one. */
+    val externalAddress: String? = null,
+    val transfers: Int = 0,
+    /** Secondary servers logged on to: they give sources and callbacks too. */
+    val secondary: List<ServerLink> = emptyList(),
+    /** Servers in the list. */
+    val knownServers: Int = 0,
+    /** Messages of the servers (welcome text, warnings), newest last. */
+    val messages: List<String> = emptyList(),
+) {
+    /** What the user can expect: reachable on both networks, on one, or on none. */
+    val reachability: Reachability
+        get() = when {
+            !running -> Reachability.STOPPED
+            server?.highId == true && (kad == null || !kad.firewalled) -> Reachability.OPEN
+            server?.highId == true || (kad != null && !kad.firewalled) -> Reachability.PARTIAL
+            server == null && kad == null -> Reachability.OFFLINE
+            else -> Reachability.FIREWALLED
+        }
+
+    fun serverLine(): String = server?.let { s ->
+        "${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"} · ${s.users} utilisateurs" +
+            if (secondary.isEmpty()) "" else " · +${secondary.size} serveur(s)"
+    } ?: connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur"
+
+    fun kadLine(): String = kad?.let { "Kad : ${it.contacts} contacts · " + if (it.firewalled) "pare-feu" else "ouvert" } ?: "Kad désactivé"
+
+    companion object {
+        /** eD2k rule: IDs below 2^24 are low IDs (the client cannot be reached directly). */
+        fun isHighId(id: Int): Boolean = (id.toLong() and 0xFFFFFFFFL) >= 16_777_216L
+    }
+}
+
+enum class Reachability {
+    STOPPED,
+    /** No server and Kad off or still starting. */
+    OFFLINE,
+    /** High ID and Kad open: other clients can always reach us. */
+    OPEN,
+    /** Reachable on one network only. */
+    PARTIAL,
+    /** Low ID and Kad behind a firewall: only clients we contact ourselves can send. */
+    FIREWALLED,
+}

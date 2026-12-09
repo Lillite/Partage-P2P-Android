@@ -71,6 +71,12 @@ public abstract class FindData extends Traversal {
 
     protected abstract Direct newTraversal() throws JED2KException;
 
+    /** Most nodes the direct step contacts (publishing stores on the closest few only). */
+    protected int maxDirectNodes() { return Integer.MAX_VALUE; }
+
+    /** Store only on nodes that answered during the lookup. */
+    protected boolean directOnlyAlive() { return false; }
+
     @Override
     public Observer newObserver(final Endpoint endpoint, final KadId id, int portTcp, byte version) {
         return new FindDataObserver(this, endpoint, id, portTcp, version);
@@ -94,16 +100,20 @@ public abstract class FindData extends Traversal {
             Direct d = newTraversal();
             InetSocketAddress sa = nodeImpl.getStoragePoint();
 
-            if (sa != null) {
+            if (sa != null && !directOnlyAlive()) {
                 Endpoint sp = Endpoint.fromInet(sa);
                 log.debug("[find data] add router node to search {}", sp);
                 d.addNode(sp, target, sp.getPort(), (byte)0);
             }
 
+            int added = 0;
             for(final Observer o: results) {
+                if (added >= maxDirectNodes()) break;
                 // do not request failed nodes now
-                if (!Utils.isBit(o.getFlags(), Observer.FLAG_FAILED)) {
+                if (!Utils.isBit(o.getFlags(), Observer.FLAG_FAILED)
+                        && (!directOnlyAlive() || Utils.isBit(o.getFlags(), Observer.FLAG_ALIVE))) {
                     d.addNode(o.getEndpoint(), o.getId(), o.getPortTcp(), o.getVersion());
+                    added++;
                 }
             }
 

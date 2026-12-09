@@ -20,11 +20,19 @@ sealed interface ParsedLink {
         val size: Long,
         val sources: List<Pair<String, Int>>,
         val aichRoot: String?,
+        /** p= : MD4 of every 9.28 MB part, so the download does not wait for a source's hash set. */
+        val partHashes: List<String> = emptyList(),
     ) : ParsedLink
 
     data class Ed2kServer(val host: String, val port: Int) : ParsedLink
     data class Ed2kServerList(val url: String) : ParsedLink
+    /** ed2k://|nodeslist|URL|/ : a Kad nodes.dat to join Kad with. */
+    data class Ed2kNodesList(val url: String) : ParsedLink
     data class TorrentUrl(val url: String) : ParsedLink
+    /** ed2k://|friend|name|ip|port|/ : a friend to add (eMule). */
+    data class Ed2kFriend(val name: String, val host: String, val port: Int) : ParsedLink
+    /** ed2k://|search|words|/ : a search to run. */
+    data class Ed2kSearch(val query: String) : ParsedLink
 }
 
 object Links {
@@ -108,7 +116,11 @@ object Links {
                     .flatMap { it.substringAfter(',').split(',') }
                     .mapNotNull { hostPort(it) }
                 val aich = rest.firstOrNull { it.startsWith("h=", true) }?.substring(2)
-                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich)
+                    ?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
+                val partHashes = rest.firstOrNull { it.startsWith("p=", true) }?.substring(2)
+                    ?.split(':')?.map { it.lowercase() }?.takeIf { l -> l.isNotEmpty() && l.all { ContentId.HEX32.matches(it) } }
+                    .orEmpty()
+                ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, sources, aich, partHashes)
             }
             "server" -> {
                 if (parts.size < 3) return null
@@ -117,12 +129,53 @@ object Links {
             }
             "serverlist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?.let { ParsedLink.Ed2kServerList(it) }
+            "nodeslist" -> parts.getOrNull(1)?.let { decode(it) }?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?.let { ParsedLink.Ed2kNodesList(it) }
+            "friend" -> {
+                if (parts.size < 4) return null
+                val port = parts[3].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                val host = parts[2].takeIf { it.isNotBlank() } ?: return null
+                ParsedLink.Ed2kFriend(decode(parts[1]).take(100), host, port)
+            }
+            "search" -> parts.getOrNull(1)?.let { decode(it).trim() }?.takeIf { it.isNotEmpty() }?.let { ParsedLink.Ed2kSearch(it.take(200)) }
             else -> null
         }
     }
 
     fun ed2kLink(name: String, size: Long, hash: String): String =
         "ed2k://|file|${name.replace("|", "_")}|$size|${hash.lowercase()}|/"
+
+    /**
+     * eMule's full link: part hashes (p=), AICH root (h=) and sources ("ip:port", our own when
+     * we share the file), each only when given.
+     */
+    fun ed2kLink(name: String, size: Long, hash: String, aich: String?, parts: List<String>, sources: List<String>): String = buildString {
+        append("ed2k://|file|").append(java.net.URLEncoder.encode(name.replace("|", "_"), "UTF-8").replace("+", "%20"))
+        append('|').append(size).append('|').append(hash.lowercase()).append('|')
+        if (parts.size > 1) append("p=").append(parts.joinToString(":") { it.uppercase() }).append('|')
+        if (!aich.isNullOrBlank()) append("h=").append(aich.uppercase()).append('|')
+        append('/')
+        if (sources.isNotEmpty()) append("|sources,").append(sources.joinToString(",")).append("|/")
+    }
+
+    fun friendLink(name: String, host: String, port: Int): String =
+        "ed2k://|friend|" + java.net.URLEncoder.encode(name.replace("|", "_"), "UTF-8").replace("+", "%20") + "|$host|$port|/"
+
+    fun searchLink(query: String): String =
+        "ed2k://|search|" + java.net.URLEncoder.encode(query.replace("|", " "), "UTF-8").replace("+", "%20") + "|/"
+
+    /** How a copied link is written (ED-64): plain, an HTML anchor, or a forum BBCode tag. */
+    enum class LinkStyle(val label: String) { PLAIN("Lien seul"), HTML("HTML"), BBCODE("BBCode") }
+
+    /** [link] in [style], with [name] and [size] as the text of HTML and BBCode. */
+    fun styled(link: String, name: String, size: Long, style: LinkStyle): String {
+        val text = "$name (${Format.size(size)})"
+        return when (style) {
+            LinkStyle.PLAIN -> link
+            LinkStyle.HTML -> "<a href=\"" + link.replace("\"", "%22") + "\">" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</a>"
+            LinkStyle.BBCODE -> "[url=" + link.replace("]", "%5D") + "]" + text.replace("[", "(").replace("]", ")") + "[/url]"
+        }
+    }
 
     /** A file name that cannot escape its download folder. */
     fun safeName(name: String): String {

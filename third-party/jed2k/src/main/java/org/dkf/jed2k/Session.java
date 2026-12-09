@@ -1,8 +1,5 @@
 package org.dkf.jed2k;
 
-import org.bitlet.weupnp.GatewayDevice;
-import org.bitlet.weupnp.GatewayDiscover;
-import org.bitlet.weupnp.PortMappingEntry;
 import org.dkf.jed2k.alert.*;
 import org.dkf.jed2k.disk.AsyncOperationResult;
 import org.dkf.jed2k.disk.FileHandler;
@@ -24,9 +21,7 @@ import org.dkf.jed2k.protocol.server.search.SearchRequest;
 import org.dkf.jed2k.protocol.tag.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xml.sax.SAXException;
 
-import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -46,24 +41,65 @@ public class Session extends Thread {
     Selector selector = null;
     protected ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<Runnable>();
     ServerConnection serverConection = null;
+    /** Upload side, set by the application before start(); null = download only. */
+    public volatile UploadHandler uploadHandler = null;
+    /** Extra servers logged in at the same time, asked for sources too (see ServerConnection.primary). */
+    final ArrayList<ServerConnection> secondaryServers = new ArrayList<ServerConnection>();
     private ServerSocketChannel ssc = null;
 
     Map<Hash, Transfer> transfers = new HashMap<Hash, Transfer>();
     ArrayList<PeerConnection> connections = new ArrayList<PeerConnection>(); // incoming connections
     Settings settings = null;
     long lastTick = Time.currentTime();
+
+    // ---- download rate limit (token bucket refilled on each loop turn) ----
+    /** Bytes per second all peers may send us together; 0 = no limit. Set from any thread. */
+    public volatile long downloadRateLimit = 0;
+    private long downBudget = 0;
+    private long lastRefill = Time.currentTime();
+    private final java.util.ArrayList<Connection> throttled = new java.util.ArrayList<Connection>();
+
+    /** True when peers must wait before we read more of their data. */
+    boolean downloadPaused() { return downloadRateLimit > 0 && downBudget <= 0; }
+
+    /** Counts bytes read from peers against the limit. */
+    void consumeDownload(int n) { if (n > 0 && downloadRateLimit > 0) downBudget -= n; }
+
+    /** Stops reading this connection until the bucket refills. */
+    void throttle(Connection c) { if (!throttled.contains(c)) throttled.add(c); }
+
+    private void refillDownload() {
+        long now = Time.currentTime();
+        long limit = downloadRateLimit;
+        long elapsed = Math.max(0, now - lastRefill);
+        lastRefill = now;
+        if (limit <= 0) downBudget = 0;
+        else downBudget = Math.min(downBudget + limit * elapsed / 1000, Math.max(limit / 5, 16 * 1024));
+        if (!throttled.isEmpty() && !downloadPaused()) {
+            for (Connection c : throttled) c.resumeReading();
+            throttled.clear();
+        }
+    }
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
+    /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
+    final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
+    /** Sources that hold us in their waiting queue. */
+    public final QueuedSources queued = new QueuedSources(this);
+    /** Source exchange with other clients (SX). */
+    public final SourceExchange sourceExchange = new SourceExchange(this);
+    /** Sources dropped as useless, by file: not taken back before the time stored. */
+    private final Map<Hash, Map<Endpoint, Long>> dropped = new HashMap<>();
+    /** A4AF forced by the user: shared sources go to this file first (null: automatic). */
+    private volatile Hash a4afForced = null;
+    private long lastSxPrune = 0;
     private ByteBuffer skipDataBuffer = null;
     private byte[] zBuffer = null;
     long zBufferLastAllocatedTime = 0;
     private BufferPool bufferPool = null;
     private ExecutorService diskIOService = Executors.newSingleThreadExecutor();
-    private ExecutorService upnpService = Executors.newSingleThreadExecutor();
     private AtomicBoolean finished = new AtomicBoolean(false);
     private boolean aborted = false;
     private Statistics accumulator = new Statistics();
-    private GatewayDiscover discover = new GatewayDiscover();
-    private GatewayDevice device = null;
 
     private final ServerConnectionPolicy serverConnectionPolicy = new ServerConnectionPolicy(5, 5);
 
@@ -109,10 +145,7 @@ public class Session extends Thread {
                         KadId target = kse.getKid();
                         assert target != null; // actually impossible
 
-                        if (transfer == null && transfer.wantMorePeers()) {
-                            log.debug("[session] transfer for {} not exists", target);
-                            continue;
-                        };
+                        // The peer list caps itself (Policy.addPeer), so every entry is offered.
 
                         int ip = 0;
                         int sourceType = 0;
@@ -123,9 +156,14 @@ public class Session extends Thread {
                         int serverPort = 0;
                         KadId id = null;
                         int cryptOptions = 0;
+                        java.util.Map<String, Tag> named = new java.util.HashMap<>();
 
                         try {
                             for (final Tag t : kse.getInfo()) {
+                                if (t.name() != null && !t.name().isEmpty()) {
+                                    if (named.size() < 16) named.put(t.name(), t);
+                                    continue;
+                                }
                                 switch (t.getId()) {
                                     case Tag.TAG_SOURCETYPE:
                                         sourceType = t.intValue();
@@ -168,10 +206,54 @@ public class Session extends Thread {
                         }
 
                         assert transfer != null;
+                        DhtTracker dht = session.dhtTracker.get();
+                        // Partage P2P extensions (IPv6, NAT traversal): the application may reach it itself
+                        ClientExtension ext = session.clientExtension;
+                        if (ext != null && !named.isEmpty()) {
+                            try {
+                                if (ext.onKadSource(transfer, new Hash(target), ip, sourcePort, sourceUPort, sourceType,
+                                        serverIp != 0 ? new Endpoint(serverIp, serverPort) : null, id, named)) continue;
+                            } catch (RuntimeException e) {
+                                log.warn("[session] extension on kad source {}", e.toString());
+                            }
+                        }
+                        // firewalled source with a buddy: ask the buddy to have it call us
+                        if ((sourceType == 3 || sourceType == 5) && serverIp != 0 && serverPort != 0 && id != null && dht != null) {
+                            {
+                                if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
+                                session.hashCallbacks.put(new Hash(target), transfer.getHash());
+                                // TAG_SERVERIP is the buddy's address in eD2k (network) order, like Endpoint
+                                try {
+                                    dht.callback(new Endpoint(serverIp, serverPort).toInetSocketAddress(),
+                                            id, transfer.getHash(), session.getListenPort());
+                                } catch (JED2KException e) {
+                                    log.debug("[session] kad callback to buddy failed {}", e);
+                                }
+                            }
+                            continue;
+                        }
+                        // firewalled source reachable over UDP: OP_DIRECTCALLBACKREQ to its Kad port
+                        if (sourceType == 6 && ip != 0 && sourceUPort != 0 && dht != null) {
+                            {
+                                if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
+                                session.hashCallbacks.put(new Hash(target), transfer.getHash());
+                                java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(19).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                                b.putShort((short) session.getListenPort());
+                                b.put(session.settings.userAgent.getValue());
+                                b.put((byte) session.connectOptions());
+                                try {
+                                    dht.sendClientUdp((byte) 0x95, b.array(), new Endpoint(ip, sourceUPort).toInetSocketAddress());
+                                } catch (JED2KException e) {
+                                    log.debug("[session] direct callback failed {}", e);
+                                }
+                            }
+                            continue;
+                        }
                         // process here only non-firewalled sources
                         if (ip != 0 && sourcePort != 0 && (sourceType == 1 || sourceType == 4)) {
                             try {
-                                transfer.addPeer(new Endpoint(ip, sourcePort), PeerInfo.DHT);
+                                // The entry ID is the source's user hash: needed to obfuscate to it.
+                                transfer.addPeer(new Endpoint(ip, sourcePort), PeerInfo.DHT, new Hash(target).getValue(), cryptOptions);
                             } catch(JED2KException e) {
                                 log.error("[session] unable to add peer {}:{} to transfer {} with error {}", ip, sourcePort, transfer, e);
                             }
@@ -260,7 +342,8 @@ public class Session extends Thread {
                 assert selector != null;
                 log.info("start listening on port {}", settings.listenPort);
                 ssc = ServerSocketChannel.open();
-                ssc.socket().bind(new InetSocketAddress(settings.listenPort));
+                java.net.InetAddress bind = bindAddress;
+                ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);
                 ssc.register(selector, SelectionKey.OP_ACCEPT);
                 pushAlert(new ListenAlert("", settings.listenPort));
@@ -344,6 +427,29 @@ public class Session extends Thread {
             itr.next().getValue().secondTick(accumulator, tickIntervalMS);
         }
 
+        for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+            sc.secondTick(tickIntervalMS);
+        }
+
+        if (Time.currentTime() - lastSxPrune > 60_000L) {
+            lastSxPrune = Time.currentTime();
+            sourceExchange.prune(lastSxPrune);
+        }
+        try {
+            queued.tick(Time.currentTime());
+        } catch (RuntimeException e) {
+            log.error("[session] queued sources {}", e.toString());
+        }
+
+        final UploadHandler uh = uploadHandler;
+        if (uh != null) {
+            try {
+                uh.secondTick(this, Time.currentTime());
+            } catch(RuntimeException e) {
+                log.error("upload handler tick {}", e.toString());
+            }
+        }
+
         // second tick on server connection or re-connect to server
         if (serverConection != null) {
             serverConection.secondTick(tickIntervalMS);
@@ -391,8 +497,9 @@ public class Session extends Thread {
             listen();
 
             while(!aborted && !interrupted()) {
-                int channelCount = selector.select(1000);
+                int channelCount = selector.select(throttled.isEmpty() ? 1000 : 50);
                 Time.updateCachedTime();
+                refillDownload();
                 try {
                     on_tick(ErrorCode.NO_ERROR, channelCount);
                 } catch(RuntimeException e) {
@@ -431,6 +538,9 @@ public class Session extends Thread {
 
             // stop server connection
             if (serverConection != null) serverConection.close(ErrorCode.SESSION_STOPPING);
+            for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+                sc.close(ErrorCode.SESSION_STOPPING);
+            }
 
             // traverse on local copy of transfers to avoid ConcurrentModificationException
             List<Transfer> transfersCopy = new LinkedList<>();
@@ -474,9 +584,6 @@ public class Session extends Thread {
 
             // stop service
             diskIOService.shutdown();
-            upnpService.shutdown();
-            stopUPnPImpl("TCP");
-            stopUPnPImpl("UDP");
             log.info("Session finished");
             finished.set(true);
         }
@@ -485,10 +592,48 @@ public class Session extends Thread {
     /**
      * create new peer connection for incoming connection
      */
+    /** Secure identification and other eMule extensions; null = none. */
+    public volatile ClientExtension clientExtension = null;
+
+    /** Protocol obfuscation: 0 off, 1 supported, 2 requested, 3 required (refuse plain incoming). */
+    public volatile int obfuscationMode = 1;
+    /**
+     * Local address every socket is bound to (a VPN's address): traffic never leaves by
+     * another interface, and stops if that address goes away. Null: any interface.
+     */
+    public volatile java.net.InetAddress bindAddress = null;
+    /** Our Kad UDP port, announced in hellos (CT_EMULE_UDPPORTS): Kad callbacks and firewall acks go there. 0 without Kad. */
+    public volatile int kadPort = 0;
+    /** Most random padding bytes in a handshake (eMule: 128). */
+    public volatile int obfuscationPadding = 128;
+
+    /** IP filter and bans; null lets everyone through. */
+    public volatile PeerFilter peerFilter = null;
+
+    /** True when the filter refuses this endpoint (an invalid address is not blocked here). */
+    boolean blocked(Endpoint point) {
+        PeerFilter f = peerFilter;
+        if (f == null || point == null) return false;
+        try {
+            return f.blocked(Utils.int2Address(point.getIP()));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     void incomingConnection() {
         try {
             SocketChannel sc = ssc.accept();
             if (sc == null) return;
+            PeerFilter f = peerFilter;
+            if (f != null) {
+                java.net.SocketAddress ra = null;
+                try { ra = sc.getRemoteAddress(); } catch (IOException ignored) { }
+                if (ra instanceof java.net.InetSocketAddress && f.blocked(((java.net.InetSocketAddress) ra).getAddress())) {
+                    try { sc.close(); } catch (IOException ignored) { }
+                    return;
+                }
+            }
             if (connections.size() >= settings.sessionConnectionsLimit) {
                 // limite atteinte : refuser la connexion entrante
                 log.debug("incoming connection rejected, limit {} reached", settings.sessionConnectionsLimit);
@@ -501,6 +646,9 @@ public class Session extends Thread {
             }
             PeerConnection p = PeerConnection.make(sc, this);
             connections.add(p);
+            if (log.isDebugEnabled()) {
+                try { log.debug("[session] incoming connection from {} on {}", sc.getRemoteAddress(), sc.getLocalAddress()); } catch (IOException ignored) { }
+            }
         }
         catch(IOException e) {
             log.error("Socket accept failed {}", e);
@@ -510,14 +658,102 @@ public class Session extends Thread {
         }
     }
 
+    /**
+     * Connects to a client to send it data (a queued client whose slot came up).
+     * Must run on the session thread (from the upload handler).
+     */
+    public void connectForUpload(final Endpoint point) {
+        connectForUpload(point, null);
+    }
+
+    /** Same, obfuscated when [obfuscateHash] (the client's user hash) is given. */
+    public void connectForUpload(final Endpoint point, final byte[] obfuscateHash) {
+        try {
+            openConnection(point, obfuscateHash);
+        } catch(JED2KException e) {
+            log.debug("upload connection to {} failed {}", point, e);
+        }
+    }
+
+    /**
+     * What we can share of a file being downloaded: its size, part hashes and the parts
+     * already verified. Null if no such transfer, or before the part hashes are known
+     * (nobody could check what we send). Session thread only.
+     */
+    public PartialShare partialShare(final Hash h) {
+        final Transfer t = transfers.get(h);
+        if (t == null || t.isAborted() || !t.hasPicker()) return null;
+        final int n = t.getPicker().getPieceCount();
+        if (t.size() >= Constants.PIECE_SIZE && t.hashSet.size() < n) return null;
+        final boolean[] have = new boolean[n];
+        for (int i = 0; i < n; i++) have[i] = t.getPicker().havePiece(i);
+        return new PartialShare(t.size(), new ArrayList<Hash>(t.hashSet), have, t.getFile());
+    }
+
+    /** Hashes of every transfer, finished or not (session thread only). */
+    public List<Hash> transferHashes() {
+        return new ArrayList<Hash>(transfers.keySet());
+    }
+
+    public static final class PartialShare {
+        public final long size;
+        public final List<Hash> parts;
+        public final boolean[] have;
+        public final java.io.File file;
+
+        PartialShare(long size, List<Hash> parts, boolean[] have, java.io.File file) {
+            this.size = size;
+            this.parts = parts;
+            this.have = have;
+            this.file = file;
+        }
+    }
+
+    /** Publishes [files] on every server we are logged on to. */
+    public void offerFiles(final List<OfferedFile> files) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                if (serverReady()) serverConection.offerFiles(files);
+                for (final ServerConnection sc: secondaryServers) {
+                    if (sc.isHandshakeCompleted()) sc.offerFiles(files);
+                }
+            }
+        });
+    }
+
+    /** Runs a task on the session thread. */
+    /** Closes the peer connections the filter now refuses (after a new ban). Session thread. */
+    public void disconnectBlocked() {
+        PeerFilter f = peerFilter;
+        if (f == null) return;
+        for (PeerConnection c : new ArrayList<PeerConnection>(connections)) {
+            java.net.InetSocketAddress a = c.socketAddress();
+            if (a != null && a.getAddress() != null && f.blocked(a.getAddress())) c.close(ErrorCode.NO_ERROR);
+        }
+    }
+
+    /** Open client connections, for the statistics. */
+    public int connectionCount() { return connections.size(); }
+
+    public void post(final Runnable r) {
+        commands.add(r);
+    }
+
     void closeConnection(PeerConnection p) {
         connections.remove(p);
     }
 
     void openConnection(Endpoint point) throws JED2KException {
+        openConnection(point, null);
+    }
+
+    void openConnection(Endpoint point, byte[] obfuscateHash) throws JED2KException {
+        if (blocked(point)) return;
         if (findPeerConnection(point) == null) {
             PeerConnection p = PeerConnection.make(Session.this, point, null, null);
             if (p != null) {
+                if (obfuscateHash != null) p.obfuscateTo(obfuscateHash);
                 connections.add(p);
                 p.connect();
             } else {
@@ -580,6 +816,62 @@ public class Session extends Thread {
     }
 
     /**
+     * Logs in to one more server, used for sources and callbacks only. Does nothing
+     * if that server is already the primary or a secondary one.
+     */
+    public void connectSecondary(final String identifier, final String host, final int port) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                if (serverConection != null && identifier.equals(serverConection.getIdentifier())) return;
+                for(final ServerConnection sc: secondaryServers) {
+                    if (identifier.equals(sc.getIdentifier())) return;
+                }
+                try {
+                    final InetSocketAddress address = new InetSocketAddress(host, port);
+                    if (address.isUnresolved()) {
+                        log.warn("secondary server {} unresolved", host);
+                        pushAlert(new ServerConectionClosed(identifier, ErrorCode.INTERNAL_ERROR));
+                        return;
+                    }
+                    final ServerConnection sc = ServerConnection.makeConnection(identifier, address, Session.this, false);
+                    secondaryServers.add(sc);
+                    sc.connect();
+                    pushAlert(new ServerConnectionAlert(identifier));
+                } catch(Exception e) {
+                    log.error("secondary server connection failed {}", e);
+                    pushAlert(new ServerConectionClosed(identifier, ErrorCode.INTERNAL_ERROR));
+                }
+            }
+        });
+    }
+
+    /** Closes a secondary server connection. */
+    public void disconnectSecondary(final String identifier) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                for(final ServerConnection sc: new ArrayList<ServerConnection>(secondaryServers)) {
+                    if (identifier.equals(sc.getIdentifier())) sc.close(ErrorCode.NO_ERROR);
+                }
+            }
+        });
+    }
+
+    /** Identifiers of the secondary servers whose login is complete. */
+    public synchronized List<String> getSecondaryServerIds() {
+        final List<String> res = new ArrayList<String>();
+        for(final ServerConnection sc: secondaryServers) {
+            if (sc.isHandshakeCompleted()) res.add(sc.getIdentifier());
+        }
+        return res;
+    }
+
+    void onSecondaryServerClosed(final ServerConnection sc) {
+        secondaryServers.remove(sc);
+    }
+
+    /**
      * disconnect from last connected server if connection exists
      */
     public void disconnectFrom() {
@@ -629,6 +921,11 @@ public class Session extends Thread {
     }
 
     public void searchDhtKeyword(final String keyword, final long minSize, final long maxSize, final int sources, final int completeSources) {
+        searchDhtKeyword(keyword, null, minSize, maxSize, sources, completeSources);
+    }
+
+    /** Kad keyword search; [expression] is sent with it so the storing nodes filter their answers. */
+    public void searchDhtKeyword(final String keyword, final org.dkf.jed2k.protocol.Serializable expression, final long minSize, final long maxSize, final int sources, final int completeSources) {
         final Session s = this;
         commands.add(new Runnable() {
             @Override
@@ -636,7 +933,7 @@ public class Session extends Thread {
                 DhtTracker tracker = dhtTracker.get();
                 if (tracker != null && !tracker.isAborted()) {
                     try {
-                        tracker.searchKeywords(keyword, new DhtKeywordsCallback(s, minSize, maxSize, sources, completeSources));
+                        tracker.searchKeywords(keyword, expression, new DhtKeywordsCallback(s, minSize, maxSize, sources, completeSources));
                     } catch(JED2KException e) {
                         log.error("[session] unable to start search keyword {} in DHT {}", keyword, e);
                     }
@@ -673,7 +970,7 @@ public class Session extends Thread {
         });
     }
 
-    private PeerConnection findPeerConnection(Endpoint endpoint) {
+    public PeerConnection findPeerConnection(Endpoint endpoint) {
         for(PeerConnection p: connections) {
             if (p.hasEndpoint() && endpoint.compareTo(p.getEndpoint()) == 0) return p;
         }
@@ -798,6 +1095,9 @@ public class Session extends Thread {
 
     void sendSourcesRequest(final Hash h, final long size) {
         if (serverReady()) serverConection.sendFileSourcesRequest(h, size);
+        for(final ServerConnection sc: secondaryServers) {
+            if (sc.isHandshakeCompleted()) sc.sendFileSourcesRequest(h, size);
+        }
     }
 
     void sendDhtSourcesRequest(final Hash h, final long size, final Transfer t) {
@@ -815,22 +1115,142 @@ public class Session extends Thread {
      * executes each second
      * traverse transfers list and try to connect new peers if limits not exceeded and transfer want more peers
      */
+    /** Files that look for sources now (not paused, not finished). */
+    int activeTransfers() {
+        int n = 0;
+        for (Transfer t : transfers.values()) if (!t.isPaused() && !t.isAborted() && !t.isFinished()) n++;
+        return n;
+    }
+
+    /** Sources known for all files. */
+    int totalSources() {
+        int n = 0;
+        for (Transfer t : transfers.values()) n += t.numSources();
+        return n;
+    }
+
+    void rememberDropped(Hash h, List<Endpoint> eps) {
+        long until = Time.currentTime() + Time.minutes(Math.max(0, settings.droppedMemoryMinutes));
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) dropped.put(h, m = new HashMap<>());
+        for (Endpoint e : eps) m.put(e, until);
+    }
+
+    boolean wasDropped(Hash h, Endpoint ep) {
+        Map<Endpoint, Long> m = dropped.get(h);
+        if (m == null) return false;
+        Long until = m.get(ep);
+        if (until == null) return false;
+        if (until < Time.currentTime()) { m.remove(ep); return false; }
+        return true;
+    }
+
+    /** A connection to this client exists already (for any file, or an upload). */
+    boolean hasConnectionTo(Endpoint ep) {
+        for (PeerConnection c : connections) {
+            if (c.isDisconnecting()) continue;
+            if (ep.equals(c.getEndpoint())) return true;
+            if (!c.hasNoTransfer() || c.userHash() != null) {
+                Endpoint l = c.remoteListenEndpoint();
+                if (ep.equals(l)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A4AF: the file a source shared by several downloads is asked for. Forced file first, then
+     * files with "A4AF auto", then the highest priority, then the rarest; a file where the source
+     * has nothing we need comes last. Null when only one file knows the source.
+     */
+    Transfer a4afOwner(Endpoint ep) {
+        Transfer best = null;
+        int count = 0;
+        Hash forced = a4afForced;
+        for (Transfer t : transfers.values()) {
+            if (t.isPaused() || t.isAborted() || t.isFinished()) continue;
+            Peer p = t.findSource(ep);
+            if (p == null) continue;
+            count++;
+            if (best == null || a4afBetter(t, p, best, best.findSource(ep), forced, settings.a4afMode)) best = t;
+        }
+        return count > 1 ? best : null;
+    }
+
+    private static boolean a4afBetter(Transfer a, Peer pa, Transfer b, Peer pb, Hash forced, int mode) {
+        boolean ua = pa.noNeededSince == 0, ub = pb == null || pb.noNeededSince == 0;
+        if (ua != ub) return ua;
+        if (forced != null && (a.getHash().equals(forced) != b.getHash().equals(forced))) return a.getHash().equals(forced);
+        if (a.a4afAuto != b.a4afAuto) return a.a4afAuto;
+        if (mode == 0 && a.effectivePriority() != b.effectivePriority()) return a.effectivePriority() > b.effectivePriority();
+        if (mode != 2 && a.numSources() != b.numSources()) return a.numSources() < b.numSources();
+        return a.getHash().compareTo(b.getHash()) < 0;
+    }
+
+    /** Sends every shared source to [h] first (null: back to automatic). */
+    public void forceA4af(Hash h) { a4afForced = h; }
+
+    public Hash getA4afForced() { return a4afForced; }
+
+    /**
+     * A low ID client waits in our upload queue and its slot is free: the server it is
+     * logged on (if we are on it too, with a high ID) asks it to connect to us. Session thread.
+     */
+    public boolean requestUploadCallback(Endpoint server, int lowId) {
+        if (server == null || server.getIP() == 0 || !Utils.isLowId(lowId)) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHighId()) {
+                sc.sendCallbackRequest(lowId);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */
+    boolean requestCallback(Endpoint server, int lowId, Hash h) {
+        if (server == null || server.getIP() == 0 || callbacks.containsKey(lowId)) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHighId()) {
+                sc.sendCallbackRequest(lowId);
+                callbacks.put(lowId, h);
+                return true;
+            }
+        }
+        return false;
+    }
+
     void connectNewPeers() {
         int stepsSinceLastConnect = 0;
         int maxConnectionsPerSecond = settings.maxConnectionsPerSecond;
         int numTransfers = transfers.size();
         boolean enumerateCandidates = true;
 
-        if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit) {
+        int halfOpen = 0;
+        for (PeerConnection c : connections) if (c.isConnecting()) halfOpen++;
+        if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit && halfOpen < settings.maxHalfOpen) {
             //log.finest("connectNewPeers with transfers count " + numTransfers);
+            // high priority files get the connections first (eMule's download priority)
+            List<Transfer> ordered = new ArrayList<Transfer>(transfers.values());
+            Collections.sort(ordered, new Comparator<Transfer>() {
+                @Override
+                public int compare(Transfer a, Transfer b) { return Integer.compare(b.effectivePriority(), a.effectivePriority()); }
+            });
             while (enumerateCandidates) {
-                for (Map.Entry<Hash, Transfer> entry : transfers.entrySet()) {
-                    Transfer t = entry.getValue();
+                for (Transfer t : ordered) {
+                    if (connections.size() >= settings.sessionConnectionsLimit) { enumerateCandidates = false; break; }
 
                     if (t.wantMorePeers()) {
                         try {
                             if (t.tryConnectPeer(Time.currentTime())) {
                                 --maxConnectionsPerSecond;
+                                if (++halfOpen >= settings.maxHalfOpen) { enumerateCandidates = false; break; }
                                 stepsSinceLastConnect = 0;
                             }
                         } catch (JED2KException e) {
@@ -955,7 +1375,22 @@ public class Session extends Thread {
 
     public Hash getUserAgent() { return settings.userAgent; }
     public int getClientId() { return clientId; }
+
+    /** Live settings (the fields are read at each use; change them under the session lock). */
+    public Settings getSettings() { return settings; }
+
+    /** Applies [f] to the settings under the session lock. */
+    public synchronized void configure(java.util.function.Consumer<Settings> f) { f.accept(settings); }
     public int getListenPort() { return settings.listenPort; }
+
+    /** eMule connect options: bit 0 crypt supported, 1 requested, 2 required. */
+    public int connectOptions() {
+        int m = obfuscationMode, o = 0;
+        if (m >= 1) o |= 0x01;
+        if (m >= 2) o |= 0x02;
+        if (m >= 3) o |= 0x04;
+        return o;
+    }
     public String getClientName() { return settings.clientName; }
     public String getModName() { return settings.modName; }
     public int getAppVersion() { return settings.version; }
@@ -1013,101 +1448,38 @@ public class Session extends Thread {
         return Pair.make(dr, ur);
     }
 
-    public void startUPnP() throws JED2KException {
-        try {
-            if (upnpService.isShutdown()) return;
-
-            upnpService.submit(new Runnable() {
-
-                @Override
-                public void run() {
-                    assert discover != null;
-                    BaseErrorCode ec = ErrorCode.NO_ERROR;
-                    // TODO - fix unsynchronized access to settings
-                    int port = settings.listenPort;
-                    try {
-                        discover.discover();
-                        device = discover.getValidGateway();
-                        if (device != null) {
-                            final String[] protocols = {"TCP", "UDP"};
-                            for (final String protocol : protocols) {
-                                PortMappingEntry portMapping = new PortMappingEntry();
-                                if (!device.getSpecificPortMappingEntry(port, protocol, portMapping)) {
-                                    InetAddress localAddress = device.getLocalAddress();
-                                    if (device.addPortMapping(port, port, localAddress.getHostAddress(), protocol, "JED2K")) {
-                                        // ok, mapping added
-                                        log.info("[session] port mapped {} for {}", port, protocol);
-                                    } else {
-                                        log.info("[session] port {} mapping error for {}", port, protocol);
-                                        ec = ErrorCode.PORT_MAPPING_ERROR;
-                                    }
-                                } else {
-                                    log.debug("[session] port {} already mapped for {}", port, protocol);
-                                    ec = ErrorCode.PORT_MAPPING_ALREADY_MAPPED;
-                                }
-                            }
-                        } else {
-                            log.debug("[session] can not find gateway device");
-                            ec = ErrorCode.PORT_MAPPING_NO_DEVICE;
-                        }
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_IO_ERROR;
-                    } catch (SAXException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_SAX_ERROR;
-                    } catch (ParserConfigurationException e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_CONFIG_ERROR;
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        ec = ErrorCode.PORT_MAPPING_EXCEPTION;
-                    }
-
-                    pushAlert(new PortMapAlert(port, port, ec));
-                }
-            });
-        } catch(RejectedExecutionException e) {
-            throw new JED2KException(ErrorCode.PORT_MAPPING_COMMAND_REJECTED);
-        }
-    }
-
-    public void stopUPnP() throws JED2KException {
-        try {
-            if (upnpService.isShutdown()) return;
-            upnpService.submit(new Runnable() {
-                @Override
-                public void run() {
-                    stopUPnPImpl("TCP");
-                    stopUPnPImpl("UDP");
-                    device = null;
-                }
-            });
-        } catch(RejectedExecutionException e) {
-            throw new JED2KException(ErrorCode.PORT_MAPPING_COMMAND_REJECTED);
-        }
-    }
-
-    private void stopUPnPImpl(final String protocol) {
-        if (device != null) {
+    /**
+     * Adds known sources (from an ed2k link, a saved source list…) to a transfer.
+     * Port mapping lives outside the engine now (see fr.lillite.partage.core.net.PortMapper).
+     */
+    /** One source whose user hash is known (obfuscation keys on it). */
+    public void addPeer(final Hash h, final Endpoint ep, final byte sourceFlag, final byte[] userHash, final int cryptOptions) {
+        commands.add(() -> {
+            Transfer t = transfers.get(h);
+            if (t == null) return;
             try {
-                if (device.deletePortMapping(settings.listenPort, protocol)) {
-                    log.info("port mapping removed {}", settings.listenPort);
-                } else {
-                    log.error("port mapping removing failed");
+                t.addSource(ep, sourceFlag, userHash, cryptOptions);
+            } catch (JED2KException e) {
+                log.debug("[session] source {} not added: {}", ep, e);
+            }
+        });
+    }
+
+    public void addPeers(final Hash h, final List<Endpoint> points, final byte sourceFlag) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                Transfer t = transfers.get(h);
+                if (t == null) return;
+                for (Endpoint ep : points) {
+                    try {
+                        t.addPeer(ep, sourceFlag);
+                    } catch (JED2KException e) {
+                        log.debug("[session] source {} not added: {}", ep, e);
+                    }
                 }
-            } catch (IOException e) {
-                e.printStackTrace();
-                log.error("[session] unmap port I/O error {}", e);
-            } catch (SAXException e) {
-                e.printStackTrace();
-                log.error("[session] unmap port SAX error {}", e);
             }
-            catch(Exception e) {
-                e.printStackTrace();
-                log.error("[session] unmap port error {}", e);
-            }
-        }
+        });
     }
 
     /**
@@ -1134,6 +1506,33 @@ public class Session extends Thread {
      */
     public synchronized void setDhtTracker(final DhtTracker tracker) {
         dhtTracker = new WeakReference<DhtTracker>(tracker);
+        // client UDP (reasks) arrives on the Kad socket, which is our announced UDP port
+        if (tracker != null) tracker.clientUdpHandler = this::onClientUdp;
+    }
+
+    /** OP_REASKFILEPING and its answers, from the Kad thread: handled on the session thread. */
+    private boolean onClientUdp(final byte opcode, final byte[] payload, final java.net.InetSocketAddress from) {
+        if (opcode < QueuedSources.OP_REASKFILEPING || opcode > QueuedSources.OP_QUEUEFULL) return false;
+        if (blocked(Endpoint.fromInet(from))) return true;
+        post(() -> {
+            if (opcode == QueuedSources.OP_REASKFILEPING) {
+                UploadHandler u = uploadHandler;
+                if (u != null) u.onUdpReask(this, from, payload);
+            } else {
+                queued.onUdp(opcode, payload, from);
+            }
+        });
+        return true;
+    }
+
+    /** Can other clients connect to us: a high ID on a server, or Kad says our TCP port is open. */
+    public boolean isReachable() {
+        if (clientId != 0 && !Utils.isLowId(clientId)) return true;
+        for (ServerConnection sc : new ArrayList<ServerConnection>(secondaryServers)) {
+            if (sc.getClientId() != 0 && !Utils.isLowId(sc.getClientId())) return true;
+        }
+        DhtTracker t = dhtTracker.get();
+        return t != null && !t.isFirewalled();
     }
 
     public synchronized DhtTracker getDhtTracker() {

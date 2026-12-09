@@ -1,0 +1,222 @@
+package fr.lillite.partage.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.ed2k.Ed2kState
+import fr.lillite.partage.ed2k.Friend
+import fr.lillite.partage.ed2k.RemoteFiles
+
+/** Clients: messages, friends (with their slot and their files), and our own friend link (ED-66, ED-67). */
+@Composable
+fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
+    val ctx = LocalContext.current
+    val friends by vm.friends.collectAsState()
+    val chats by vm.conversations.collectAsState()
+    val browse by vm.remoteFiles.collectAsState()
+    var chatWith by rememberSaveable { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var newChat by remember { mutableStateOf<Friend?>(null) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton({ adding = true }) { Text("Ajouter un ami") }
+                val ext = state.externalAddress
+                if (ext != null && state.ports.tcp > 0) TextButton({
+                    copy(ctx, Links.friendLink("Partage P2P", ext, state.ports.tcp))
+                    vm.copyMessage("Ton lien ami est copié")
+                }) { Text("Copier mon lien ami") }
+            }
+        }
+        item { SectionTitle("Messages") }
+        if (chats.isEmpty()) item {
+            Text(
+                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam sont filtrés (${vm.spamBlocked()} cette session).",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        items(chats, key = { "c" + it.key }) { c ->
+            Column(Modifier.fillMaxWidth().clickable { chatWith = c.key }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(c.name + if (c.unread > 0) " · ${c.unread} non lu(s)" else "", fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal)
+                c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else "Toi : ") + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+            }
+            HorizontalDivider()
+        }
+        item { SectionTitle("Amis") }
+        if (friends.isEmpty()) item {
+            Text(
+                "Aucun ami. Un ami garde un slot d'envoi rien que pour lui si tu l'actives, et peut voir tes fichiers partagés (Réglages › eMule › Communauté).",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        items(friends, key = { "f" + it.key }) { f -> FriendRow(vm, f, onChat = { newChat = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") } }
+    }
+
+    if (adding) AddFriendDialog(vm) { adding = false }
+    chats.firstOrNull { it.key == chatWith }?.let { c ->
+        LaunchedEffect(c.key, c.messages.size) { vm.markRead(c.key) }
+        ChatDialog(c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null }) { chatWith = null }
+    }
+    newChat?.let { f ->
+        val existing = chats.firstOrNull { it.key == f.key || (it.host == f.host && it.port == f.port) }
+        ChatDialog(f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null) { newChat = null }
+    }
+    browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+}
+
+@Composable
+private fun SectionTitle(t: String) =
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+
+@Composable
+private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onCopy: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(vm.flag(f.host) + f.name, fontWeight = FontWeight.Medium)
+                Text(
+                    "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else "jamais vu",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text("Slot ami", style = MaterialTheme.typography.labelSmall)
+            Switch(f.friendSlot, { vm.setFriendSlot(f.key, it) }, Modifier.padding(start = 4.dp))
+        }
+        if (menu) Row {
+            TextButton(onChat) { Text("Message") }
+            TextButton({ vm.askShared(f.host, f.port, f.name) }) { Text("Ses fichiers") }
+            TextButton(onCopy) { Text("Lien") }
+            TextButton({ vm.removeFriend(f.key) }) { Text("Retirer") }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Ajouter un ami") },
+        text = {
+            Column {
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("IP:port ou lien ed2k://|friend|…") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Nom (facultatif)") }, singleLine = true)
+                Text("Il faut que ton ami ait une ID haute pour que tu le joignes ; il te retrouve ensuite par ton empreinte d'utilisateur.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val t = address.trim()
+                val link = Links.parse(t) as? fr.lillite.partage.core.ParsedLink.Ed2kFriend
+                if (link != null) vm.addFriend(name.ifBlank { link.name }, link.host, link.port)
+                else {
+                    val host = t.substringBeforeLast(':').trim('[', ']')
+                    val port = t.substringAfterLast(':', "").toIntOrNull()
+                    if (host.isNotBlank() && port != null && port in 1..65535) vm.addFriend(name, host, port) else vm.copyMessage("Écris IP:port ou colle un lien ami")
+                }
+                close()
+            }, enabled = address.isNotBlank()) { Text("Ajouter") }
+        },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
+}
+
+@Composable
+private fun ChatDialog(name: String, messages: List<fr.lillite.partage.ed2k.ChatMessage>, onSend: (String) -> Unit, onForget: (() -> Unit)?, close: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+                    if (messages.isEmpty()) Text("Aucun message.", style = MaterialTheme.typography.bodySmall)
+                    messages.forEach { m ->
+                        Text(
+                            (if (m.incoming) "$name : " else "Toi : ") + m.text,
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            color = if (m.incoming) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    text, { text = it.take(fr.lillite.partage.ed2k.Community.MAX_MESSAGE) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Message") },
+                )
+            }
+        },
+        confirmButton = { TextButton({ onSend(text); text = "" }, enabled = text.isNotBlank()) { Text("Envoyer") } },
+        dismissButton = {
+            Row {
+                if (onForget != null) TextButton(onForget) { Text("Effacer") }
+                TextButton(close) { Text("Fermer") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Fichiers de ${b.name}") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                Text(if (b.state == RemoteFiles.State.DONE) "${b.files.size} fichier(s)" else b.state.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall)
+                b.files.forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(Format.size(f.size), style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton({ vm.download(Links.ed2kLink(f.name, f.size, f.md4), f.name) }) { Text("Télécharger") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Fermer") } },
+    )
+}
+
+private fun copy(ctx: Context, text: String) =
+    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))

@@ -28,7 +28,9 @@ public class SearchObserver extends Observer {
     public void reply(Serializable s, Endpoint endpoint) {
         Kad2SearchRes res = (Kad2SearchRes)s;
         assert res != null;
-        entries = res.getResults().getList();
+        // results may come in several packets: keep them all
+        if (entries == null) entries = new java.util.ArrayList<>();
+        entries.addAll(res.getResults().getList());
         processedResponsesCount++;
         // do not call done here since this observers expects more than one response and will "done" in timeout
     }

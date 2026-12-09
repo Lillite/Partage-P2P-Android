@@ -1,0 +1,193 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.readUpTo
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
+
+/** One blocked address, kept for the Security screen. */
+data class BlockedHit(val address: String, val reason: String, val at: Long)
+
+/** What the filter holds, for the settings screen. */
+data class IpFilterInfo(val ranges: Int, val blocked: Long, val updated: Long, val source: String?)
+
+/**
+ * eMule's IP filter: ranges from ipfilter.dat ("a.b.c.d - e.f.g.h , level , description",
+ * blocked when level < [level]) or PeerGuardian P2P ("description:a.b.c.d-e.f.g.h"),
+ * plain, gzip or zip. Lookups are a binary search over merged ranges.
+ * IPv6 is never filtered (the lists are IPv4 only).
+ */
+class IpFilter(private val dir: File) {
+    /** Range starts and ends (inclusive), sorted, as unsigned 32-bit values in longs. */
+    @Volatile private var starts = LongArray(0)
+    @Volatile private var ends = LongArray(0)
+    @Volatile private var reasons = arrayOf<String>()
+    @Volatile var level: Int = DEFAULT_LEVEL
+    @Volatile var enabled: Boolean = true
+    val blockedCount = AtomicLong()
+    private val recent = ArrayDeque<BlockedHit>()
+    @Volatile var updated: Long = 0; private set
+    @Volatile var source: String? = null; private set
+
+    private val file get() = File(dir, "ipfilter.dat")
+
+    /** Loads the saved list (raw bytes kept as downloaded so the level can change later). */
+    fun load() {
+        val f = file
+        if (!f.isFile) return
+        runCatching { apply(f.readBytes()) }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
+        updated = f.lastModified()
+        source = runCatching { File(dir, "ipfilter.source").readText().trim().ifEmpty { null } }.getOrNull()
+    }
+
+    /** Replaces the list with [bytes] (any supported format, compressed or not) and saves it. */
+    fun replace(bytes: ByteArray, from: String?): Int {
+        val text = unpack(bytes)
+        val n = apply(text)
+        require(n > 0) { "Aucune plage reconnue" }
+        dir.mkdirs()
+        val tmp = File(dir, "ipfilter.dat.tmp")
+        tmp.writeBytes(text)
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        File(dir, "ipfilter.source").writeText(from ?: "")
+        updated = System.currentTimeMillis(); source = from
+        return n
+    }
+
+    /** Downloads from [url]: eMule-Security's list by default. */
+    fun update(url: String): Int = replace(ServerList.download(url, MAX_DOWNLOAD), url)
+
+    /** Applies the current level again (the raw list is kept on disk). */
+    fun reapply() { runCatching { if (file.isFile) apply(file.readBytes()) } }
+
+    fun clear() {
+        starts = LongArray(0); ends = LongArray(0); reasons = arrayOf()
+        file.delete(); File(dir, "ipfilter.source").delete()
+        updated = 0; source = null
+    }
+
+    val size: Int get() = starts.size
+
+    fun info() = IpFilterInfo(starts.size, blockedCount.get(), updated, source)
+
+    fun recentHits(): List<BlockedHit> = synchronized(recent) { recent.toList().asReversed() }
+
+    /** The reason [a] is filtered, or null. Counts the hit when [count]. */
+    fun match(a: InetAddress?, count: Boolean = true): String? {
+        if (!enabled || a !is Inet4Address) return null
+        val b = a.address
+        val ip = ((b[0].toLong() and 0xFF) shl 24) or ((b[1].toLong() and 0xFF) shl 16) or ((b[2].toLong() and 0xFF) shl 8) or (b[3].toLong() and 0xFF)
+        val s = starts; val e = ends
+        var lo = 0; var hi = s.size - 1; var found = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (s[mid] <= ip) { found = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        if (found < 0 || ip > e[found]) return null
+        val why = reasons.getOrElse(found) { "" }.ifEmpty { "filtre IP" }
+        if (count) {
+            blockedCount.incrementAndGet()
+            synchronized(recent) {
+                recent.addLast(BlockedHit(a.hostAddress ?: "?", why, System.currentTimeMillis()))
+                while (recent.size > 100) recent.removeFirst()
+            }
+        }
+        return why
+    }
+
+    /** Parses and installs; returns the number of ranges kept. */
+    private fun apply(text: ByteArray): Int {
+        val parsed = parse(text, level)
+        // Sort, then merge overlapping ranges (the first description wins).
+        val order = parsed.indices.sortedBy { parsed[it].first }
+        val ss = ArrayList<Long>(order.size); val ee = ArrayList<Long>(order.size); val rr = ArrayList<String>(order.size)
+        for (i in order) {
+            val (a, z, why) = parsed[i]
+            if (ss.isNotEmpty() && a <= ee.last() + 1) {
+                if (z > ee.last()) ee[ee.size - 1] = z
+            } else {
+                ss += a; ee += z; rr += why
+            }
+        }
+        starts = ss.toLongArray(); ends = ee.toLongArray(); reasons = rr.toTypedArray()
+        Journal.i(TAG, "Filtre IP : ${ss.size} plages (niveau < $level)")
+        return ss.size
+    }
+
+    companion object {
+        private const val TAG = "eMule sécurité"
+        /** eMule's default: ranges with a level below 127 are blocked. */
+        const val DEFAULT_LEVEL = 127
+        const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"
+        private const val MAX_DOWNLOAD = 64 * 1024 * 1024
+        private const val MAX_TEXT = 256 * 1024 * 1024
+
+        /** Gzip or zip (first .dat/.p2p/.txt entry, else the first file) to plain text. */
+        fun unpack(bytes: ByteArray): ByteArray = when {
+            bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte() ->
+                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readUpTo(MAX_TEXT) }
+            bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() -> {
+                var first: ByteArray? = null
+                var best: ByteArray? = null
+                ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+                    while (best == null) {
+                        val e = z.nextEntry ?: break
+                        if (e.isDirectory) continue
+                        val n = e.name.lowercase()
+                        val data = z.readUpTo(MAX_TEXT)
+                        if (first == null) first = data
+                        if (n.endsWith(".dat") || n.endsWith(".p2p") || n.endsWith(".txt")) best = data
+                    }
+                }
+                best ?: first ?: error("Archive vide")
+            }
+            else -> bytes
+        }
+
+        private val DOTTED = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
+
+        private fun ipOf(m: MatchResult): Long? {
+            var v = 0L
+            for (i in 1..4) {
+                val p = m.groupValues[i].toInt()
+                if (p > 255) return null
+                v = (v shl 8) or p.toLong()
+            }
+            return v
+        }
+
+        /** Ranges (start, end, description) blocked at [level]; bad lines are skipped. */
+        fun parse(text: ByteArray, level: Int): List<Triple<Long, Long, String>> {
+            val out = ArrayList<Triple<Long, Long, String>>()
+            val names = HashMap<String, String>() // shares identical descriptions
+            text.toString(Charsets.ISO_8859_1).lineSequence().forEach { raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || line[0] == '#' || line.startsWith("//")) return@forEach
+                val ips = DOTTED.findAll(line).take(2).toList()
+                if (ips.size < 2) return@forEach
+                val a = ipOf(ips[0]) ?: return@forEach
+                val z = ipOf(ips[1]) ?: return@forEach
+                if (z < a) return@forEach
+                val firstIp = ips[0].range.first
+                val why: String
+                if (firstIp > 0 && line.lastIndexOf(':', firstIp) >= 0 && line.substring(0, firstIp).trimEnd().endsWith(":")) {
+                    // P2P: "description:a.b.c.d-e.f.g.h"
+                    why = line.substring(0, line.lastIndexOf(':', firstIp)).trim()
+                } else {
+                    // ipfilter.dat: "a - z , level , description"
+                    val rest = line.substring(ips[1].range.last + 1).split(',', limit = 3)
+                    val lvl = rest.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+                    if (lvl >= level) return@forEach
+                    why = rest.getOrNull(2)?.trim().orEmpty()
+                }
+                out += Triple(a, z, names.getOrPut(why) { why })
+            }
+            return out
+        }
+    }
+}

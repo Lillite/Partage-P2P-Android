@@ -36,18 +36,18 @@ public final class Endpoint implements Serializable, Comparable<Endpoint> {
 
         if (inetAddress != null) {
             ip = Utils.packToNetworkByteOrder(inetAddress.getAddress());
-            port = (short) ep.getPort();
+            port = ep.getPort() & 0xFFFF; // was (short): every port above 32767 became negative
         }
     }
 
     public Endpoint(int ip, int port) {
         this.ip = ip;
-        this.port = port;
+        this.port = port & 0xFFFF;
     }
 
     public Endpoint assign(int ip, int port) {
         this.ip = ip;
-        this.port = port;
+        this.port = port & 0xFFFF;
         return this;
     }
 
@@ -125,7 +125,7 @@ public final class Endpoint implements Serializable, Comparable<Endpoint> {
     }
 
     public void setPort(int p) {
-        port = (short)p;
+        port = p & 0xFFFF;
     }
 
     public int getIP() { return ip; }

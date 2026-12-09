@@ -1,0 +1,282 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.readUpTo
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.URI
+
+/** Rules for the automatic upkeep of the list, all set in Réglages › eMule › Serveurs. */
+data class ServerListRules(
+    /** A server that failed this many times in a row is removed (static ones never are). */
+    val maxFails: Int = 3,
+    /** Adds the servers that the connected server announces. */
+    val addFromServers: Boolean = true,
+    /** Adds servers announced by other clients (eMule's "from clients"). */
+    val addFromClients: Boolean = false,
+)
+
+/**
+ * The user's eD2k server list: the bundled list merged with what the user, links,
+ * directories and servers add; kept in a server.met file that eMule and aMule read too.
+ */
+class ServerList(
+    private val file: File,
+    private val bundled: () -> List<ServerEntry>,
+    private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+) {
+    private val _servers = MutableStateFlow<List<ServerEntry>>(emptyList())
+    val servers: StateFlow<List<ServerEntry>> = _servers.asStateFlow()
+    @Volatile var rules = ServerListRules()
+    /** Servers the user blocks (by name or address) or the IP filter refuses: never added. */
+    @Volatile var blocked: (ServerEntry) -> Boolean = { false }
+        set(value) {
+            field = value
+            // Already listed ones go too, except those the user marked static.
+            val gone = _servers.value.filter { !it.static && value(it) }
+            if (gone.isNotEmpty()) removeAll(gone.map { it.id }.toSet())
+        }
+    /** The IP filter, for servers given by address (eMule's "filter servers too"). */
+    @Volatile var ipBlocked: (InetAddress) -> Boolean = { false }
+
+    private fun ipFiltered(e: ServerEntry): Boolean =
+        e.host.all { it.isDigit() || it == '.' } && runCatching { ipBlocked(InetAddress.getByName(e.host)) }.getOrDefault(false)
+    @Volatile private var dirty = false
+
+    @Volatile private var loaded = false
+
+    /** Loads the list once; every change calls it, so the order of calls never matters. */
+    fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) { if (!loaded) load() }
+    }
+
+    @Synchronized fun load() {
+        loaded = true
+        val saved = runCatching { if (file.isFile) ServerMet.read(file.readBytes(), ServerOrigin.DIRECTORY) else null }
+            .onFailure { Journal.w(TAG, "Liste de serveurs illisible, liste de l'appli reprise : ${it.message}") }
+            .getOrNull()
+        // Saved entries keep their own origin in memory only; what came from the app stays marked so.
+        val app = bundled()
+        val appIds = app.map { it.id }.toSet()
+        val base = saved?.map { if (it.id in appIds) it.copy(origin = ServerOrigin.BUNDLED) else it }
+        _servers.value = sorted(base ?: app)
+        // New servers of an app update are added to an existing list.
+        if (base != null) merge(app, ServerOrigin.BUNDLED)
+        dirty = base == null
+        save()
+    }
+
+    /** Writes the list if it changed; atomic, so a crash never leaves half a file. */
+    fun save() {
+        if (!dirty) return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            tmp.writeBytes(ServerMet.write(_servers.value))
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            dirty = false
+        }.onFailure { Journal.w(TAG, "Liste de serveurs non sauvegardée : ${it.message}") }
+    }
+
+    /**
+     * Adds what is new and refreshes what is known. The user's own choices on a known
+     * server (priority, static, name they gave) are kept. Returns the number added.
+     */
+    fun merge(entries: List<ServerEntry>, origin: ServerOrigin): Int {
+        ensureLoaded()
+        var added = 0
+        _servers.update { list ->
+            val byId = LinkedHashMap<String, ServerEntry>().apply { list.forEach { put(it.id, it) } }
+            for (e in entries) {
+                if (!acceptable(e, origin)) continue
+                val old = byId[e.id]
+                if (old == null) {
+                    byId[e.id] = e.copy(origin = origin, static = e.static && origin == ServerOrigin.USER)
+                    added++
+                } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT) {
+                    // A directory knows the name and figures better than an old file; never the user's choices.
+                    byId[e.id] = old.copy(
+                        name = if (old.origin == ServerOrigin.USER) old.name else e.name.ifEmpty { old.name },
+                        description = e.description.ifEmpty { old.description },
+                        users = if (e.users > 0) e.users else old.users,
+                        files = if (e.files > 0) e.files else old.files,
+                        maxUsers = maxOf(old.maxUsers, e.maxUsers),
+                        version = e.version.ifEmpty { old.version },
+                        udpFlags = if (e.udpFlags != 0L) e.udpFlags else old.udpFlags,
+                    )
+                }
+            }
+            sorted(byId.values.toList())
+        }
+        if (added > 0 || entries.isNotEmpty()) dirty = true
+        if (added > 0) Journal.i(TAG, "$added serveur(s) ajouté(s) (${origin.label})")
+        return added
+    }
+
+    fun add(e: ServerEntry): Boolean = merge(listOf(e.copy(origin = ServerOrigin.USER)), ServerOrigin.USER) > 0
+
+    fun remove(id: String) = edit { list -> list.filterNot { it.id == id } }
+
+    fun removeAll(ids: Set<String>) = edit { list -> list.filterNot { it.id in ids } }
+
+    fun setPriority(id: String, p: ServerPriority) = change(id) { it.copy(priority = p) }
+
+    fun setStatic(id: String, static: Boolean) = change(id) { it.copy(static = static) }
+
+    fun rename(id: String, name: String) = change(id) { it.copy(name = name.trim().take(120).ifEmpty { it.name }) }
+
+    /** A status answer: figures, flags, ping; the failure count goes back to 0. */
+    fun onStatus(id: String, s: ServerUdpStatus) = change(id) {
+        it.copy(
+            users = s.users, files = s.files, maxUsers = maxOf(s.maxUsers, it.maxUsers),
+            softFiles = s.softFiles.takeIf { v -> v > 0 } ?: it.softFiles,
+            hardFiles = s.hardFiles.takeIf { v -> v > 0 } ?: it.hardFiles,
+            udpFlags = s.udpFlags, lowIdUsers = s.lowIdUsers,
+            udpObfuscationPort = s.udpObfuscationPort, tcpObfuscationPort = s.tcpObfuscationPort,
+            udpKey = s.udpKey, pingMs = s.pingMs, lastSeen = now(), fails = 0,
+        )
+    }
+
+    fun onDescription(id: String, name: String?, description: String?, version: String?) = change(id) {
+        it.copy(
+            name = if (it.origin == ServerOrigin.USER || name.isNullOrBlank()) it.name else name.trim().take(120),
+            description = description?.trim()?.take(300) ?: it.description,
+            version = version ?: it.version,
+        )
+    }
+
+    /** A TCP login succeeded: the server is alive whatever UDP says. */
+    fun onConnected(id: String, users: Long = 0, files: Long = 0) = change(id) {
+        it.copy(lastSeen = now(), fails = 0, users = if (users > 0) users else it.users, files = if (files > 0) files else it.files)
+    }
+
+    fun onFailure(id: String) = change(id) { it.copy(fails = it.fails + 1) }
+
+    /** Removes the servers that failed [ServerListRules.maxFails] times in a row; returns them. */
+    fun pruneDead(): List<ServerEntry> {
+        val max = rules.maxFails
+        if (max <= 0) return emptyList()
+        val dead = _servers.value.filter { !it.static && it.fails >= max && it.origin != ServerOrigin.USER }
+        if (dead.isNotEmpty()) {
+            removeAll(dead.map { it.id }.toSet())
+            Journal.i(TAG, "${dead.size} serveur(s) mort(s) retiré(s) : " + dead.joinToString { it.name })
+        }
+        return dead
+    }
+
+    /**
+     * Order in which servers are tried: priority, then those that answered, fewest
+     * failures, then the busiest (more sources), then the closest.
+     */
+    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.filterNot { ipFiltered(it) }.sortedWith(
+        compareBy<ServerEntry> { prioRank(it.priority) }
+            .thenBy { if (it.static) 0 else 1 }
+            .thenBy { it.fails }
+            .thenBy { if (it.lastSeen > 0) 0 else 1 }
+            .thenByDescending { it.users }
+            .thenBy { if (it.pingMs > 0) it.pingMs else Long.MAX_VALUE },
+    )
+
+    fun get(id: String) = _servers.value.firstOrNull { it.id == id }
+
+    /** Downloads a server.met (1 MiB at most) and merges it. Returns the number added. */
+    fun updateFrom(url: String): Int {
+        val bytes = download(url)
+        val list = ServerMet.read(bytes, ServerOrigin.DIRECTORY)
+        if (list.isEmpty()) throw TagFormatException("aucun serveur dans ce fichier")
+        return merge(list, ServerOrigin.DIRECTORY)
+    }
+
+    /** Reads a server.met picked by the user. */
+    fun import(bytes: ByteArray): Int = merge(ServerMet.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
+
+    fun export(): ByteArray { ensureLoaded(); return ServerMet.write(_servers.value) }
+
+    private fun acceptable(e: ServerEntry, origin: ServerOrigin): Boolean {
+        if (e.port !in 1..65535 || e.host.isBlank() || e.host.length > 253) return false
+        if (blocked(e)) return false
+        if (e.host.all { it.isDigit() || it == '.' }) {
+            val a = runCatching { InetAddress.getByName(e.host) as? Inet4Address }.getOrNull() ?: return false
+            // Local, reserved or multicast addresses are never real public servers (and could
+            // be used to make the app knock on the home network); only the user may add one.
+            if (origin == ServerOrigin.USER) return !a.isAnyLocalAddress && !a.isMulticastAddress
+            if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) return false
+            val b0 = a.address[0].toInt() and 0xFF
+            val b1 = a.address[1].toInt() and 0xFF
+            if (b0 == 0 || b0 >= 240 || (b0 == 100 && b1 in 64..127)) return false
+        } else if (!e.host.matches(HOST_NAME)) {
+            return false
+        }
+        return true
+    }
+
+    private fun change(id: String, f: (ServerEntry) -> ServerEntry) = edit { list -> list.map { if (it.id == id) f(it) else it } }
+
+    private fun edit(f: (List<ServerEntry>) -> List<ServerEntry>) {
+        ensureLoaded()
+        _servers.update { sorted(f(it)) }
+        dirty = true
+    }
+
+    private fun sorted(l: List<ServerEntry>) = l.sortedWith(compareBy<ServerEntry> { prioRank(it.priority) }.thenByDescending { it.users }.thenBy { it.name.lowercase() })
+
+    companion object {
+        private const val TAG = "eMule serveur"
+        private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
+
+        /**
+         * Public server.met directories. Most only offer plain HTTP: a list from there is
+         * only a list of addresses, checked again by UDP before it is trusted.
+         */
+        val DEFAULT_URLS = listOf(
+            "http://upd.emule-security.org/server.met",
+            "http://www.gruk.org/server.met",
+        )
+
+        fun prioRank(p: ServerPriority) = when (p) { ServerPriority.HIGH -> 0; ServerPriority.NORMAL -> 1; ServerPriority.LOW -> 2 }
+
+        fun download(url: String): ByteArray = download(url, MAX_MET)
+
+        /** HTTP(S) GET with redirects (http and https only), at most [max] bytes. */
+        fun download(url: String, max: Int): ByteArray {
+            val uri = URI(url)
+            require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
+            var target = uri.toURL()
+            repeat(4) {
+                val c = target.openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 15_000
+                c.readTimeout = 20_000
+                c.setRequestProperty("User-Agent", "PartageP2P")
+                try {
+                    when (c.responseCode) {
+                        200 -> return c.inputStream.use { s ->
+                            val b = s.readUpTo(max + 1)
+                            if (b.size > max) error("Fichier trop gros")
+                            b
+                        }
+                        301, 302, 303, 307, 308 -> {
+                            val next = c.getHeaderField("Location") ?: error("Redirection sans adresse")
+                            val u = target.toURI().resolve(next)
+                            require(u.scheme == "http" || u.scheme == "https") { "Redirection refusée" }
+                            target = u.toURL()
+                        }
+                        else -> error("Réponse ${c.responseCode}")
+                    }
+                } finally {
+                    c.disconnect()
+                }
+            }
+            error("Trop de redirections")
+        }
+
+        private const val MAX_MET = 1 shl 20
+    }
+}

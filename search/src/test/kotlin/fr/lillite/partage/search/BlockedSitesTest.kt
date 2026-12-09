@@ -1,0 +1,93 @@
+package fr.lillite.partage.search
+
+import fr.lillite.partage.core.SearchQuery
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.Dns
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetAddress
+import java.net.UnknownHostException
+
+class BlockedSitesTest {
+    private fun dohAnswer(ip: String, type: Int = 1) =
+        """{"Status":0,"Answer":[{"name":"yts.pw","type":$type,"TTL":120,"data":"$ip"}]}"""
+
+    @Test fun blockedNameResolvedOverEncryptedDns() {
+        MockWebServer().use { doh ->
+            doh.enqueue(MockResponse.Builder().body(dohAnswer("203.0.113.7")).build())
+            doh.enqueue(MockResponse.Builder().body("""{"Status":0}""").build())
+            doh.start()
+            val failing = Dns { throw UnknownHostException(it) }
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), failing)
+            val a = dns.lookup("yts.pw")
+            assertEquals(listOf("203.0.113.7"), a.map { it.hostAddress })
+            assertEquals("yts.pw", a[0].hostName)
+            assertTrue(doh.takeRequest().url.queryParameter("type") == "A")
+            // Cached: no new request.
+            assertEquals(listOf("203.0.113.7"), dns.lookup("yts.pw").map { it.hostAddress })
+            assertEquals(2, doh.requestCount)
+        }
+    }
+
+    @Test fun sinkholeAnswerIsNotTrusted() {
+        MockWebServer().use { doh ->
+            doh.enqueue(MockResponse.Builder().body(dohAnswer("198.51.100.4")).build())
+            doh.enqueue(MockResponse.Builder().body("""{"Status":0}""").build())
+            doh.start()
+            val sinkhole = Dns { listOf(InetAddress.getByName("127.0.0.1")) }
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), sinkhole)
+            assertEquals("198.51.100.4", dns.lookup("feed.animetosho.org")[0].hostAddress)
+        }
+    }
+
+    @Test fun normalAnswerSkipsEncryptedDns() {
+        val ok = Dns { listOf(InetAddress.getByName("192.0.2.1")) }
+        val dns = FallbackDns(listOf("https://127.0.0.1:1/never"), ok)
+        assertEquals("192.0.2.1", dns.lookup("nyaa.si")[0].hostAddress)
+    }
+
+    @Test(expected = UnknownHostException::class)
+    fun unknownEverywhereFails() {
+        MockWebServer().use { doh ->
+            doh.enqueue(MockResponse.Builder().body("""{"Status":3}""").build())
+            doh.enqueue(MockResponse.Builder().body("""{"Status":3}""").build())
+            doh.start()
+            FallbackDns(listOf(doh.url("/q").toString()), Dns { throw UnknownHostException(it) }).lookup("nope.invalid")
+        }
+    }
+
+    @Test fun ytsTriesNextMirror() = runTest {
+        MockWebServer().use { dead ->
+            MockWebServer().use { live ->
+                dead.enqueue(MockResponse.Builder().body("<html>parked</html>").build())
+                live.enqueue(MockResponse.Builder().body("""{"status":"ok","data":{"movies":[{"title_long":"Film (2020)","url":"u","torrents":[{"hash":"0123456789abcdef0123456789abcdef01234567","quality":"1080p","type":"web","size_bytes":1000,"seeds":5,"peers":1}]}]}}""").build())
+                live.enqueue(MockResponse.Builder().body("""{"status":"ok","data":{"movie_count":0}}""").build())
+                dead.start(); live.start()
+                val yts = YtsSource(listOf(dead.url("").toString().trimEnd('/'), live.url("").toString().trimEnd('/')))
+                assertEquals(1, yts.search(SearchQuery("film")).toList().size)
+                // The mirror that answered is asked first next time.
+                yts.search(SearchQuery("film")).toList()
+                assertEquals(1, dead.requestCount)
+                assertEquals(2, live.requestCount)
+            }
+        }
+    }
+
+    @Test fun torrentsCsvSkipsShortQueriesAndRetriesSmallerPage() = runTest {
+        MockWebServer().use { s ->
+            s.enqueue(MockResponse.Builder().code(400).body("bad").build())
+            s.enqueue(MockResponse.Builder().body("""{"torrents":[{"name":"Ubuntu","infohash":"0123456789abcdef0123456789abcdef01234567","size_bytes":1,"seeders":1,"leechers":0}]}""").build())
+            s.start()
+            val src = TorrentsCsvSource(s.url("").toString().trimEnd('/'))
+            assertTrue(src.search(SearchQuery("vf")).toList().isEmpty())
+            assertEquals(0, s.requestCount)
+            assertEquals(1, src.search(SearchQuery("ubuntu")).toList().size)
+            s.takeRequest()
+            assertEquals("25", s.takeRequest().url.queryParameter("size"))
+        }
+    }
+}

@@ -82,6 +82,10 @@ public enum ErrorCode implements BaseErrorCode {
     INVALID_PR_PARAMETER(97, "Peer request parameters are invalid"),
     PEER_REQUEST_OVERFLOW(98, "Peer request has length greater than PIECE_SIZE"),
 
+    OBFUSCATION_FAILED(90, "Protocol obfuscation handshake failed"),
+    OBFUSCATION_REQUIRED(91, "Unobfuscated connection refused"),
+    NO_NEEDED_PARTS(92, "No needed parts"),
+    SOURCE_DROPPED(93, "Source dropped"),
     FAIL(100, "Fail");
 
     private final int code;

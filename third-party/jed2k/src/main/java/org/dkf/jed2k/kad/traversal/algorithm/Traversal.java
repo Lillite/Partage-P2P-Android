@@ -19,6 +19,7 @@ public abstract class Traversal {
     protected NodeImpl nodeImpl;
     protected KadId target;
     protected List<Observer> results = new ArrayList<>();
+    private long startTime = 0;
 
     int invokeCount = 0;
     int branchFactor = 0;
@@ -44,6 +45,7 @@ public abstract class Traversal {
      */
     public void start() throws JED2KException {
         log.debug("[traversal] start");
+        if (startTime == 0) startTime = System.currentTimeMillis();
         nodeImpl.addTraversalAlgorithm(this); // throws exception in case of duplicate of kad id in running requests or tracker already aborted
         numTargetNodes = nodeImpl.getTable().getBucketSize()*2;
         nodeImpl.getTable().touchBucket(target);
@@ -51,6 +53,15 @@ public abstract class Traversal {
         if (results.isEmpty()) addRouterEntries();
         addRequests();
         if (invokeCount == 0) done();
+    }
+
+    /** Nodes known for this search (asked or still to ask). */
+    public int getResultsCount() {
+        return results.size();
+    }
+
+    public long getStartTime() {
+        return startTime;
     }
 
     public abstract Observer newObserver(final Endpoint endpoint, final KadId id, int portTcp, byte version);

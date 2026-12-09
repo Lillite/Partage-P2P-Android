@@ -40,10 +40,12 @@ public class IndexedImpl implements Indexed {
      */
     public static final int KAD_MAX_KEYWORD_FILES = 5000;
     public static final int KAD_MAX_SOURCES = 10000;
+    public static final int KAD_MAX_NOTES = 5000;
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(IndexedImpl.class);
 
     private int totalKeywordFiles = 0;
     private int totalSources = 0;
+    private int totalNotes = 0;
 
     private abstract class Decreaser {
         protected final int limit;
@@ -79,6 +81,19 @@ public class IndexedImpl implements Indexed {
 
         @Override
         public void decrease() { totalSources--; }
+    }
+
+    private class DecNotes extends Decreaser {
+
+        public DecNotes() {
+            super(KAD_MAX_NOTES);
+        }
+
+        @Override
+        public boolean overfilled() { return totalNotes >= limit; }
+
+        @Override
+        public void decrease() { totalNotes--; }
     }
 
     private class IndexTimedLinkedHashMap<K, V extends Timed> extends TimedLinkedHashMap<K, V> {
@@ -150,8 +165,70 @@ public class IndexedImpl implements Indexed {
         }
     }
 
+    /** The TAG_SOURCEIP the node added to an entry it received, or null. */
+    private static Long sourceIp(final KadSearchEntry e) {
+        org.dkf.jed2k.protocol.tag.Tag t = org.dkf.jed2k.protocol.tag.Tag.getTagById(org.dkf.jed2k.protocol.tag.Tag.TAG_SOURCEIP, e.getInfo());
+        return t == null ? null : t.asLongValue();
+    }
+
+    /**
+     * One entry per address for a file (eMule keeps one source per client and limits what one
+     * IP may store): an entry from the same IP under another ID replaces the old one.
+     * @return true when an entry was removed
+     */
+    private static boolean dropSameIp(final Map<KadId, Published> bucket, final KadSearchEntry entry) {
+        Long ip = sourceIp(entry);
+        if (ip == null) return false;
+        java.util.Iterator<Map.Entry<KadId, Published>> it = bucket.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<KadId, Published> m = it.next();
+            if (!m.getKey().equals(entry.getKid()) && ip.equals(sourceIp(m.getValue().getEntry()))) {
+                it.remove();
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Map<KadId, Map<KadId, Published>> keywords = new HashMap<>();
     private Map<KadId, Map<KadId, Published>> sources = new HashMap<>();
+    private Map<KadId, Map<KadId, Published>> notes = new HashMap<>();
+
+    /**
+     * Notes (rating and comment) for a file, keyed by the publisher's Kad ID so a new note
+     * replaces the old one; at most {@link #KADEMLIAMAXNOTESPERFILE} per file, as in eMule.
+     */
+    @Override
+    public int addNote(KadId resourceId, final KadSearchEntry entry, long lastActivityTime) {
+        Map<KadId, Published> bucket = notes.get(resourceId);
+        if (bucket == null) {
+            if (totalNotes >= KAD_MAX_NOTES) return 100;
+            bucket = new IndexTimedLinkedHashMap<>(new DecNotes());
+            notes.put(resourceId, bucket);
+        }
+
+        if (dropSameIp(bucket, entry)) totalNotes--;
+        Published old = bucket.remove(entry.getKid());
+        if (old != null) {
+            totalNotes--;
+        } else if (bucket.size() >= KADEMLIAMAXNOTESPERFILE) {
+            return 100;
+        }
+
+        bucket.put(entry.getKid(), new Published(entry, lastActivityTime));
+        totalNotes++;
+        return totalNotes * 100 / KAD_MAX_NOTES;
+    }
+
+    public Collection<Published> getNotesByHash(final KadId id) {
+        Map<KadId, Published> res = notes.get(id);
+        if (res != null) return res.values();
+        return null;
+    }
+
+    public int getTotalNotes() {
+        return totalNotes;
+    }
 
     @Override
     public int addKeyword(KadId resourceId, final KadSearchEntry entry, long lastActivityTime) {
@@ -201,14 +278,12 @@ public class IndexedImpl implements Indexed {
 
         assert resource != null;
 
+        if (dropSameIp(resource, entry)) totalSources--;
         Published src = resource.get(entry.getKid());
 
-        if (src != null) {
-            src.setLastActiveTime(lastActivityTime);
-        } else {
-            resource.put(entry.getKid(), new Published(entry, lastActivityTime));
-            totalSources++;
-        }
+        // a republished source may have changed (port, buddy, crypt options): keep the new one
+        resource.put(entry.getKid(), new Published(entry, lastActivityTime));
+        if (src == null) totalSources++;
 
         return totalSources/KAD_MAX_SOURCES;
     }

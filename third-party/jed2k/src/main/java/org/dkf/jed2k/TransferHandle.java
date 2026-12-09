@@ -165,6 +165,15 @@ public class TransferHandle implements Comparable<TransferHandle> {
         return new TransferStatus();
     }
 
+    /** Runs [f] on the transfer under the session lock; null when the transfer is gone. */
+    public <T> T with(java.util.function.Function<Transfer, T> f) {
+        Transfer t = transfer.get();
+        if (t == null) return null;
+        synchronized (ses) {
+            return f.apply(t);
+        }
+    }
+
     public List<PeerInfo> getPeersInfo() {
         Transfer t = transfer.get();
         if (t != null) {

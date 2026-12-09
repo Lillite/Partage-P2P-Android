@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -301,10 +302,10 @@ class TorrentEngine(
         c.setRequestProperty("User-Agent", "PartageP2P")
         try {
             require(c.responseCode == 200) { "Le serveur a répondu HTTP ${c.responseCode}" }
-            val raw = c.inputStream.use { it.readNBytes(64 * 1024 * 1024 + 1) }
+            val raw = c.inputStream.use { it.readUpTo(64 * 1024 * 1024 + 1) }
             require(raw.size <= 64 * 1024 * 1024) { "Liste trop grosse" }
             val gz = raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()
-            val bytes = if (gz) java.util.zip.GZIPInputStream(raw.inputStream()).use { it.readNBytes(256 * 1024 * 1024) } else raw
+            val bytes = if (gz) java.util.zip.GZIPInputStream(raw.inputStream()).use { it.readUpTo(256 * 1024 * 1024) } else raw
             setIpFilter(bytes.toString(Charsets.UTF_8))
         } finally { c.disconnect() }
     }
@@ -1113,7 +1114,7 @@ class TorrentEngine(
                         return@repeat
                     }
                     200 -> {
-                        val data = c.inputStream.use { it.readNBytes(10 * 1024 * 1024 + 1) }
+                        val data = c.inputStream.use { it.readUpTo(10 * 1024 * 1024 + 1) }
                         require(data.size <= 10 * 1024 * 1024) { "Fichier .torrent trop gros" }
                         require(data.isNotEmpty() && data[0] == 'd'.code.toByte()) { "Ce n'est pas un fichier .torrent" }
                         return data

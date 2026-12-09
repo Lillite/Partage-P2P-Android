@@ -13,20 +13,8 @@ public class ServerList extends Container<UInt8, Endpoint> implements Dispatchab
         super(uint8(), Endpoint.class);
     }
 
-    @Override
-    public ByteBuffer get(ByteBuffer src) throws JED2KException {
-        return src;
-    }
-
-    @Override
-    public ByteBuffer put(ByteBuffer dst) throws JED2KException {
-        return dst;
-    }
-
-    @Override
-    public int bytesCount() {
-        return 0;
-    }
+    // OP_SERVERLIST: a one-byte count, then IP (network order) and port of each server.
+    // The generic Container reading is used; it used to be skipped, so the list was lost.
 
     @Override
     public void dispatch(Dispatcher dispatcher) throws JED2KException {

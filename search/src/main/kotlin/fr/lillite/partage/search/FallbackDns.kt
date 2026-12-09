@@ -1,0 +1,94 @@
+package fr.lillite.partage.search
+
+import fr.lillite.partage.core.Journal
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * The phone's resolver first; when it fails or answers with a sinkhole (0.0.0.0, 127.x, ::1:
+ * what operators answer for sites blocked by DNS), the name is asked again over DNS over
+ * HTTPS from public resolvers reached by IP. Answers are cached for their TTL (1 min at least).
+ */
+class FallbackDns(
+    private val endpoints: List<String> = DEFAULT_ENDPOINTS,
+    private val system: Dns = Dns.SYSTEM,
+    private val clock: () -> Long = System::currentTimeMillis,
+    client: OkHttpClient? = null,
+) : Dns {
+    private val http: OkHttpClient = client ?: OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
+        .dns(Dns.SYSTEM)
+        .build()
+    private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
+        if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
+        if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
+        cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
+        for (ep in endpoints) {
+            val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
+            if (found.first.isEmpty()) continue
+            Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${ep.toHttpUrl().host})")
+            cache[hostname] = found.first to clock() + found.second.coerceIn(60, 3_600) * 1_000L
+            return found.first
+        }
+        if (!first.isNullOrEmpty()) return first
+        throw UnknownHostException("$hostname introuvable, même en DNS chiffré")
+    }
+
+    /** JSON DNS (Cloudflare, Google and Quad9 all serve it): A then AAAA. */
+    private fun resolve(endpoint: String, host: String): Pair<List<InetAddress>, Long>? {
+        val out = ArrayList<InetAddress>()
+        var ttl = Long.MAX_VALUE
+        for (type in listOf("A", "AAAA")) {
+            val url = endpoint.toHttpUrl().newBuilder().addQueryParameter("name", host).addQueryParameter("type", type).build()
+            val body = http.newCall(Request.Builder().url(url).header("Accept", "application/dns-json").build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                r.body.string()
+            }
+            val root = json.parseToJsonElement(body).jsonObject
+            if (root["Status"]?.jsonPrimitive?.int != 0) continue
+            (root["Answer"] as? JsonArray)?.forEach { a ->
+                val o = a as? JsonObject ?: return@forEach
+                val t = o["type"]?.jsonPrimitive?.int
+                if (t != 1 && t != 28) return@forEach
+                val data = o["data"]?.jsonPrimitive?.content ?: return@forEach
+                if (!isIpLiteral(data)) return@forEach
+                val addr = InetAddress.getByName(data)
+                if (sinkhole(addr)) return@forEach
+                out += InetAddress.getByAddress(host, addr.address)
+                o["TTL"]?.jsonPrimitive?.content?.toLongOrNull()?.let { ttl = minOf(ttl, it) }
+            }
+        }
+        // IPv4 first: mobile networks without IPv6 fail slowly otherwise.
+        return out.sortedBy { if (it is Inet4Address) 0 else 1 } to (if (ttl == Long.MAX_VALUE) 300 else ttl)
+    }
+
+    companion object {
+        val DEFAULT_ENDPOINTS = listOf(
+            "https://1.1.1.1/dns-query",
+            "https://8.8.8.8/resolve",
+            "https://9.9.9.9:5053/dns-query",
+        )
+
+        fun sinkhole(a: InetAddress): Boolean = a.isAnyLocalAddress || a.isLoopbackAddress
+
+        private val V4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+        fun isIpLiteral(s: String): Boolean = V4.matches(s) || (s.contains(':') && s.all { it.isLetterOrDigit() || it == ':' || it == '.' })
+    }
+}

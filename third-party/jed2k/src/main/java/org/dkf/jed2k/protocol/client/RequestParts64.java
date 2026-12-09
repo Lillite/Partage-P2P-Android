@@ -5,7 +5,7 @@ import org.dkf.jed2k.protocol.Hash;
 import org.dkf.jed2k.protocol.UInt64;
 import org.dkf.jed2k.protocol.Unsigned;
 
-public class RequestParts64 extends RequestParts<UInt64> {
+public class RequestParts64 extends RequestParts<UInt64> implements org.dkf.jed2k.protocol.Dispatchable {
 
     public RequestParts64() {
         super();
@@ -29,5 +29,10 @@ public class RequestParts64 extends RequestParts<UInt64> {
     @Override
     public String toString() {
         return "RequestParts64 " + super.toString();
+    }
+
+    @Override
+    public void dispatch(org.dkf.jed2k.protocol.Dispatcher dispatcher) throws org.dkf.jed2k.exception.JED2KException {
+        dispatcher.onRequestParts64(this);
     }
 }
