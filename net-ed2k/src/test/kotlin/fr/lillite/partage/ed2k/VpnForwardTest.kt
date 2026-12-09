@@ -85,6 +85,8 @@ class VpnForwardTest {
         }
         assertTrue("eMule n'écoute pas sur le nouveau port $tcp", ok)
         assertEquals(udp, e.kadUdpPort)
-        assertTrue(e.state.value.running)
+        // L'état « actif » est republié au tour suivant de la boucle du moteur : l'attendre.
+        while (!e.state.value.running && System.currentTimeMillis() < until + 5_000) Thread.sleep(100)
+        assertTrue("eMule ne se déclare pas actif après le changement de ports", e.state.value.running)
     }
 }
