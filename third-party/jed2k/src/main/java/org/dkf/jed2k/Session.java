@@ -692,8 +692,12 @@ public class Session extends Thread {
         final int n = t.getPicker().getPieceCount();
         if (t.size() >= Constants.PIECE_SIZE && t.hashSet.size() < n) return null;
         final boolean[] have = new boolean[n];
-        for (int i = 0; i < n; i++) have[i] = t.getPicker().havePiece(i);
-        return new PartialShare(t.size(), new ArrayList<Hash>(t.hashSet), have, t.getFile());
+        final boolean[] started = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            have[i] = t.getPicker().havePiece(i);
+            started[i] = t.getPicker().isStarted(i);
+        }
+        return new PartialShare(t.size(), new ArrayList<Hash>(t.hashSet), have, started, t.getFile());
     }
 
     /** Hashes of every transfer, finished or not (session thread only). */
@@ -705,12 +709,15 @@ public class Session extends Thread {
         public final long size;
         public final List<Hash> parts;
         public final boolean[] have;
+        /** Parts holding some data (ICS: OP_FILEINCSTATUS). */
+        public final boolean[] started;
         public final java.io.File file;
 
-        PartialShare(long size, List<Hash> parts, boolean[] have, java.io.File file) {
+        PartialShare(long size, List<Hash> parts, boolean[] have, boolean[] started, java.io.File file) {
             this.size = size;
             this.parts = parts;
             this.have = have;
+            this.started = started;
             this.file = file;
         }
     }

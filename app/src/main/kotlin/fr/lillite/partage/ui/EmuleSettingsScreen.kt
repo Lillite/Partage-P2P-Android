@@ -246,6 +246,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Suivant de la même catégorie", "Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord", e.startNextInCategory) { v -> vm.updateEmule { it.copy(startNextInCategory = v) } }
         Switch2("Priorité automatique", "Haute quand le fichier a peu de sources, basse quand il en a beaucoup (eMule)", e.autoPriority) { v -> vm.updateEmule { it.copy(autoPriority = v) } }
         Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+        Switch2(
+            "Sélection intelligente des parties (ICS)",
+            "Comme eMuleAI : finit les parties une à une, les plus rares d'abord, sans doubler les autres sources ; les parties commencées sont échangées avec les clients qui le gèrent",
+            e.ics,
+        ) { v -> vm.updateEmule { it.copy(ics = v) } }
         Clickable("Sources partagées entre fichiers (A4AF)", fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO }.label) { editing = "a4af" }
         Clickable(
             "Copier aussi les fichiers terminés dans…",

@@ -118,6 +118,8 @@ class Ed2kUploads(
         val have: BooleanArray?,
         val entry: SharedEntry?,
         val open: () -> FileChannel,
+        /** Partial files: parts holding some data (ICS). */
+        val started: BooleanArray? = null,
     )
 
     /** Waiting clients that support protocol obfuscation. */
@@ -247,13 +249,13 @@ class Ed2kUploads(
         val hex = hexOf(hash)
         shared.get(hex)?.let { e ->
             val k = e.known
-            return Served(hash, hex, k.name, k.size, k.parts, null, e) { e.source.open() }
+            return Served(hash, hex, k.name, k.size, k.parts, null, e, open = { e.source.open() })
         }
         if (!config.shareIncomplete) return null
         val p = s.partialShare(hash) ?: return null
         if (p.have.none { it }) return null
         val file = p.file ?: return null
-        return Served(hash, hex, file.name, p.size, p.parts.map { it.getValue() }, p.have, null) { RandomAccessFile(file, "r").channel }
+        return Served(hash, hex, file.name, p.size, p.parts.map { it.getValue() }, p.have, null, { RandomAccessFile(file, "r").channel }, p.started)
     }
 
     private fun tag(c: PeerConnection): Tag = (c.uploadTag as? Tag) ?: Tag().also { c.uploadTag = it }
@@ -312,6 +314,10 @@ class Ed2kUploads(
             buf(18 + bits.size) { put(hashBytes(f)).putShort(partCount(f.size).toShort()).put(bits) }
         }
         c.send(packet(EDONKEY, OP_FILESTATUS, body))
+        // Intelligent Chunk Selection (eMule mods): the parts we have started, right after,
+        // as eMuleAI does; only for a file still downloading
+        val started = f.started
+        if (f.have != null && started != null && c.remote().ics()) c.send(packet(EMULE, OP_FILEINCSTATUS, incStatus(hashBytes(f), partCount(f.size), started)))
         return true
     }
 
@@ -946,6 +952,15 @@ class Ed2kUploads(
         const val OP_SENDINGPART = 0x46.toByte()
         const val OP_FILEREQANSNOFIL = 0x48.toByte()
         const val OP_FILESTATUS = 0x50.toByte()
+        /** eMule mods' ICS: hash, part count (eMule's), bits of the parts holding data. */
+        const val OP_FILEINCSTATUS = 0x8E.toByte()
+
+        fun incStatus(hash: ByteArray, count: Int, started: BooleanArray): ByteArray {
+            val bits = ByteArray((count + 7) / 8)
+            for (i in 0 until minOf(count, started.size)) if (started[i]) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte()
+            return java.nio.ByteBuffer.allocate(18 + bits.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .put(hash).putShort(count.toShort()).put(bits).array()
+        }
         const val OP_HASHSETANSWER = 0x52.toByte()
         const val OP_ACCEPTUPLOADREQ = 0x55.toByte()
         const val OP_OUTOFPARTREQS = 0x57.toByte()

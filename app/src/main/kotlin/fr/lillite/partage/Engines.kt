@@ -287,7 +287,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun downloadConfig(): fr.lillite.partage.ed2k.DownloadConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.DownloadConfig(
             maxActive = e.maxActiveDownloads, addPaused = e.addPaused, startNextInCategory = e.startNextInCategory,
-            autoPriority = e.autoPriority, firstLastFirst = e.firstLastFirst,
+            autoPriority = e.autoPriority, firstLastFirst = e.firstLastFirst, ics = e.ics,
             a4af = fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO },
             reserveSpace = e.reserveSpace,
             minFreeBytes = e.minFreeMb.coerceAtLeast(0) * 1_048_576L,

@@ -991,7 +991,7 @@ class Ed2kEngine(
     private fun applySources(s: Session) {
         val c = sourceConfig()
         val d = downloadConfig()
-        s.configure { c.applyTo(it); it.a4afMode = d.a4af.ordinal }
+        s.configure { c.applyTo(it); it.a4afMode = d.a4af.ordinal; it.ics = d.ics }
     }
 
     // ---- downloads manager: priorities, categories, queue, completion, history ----

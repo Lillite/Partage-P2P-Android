@@ -384,6 +384,10 @@ public class PeerConnection extends Connection {
         /** Its Kad buddy (CT_EMULE_BUDDYIP / BUDDYUDP), 0 when none. */
         public int buddyIp = 0;
         public int buddyPort = 0;
+        /** ET_INCOMPLETEPARTS from its Hello (ICS), 0 when not announced. */
+        public int incompletePartsVersion = 0;
+        /** It sends and reads OP_FILEINCSTATUS, and we do too. */
+        public boolean ics() { return incompletePartsVersion > 0 && session.settings.ics; }
         /** String-named Hello tags (Partage P2P extensions), by name. */
         public final java.util.Map<String, Tag> named = new java.util.HashMap<>();
         /** The client's user hash, from its Hello: what credits and the queue are keyed on. */
@@ -481,6 +485,7 @@ public class PeerConnection extends Connection {
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS1, null, mo.intValue()));
         hello.properties.add(Tag.tag(Tag.CT_EMULE_MISCOPTIONS2, null, mo2.value));
+        if (session.settings.ics) hello.properties.add(Tag.tag(Tag.ET_INCOMPLETEPARTS, null, 1));
         if (ext != null) {
             try {
                 hello.properties.addAll(ext.extraHelloTags());
@@ -540,6 +545,10 @@ public class PeerConnection extends Connection {
                 //  1 Value-based-type int tags (experimental!)
                 //m_options.m_bValueBasedTypeTags   = (p->asInt() >> 1*1) & 0x01;
                 //m_options.m_bOsInfoSupport        = (p->asInt() >> 1*0) & 0x01;
+                break;
+            case Tag.ET_INCOMPLETEPARTS:
+                // NeoMule's ICS v2 uses a string here: only the numeric version is ours
+                if (tag.isNumberTag()) remotePeerInfo.incompletePartsVersion = tag.intValue();
                 break;
             case Tag.CT_EMULE_VERSION:
                 //  8 Compatible Client ID
@@ -694,6 +703,10 @@ public class PeerConnection extends Connection {
     public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
         log.debug("{} << packet {}", endpoint, value);
         if (value.payload != null && value.protocol == (byte) 0xC5 && session.sourceExchange.onPacket(this, value.opcode, value.payload)) return;
+        if (value.payload != null && value.protocol == (byte) 0xC5 && value.opcode == OP_FILEINCSTATUS) {
+            onFileIncStatus(value.payload);
+            return;
+        }
         ClientExtension ext = session.clientExtension;
         if (ext != null && value.payload != null) ext.onPacket(this, value.protocol, value.opcode, value.payload);
     }
@@ -859,6 +872,10 @@ public class PeerConnection extends Connection {
         if (availabilityCounted && transfer != null && transfer.hasPicker()) {
             transfer.getPicker().removeAvailability(remotePieces);
             availabilityCounted = false;
+        }
+        if (incompleteCounted && transfer != null && transfer.hasPicker()) {
+            transfer.getPicker().removeIncomplete(remoteIncomplete);
+            incompleteCounted = false;
         }
         UploadHandler u = session.uploadHandler;
         if (u != null) {
@@ -1090,6 +1107,44 @@ public class PeerConnection extends Connection {
 
     /** This source's parts are counted in the picker's availability. */
     private boolean availabilityCounted = false;
+
+    // ---- Intelligent Chunk Selection (eMule mods) ----
+
+    /** eMule mods' OP_FILEINCSTATUS (OP_EMULEPROT): hash, part count, bits of the parts started. */
+    public static final byte OP_FILEINCSTATUS = (byte) 0x8E;
+    /** Parts the source has started without having them whole (OP_FILEINCSTATUS). */
+    private BitField remoteIncomplete = null;
+    private boolean incompleteCounted = false;
+
+    /** Parts it has started; a bad packet is ignored, never a reason to drop a source. */
+    private void onFileIncStatus(byte[] p) {
+        if (!session.settings.ics || transfer == null || !transfer.hasPicker()) return;
+        PiecePicker picker = transfer.getPicker();
+        BitField bf = parseIncStatus(p, transfer.getHash(), picker.getPieceCount());
+        if (bf == null) return;
+        if (incompleteCounted) picker.removeIncomplete(remoteIncomplete);
+        remoteIncomplete = bf;
+        picker.addIncomplete(bf);
+        incompleteCounted = true;
+    }
+
+    /**
+     * OP_FILEINCSTATUS body for [hash] with [pieces] parts: the started parts, or null when it is
+     * for another file or malformed. eMule counts one more part when the size is a multiple of
+     * the part size; a count of 0 means none.
+     */
+    public static BitField parseIncStatus(byte[] p, Hash hash, int pieces) {
+        if (p == null || p.length < 18) return null;
+        if (!java.util.Arrays.equals(java.util.Arrays.copyOf(p, 16), hash.getValue())) return null;
+        int count = (p[16] & 0xFF) | ((p[17] & 0xFF) << 8);
+        if (count != 0 && count != pieces && count != pieces + 1) return null;
+        if (p.length < 18 + (count + 7) / 8) return null;
+        BitField bf = new BitField(pieces);
+        for (int i = 0; i < Math.min(count, pieces); i++) {
+            if (((p[18 + i / 8] >> (i % 8)) & 1) != 0) bf.setBit(i);
+        }
+        return bf;
+    }
 
     /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
     private boolean acceptPending = false;
@@ -1469,6 +1524,7 @@ public class PeerConnection extends Connection {
         if (transfer == null || !transfer.hasPicker() || transferringData || !downloadQueue.isEmpty()) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
+        picker.ics = session.settings.ics;
         picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed(), remotePieces);
         RequestParts64 reqp = new RequestParts64(transfer.getHash());
 

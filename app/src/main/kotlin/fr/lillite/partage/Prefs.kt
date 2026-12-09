@@ -239,6 +239,8 @@ data class EmuleSettings(
     /** eMule's automatic priority (high when rare, low when common) for new downloads. */
     val autoPriority: Boolean = true,
     val firstLastFirst: Boolean = true,
+    /** Intelligent Chunk Selection (eMule mods): parts finished one by one, rare ones first. */
+    val ics: Boolean = true,
     /** A4AF: 0 automatic, 1 to the rarest file, 2 manual. */
     val a4afMode: Int = 0,
     /** Sources per file and in all (0 = no limit: a rare file never loses a source). */
