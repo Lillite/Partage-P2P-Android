@@ -1,0 +1,129 @@
+package fr.lillite.partage.search.seedbox
+
+import fr.lillite.partage.search.Http
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+
+/**
+ * Sending a torrent straight to the user's own seedbox (a remote torrent client), so that it
+ * downloads there instead of on the phone. Pure Kotlin: no Android, for the future desktop version.
+ *
+ * Each client is reached through its official Web API (see the specification, « Envoi direct
+ * vers une seedbox »). A .torrent is sent as it is (a private tracker's passkey stays intact);
+ * a magnet is sent as a link.
+ */
+enum class SeedboxKind(val label: String, val example: String) {
+    QBITTORRENT("qBittorrent", "https://ma-seedbox.example:8080"),
+    TRANSMISSION("Transmission", "https://ma-seedbox.example:9091"),
+    DELUGE("Deluge", "https://ma-seedbox.example:8112"),
+}
+
+/** One seedbox the user saved. [secret] is the password, or a qBittorrent API key (qbt_…). */
+data class SeedboxConfig(
+    val id: String,
+    val name: String,
+    val kind: SeedboxKind,
+    val url: String,
+    val username: String = "",
+    val secret: String = "",
+    /** Defaults used for each send, changeable in « Options d'envoi ». */
+    val defaults: SendOptions = SendOptions(),
+)
+
+/** Where and how the seedbox adds the torrent. Empty values = the seedbox's own defaults. */
+data class SendOptions(
+    val folder: String = "",
+    /** qBittorrent category, Transmission label, Deluge label (Label plugin). */
+    val label: String = "",
+    val paused: Boolean = false,
+    val sequential: Boolean = false,
+)
+
+/** What the seedbox said about itself, shown by « Tester la connexion » and used for the folder list. */
+data class SeedboxInfo(
+    val version: String,
+    val defaultFolder: String,
+    val folders: List<String> = emptyList(),
+    val labels: List<String> = emptyList(),
+)
+
+sealed interface SendResult {
+    data object Added : SendResult
+    /** Already on the seedbox: nothing changed there, shown as a success. */
+    data object Duplicate : SendResult
+}
+
+/** A refusal the user can act on (wrong password, address, banned address…), in plain French. */
+class SeedboxException(message: String) : IOException(message)
+
+interface SeedboxClient {
+    suspend fun test(): SeedboxInfo
+    suspend fun sendTorrent(bytes: ByteArray, fileName: String, options: SendOptions): SendResult
+    suspend fun sendMagnet(magnet: String, options: SendOptions): SendResult
+}
+
+object Seedboxes {
+    fun client(config: SeedboxConfig, http: OkHttpClient = defaultHttp): SeedboxClient {
+        val base = baseUrl(config.url)
+        return when (config.kind) {
+            SeedboxKind.QBITTORRENT -> QbittorrentClient(config, base, http)
+            SeedboxKind.TRANSMISSION -> TransmissionClient(config, base, http)
+            SeedboxKind.DELUGE -> DelugeClient(config, base, http)
+        }
+    }
+
+    /**
+     * The app's client (HTTPS anywhere, plain HTTP only on the local network, encrypted DNS fallback),
+     * without the cookies of the sites opened in the app and without following redirections:
+     * the credentials only go to the address the user typed.
+     */
+    val defaultHttp: OkHttpClient by lazy {
+        Http.client.newBuilder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).build()
+    }
+
+    /** "ma-seedbox.example:8080/" → https://ma-seedbox.example:8080/ ; refuses what is not an address. */
+    fun baseUrl(url: String): HttpUrl {
+        val t = url.trim().let { if ("://" in it) it else "https://$it" }
+        val u = t.toHttpUrlOrNull() ?: throw SeedboxException("Adresse de la seedbox invalide : $url")
+        if (!fr.lillite.partage.core.LocalHosts.allowedUrl(u.toString())) {
+            throw SeedboxException("Adresse en http:// refusée hors du réseau local : utilisez https://")
+        }
+        return u
+    }
+
+    internal fun resolve(base: HttpUrl, path: String): HttpUrl {
+        val b = base.newBuilder().query(null).fragment(null)
+        val segs = base.pathSegments.filter { it.isNotEmpty() }.toMutableList()
+        b.encodedPath("/")
+        (segs + path.trim('/').split('/')).filter { it.isNotEmpty() }.forEach { b.addPathSegment(it) }
+        return b.build()
+    }
+
+    internal suspend fun call(http: OkHttpClient, request: Request): Pair<Response, String> = withContext(Dispatchers.IO) {
+        val r = try {
+            http.newCall(request).execute()
+        } catch (e: IOException) {
+            throw SeedboxException("Seedbox injoignable (${request.url.host}) : ${e.message ?: e.javaClass.simpleName}")
+        }
+        r.use { resp ->
+            if (resp.isRedirect) {
+                throw SeedboxException("La seedbox redirige vers une autre adresse (${resp.header("Location").orEmpty().take(80)}) : vérifiez l'adresse saisie")
+            }
+            val body = resp.body.source().let { src ->
+                src.request(Http.MAX_BODY + 1)
+                if (src.buffer.size > Http.MAX_BODY) throw SeedboxException("Réponse de la seedbox trop grosse")
+                src.buffer.readUtf8()
+            }
+            resp to body
+        }
+    }
+
+    const val TORRENT_MIME = "application/x-bittorrent"
+}

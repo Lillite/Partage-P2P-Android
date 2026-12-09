@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -38,8 +39,8 @@ import fr.lillite.partage.TorrentFilesModel
 import fr.lillite.partage.TorrentFilesModel.Goal
 
 /**
- * The three extra actions on a torrent, in addition to downloading it in the app:
- * save the .torrent on the device, share it (to someone, to a seedbox app…), copy the magnet.
+ * The extra actions on a torrent, in addition to downloading it in the app: save the .torrent on
+ * the device, share it (to someone, to a seedbox app…), copy the magnet, send it to one's own seedbox.
  * [act] runs one of them; the screens give it the link, the bytes or the transfer they show.
  */
 @Composable
@@ -48,6 +49,7 @@ fun TorrentFileChips(act: (Goal) -> Unit, modifier: Modifier = Modifier, enabled
         Chip("Enregistrer le .torrent", Icons.Default.Save, enabled) { act(Goal.SAVE) }
         Chip("Partager le .torrent", Icons.Default.Share, enabled) { act(Goal.SHARE) }
         Chip("Copier le magnet", Icons.Default.ContentCopy, enabled) { act(Goal.MAGNET) }
+        Chip("Envoyer à ma seedbox", Icons.Default.CloudUpload, enabled) { act(Goal.SEEDBOX) }
     }
 }
 
@@ -98,12 +100,13 @@ fun TorrentFilesHost(vm: MainViewModel) {
         null -> Unit
         is TorrentFilesModel.Step.Fetching -> AlertDialog(
             onDismissRequest = {},
-            title = { Text("Préparation du fichier .torrent") },
+            title = { Text(if (s.sending) "Envoi à la seedbox" else "Préparation du fichier .torrent") },
             text = {
                 Column {
                     Text(s.label, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        if (s.fromPeers) "Un lien magnet ne contient pas le fichier : sa description est demandée aux pairs (jusqu'à 2 minutes)."
+                        if (s.sending) "Connexion à la seedbox et envoi…"
+                        else if (s.fromPeers) "Un lien magnet ne contient pas le fichier : sa description est demandée aux pairs (jusqu'à 2 minutes)."
                         else "Récupération du fichier…",
                         Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     )
@@ -135,6 +138,7 @@ fun TorrentFilesHost(vm: MainViewModel) {
             files.pickerOpened()
             runCatching { saveAs.launch(s.ready.info.fileName) }.onFailure { files.write(null) }
         }
+        is TorrentFilesModel.Step.Seedbox -> SeedboxSendDialog(files, s)
         is TorrentFilesModel.Step.SaveMany -> LaunchedEffect(s) {
             files.pickerOpened()
             runCatching { folder.launch(null) }.onFailure { files.writeMany(null) }

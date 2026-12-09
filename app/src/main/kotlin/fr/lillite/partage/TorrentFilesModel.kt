@@ -38,14 +38,14 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     private val app = application as PartageApp
     private val engines get() = app.engines
 
-    enum class Goal { SAVE, SHARE, MAGNET }
+    enum class Goal { SAVE, SHARE, MAGNET, SEEDBOX }
 
     /** A .torrent ready to be written somewhere. */
     class Ready(val bytes: ByteArray, val info: TorrentFiles.Info)
 
     sealed interface Step {
         /** Getting the file: from the site, or from peers for a magnet ([fromPeers]). */
-        data class Fetching(val label: String, val fromPeers: Boolean) : Step
+        data class Fetching(val label: String, val fromPeers: Boolean, val sending: Boolean = false) : Step
         /** A private torrent about to leave the device: the user confirms first. */
         class Warn(val ready: Ready?, val magnet: String?, val goal: Goal, val label: String) : Step
         /** The host opens the system's « Enregistrer sous » picker, then calls [write]. */
@@ -54,6 +54,8 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         class Share(val file: File, val info: TorrentFiles.Info) : Step
         /** The host opens the folder picker, then calls [writeMany]. */
         class SaveMany(val ids: List<String>) : Step
+        /** The host shows the seedboxes to send to: a .torrent ([ready]) or a magnet. */
+        class Seedbox(val ready: Ready?, val magnet: String?, val label: String) : Step
     }
 
     private val _step = MutableStateFlow<Step?>(null)
@@ -75,6 +77,11 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     fun fromLink(link: String, label: String?, goal: Goal) {
         val l = link.trim()
         val magnet = (Links.parse(l) as? ParsedLink.Magnet)
+        // A seedbox takes the magnet itself: nothing to ask peers here.
+        if (goal == Goal.SEEDBOX && magnet != null) {
+            _step.value = Step.Seedbox(null, magnet.raw, label ?: magnet.name.orEmpty())
+            return
+        }
         // Copying a magnet needs nothing from the network.
         if (goal == Goal.MAGNET && magnet != null) {
             if (magnet.trackers.any(TorrentFiles::isPersonalTracker)) _step.value = Step.Warn(null, magnet.raw, goal, label ?: magnet.name.orEmpty())
@@ -109,7 +116,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         job?.cancel()
         _step.value = Step.Fetching(label, fromPeers)
         // A magnet may need BitTorrent running: started here, on the main thread, while the app is in front.
-        if (fromPeers && goal != Goal.MAGNET) runCatching { TransferService.start(app) }
+        if (fromPeers && goal != Goal.MAGNET && goal != Goal.SEEDBOX) runCatching { TransferService.start(app) }
         job = viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { get() }
@@ -118,6 +125,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: MagnetOnly) {
+                if (goal == Goal.SEEDBOX) { _step.value = Step.Seedbox(null, e.magnet.raw, label); return@launch }
                 if (e.magnet.trackers.any(TorrentFiles::isPersonalTracker)) _step.value = Step.Warn(null, e.magnet.raw, goal, label)
                 else { _step.value = null; copy(e.magnet.raw, sensitive = false) }
             } catch (e: fr.lillite.partage.core.NeedsVerification) {
@@ -137,12 +145,14 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     /** Runs inside [job], so « Annuler » also stops writing the file to share. */
     private suspend fun proceed(ready: Ready, goal: Goal, warned: Boolean) {
         val personal = ready.info.isPersonal
-        if (personal && !warned && goal != Goal.SAVE) {
+        // Saving on the device or sending to one's own seedbox: the normal use of a private torrent.
+        if (personal && !warned && goal != Goal.SAVE && goal != Goal.SEEDBOX) {
             _step.value = Step.Warn(ready, null, goal, ready.info.name)
             return
         }
         when (goal) {
             Goal.SAVE -> _step.value = Step.Save(ready)
+            Goal.SEEDBOX -> _step.value = Step.Seedbox(ready, null, ready.info.name)
             Goal.MAGNET -> { _step.value = null; copy(ready.info.magnet(), personal) }
             Goal.SHARE -> {
                 val file = try {
@@ -171,6 +181,35 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             }
             w.magnet != null -> { _step.value = null; copy(w.magnet, sensitive = true) }
             else -> _step.value = null
+        }
+    }
+
+    // ---- Seedbox ----
+
+    val seedboxes: SeedboxStore by lazy { SeedboxStore(app) }
+
+    /** Sends the torrent of the current step to the ticked seedboxes; one message per seedbox. */
+    fun sendToSeedboxes(targets: List<fr.lillite.partage.search.seedbox.SeedboxConfig>, options: (fr.lillite.partage.search.seedbox.SeedboxConfig) -> fr.lillite.partage.search.seedbox.SendOptions) {
+        val s = _step.value as? Step.Seedbox ?: return
+        if (targets.isEmpty()) return
+        _step.value = Step.Fetching(s.label, fromPeers = false, sending = true)
+        seedboxes.used(targets.map { it.id })
+        job?.cancel()
+        job = viewModelScope.launch {
+            val lines = targets.map { c ->
+                val r = runCatching {
+                    val client = fr.lillite.partage.search.seedbox.Seedboxes.client(c)
+                    if (s.ready != null) client.sendTorrent(s.ready.bytes, s.ready.info.fileName, options(c))
+                    else client.sendMagnet(s.magnet!!, options(c))
+                }
+                r.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                r.fold(
+                    { if (it == fr.lillite.partage.search.seedbox.SendResult.Duplicate) "${c.name} : déjà présent" else "Envoyé à ${c.name}" },
+                    { "${c.name} : " + Journal.redact(it.message ?: "échec") },
+                ).also { Journal.i(TAG, "Seedbox ${c.kind.label} : $it") }
+            }
+            _step.value = null
+            _message.value = lines.joinToString("\n")
         }
     }
 
@@ -250,7 +289,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         }
         return when (val p = Links.parse(link)) {
             is ParsedLink.Magnet -> {
-                if (goal == Goal.MAGNET) throw MagnetOnly(p)
+                if (goal == Goal.MAGNET || goal == Goal.SEEDBOX) throw MagnetOnly(p)
                 if (!engines.started) engines.start()
                 val preview = engines.torrent.fetchMetadata(p.raw, timeoutSeconds = 120)
                     ?: error("aucun pair n'a encore envoyé la liste des fichiers. Réessayez plus tard, ou copiez le magnet")

@@ -1,0 +1,111 @@
+package fr.lillite.partage.search.seedbox
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * qBittorrent Web API v2 (4.1 and later).
+ * Login: an API key (5.2+, « Authorization: Bearer qbt_… », no session), or /api/v2/auth/login with
+ * the WebUI user name and password (session cookie). Every request carries a Referer on the same
+ * host, as the WebUI's CSRF protection requires.
+ */
+internal class QbittorrentClient(
+    private val config: SeedboxConfig,
+    private val base: HttpUrl,
+    private val http: OkHttpClient,
+) : SeedboxClient {
+    private val apiKey = config.secret.trim().takeIf { it.startsWith("qbt_") }
+    private var cookie: String? = null
+    private val lock = Mutex()
+
+    private fun url(path: String) = Seedboxes.resolve(base, "api/v2/$path")
+    private fun referer() = base.newBuilder().encodedPath("/").query(null).build().toString()
+
+    private suspend fun login() {
+        if (apiKey != null) return
+        val req = Request.Builder().url(url("auth/login")).header("Referer", referer())
+            .post(FormBody.Builder().add("username", config.username).add("password", config.secret).build()).build()
+        val (resp, body) = Seedboxes.call(http, req)
+        when {
+            resp.code == 403 -> throw SeedboxException("qBittorrent a bloqué cette adresse après trop d'essais : réessayez plus tard")
+            resp.code == 401 || body.trim() == "Fails." -> throw SeedboxException("qBittorrent refuse l'identifiant ou le mot de passe")
+            !resp.isSuccessful -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code} à la connexion")
+        }
+        // The cookie name changes with the setup (SID, QBT_SID_<port>): the one the server set is kept.
+        cookie = resp.headers("Set-Cookie").firstNotNullOfOrNull { it.substringBefore(';').takeIf { c -> '=' in c } }
+            ?: throw SeedboxException("qBittorrent n'a pas ouvert de session (interface web désactivée ?)")
+    }
+
+    private suspend fun request(path: String, body: RequestBody? = null): String = lock.withLock {
+        if (apiKey == null && cookie == null) login()
+        repeat(2) { attempt ->
+            val b = Request.Builder().url(url(path)).header("Referer", referer())
+            if (apiKey != null) b.header("Authorization", "Bearer $apiKey") else b.header("Cookie", cookie!!)
+            if (body != null) b.post(body)
+            val (resp, text) = Seedboxes.call(http, b.build())
+            when {
+                resp.isSuccessful -> return text
+                // Session expired: one new login, then the same request again.
+                resp.code == 403 && apiKey == null && attempt == 0 -> { cookie = null; login() }
+                resp.code == 401 || resp.code == 403 ->
+                    throw SeedboxException(if (apiKey != null) "qBittorrent refuse la clé d'API" else "qBittorrent refuse la connexion")
+                resp.code == 409 -> throw DuplicateSignal()
+                resp.code == 415 -> throw SeedboxException("qBittorrent dit que ce fichier .torrent n'est pas valide")
+                else -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code}" + text.trim().take(120).let { if (it.isEmpty()) "" else " : $it" })
+            }
+        }
+        throw SeedboxException("qBittorrent refuse la connexion")
+    }
+
+    private class DuplicateSignal : RuntimeException()
+
+    override suspend fun test(): SeedboxInfo {
+        val version = request("app/version").trim()
+        val folder = runCatching { request("app/defaultSavePath").trim() }.getOrDefault("")
+        val cats = runCatching { Json.parseToJsonElement(request("torrents/categories")).jsonObject }.getOrNull()
+        val labels = cats?.keys?.sorted().orEmpty()
+        val folders = (listOf(folder) + cats?.values?.mapNotNull { (it as? JsonObject)?.get("savePath")?.jsonPrimitive?.contentOrNull }.orEmpty())
+            .filter { it.isNotBlank() }.distinct()
+        val tags = runCatching { (Json.parseToJsonElement(request("torrents/tags")) as JsonArray).map { it.jsonPrimitive.content } }.getOrDefault(emptyList())
+        return SeedboxInfo("qBittorrent $version", folder, folders, (labels + tags).distinct())
+    }
+
+    override suspend fun sendTorrent(bytes: ByteArray, fileName: String, options: SendOptions): SendResult =
+        add(options) { it.addFormDataPart("torrents", fileName, bytes.toRequestBody(Seedboxes.TORRENT_MIME.toMediaType())) }
+
+    override suspend fun sendMagnet(magnet: String, options: SendOptions): SendResult =
+        add(options) { it.addFormDataPart("urls", magnet) }
+
+    private suspend fun add(options: SendOptions, content: (MultipartBody.Builder) -> Unit): SendResult {
+        val b = MultipartBody.Builder().setType(MultipartBody.FORM)
+        content(b)
+        if (options.folder.isNotBlank()) b.addFormDataPart("savepath", options.folder.trim())
+        if (options.label.isNotBlank()) b.addFormDataPart("category", options.label.trim())
+        // « paused » before 5.0, « stopped » since: both are sent, each version reads its own.
+        b.addFormDataPart("paused", options.paused.toString())
+        b.addFormDataPart("stopped", options.paused.toString())
+        if (options.sequential) b.addFormDataPart("sequentialDownload", "true")
+        val text = try {
+            request("torrents/add", b.build())
+        } catch (_: DuplicateSignal) {
+            return SendResult.Duplicate
+        }
+        // Older versions answer 200 « Fails. » for any refused add, without saying why.
+        if (text.trim() == "Fails.") throw SeedboxException("qBittorrent a refusé ce torrent (déjà présent ou fichier invalide)")
+        return SendResult.Added
+    }
+}
