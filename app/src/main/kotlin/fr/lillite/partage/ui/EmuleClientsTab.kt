@@ -68,6 +68,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     var myQr by rememberSaveable { mutableStateOf(false) }
     var editFriend by remember { mutableStateOf<Friend?>(null) }
     var friendFilter by rememberSaveable { mutableStateOf("") }
+    val prefs by vm.settings.collectAsState()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -202,7 +203,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             title = { Text("Mon lien ami") },
             text = {
                 Column {
-                    QrCode(Links.friendLink(vm.settings.value.emule.nickname, ext, state.ports.tcp), Modifier.fillMaxWidth().heightIn(max = 300.dp))
+                    QrCode(Links.friendLink(prefs.emule.nickname, ext, state.ports.tcp), Modifier.fillMaxWidth().heightIn(max = 300.dp))
                     Text("Ton ami le lit avec l'appareil photo de son téléphone : Partage P2P s'ouvre et propose de t'ajouter.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             },

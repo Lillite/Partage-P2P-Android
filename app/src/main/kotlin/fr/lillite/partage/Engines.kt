@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import android.content.Context
 import android.os.Environment
@@ -802,7 +803,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val now = System.currentTimeMillis()
         if (now - last < 24 * 3600_000L) return
         val n = ed2k.community.spam.value.count { it.time > last && it.reason != fr.lillite.partage.ed2k.Community.REASON_CAPTCHA_WAIT }
-        sp.edit().putLong("resume-spam", now).apply()
+        sp.edit { putLong("resume-spam", now) }
         if (last == 0L || n == 0) return
         notifyFriend("Dossier Spam", "$n message(s) retenu(s) depuis hier. Ouvre eMule › Clients › Spam pour les voir.", "spam")
     }

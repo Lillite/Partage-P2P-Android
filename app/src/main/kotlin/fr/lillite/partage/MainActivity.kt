@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,10 +38,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
-import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.SearchScreen
+import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
 class MainActivity : ComponentActivity() {
@@ -192,7 +193,7 @@ private fun Root(vm: MainViewModel) {
             confirmButton = {
                 androidx.compose.material3.TextButton({
                     vm.closeWebLink()
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(w.url))) }
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, w.url.toUri())) }
                 }) { Text("Ouvrir") }
             },
             dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text("Annuler") } },

@@ -42,7 +42,7 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
     var editing by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf<DirectoryEntry?>(null) }
-    var sort by rememberSaveable { mutableStateOf(0) }
+    var sort by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {

@@ -70,6 +70,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.chat.Attachment
@@ -328,7 +329,7 @@ private fun openLink(vm: MainViewModel, ctx: android.content.Context, link: Stri
         }
         else -> {
             // a web link: its real address is shown before anything opens
-            val host = runCatching { Uri.parse(if (lower.startsWith("http")) link else "https://$link").host }.getOrNull() ?: link
+            val host = runCatching { (if (lower.startsWith("http")) link else "https://$link").toUri().host }.getOrNull() ?: link
             vm.confirmWebLink(if (lower.startsWith("http")) link else "https://$link", host)
         }
     }

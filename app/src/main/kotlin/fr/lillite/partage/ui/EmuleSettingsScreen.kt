@@ -344,7 +344,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
             Count("Garder le dossier Spam", "Les messages retenus sont effacés au bout de ${e.spamDays} jours", e.spamDays, max = 365, unit = " j") { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
             Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
-            Switch2("Résumé du dossier Spam", "Une notification par heure au plus, s'il a reçu de nouveaux messages", e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
+            Switch2("Résumé du dossier Spam", "Une notification par jour au plus, s'il a reçu de nouveaux messages", e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
             Switch2("Message d'absence", "Une réponse automatique, une fois par correspondant et par jour. Coupé par défaut : cela écrit à ta place", e.away) { v -> vm.updateEmule { it.copy(away = v) } }
             if (e.away) Clickable("Texte d'absence", e.awayText) { editing = "awayText" }
             Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -> vm.updateEmule { it.copy(autoAttachments = v) } }
