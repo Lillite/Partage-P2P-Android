@@ -27,7 +27,7 @@ sealed interface SourceState {
      */
     data class Done(val hits: Int, val more: Boolean = false, val note: String? = null) : SourceState
     /** [verifyUrl]: the site wants a check done by hand (Cloudflare, captcha, login) at this address. */
-    data class Failed(val message: String, val verifyUrl: String? = null) : SourceState
+    data class Failed(val message: String, val verifyUrl: String? = null, val settingsFor: String? = null) : SourceState
     data object TimedOut : SourceState
 }
 
@@ -146,6 +146,8 @@ class UnifiedSearch(
                 throw e
             } catch (e: NeedsVerification) {
                 SourceState.Failed(e.message ?: "Vérification nécessaire", e.url)
+            } catch (e: NeedsSettings) {
+                SourceState.Failed(e.message ?: "Réglages nécessaires", settingsFor = e.site)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
             }

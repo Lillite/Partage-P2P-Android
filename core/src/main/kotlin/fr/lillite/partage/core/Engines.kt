@@ -19,6 +19,9 @@ interface SearchSource {
  */
 class NeedsVerification(val url: String, message: String) : java.io.IOException(message)
 
+/** The source needs something only the user has (an API key, a passkey…) in the settings of [site]. */
+class NeedsSettings(val site: String, message: String) : java.io.IOException(message)
+
 /**
  * Walks through a source's results one page at a time. A pager belongs to one search; it keeps
  * only its position (page number, offset, cursor), never the results it already gave.
