@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
-        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
         if (intent?.getBooleanExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, false) == true) { vm.openHomePage("fichiers"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
@@ -275,6 +275,10 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
+        // A new version: its window opens by itself, wherever the user is (Réglages › Mises à jour stays).
+        val ctx = LocalContext.current
+        val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
+        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },

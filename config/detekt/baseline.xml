@@ -259,6 +259,7 @@
     <ID>CyclomaticComplexMethod:TransferService.kt:TransferService$private fun update</ID>
     <ID>CyclomaticComplexMethod:UnifiedSearch.kt:UnifiedSearch$fun run: Flow&lt;SearchSnapshot&gt;</ID>
     <ID>CyclomaticComplexMethod:UnifiedSearch.kt:UnifiedSearch.Companion$fun matchesFilters: Boolean</ID>
+    <ID>CyclomaticComplexMethod:UpdatePolicy.kt:UpdatePolicy$fun windowShown: Boolean</ID>
     <ID>CyclomaticComplexMethod:Updater.kt:Updater$suspend fun check: State</ID>
     <ID>CyclomaticComplexMethod:WebUiServer.kt:WebUiServer$private fun serve</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SecureIdent.kt:Der$val (n, e, d, p, q, dp) = v.toList()</ID>
