@@ -1485,6 +1485,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
     fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    /** The sections already seen when the app opened: the others are marked « Nouveau » in the history. */
+    val newsSeenAtOpen: List<String> = app.prefs.settings.value.newsSeen
     fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }
 
     private companion object {

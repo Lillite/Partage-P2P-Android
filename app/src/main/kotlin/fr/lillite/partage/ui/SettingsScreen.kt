@@ -99,6 +99,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "bug" -> BugReportDialog(vm, null) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
+            "news" -> NewsHistoryScreen(vm.newsSeenAtOpen)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)
@@ -123,6 +124,7 @@ private fun pageTitle(p: String) = when (p) {
     "bug" -> "Signaler un bug"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
+    "news" -> "Nouveautés"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -192,6 +194,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Santé de l'appli", "Ce qui marche mal sans planter, expliqué simplement, avec quoi faire") { open("health") }
             Entry("Signaler un bug", "Un rapport nettoyé de tout ce qui est personnel, vu avant l'envoi") { open("bug") }
             Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
+            Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
