@@ -622,7 +622,9 @@ public class PeerConnection extends Connection {
         // extract client information
         log.debug("onClientHello");
         assignRemotePeerInformation(value);
-        endpoint.assign(value.point);
+        // An outgoing connection keeps the address we dialled: eMuleAI also says Hello first on
+        // a uTP stream it accepted, and its Hello carries its low ID, not an address.
+        if (peerInfo == null) endpoint.assign(value.point);
         Hash h = session.callbacks.get(value.point.getIP());
         Transfer t = null;
 
@@ -947,6 +949,15 @@ public class PeerConnection extends Connection {
                 , value);
 
         if (transfer != null && value.hash.equals(transfer.getHash())) {
+            if (transfer.size() <= Constants.PIECE_SIZE) {
+                // eMule's SendFileRequest: no OP_SETREQFILEID for a file of one part (eMuleAI
+                // answers it with "no file"); the source has the whole part.
+                log.debug("one-part file, no status request >> {}", endpoint);
+                FileStatusAnswer whole = new FileStatusAnswer();
+                whole.hash.assign(transfer.getHash());
+                onClientFileStatusAnswer(whole);
+                return;
+            }
             log.debug("file status request >> {}", endpoint);
             write(new FileStatusRequest(transfer.getHash()));
         } else {
