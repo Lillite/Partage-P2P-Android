@@ -65,9 +65,13 @@ class CrashReports(private val context: Context) {
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
         for (i in infos.sortedBy { it.timestamp }) {
             fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
-                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio")
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio" +
+                if (i.reason == ApplicationExitInfo.REASON_SIGNALED) " · signal ${signalName(i.status)}" else "")
             val kind = when (i.reason) {
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
+                // Killed by a signal without going through Android's crash handler (no tombstone):
+                // a native library that resets SIGBUS/SIGSEGV to the default action and re-raises it.
+                ApplicationExitInfo.REASON_SIGNALED -> "signal"
                 ApplicationExitInfo.REASON_ANR -> "blocage"
                 ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
                 ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
@@ -79,10 +83,17 @@ class CrashReports(private val context: Context) {
                 i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
                 else -> trace.toString(Charsets.UTF_8)
             }
-            write(kind, "Raison : ${i.description ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
+            write(kind, signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }
+    }
+
+    private fun signalName(n: Int): String = when (n) {
+        4 -> "4 (SIGILL)"; 6 -> "6 (SIGABRT)"; 7 -> "7 (SIGBUS, accès mémoire à un fichier impossible)"
+        8 -> "8 (SIGFPE)"; 9 -> "9 (SIGKILL, tué par le système)"; 11 -> "11 (SIGSEGV)"; 15 -> "15 (SIGTERM)"
+        else -> n.toString()
     }
 
     /** Runs of printable characters, at least 4 long: frames, library names and messages from a binary tombstone. */

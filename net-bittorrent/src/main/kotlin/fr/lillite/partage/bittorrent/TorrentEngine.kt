@@ -171,9 +171,14 @@ class TorrentEngine(
         }
         Journal.i(TAG, "État de session " + if (params != null) "restauré" else "neuf" + ", port $sessionPort")
         sp.settings = effectivePack()
+        // pread/pwrite instead of libtorrent 2's default memory-mapped files. On Android the
+        // download folder is on shared storage (FUSE): a fault on a mapped page arrives as SIGBUS,
+        // which libtorrent's own handler re-raises with the default action, killing the whole app
+        // with no crash report (exit reason "signaled") seconds after a download or a check starts.
+        sp.setPosixDiskIO()
         session.addListener(listener)
         session.start(sp)
-        Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms)")
+        Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque en pread/pwrite)")
         session.applySettings(effectivePack())
         statsBase = runCatching { statsJson.decodeFromString(BtStats.serializer(), statsFile.readText()) }.getOrDefault(BtStats())
         applyIpFilter()
