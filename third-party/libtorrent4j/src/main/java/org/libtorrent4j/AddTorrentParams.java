@@ -418,7 +418,7 @@ public final class AddTorrentParams
         ArrayList<TcpEndpoint> l = new ArrayList<>();
 
         for (int i = 0; i < size; i++) {
-            l.add(new TcpEndpoint(v.get(i)));
+            l.add(new TcpEndpoint(v.get(i), new Object[]{v, this}));
         }
 
         return l;
@@ -451,7 +451,7 @@ public final class AddTorrentParams
         ArrayList<TcpEndpoint> l = new ArrayList<>();
 
         for (int i = 0; i < size; i++) {
-            l.add(new TcpEndpoint(v.get(i)));
+            l.add(new TcpEndpoint(v.get(i), new Object[]{v, this}));
         }
 
         return l;

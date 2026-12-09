@@ -22,7 +22,22 @@ public class SwigObject<T> {
      * @param handler the native object handler
      */
     public SwigObject(T handler) {
+        this(handler, null);
+    }
+
+    // What the native object points into, when it is not a copy: a SWIG element of a
+    // vector, or a member of a struct, is freed with its container. Kept as long as
+    // this object lives, otherwise the native memory may be freed under us.
+    @SuppressWarnings({"unused", "FieldCanBeLocal"})
+    private final Object owner;
+
+    /**
+     * @param handler the native object handler
+     * @param owner   the Java object owning the native memory {@code handler} points into
+     */
+    public SwigObject(T handler, Object owner) {
         this.h = handler;
+        this.owner = owner;
     }
 
     /**

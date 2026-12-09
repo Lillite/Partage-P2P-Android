@@ -61,9 +61,9 @@ class PublicTrackersEngineTest {
         root.deleteRecursively()
     }
 
-    private fun content(name: String): File {
+    private fun content(name: String, size: Int = 256 * 1024): File {
         val dir = File(root, "src").apply { mkdirs() }
-        return File(dir, "$name.bin").apply { writeBytes(Random(name.hashCode()).nextBytes(256 * 1024)) }
+        return File(dir, "$name.bin").apply { writeBytes(Random(name.hashCode()).nextBytes(size)) }
     }
 
     private fun torrent(file: File, tracker: String? = null): ByteArray {
@@ -123,7 +123,7 @@ class PublicTrackersEngineTest {
         // from a seed's point of view: the tracker counts us as its only seed, nobody else
         empty.seeders = 1; empty.leechers = 0
         val file = content("seul")
-        val id = engine.addTorrentBytes(torrent(file), AddOptions(savePath = file.parentFile.absolutePath, skipHashCheck = true))
+        val id = engine.addTorrentBytes(torrent(file), AddOptions(savePath = file.parentFile!!.absolutePath, skipHashCheck = true))
         waitFor("en partage") { engine.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
         waitFor("trackers ajoutés") { trackersOf(id).containsAll(listOf(emptyUrl, knowingUrl)) }
         announce(id, 4)
@@ -144,13 +144,13 @@ class PublicTrackersEngineTest {
     @Test fun createdPublicTorrentCarriesThemOnePerTierPrivateOneNever() = runBlocking {
         start()
         val own = "udp://127.0.0.1:9/announce"
-        val tiers = tiersOf(engine.createTorrent(CreateRequest(content("cree").parentFile, trackers = listOf(listOf(own))), seed = false))
+        val tiers = tiersOf(engine.createTorrent(CreateRequest(content("cree").parentFile!!, trackers = listOf(listOf(own))), seed = false))
         assertEquals(0, tiers[own])
         assertTrue(tiers.keys.containsAll(listOf(emptyUrl, knowingUrl)))
         assertEquals("un tracker par niveau", 3, tiers.values.toSet().size)
-        val priv = tiersOf(engine.createTorrent(CreateRequest(content("cree-prive").parentFile, trackers = listOf(listOf(own)), isPrivate = true), seed = false))
+        val priv = tiersOf(engine.createTorrent(CreateRequest(content("cree-prive").parentFile!!, trackers = listOf(listOf(own)), isPrivate = true), seed = false))
         assertEquals(setOf(own), priv.keys)
-        val none = tiersOf(engine.createTorrent(CreateRequest(content("cree-sans").parentFile, addPublicTrackers = false), seed = false))
+        val none = tiersOf(engine.createTorrent(CreateRequest(content("cree-sans").parentFile!!, addPublicTrackers = false), seed = false))
         assertTrue(none.isEmpty())
     }
 
@@ -179,6 +179,63 @@ class PublicTrackersEngineTest {
             assertTrue(u, u in trs(short))
         }
         assertTrue(short.startsWith("magnet:?xt=urn:btih:"))
+    }
+
+    /**
+     * Tracker exchange (BEP 28, patch 0007): a seed tells a peer the trackers of a public torrent;
+     * the peer harvests them (to test) instead of announcing to them at once. Never for a private one.
+     */
+    @Test fun trackerExchangeBetweenTwoPeers() = runBlocking {
+        // a slow seed, so that the two peers stay connected (two seeds part at once)
+        start(base().copy(uploadLimit = 8 * 1024, limitLanPeers = true))
+        val file = content("tex", 2 * 1024 * 1024)
+        val bytes = torrent(file, "udp://127.0.0.1:9/announce")
+        val id = engine.addTorrentBytes(bytes, AddOptions(savePath = file.parentFile!!.absolutePath, skipHashCheck = true))
+        waitFor("en partage") { engine.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
+        // a tracker the seed added itself, not in the .torrent nor in the catalogue, and that answers
+        val extra = FakeUdpTracker(seeders = 1, leechers = 0)
+        val own = "udp://127.0.0.1:${extra.port}/announce"
+        assertTrue(engine.addTracker(id, own))
+        engine.reannounce(id)
+        waitFor("tracker du pair en service") { engine.detail(id)?.trackers?.any { it.url == own && it.working } == true }
+        val peerRoot = File(root, "pair").apply { mkdirs() }
+        val peer = TorrentEngine(File(peerRoot, "data"), File(peerRoot, "dl"), base().copy(harvestTrackers = true))
+        try {
+            peer.start()
+            peer.addTorrentBytes(bytes)
+            waitFor("ajouté") { peer.detail(id) != null }
+            peer.connectPeer(id, "127.0.0.1", engine.listenPort)
+            waitFor("tracker reçu par échange et mis en récolte", seconds = 150) { peer.publicTrackers.harvestedEntries().any { it.url == own } }
+            // not added to the torrent as it came
+            assertFalse(peer.detail(id)!!.trackers.any { it.url == own })
+        } finally {
+            peer.close()
+            extra.close()
+        }
+    }
+
+    @Test fun noTrackerExchangeForAPrivateTorrent() = runBlocking {
+        start()
+        val own = "udp://127.0.0.1:9/announce"
+        val file = content("tex-prive")
+        val b = TorrentBuilder().path(file).setPrivate(true)
+        b.addTracker(own, 0)
+        val bytes = b.generate().entry().bencode()
+        val id = engine.addTorrentBytes(bytes, AddOptions(savePath = file.parentFile!!.absolutePath, skipHashCheck = true))
+        waitFor("en partage") { engine.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
+        val peerRoot = File(root, "pair-prive").apply { mkdirs() }
+        val peer = TorrentEngine(File(peerRoot, "data"), File(peerRoot, "dl"), base().copy(harvestTrackers = true))
+        try {
+            peer.start()
+            peer.addTorrentBytes(bytes)
+            waitFor("ajouté") { peer.detail(id) != null }
+            peer.connectPeer(id, "127.0.0.1", engine.listenPort)
+            waitFor("téléchargé") { peer.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
+            Thread.sleep(30_000)
+            assertFalse(peer.publicTrackers.harvestedEntries().any { it.url == own })
+        } finally {
+            peer.close()
+        }
     }
 
     /** A minimal UDP tracker (BEP 15) that gives fixed counts and no peer. */

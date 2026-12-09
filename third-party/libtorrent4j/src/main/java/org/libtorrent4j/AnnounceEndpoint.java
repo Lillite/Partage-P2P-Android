@@ -23,6 +23,14 @@ public final class AnnounceEndpoint
     }
 
     /**
+     * @param e     the native object
+     * @param owner the native container {@code e} points into (see {@link SwigObject})
+     */
+    public AnnounceEndpoint(announce_endpoint e, Object owner) {
+        super(e, owner);
+    }
+
+    /**
      * The local endpoint of the listen interface associated with this endpoint.
      *
      * @return the local endpoint

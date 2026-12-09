@@ -16,8 +16,20 @@ public final class TcpEndpoint implements Cloneable {
      * @param endp the native object
      */
     public TcpEndpoint(tcp_endpoint endp) {
-        this.endp = endp;
+        this(endp, null);
     }
+
+    /**
+     * @param endp  the native object
+     * @param owner the native container {@code endp} points into, kept alive with this object
+     */
+    public TcpEndpoint(tcp_endpoint endp, Object owner) {
+        this.endp = endp;
+        this.owner = owner;
+    }
+
+    @SuppressWarnings({"unused", "FieldCanBeLocal"})
+    private final Object owner;
 
     /**
      *
@@ -45,6 +57,7 @@ public final class TcpEndpoint implements Cloneable {
             throw new IllegalArgumentException(ec.message());
         }
         this.endp = new tcp_endpoint(addr, port);
+        this.owner = null;
     }
 
     /**

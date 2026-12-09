@@ -32,6 +32,14 @@ public final class AnnounceEntry
     }
 
     /**
+     * @param e     the native object
+     * @param owner the native container {@code e} points into (see {@link SwigObject})
+     */
+    public AnnounceEntry(announce_entry e, Object owner) {
+        super(e, owner);
+    }
+
+    /**
      * Constructs a tracker announce entry with `url` as the URL.
      *
      * @param url tracker announce entry URL
@@ -46,7 +54,7 @@ public final class AnnounceEntry
         ArrayList<AnnounceEndpoint> l = new ArrayList<>(size);
 
         for (announce_endpoint endp : v) {
-            l.add(new AnnounceEndpoint(endp));
+            l.add(new AnnounceEndpoint(endp, new Object[]{v, this}));
         }
 
         return l;

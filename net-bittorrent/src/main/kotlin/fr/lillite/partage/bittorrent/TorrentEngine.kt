@@ -367,6 +367,8 @@ class TorrentEngine(
             downloadRate = st.downloadRate(),
             uploadRate = st.uploadRate(),
             dhtNodes = st.dhtNodes(),
+            trackerSent = st.trackerSent(),
+            trackerReceived = st.trackerReceived(),
             peers = list.sumOf { it.peers },
             altSpeedActive = altActive,
         )
@@ -647,7 +649,7 @@ class TorrentEngine(
     }
 
     private fun forEachHandle(block: (TorrentHandle) -> Unit) {
-        session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
+        TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
     }
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Magnet || link is ParsedLink.TorrentUrl
@@ -1119,8 +1121,13 @@ class TorrentEngine(
         return withHandle(id) { it.addTracker(AnnounceEntry(url).also { e -> e.tier(tier.toShort()) }) } != null
     }
 
+    /** Takes one tracker off (patch 0006: the others keep their state); a public one is never added back. */
     fun removeTracker(id: String, url: String) {
-        withHandle(id) { h -> h.replaceTrackers(h.trackers().filter { it.url() != url }) }
+        withHandle(id) { h ->
+            h.removeTracker(url)
+            publicTrackers.rest.forgetTracker(id, url)
+            publicTrackers.userRemoved(id, url)
+        }
     }
 
     fun editTracker(id: String, old: String, new: String): Boolean {
@@ -1264,6 +1271,7 @@ class TorrentEngine(
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     if (n % 5 == 2) runCatching { ftpSeeds.step() }
                     if (n % 60 == 50) runCatching { putBackRested() }
+                    if (n % 10 == 7) runCatching { harvestExchanged() }
                 }
             }
             n++
@@ -1272,7 +1280,7 @@ class TorrentEngine(
     }
 
     private fun refresh(boost: Boolean) {
-        val handles = session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid && idOf(it) !in fetching }
+        val handles = TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() }
         _transfers.value = list
@@ -1589,7 +1597,7 @@ class TorrentEngine(
             var rounds = 0
             do {
                 val ids = synchronized(sessionLock) {
-                    if (!session.isRunning) emptyList() else session.swig().get_torrents().map { TorrentHandle(it) }.filter { it.isValid }.map { idOf(it) }
+                    if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
                 }
                 for (id in ids) {
                     if (rounds > 0 && id !in restoring) continue
@@ -1670,7 +1678,7 @@ class TorrentEngine(
         for (u in candidates) {
             val key = TrackerUrl.parse(u)?.key ?: continue
             if (!have.add(key)) continue
-            if (publicTrackers.rest.isResting(id, u)) continue
+            if (publicTrackers.rest.isResting(id, u) || publicTrackers.isUserRemoved(id, u)) continue
             add += u
         }
         if (add.isEmpty()) return 0
@@ -1688,7 +1696,7 @@ class TorrentEngine(
         if (urls.isEmpty() || isPrivate(h)) return
         val have = h.trackers().map { it.url() }.toHashSet()
         val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
-        urls.filter { it !in have }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+        urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
     }
 
     /** Once a minute: trackers whose 24 hours of rest are over come back. */
@@ -1759,6 +1767,22 @@ class TorrentEngine(
                 .mapNotNull { runCatching { java.net.URLDecoder.decode(it.substring(3), "UTF-8") }.getOrNull() }
             if (trs.isEmpty() || PrivateTrackers.isPrivate(false, trs)) continue
             harvest(trs)
+        }
+    }
+
+    /**
+     * Trackers that peers told us about by tracker exchange (BEP 28, native patch 0007, public
+     * torrents only): harvested, so tested before any use. Never added as they come: a peer
+     * cannot make us announce to an address of its choosing.
+     */
+    private fun harvestExchanged() {
+        // the queue is shared by the process: left alone when this engine does not harvest
+        if (!settings.harvestTrackers) return
+        val v = libtorrent.pop_tex_trackers_ex()
+        val urls = (0 until v.size).map { v.get(it) }
+        if (urls.isNotEmpty()) {
+            Journal.d(TAG, "Échange de trackers (BEP 28) : ${urls.size} adresse(s) reçue(s)")
+            harvest(urls)
         }
     }
 

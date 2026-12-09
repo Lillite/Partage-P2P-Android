@@ -43,6 +43,10 @@ class PublicTrackers(private val dataDir: File) {
     private val added = ConcurrentHashMap<String, MutableSet<String>>()
     private val addedFile = File(dataDir, "trackers-ajoutes.json")
 
+    /** Trackers the user took off a torrent: never added to it again. */
+    private val removedByUser = ConcurrentHashMap<String, MutableSet<String>>()
+    private val removedFile = File(dataDir, "trackers-retires.json")
+
     /** Trackers found in torrents and magnets, with our test result: used once they passed it. */
     private val harvested = ConcurrentHashMap<String, TrackerEntry>()
     /** Keys ([TrackerUrl.key]) of [harvested]. */
@@ -56,7 +60,13 @@ class PublicTrackers(private val dataDir: File) {
                 json.decodeFromString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), addedFile.readText())
                     .forEach { (k, v) -> added[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
             }
-        }
+        }.onFailure { Journal.w(TAG, "Liste des trackers ajoutés illisible", it) }
+        runCatching {
+            if (removedFile.isFile) {
+                json.decodeFromString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedFile.readText())
+                    .forEach { (k, v) -> removedByUser[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
+            }
+        }.onFailure { Journal.w(TAG, "Liste des trackers retirés illisible", it) }
         runCatching {
             if (harvestFile.isFile) {
                 json.decodeFromString(ListSerializer(TrackerEntry.serializer()), harvestFile.readText()).forEach {
@@ -64,7 +74,7 @@ class PublicTrackers(private val dataDir: File) {
                     TrackerUrl.parse(it.url)?.let { t -> harvestedKeys += t.key }
                 }
             }
-        }
+        }.onFailure { Journal.w(TAG, "Récolte de trackers illisible", it) }
         loader.cached()?.let { catalog = it }
     }
 
@@ -145,6 +155,24 @@ class PublicTrackers(private val dataDir: File) {
     fun forget(id: String) {
         rest.forget(id)
         if (added.remove(id) != null) saveAdded()
+        if (removedByUser.remove(id) != null) saveRemoved()
+    }
+
+    /** The user took [url] off torrent [id]: the app never puts it back there. */
+    fun userRemoved(id: String, url: String) {
+        removedByUser.getOrPut(id) { ConcurrentHashMap.newKeySet() }.add(url)
+        added[id]?.remove(url)
+        saveAdded(); saveRemoved()
+    }
+
+    fun isUserRemoved(id: String, url: String): Boolean = removedByUser[id]?.contains(url) == true
+
+    @Synchronized private fun saveRemoved() {
+        runCatching {
+            val tmp = File(removedFile.path + ".tmp")
+            tmp.writeText(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedByUser.mapValues { it.value.toList() }))
+            tmp.renameTo(removedFile)
+        }.onFailure { Journal.w(TAG, "Liste des trackers retirés non enregistrée", it) }
     }
 
     fun removedFrom(id: String, urls: Collection<String>) {
@@ -157,7 +185,7 @@ class PublicTrackers(private val dataDir: File) {
             val tmp = File(addedFile.path + ".tmp")
             tmp.writeText(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), added.mapValues { it.value.toList() }))
             tmp.renameTo(addedFile)
-        }
+        }.onFailure { Journal.w(TAG, "Liste des trackers ajoutés non enregistrée", it) }
     }
 
     /**
@@ -198,7 +226,7 @@ class PublicTrackers(private val dataDir: File) {
             val tmp = File(harvestFile.path + ".tmp")
             tmp.writeText(json.encodeToString(ListSerializer(TrackerEntry.serializer()), harvested.values.toList()))
             tmp.renameTo(harvestFile)
-        }
+        }.onFailure { Journal.w(TAG, "Récolte de trackers non enregistrée", it) }
     }
 
     companion object {
@@ -223,7 +251,7 @@ class PublicTrackers(private val dataDir: File) {
                         }
                     }
                 }
-            }
+            }.onFailure { Journal.w(TAG, "Interfaces réseau illisibles", it) }
             return v6 to ygg
         }
     }

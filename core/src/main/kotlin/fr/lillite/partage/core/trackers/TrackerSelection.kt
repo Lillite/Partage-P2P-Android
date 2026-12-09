@@ -177,4 +177,8 @@ class TrackerRest(private val emptyAnnouncesBeforeRest: Int = 3, private val res
 
     @Synchronized
     fun forget(torrent: String) { states.remove(torrent) }
+
+    /** The tracker left this torrent for good (taken off by the user). */
+    @Synchronized
+    fun forgetTracker(torrent: String, tracker: String) { states[torrent]?.remove(tracker) }
 }

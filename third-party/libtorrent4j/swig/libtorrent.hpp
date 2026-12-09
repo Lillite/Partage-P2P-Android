@@ -26,6 +26,7 @@
 #include <libtorrent/i2p_stream.hpp>
 #include <libtorrent/extensions/i2p_dht.hpp>
 #include <libtorrent/remove_tracker.hpp>
+#include <libtorrent/extensions/lt_tex.hpp>
 
 namespace lt = libtorrent;
 
@@ -419,6 +420,12 @@ void add_i2p_tracker_peer_ex(lt::torrent_handle const& h, std::vector<std::int8_
 void remove_tracker_ex(lt::torrent_handle const& h, std::string const& url)
 {
     lt::remove_tracker(h, url);
+}
+
+// Trackers received from peers by tracker exchange (BEP 28, native patch 0007), to check before use.
+std::vector<std::string> pop_tex_trackers_ex()
+{
+    return lt::pop_tex_trackers();
 }
 
 #if defined(__ANDROID__) || defined(ANDROID)

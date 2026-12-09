@@ -21,6 +21,8 @@ public final class SessionStats {
 
     private long lastTickTime;
     private long dhtNodes;
+    private long trackerSent;
+    private long trackerReceived;
 
     SessionStats() {
         this.stat = new Average[NUM_AVERAGES];
@@ -57,6 +59,16 @@ public final class SessionStats {
         return dhtNodes;
     }
 
+    /** Bytes sent to trackers this session (announces and scrapes). */
+    public long trackerSent() {
+        return trackerSent;
+    }
+
+    /** Bytes received from trackers this session. */
+    public long trackerReceived() {
+        return trackerReceived;
+    }
+
     void update(SessionStatsAlert alert) {
         long now = System.currentTimeMillis();
         long tickIntervalMs = now - lastTickTime;
@@ -88,6 +100,8 @@ public final class SessionStats {
 
         tick(tickIntervalMs);
         dhtNodes = alert.value(StatsMetric.DHT_NODES_GAUGE_INDEX);
+        trackerSent = alert.value(StatsMetric.NET_SENT_TRACKER_BYTES_COUNTER_INDEX);
+        trackerReceived = alert.value(StatsMetric.NET_RECV_TRACKER_BYTES_COUNTER_INDEX);
     }
 
     void clear() {
@@ -95,6 +109,8 @@ public final class SessionStats {
             stat[i].clear();
         }
         dhtNodes = 0;
+        trackerSent = 0;
+        trackerReceived = 0;
     }
 
     // should be called once every second

@@ -525,4 +525,8 @@ public class libtorrent {
     libtorrent_jni.remove_tracker_ex(torrent_handle.getCPtr(h), h, url);
   }
 
+  public static string_vector pop_tex_trackers_ex() {
+    return new string_vector(libtorrent_jni.pop_tex_trackers_ex(), true);
+  }
+
 }

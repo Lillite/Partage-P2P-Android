@@ -182,7 +182,7 @@ public final class SessionHandle
         ArrayList<TorrentHandle> l = new ArrayList<>(size);
 
         for (int i = 0; i < size; i++) {
-            l.add(new TorrentHandle(v.get(i)));
+            l.add(new TorrentHandle(v.get(i), v));
         }
 
         return l;
