@@ -504,11 +504,32 @@ public class Transfer {
 
     public boolean isAichPending(int pieceIndex) { return aichPending.contains(pieceIndex); }
 
+    /** True when a piece waiting for AICH recovery is one this source has. */
+    boolean hasAichPendingIn(org.dkf.jed2k.protocol.BitField parts) {
+        if (aichPending.isEmpty() || parts == null) return false;
+        for (int i : aichPending) if (i < parts.size() && parts.getBit(i)) return true;
+        return false;
+    }
+
     /** AICH gave up (no data, timeout…): download the whole piece again. Session thread. */
     public void restorePieceFully(int pieceIndex) {
         if (!aichPending.remove(pieceIndex)) return;
         picker.restorePiece(pieceIndex);
+        wakeIdleSources();
         needSaveResumeData = true;
+    }
+
+    /**
+     * A piece is wanted again (corrupt, or its AICH repair ended): the sources we left because
+     * they had nothing more for us are asked again now, not 29 minutes later.
+     */
+    void wakeIdleSources() {
+        for (Peer p : policy) {
+            if (p.noNeededSince != 0) {
+                p.noNeededSince = 0;
+                p.setNextConnection(0);
+            }
+        }
     }
 
     /**
@@ -519,6 +540,7 @@ public class Transfer {
     public int repairPiece(int pieceIndex, boolean[] goodBlocks) {
         if (!aichPending.remove(pieceIndex)) return -1;
         picker.restorePiece(pieceIndex);
+        wakeIdleSources();
         int bad = 0;
         for (boolean g : goodBlocks) if (!g) bad++;
         if (bad == 0 || isPaused() || isAborted()) { needSaveResumeData = true; return goodBlocks.length; }
@@ -606,6 +628,7 @@ public class Transfer {
                 aichPending.add(pieceIndex); // data stays on disk until repairPiece / restorePieceFully
             } else {
                 picker.restorePiece(pieceIndex);
+                wakeIdleSources();
             }
         }
         else {

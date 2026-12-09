@@ -22,6 +22,8 @@ object Http {
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .followSslRedirects(false)
+        // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
+        .dns(FallbackDns())
         .build()
 
     const val MAX_BODY = 8L * 1024 * 1024

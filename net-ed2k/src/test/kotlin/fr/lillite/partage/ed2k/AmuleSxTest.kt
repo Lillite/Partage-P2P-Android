@@ -219,7 +219,10 @@ class AmuleSxTest {
         val shareB = File(root, "b-partage").apply { mkdirs() }
         val data = ByteArray(5_000_000).also { java.util.Random(41).nextBytes(it) }
         File(shareB, "rappel.bin").writeBytes(data)
-        val b = engine("b", B, shareB) { UploadConfig(maxRate = 150 * 1024L, slots = 1) }
+        // Slow at first, so that C keeps B's only slot while aMule waits in the queue and
+        // hangs up: B then has to ask the server to make aMule call back.
+        var bRate = 20 * 1024L
+        val b = engine("b", B, shareB) { UploadConfig(maxRate = bRate, slots = 1) }
         b.start()
         waitFor("B a haché son fichier", 120_000) { b.shared.files.value.isNotEmpty() }
         val k = b.shared.files.value.single().known
@@ -244,9 +247,14 @@ class AmuleSxTest {
         waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() >= 2 }
         amulecmd(ec, "add $link")
         waitFor("aMule dans la file de B", 60_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) {
-            b.uploadState.value.queue.any { it.lowId }
+            b.uploadState.value.queue.any { it.lowId && it.software.contains("aMule", ignoreCase = true) }
         }
-        waitFor("B demande le rappel d'aMule au serveur", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { 5 in fake.callbacks }
+        // Once aMule has hung up, C's slot ends quickly: B can only reach aMule through the server.
+        waitFor("aMule raccroche", 180_000, { b.uploadState.value.toString() }) {
+            b.uploadState.value.queue.any { it.software.contains("aMule", ignoreCase = true) && it.lowId && !it.connected }
+        }
+        bRate = 0
+        waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { 5 in fake.callbacks }
         val got = File(root, "amule-recus/rappel.bin")
         waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
         assertArrayEquals(data, got.readBytes())

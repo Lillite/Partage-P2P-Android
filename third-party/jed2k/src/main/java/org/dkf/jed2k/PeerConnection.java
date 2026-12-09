@@ -954,6 +954,14 @@ public class PeerConnection extends Connection {
                     if (peer.noNeededSince == 0) peer.noNeededSince = Time.currentTime();
                     peer.setNextConnection(Time.currentTime() + QueuedSources.REASK);
                 }
+                // A corrupt part of ours waits for AICH recovery data, and this client can send it:
+                // keep the link a minute (the request goes out from the client extension).
+                if (remotePeerInfo.supportsAich() && transfer.hasAichPendingIn(remotePieces)) {
+                    holdForAich = true;
+                    closeAt = Time.currentTime() + Time.seconds(60);
+                    session.sourceExchange.maybeAsk(this, transfer);
+                    return;
+                }
                 // its other sources may have what we need: wait a little for the answer before closing
                 if (session.sourceExchange.maybeAsk(this, transfer)) {
                     closeAt = Time.currentTime() + Time.seconds(20);
@@ -1066,7 +1074,15 @@ public class PeerConnection extends Connection {
     private long closeAt = 0;
 
     void onSourcesAnswered() {
-        if (closeAt != 0) close(ErrorCode.NO_NEEDED_PARTS);
+        if (closeAt != 0 && !holdForAich) close(ErrorCode.NO_NEEDED_PARTS);
+    }
+
+    /** Kept open, with nothing to download, because it may send AICH recovery data. */
+    private boolean holdForAich = false;
+
+    /** The AICH answer came (or will not): the held link may close now. */
+    public void releaseAichHold() {
+        if (holdForAich) { holdForAich = false; if (closeAt != 0) closeAt = Time.currentTime(); }
     }
 
     /** This source's parts are counted in the picker's availability. */

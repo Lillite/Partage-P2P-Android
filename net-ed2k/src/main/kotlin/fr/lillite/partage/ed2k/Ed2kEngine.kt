@@ -319,7 +319,7 @@ class Ed2kEngine(
     )
 
     /** IPv6 and NAT traversal between Partage P2P clients (low ID mitigations, step 9). */
-    val links = Ed2kLinks(
+    val links: Ed2kLinks = Ed2kLinks(
         session = { session },
         kad = { kad },
         userHash = { userHash().getValue() },
@@ -332,13 +332,14 @@ class Ed2kEngine(
     /** AICH: answers for our files, repair of corrupt downloads. */
     val aich = Ed2kAich(dataDir, shared, bans, { session })
     @Volatile private var filterServers = true
-    private val peerFilter = object : org.dkf.jed2k.PeerFilter {
-        // Loopback: our own bridges (IPv6, NAT traversal), whose real address was checked before.
+    private val peerFilter: org.dkf.jed2k.PeerFilter = object : org.dkf.jed2k.PeerFilter {
+        // Loopback while a bridge is open: our own bridges (IPv6, NAT traversal), whose real address was checked before.
+        private fun bridged(a: java.net.InetAddress) = a.isLoopbackAddress && links.bridge.active
         override fun blocked(address: java.net.InetAddress): Boolean =
-            !address.isLoopbackAddress && (ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
+            !bridged(address) && (ipFilter.match(address) != null || bans.find(null, address.hostAddress) != null)
 
         override fun bannedUser(userHash: org.dkf.jed2k.protocol.Hash, address: java.net.InetAddress?): Boolean =
-            bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.takeIf { !it.isLoopbackAddress }?.hostAddress) != null
+            bans.find(userHash.getValue().joinToString("") { "%02x".format(it) }, address?.takeIf { !bridged(it) }?.hostAddress) != null
     }
     /** Uploads and the waiting queue, for the Envois screen. */
     val uploadState: StateFlow<UploadState> get() = uploads.state
@@ -370,14 +371,23 @@ class Ed2kEngine(
     val localIndex = Ed2kIndex(File(dataDir, "index-emule.tsv"))
     val localIndexSearch: SearchSource = Ed2kIndexSource(localIndex)
 
+    /** Set by the app: why eMule is deliberately off (mobile data, quota, heat, VPN), so searches say so at once. */
+    @Volatile var offReason: () -> String? = { null }
+
+    /** The session, waiting a little while it starts (a search launched with the app). */
+    private suspend fun awaitSession(): Session =
+        session ?: offReason()?.let { error(it) } ?: withTimeoutOrNull(SEARCH_WAIT_START) { while (session == null) delay(250); session } ?: error("eMule n'est pas démarré")
+
     /** Search on the connected server (eMule's "Serveur" search). */
     val serverSearch: SearchSource = object : SearchSource {
         override val name = "Serveur eD2k"
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             if (hashTarget(query.text) != null) return@flow
-            val s = session ?: error("eMule n'est pas démarré")
-            if (srv.primary?.loggedIn != true) error("Aucun serveur eD2k connecté")
+            val s = awaitSession()
+            // A search typed just after launch waits for the first login instead of failing.
+            if (withTimeoutOrNull(SEARCH_WAIT_SERVER) { while (srv.primary?.loggedIn != true) delay(250); true } == null)
+                error("Aucun serveur eD2k connecté")
             serverSearchLock.withLock {
                 val request = serverRequest(query)
                 var pages = 0
@@ -406,7 +416,7 @@ class Ed2kEngine(
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
             if (hashTarget(query.text) != null) { close(); awaitClose(); return@callbackFlow }
-            if (session == null) error("eMule n'est pas démarré")
+            awaitSession()
             val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
             val handle = srv.globalSearch(request) { _, entries ->
@@ -431,8 +441,8 @@ class Ed2kEngine(
         override val network = NetworkId.KAD
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             if (isRelated(query.text) || hashTarget(query.text) != null) return@flow
-            if (session == null) error("eMule n'est pas démarré")
-            val k = kad ?: error("Kad est désactivé")
+            awaitSession()
+            val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
             val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
             val max = kadConfig().maxResults.coerceIn(10, 5_000)
             kadSearchSlots.withPermit {
@@ -1850,6 +1860,8 @@ class Ed2kEngine(
         const val MAX_LINK_SOURCES = 100
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
+        const val SEARCH_WAIT_START = 15_000L
+        const val SEARCH_WAIT_SERVER = 30_000L
 
         /** eD2k file type from the extension, as eMule publishes it. */
         fun fileType(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {

@@ -137,19 +137,42 @@ class KnabenSource(
     }
 }
 
-/** YTS: films in small, good-quality encodes, several qualities per film. */
+/**
+ * YTS: films in small, good-quality encodes, several qualities per film. Its address keeps
+ * changing (.mx, .lt, .bz, .gg, .pw…): every known mirror is tried, the last one that answered first.
+ */
 class YtsSource(
-    private val baseUrl: String = "https://yts.mx",
+    private val baseUrls: List<String> = MIRRORS,
     private val client: OkHttpClient = Http.client,
 ) : SearchSource {
+    constructor(baseUrl: String, client: OkHttpClient = Http.client) : this(listOf(baseUrl), client)
+
     override val name = "YTS (films)"
     override val network = NetworkId.BITTORRENT
+    @Volatile private var working: String? = null
 
     override fun search(query: SearchQuery): Flow<SearchHit> = flow {
         if (query.category != Category.ALL && query.category != Category.VIDEO) return@flow
-        val url = "$baseUrl/api/v2/list_movies.json".toHttpUrl().newBuilder()
-            .addQueryParameter("query_term", query.text).addQueryParameter("limit", "50").build()
-        parse(Http.get(client, url.toString())).forEach { emit(it) }
+        var last: Exception? = null
+        val order = listOfNotNull(working) + baseUrls.filter { it != working }
+        for (base in order) {
+            val url = "$base/api/v2/list_movies.json".toHttpUrl().newBuilder()
+                .addQueryParameter("query_term", query.text).addQueryParameter("limit", "50").build()
+            val hits = try {
+                val body = Http.get(client, url.toString())
+                // A parked or seized domain answers HTML: not YTS.
+                if (!body.trimStart().startsWith("{")) throw java.io.IOException("$base ne répond plus comme YTS")
+                parse(body)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e; continue }
+            working = base
+            hits.forEach { emit(it) }
+            return@flow
+        }
+        throw last ?: java.io.IOException("Aucun miroir YTS ne répond")
+    }
+
+    companion object {
+        val MIRRORS = listOf("https://yts.pw", "https://yts.bz", "https://yts.gg", "https://yts.lt", "https://yts.am", "https://yts.mx")
     }
 
     fun parse(body: String): List<SearchHit> = with(PublicSources) {
@@ -177,9 +200,15 @@ class TorrentsCsvSource(
     override val network = NetworkId.BITTORRENT
 
     override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        val url = "$baseUrl/service/search".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query.text).addQueryParameter("size", "100").build()
-        parse(Http.get(client, url.toString())).forEach { emit(it) }
+        // The server refuses queries under 3 characters (HTTP 400).
+        if (query.text.trim().length < 3) return@flow
+        fun url(size: Int) = "$baseUrl/service/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.text.trim()).addQueryParameter("size", size.toString()).build().toString()
+        val body = try { Http.get(client, url(100)) } catch (e: java.io.IOException) {
+            // Older or busier servers cap the page size: ask again with their default.
+            if (e.message?.startsWith("HTTP 400") == true) Http.get(client, url(25)) else throw e
+        }
+        parse(body).forEach { emit(it) }
     }
 
     /** Accepts both the current `{"torrents":[…]}` shape and the older bare array. */

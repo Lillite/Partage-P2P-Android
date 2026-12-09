@@ -121,16 +121,12 @@ class MagnetPageSource(
         /** BTDigg: full-text search over what its crawler saw on the DHT; 10 results per page. */
         fun btdigg() = MagnetPageSource("BTDigg (DHT)", "https://btdig.com/search?q={q}&p={p}&order=0", pages = 3, firstPage = 0)
 
-        /** TorrentKitty: another DHT crawler. */
-        fun torrentKitty() = MagnetPageSource("TorrentKitty (DHT)", "https://www.torrentkitty.tv/search/{q}/{p}", pages = 2)
-
         /** Bitsearch (formerly SolidTorrents): DHT and trackers, with seeders. */
         fun bitsearch() = MagnetPageSource("Bitsearch (DHT)", "https://bitsearch.to/search?q={q}&page={p}&sort=seeders", pages = 3)
 
-        /** TorrentGalaxy: a public tracker whose list shows magnets. */
-        fun torrentGalaxy() = MagnetPageSource("TorrentGalaxy", "https://torrentgalaxy.one/torrents.php?search={q}&sort=seeders&order=desc&page={p}", pages = 2, firstPage = 0)
-
-        fun all(): List<SearchSource> = listOf(btdigg(), bitsearch(), torrentKitty(), torrentGalaxy())
+        // TorrentGalaxy closed in 2025 (its names now serve a crypto promotion) and TorrentKitty
+        // answers 403 to anything but a browser that runs its JavaScript challenge: neither is offered.
+        fun all(): List<SearchSource> = listOf(btdigg(), bitsearch())
     }
 }
 

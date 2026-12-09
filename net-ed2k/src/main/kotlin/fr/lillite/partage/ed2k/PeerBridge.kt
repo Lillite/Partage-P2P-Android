@@ -46,6 +46,9 @@ class PeerBridge {
     private fun key(a: InetSocketAddress) = a.address.hostAddress + ":" + a.port
 
     /** True when jed2k's connection from [a] is one of ours (its IP means nothing then). */
+    /** True while at least one bridge is open or waiting. */
+    val active: Boolean get() = links.isNotEmpty() || listeners.isNotEmpty()
+
     fun isBridged(a: InetSocketAddress?): Boolean = a != null && (links.containsKey(key(a)) || listeners.containsKey(key(a)))
 
     fun linkOf(a: InetSocketAddress?): Link? = a?.let { links[key(it)] ?: listeners[key(it)] }

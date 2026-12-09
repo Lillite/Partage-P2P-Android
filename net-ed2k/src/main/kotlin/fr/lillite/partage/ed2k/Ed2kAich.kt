@@ -48,7 +48,7 @@ class Ed2kAich(
     private class Peer(val md4: String, var root: ByteArray?)
     private val peers = ConcurrentHashMap<PeerConnection, Peer>()
 
-    private class Pending(val t: Transfer, val part: Int, val writers: Array<Endpoint?>, val master: ByteArray, var conn: PeerConnection, val deadline: Long, val tried: MutableSet<PeerConnection>)
+    private class Pending(val t: Transfer, val part: Int, val writers: Array<Endpoint?>, val master: ByteArray, var conn: PeerConnection?, var deadline: Long, val tried: MutableSet<PeerConnection>, val started: Long)
     private val pending = ConcurrentHashMap<String, Pending>() // "md4:part"
     private val computing = ConcurrentHashMap.newKeySet<String>()
     /** Address -> [corrupt bytes, good bytes] it sent in parts checked by AICH. */
@@ -141,8 +141,15 @@ class Ed2kAich(
         if (partSize <= Ed2kHasher.EMBLOCK_SIZE) return false
         val key = "$md4:$pieceIndex"
         if (pending.containsKey(key)) return true
-        val conn = source(md4, master, emptySet()) ?: run { Journal.i(TAG, "Partie $pieceIndex corrompue, aucune source AICH connectée : tout est retéléchargé"); return false }
-        val p = Pending(t, pieceIndex, writers, master, conn, now() + TIMEOUT_MS, mutableSetOf(conn))
+        val conn = source(md4, master, emptySet())
+        if (conn == null) {
+            // No AICH source connected right now: wait a little for one rather than download
+            // the whole part (up to 9.28 MB) again.
+            pending[key] = Pending(t, pieceIndex, writers, master, null, now() + WAIT_SOURCE_MS, mutableSetOf(), now())
+            Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : en attente d'une source AICH")
+            return true
+        }
+        val p = Pending(t, pieceIndex, writers, master, conn, now() + TIMEOUT_MS, mutableSetOf(conn), now())
         pending[key] = p
         ask(p)
         Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : données de récupération AICH demandées")
@@ -152,6 +159,13 @@ class Ed2kAich(
     /** Every second or so: requests that got no answer move on to another source. */
     fun tick() {
         val t = now()
+        pending.values.filter { it.conn == null }.forEach { p ->
+            val c = source(hexOf(p.t.hash.getValue()), p.master, p.tried) ?: return@forEach
+            p.tried += c
+            p.conn = c
+            p.deadline = t + TIMEOUT_MS
+            ask(p)
+        }
         pending.values.filter { t > it.deadline }.forEach { retry(it) }
     }
 
@@ -231,12 +245,18 @@ class Ed2kAich(
         requests.incrementAndGet()
         val b = ByteBuffer.allocate(16 + 2 + Aich.HASH).order(ByteOrder.LITTLE_ENDIAN)
         b.put(p.t.hash.getValue()).putShort(p.part.toShort()).put(p.master)
-        p.conn.send(RawPacket(EMULE, OP_AICHREQUEST, b.array()))
+        p.conn?.send(RawPacket(EMULE, OP_AICHREQUEST, b.array()))
     }
 
     private fun retry(p: Pending) {
         val md4 = hexOf(p.t.hash.getValue())
         val next = source(md4, p.master, p.tried)
+        if (next == null && now() - p.started < WAIT_SOURCE_MS) {
+            // Nobody else can answer yet: wait for an AICH source to connect (see tick).
+            p.conn = null
+            p.deadline = p.started + WAIT_SOURCE_MS
+            return
+        }
         if (next == null) {
             pending.remove("$md4:${p.part}")
             Journal.i(TAG, "Pas de données AICH pour la partie ${p.part} : elle est retéléchargée en entier")
@@ -244,7 +264,7 @@ class Ed2kAich(
             return
         }
         p.tried += next
-        pending["$md4:${p.part}"] = Pending(p.t, p.part, p.writers, p.master, next, now() + TIMEOUT_MS, p.tried)
+        pending["$md4:${p.part}"] = Pending(p.t, p.part, p.writers, p.master, next, now() + TIMEOUT_MS, p.tried, p.started)
         ask(pending["$md4:${p.part}"]!!)
     }
 
@@ -258,6 +278,7 @@ class Ed2kAich(
         val master = ByteArray(Aich.HASH).also { b.get(it) }
         val key = "$md4:$part"
         val p = pending[key]?.takeIf { it.conn === c } ?: return
+        c.releaseAichHold()
         if (!master.contentEquals(p.master)) { retry(p); return }
         val leaves = Aich.verifyRecovery(p.t.size(), p.master, part, b.slice())
         if (leaves == null) {
@@ -342,6 +363,8 @@ class Ed2kAich(
         const val MIN_IPS = 10
         const val MIN_PERCENT = 92
         const val TIMEOUT_MS = 60_000L
+        /** How long a corrupt part waits for an AICH source before being downloaded again in full. */
+        const val WAIT_SOURCE_MS = 90_000L
         const val BAN_PERCENT = 32
         fun hexOf(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

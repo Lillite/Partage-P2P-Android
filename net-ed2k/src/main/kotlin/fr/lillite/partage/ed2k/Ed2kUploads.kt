@@ -60,7 +60,7 @@ data class UploadInfo(
 )
 
 /** One client waiting in our queue. */
-data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean, val country: String? = null)
+data class WaitingInfo(val client: String, val software: String, val file: String, val waitingSec: Long, val score: Long, val rank: Int, val lowId: Boolean, val country: String? = null, val connected: Boolean = false)
 
 data class UploadState(
     val uploads: List<UploadInfo> = emptyList(),
@@ -749,7 +749,7 @@ class Ed2kUploads(
         _state.value = UploadState(
             uploads = slots.values.map { UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point)) },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
-                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point))
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true)
             },
             slots = wantedSlots(),
             rate = rate,
@@ -762,7 +762,7 @@ class Ed2kUploads(
     /** Set by the engine: the session whose connections call this handler. */
     @Volatile var sessionRef: Session? = null
 
-    private fun software(c: PeerConnection): String = c.remoteName()?.takeIf { it.isNotBlank() } ?: "client eD2k"
+    private fun software(c: PeerConnection): String = c.software()?.takeIf { it.isNotBlank() } ?: "client eD2k"
 
     private fun hashBytes(f: Served): ByteArray = f.hash.getValue()
 

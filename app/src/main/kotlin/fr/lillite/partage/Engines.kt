@@ -789,6 +789,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2kServers.blocked = { s -> patterns.any { it.matches(s.name) || it.matches(s.host) || it.matches(s.id) } }
     }
 
+    init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.replaceFirstChar { it.uppercase() } } }
+
     /** Why eMule is paused, for the eMule tab; null when it may run. */
     @Volatile var ed2kPauseReason: String? = null
         private set
