@@ -63,4 +63,7 @@ if (providers.gradleProperty("couverture").isPresent) {
     apply(plugin = "org.jetbrains.kotlinx.kover")
     covered.forEach { project(it).apply(plugin = "org.jetbrains.kotlinx.kover") }
     dependencies { covered.forEach { add("kover", project(it)) } }
+    // Les tests sont déjà exigés par le job build ; ici on mesure seulement. L'instrumentation de
+    // Kover ralentit les tests d'interopérabilité avec aMule (délais), sans changer le code testé.
+    covered.forEach { project(it).tasks.withType<Test>().configureEach { ignoreFailures = true } }
 }

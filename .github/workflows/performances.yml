@@ -3,7 +3,7 @@
 # 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
 # 3. compare aux mesures de la dernière version de main et prévient (sans jamais bloquer)
 #    si quelque chose se dégrade de plus de 25 %.
-# Émulateur Android 17 (API 37). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
+# Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
 on:
@@ -36,7 +36,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Image d'émulateur
         id: image
-        run: .github/scripts/image-emulateur.sh 37 default
+        run: .github/scripts/image-emulateur.sh 36 default
       - name: Accélération matérielle (KVM) pour l'émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
