@@ -852,6 +852,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
+    fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
     fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
 
     // ---- Fake list (ED-22) ----

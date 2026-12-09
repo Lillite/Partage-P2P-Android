@@ -287,7 +287,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         )
                     }
                     items(hits, key = { it.key }) { hit ->
-                        NewGlow(isNew(hit.key)) { HitRow(hit, fresh = isNew(hit.key)) { chosen = hit.key } }
+                        NewGlow(isNew(hit.key)) { HitRow(hit, fresh = isNew(hit.key), origins = settings.showOrigins) { chosen = hit.key } }
                         HorizontalDivider()
                     }
                     item(key = "suite") {
@@ -484,7 +484,7 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun HitRow(hit: MergedHit, fresh: Boolean = false, onClick: () -> Unit) {
+private fun HitRow(hit: MergedHit, fresh: Boolean = false, origins: Boolean = false, onClick: () -> Unit) {
     val marks = hit.check.marks
     val bad = HitMark.FAKE in marks || HitMark.SUSPECT in marks
     val titleColor = when {
@@ -513,6 +513,11 @@ private fun HitRow(hit: MergedHit, fresh: Boolean = false, onClick: () -> Unit) 
             marks.forEach { Badge(it.label, markColor(it)) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        if (origins && hit.origins.isNotEmpty()) Text(
+            "Trouvé sur : " + hit.origins.joinToString(", "),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -615,6 +620,11 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     Switch(settings.hideFakes, { vm.setHideFakes(it) })
                 }
                 Text("Sinon ils restent affichés en rouge, en fin de liste, avec la raison dans le détail.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Afficher les sites d'origine", Modifier.weight(1f))
+                    Switch(settings.showOrigins, { vm.setShowOrigins(it) })
+                }
+                Text("Sous chaque résultat : les sites et réseaux qui l'ont donné (« Trouvé sur »), pour découvrir d'où viennent les fichiers.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Recherche en direct", Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })

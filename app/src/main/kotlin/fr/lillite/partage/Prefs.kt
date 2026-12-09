@@ -354,6 +354,8 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** The open search keeps asking its sources for files published since, at a careful rhythm. */
     val liveSearch: Boolean = true,
+    /** Each result shows the sites and networks that gave it (« Trouvé sur »). */
+    val showOrigins: Boolean = true,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
 )
