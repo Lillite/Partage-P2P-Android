@@ -89,6 +89,12 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "rss" -> RssScreen(vm)
             "crashes" -> CrashScreen(vm)
             "journal" -> JournalScreen(vm)
+            "health" -> {
+                var report by remember { mutableStateOf(false) }
+                HealthScreen(vm) { report = true }
+                if (report) BugReportDialog(vm, null) { report = false }
+            }
+            "bug" -> BugReportDialog(vm, null) { page = null }
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
@@ -102,6 +108,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 private fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "journal" -> "Journal et diagnostic"
+    "health" -> "Santé de l'appli"
+    "bug" -> "Signaler un bug"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -155,6 +163,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Journal et diagnostic", "Tout ce que fait l'appli, à m'envoyer en un fichier quand quelque chose ne va pas") { open("journal") }
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
+            Entry("Santé de l'appli", "Ce qui marche mal sans planter, expliqué simplement, avec quoi faire") { open("health") }
+            Entry("Signaler un bug", "Un rapport nettoyé de tout ce qui est personnel, vu avant l'envoi") { open("bug") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
@@ -514,9 +524,12 @@ private fun JournalScreen(vm: MainViewModel) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var lines by remember { mutableStateOf(fr.lillite.partage.core.Journal.recent().asReversed()) }
     var busy by remember { mutableStateOf(false) }
+    var filtered by remember { mutableStateOf<List<fr.lillite.partage.core.Journal.Event>?>(null) }
+    var detail by remember { mutableStateOf<fr.lillite.partage.core.Journal.Event?>(null) }
     WhileVisible {
         while (true) { kotlinx.coroutines.delay(2000); lines = fr.lillite.partage.core.Journal.recent().asReversed() }
     }
+    detail?.let { EventDetailDialog(it) { detail = null } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(16.dp)) {
@@ -546,9 +559,24 @@ private fun JournalScreen(vm: MainViewModel) {
                     TextButton({ fr.lillite.partage.core.Journal.clear(); lines = emptyList() }) { Text("Effacer") }
                 }
             }
+            JournalFilters { filtered = it }
             HorizontalDivider()
         }
-        items(lines.size) { i ->
+        filtered?.let { list ->
+            items(list.size) { i ->
+                val e = list[i]
+                Text(
+                    e.text(), Modifier.fillMaxWidth().clickable { detail = e }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        e.level >= fr.lillite.partage.core.Journal.Level.ERROR -> MaterialTheme.colorScheme.error
+                        e.level == fr.lillite.partage.core.Journal.Level.WARN -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
+        if (filtered == null) items(lines.size) { i ->
             val l = lines[i]
             Text(
                 l, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),

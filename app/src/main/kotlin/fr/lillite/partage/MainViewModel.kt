@@ -966,6 +966,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val crashes get() = app.crashes
 
+    /** A new bug report (JR-55); built only when the user opens « Signaler un bug ». */
+    fun bugReport() = fr.lillite.partage.diag.BugReport(app)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }

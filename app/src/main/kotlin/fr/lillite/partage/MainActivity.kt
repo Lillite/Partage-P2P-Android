@@ -227,7 +227,10 @@ private fun Root(vm: MainViewModel) {
     val btErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.state == fr.lillite.partage.core.TransferState.ERROR }
     val ed2kErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.ED2K && it.state == fr.lillite.partage.core.TransferState.ERROR }
     if (!prefs.onboardingDone) fr.lillite.partage.ui.OnboardingScreen(vm)
-    else fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
+    else {
+        fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
+        fr.lillite.partage.ui.CrashOfferDialog(vm)
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
