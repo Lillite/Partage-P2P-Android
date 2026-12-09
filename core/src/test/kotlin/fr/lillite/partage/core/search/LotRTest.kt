@@ -155,3 +155,21 @@ class DownloadLogTest {
         assertNull(DownloadLog(f).get(ContentId.BtInfoHash("c".repeat(40))))
     }
 }
+
+class WorkMatchTest {
+    private val film = fr.lillite.partage.core.Work("Dune", fr.lillite.partage.core.WorkKind.MOVIE, year = 2021, overview = "Désert", rating = 8.0, runtime = 155)
+    private val old = fr.lillite.partage.core.Work("Dune", fr.lillite.partage.core.WorkKind.MOVIE, year = 1984)
+    private val serie = fr.lillite.partage.core.Work("Dune Prophecy", fr.lillite.partage.core.WorkKind.SERIES, year = 2024)
+
+    @Test fun sameTitleAndYear() {
+        val w = WorkMatch.wanted("Dune.2021.MULTi.1080p.BluRay.x264-GRP")!!
+        assertEquals(2021, w.year)
+        assertEquals(film, WorkMatch.best(w, listOf(old, serie, film)))
+    }
+
+    @Test fun noneRatherThanAWrongOne() {
+        val w = WorkMatch.wanted("Dune.2021.MULTi.1080p.BluRay.x264-GRP")!!
+        assertNull(WorkMatch.best(w, listOf(old, serie)))
+        assertNull(WorkMatch.wanted("..."))
+    }
+}
