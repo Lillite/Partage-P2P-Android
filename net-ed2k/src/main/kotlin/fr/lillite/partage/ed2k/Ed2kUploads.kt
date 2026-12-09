@@ -480,9 +480,12 @@ class Ed2kUploads(
         val slot = slots[u] ?: return
         if (slot.conn === c) {
             slot.conn = null
-            // The client keeps its turn: back in the queue with its waiting time.
             slots.remove(u)
-            endSlot(slot, requeue = true)
+            // Cut before it could ask, or in the middle of its requests: it keeps its turn, back
+            // in the queue with its waiting time. Gone with nothing left to ask (download over,
+            // or it no longer wants the file): it leaves; it asks again if it needs more. Requeued
+            // anyway, a finished client took the slot back again and again (eMule drops it too).
+            endSlot(slot, requeue = !slot.acceptSent || slot.ranges.isNotEmpty())
         }
     }
 

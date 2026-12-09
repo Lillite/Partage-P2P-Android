@@ -218,6 +218,7 @@ class AmuleSxTest {
      * aMule connects to B and gets the file.
      */
     @Test fun callsBackLowIdInQueue() {
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val shareB = File(root, "b-partage").apply { mkdirs() }
         val data = ByteArray(5_000_000).also { java.util.Random(41).nextBytes(it) }
         File(shareB, "rappel.bin").writeBytes(data)
@@ -256,7 +257,7 @@ class AmuleSxTest {
             b.uploadState.value.queue.any { it.software.contains("aMule", ignoreCase = true) && it.lowId && !it.connected }
         }
         bRate = 0
-        waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { 5 in fake.callbacks }
+        waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }
         val got = File(root, "amule-recus/rappel.bin")
         waitFor("aMule a le fichier", 180_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) { got.isFile && got.length() == data.size.toLong() }
         assertArrayEquals(data, got.readBytes())
