@@ -83,6 +83,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
+    val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
 
     WhileVisible(id) {
         while (true) {
@@ -115,6 +116,9 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                             item("Réannoncer") { vm.background { vm.bt.reannounce(id) } }()
                             item("Haut de la file") { vm.background { vm.bt.queueTop(id) } }()
                             item("Bas de la file") { vm.background { vm.bt.queueBottom(id) } }()
+                            item("Enregistrer le fichier .torrent…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SAVE) }()
+                            item("Partager le fichier .torrent…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SHARE) }()
+                            item("Envoyer à ma seedbox…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) }()
                             item("Limites de débit…") { dialog = "limits" }()
                             item("Déplacer les fichiers…") { dialog = "move" }()
                             item("Catégorie et étiquettes…") { onClose(); onCategory() }()

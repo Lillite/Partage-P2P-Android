@@ -109,6 +109,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
+            "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
             }
@@ -142,6 +143,7 @@ private fun pageTitle(p: String) = when (p) {
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "seedbox" -> "Seedbox"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -177,6 +179,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
+            Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
             Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
             Entry("Tous les transferts", "BitTorrent et eMule ensemble, démarrage programmé à une heure ou en Wi-Fi") { open("transfers") }
             Entry("Fichiers terminés", "Noms nettoyés, rangement automatique, extraction des archives, fichiers dangereux, VirusTotal") { open("files") }
