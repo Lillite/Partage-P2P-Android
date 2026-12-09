@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.content.Context
+import androidx.core.content.edit
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -66,7 +67,7 @@ object WhatsNew {
         val version = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         if (p.getLong("version", -1) == version) return@runCatching p.getStringSet("titres", null).orEmpty()
         val fresh = freshTitles(titles(context), seen, onboarded)
-        p.edit().putLong("version", version).putStringSet("titres", fresh).apply()
+        p.edit { putLong("version", version); putStringSet("titres", fresh) }
         fresh
     }.getOrDefault(emptySet())
 }
