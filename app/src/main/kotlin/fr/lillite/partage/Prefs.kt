@@ -142,7 +142,7 @@ data class EmuleSettings(
     /** Who may list our shared files: 0 nobody, 1 friends, 2 everybody. */
     val showShared: Int = 1,
     val messages: Boolean = true,
-    val messagesFriendsOnly: Boolean = false,
+    val messagesFriendsOnly: Boolean = true,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
     // ---- Notifications (step 8) ----
