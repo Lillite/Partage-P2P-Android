@@ -102,10 +102,23 @@ object Journal {
     fun stack(e: Throwable): String = StringWriter().also { e.printStackTrace(PrintWriter(it)) }.toString()
 
     private val secrets = listOf(
-        Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|auth)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&\"',;}]+"),
+        Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&\"',;}]+"),
         Regex("(?i)(Authorization:\\s*\\w+\\s+)\\S+"),
+        // Short query keys of private trackers (?pk=, &key=, &uid=), only after ? or &.
+        Regex("(?i)([?&](?:pk|key|uid|k)=)[^&\\s\"']+"),
     )
 
+    /**
+     * Private trackers often put the passkey in the path of the announce address
+     * (https://tracker/0123…abcdef/announce, udp://tracker:80/0123…/announce): any path segment
+     * of 24 letters or digits and more in an address is masked. Torrent ids printed alone stay.
+     */
+    private val urlKey = Regex("((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;)]|$)")
+
     /** Masks passwords, API keys, session ids and tracker passkeys. */
-    fun redact(s: String): String = secrets.fold(s) { acc, r -> r.replace(acc) { m -> m.groupValues[1] + "***" } }
+    fun redact(s: String): String {
+        val masked = secrets.fold(s) { acc, r -> r.replace(acc) { m -> m.groupValues[1] + "***" } }
+        // Cheap test first: most lines hold no address and skip the second pass.
+        return if (masked.contains("://")) urlKey.replace(masked) { m -> m.groupValues[1] + "***" } else masked
+    }
 }
