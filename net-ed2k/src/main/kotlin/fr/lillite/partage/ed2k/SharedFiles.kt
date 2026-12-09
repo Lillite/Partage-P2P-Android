@@ -77,6 +77,8 @@ class SharedEntry(@Volatile var known: KnownFile, val source: ShareSource) {
     @Volatile var lastRequest = known.lastRequest
     /** Clients waiting for this file (filled by the upload queue), for the auto priority. */
     @Volatile var queued = 0
+    /** Other sources the network knows for this file (Kad), -1 while unknown: see [Rarity]. */
+    @Volatile var networkSources = -1
 
     fun snapshot() = known.copy(
         requests = requests.get(), accepts = accepts.get(), transferred = transferred.get(), lastRequest = lastRequest,
@@ -144,7 +146,7 @@ class SharedFiles(
                 continue
             }
             val existing = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
-            live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src)
+            live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
         }
         val changed = live.keys != byHash.keys
         byHash.keys.retainAll(live.keys)
@@ -161,14 +163,66 @@ class SharedFiles(
         publish()
     }
 
-    /** Our rating (0-5) and comment, published on Kad as the file's notes. */
+    /**
+     * Our rating (0-5) and comment, published on Kad as the file's notes. A file still being
+     * downloaded keeps its note here until it is complete and shared (eMule lets one rate a
+     * part file too); meanwhile the note goes to the clients that ask us for its parts.
+     */
     fun setNote(md4Hex: String, rating: Int, comment: String) {
-        val e = byHash[md4Hex] ?: return
-        e.known = e.known.copy(rating = rating.coerceIn(0, 5), comment = comment.take(MAX_COMMENT))
+        val hex = md4Hex.lowercase()
+        val r = rating.coerceIn(0, 5)
+        val c = comment.take(MAX_COMMENT)
+        val e = byHash[hex]
+        if (e == null) {
+            synchronized(pendingNotes) {
+                if (r == 0 && c.isBlank()) pendingNotes.remove(hex) else pendingNotes[hex] = r to c
+                savePendingNotes()
+            }
+            onChange()
+            return
+        }
+        e.known = e.known.copy(rating = r, comment = c)
         cache[e.source.path] = e.snapshot()
+        synchronized(pendingNotes) { if (pendingNotes.remove(hex) != null) savePendingNotes() }
         dirty = true
         publish()
         onChange()
+    }
+
+    /** Our note of a file, shared or still downloading: (rating, comment), or null. */
+    fun noteFor(md4Hex: String): Pair<Int, String>? {
+        val hex = md4Hex.lowercase()
+        byHash[hex]?.known?.let { k -> return if (k.rating > 0 || k.comment.isNotBlank()) k.rating to k.comment else null }
+        return synchronized(pendingNotes) { pendingNotes[hex] }
+    }
+
+    private val notesFile = File(dataDir, "notes-en-cours.tsv")
+    /** Notes of files not shared yet (md4 -> rating, comment), saved as "md4 TAB rating TAB comment". */
+    private val pendingNotes: MutableMap<String, Pair<Int, String>> = HashMap<String, Pair<Int, String>>().also { m ->
+        runCatching {
+            if (notesFile.isFile) notesFile.readLines().forEach { line ->
+                val p = line.split('\t', limit = 3)
+                if (p.size == 3 && p[0].length == 32) m[p[0]] = (p[1].toIntOrNull() ?: 0).coerceIn(0, 5) to p[2].take(MAX_COMMENT)
+            }
+        }
+    }
+
+    private fun savePendingNotes() {
+        runCatching {
+            dataDir.mkdirs()
+            val tmp = File(dataDir, "notes-en-cours.tsv.tmp")
+            tmp.writeText(pendingNotes.entries.joinToString("") { (h, n) -> "$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n" })
+            if (!tmp.renameTo(notesFile)) { notesFile.delete(); tmp.renameTo(notesFile) }
+        }
+    }
+
+    /** A file just shared takes the note given while it was downloading. */
+    private fun applyPendingNote(e: SharedEntry) {
+        val n = synchronized(pendingNotes) { pendingNotes.remove(e.known.md4Hex)?.also { savePendingNotes() } } ?: return
+        if (e.known.rating == 0 && e.known.comment.isBlank()) {
+            e.known = e.known.copy(rating = n.first, comment = n.second)
+            cache[e.source.path] = e.snapshot()
+        }
     }
 
     /** Writes known.met (every few minutes and on stop). */
@@ -243,6 +297,7 @@ class SharedFiles(
                 if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
                 byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
                 if (importedStats.isNotEmpty()) byHash[k.md4Hex]?.let { applyImported(it) }
+                byHash[k.md4Hex]?.let { applyPendingNote(it) }
                 dirty = true
                 Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
                 publish()

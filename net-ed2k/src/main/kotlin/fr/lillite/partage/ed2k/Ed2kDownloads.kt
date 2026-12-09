@@ -88,6 +88,14 @@ data class DownloadMeta(
     val finishedAt: Long = 0,
     val size: Long = 0,
     val path: String? = null,
+    /** This file's own settings (Sivka): most sources kept (0: the global setting). */
+    val maxSources: Int = 0,
+    /** Minutes without a needed part before a source is dropped (-1: global, 0: never). */
+    val dropNoNeeded: Int = -1,
+    /** Sources removed for good ("ip:port"), never asked again for this file. */
+    val forbidden: List<String> = emptyList(),
+    /** What the download checker found once the file was complete ([FileCheck.Problem] names). */
+    val warnings: List<String> = emptyList(),
 )
 
 /** A finished download (history), kept after the file was moved or deleted. */
@@ -134,6 +142,13 @@ data class Ed2kDownload(
     /** Enough of the start is there to open the file in a player. */
     val previewable: Boolean,
     val path: String?,
+    /** Download checker findings, in words (finished files only). */
+    val warnings: List<String> = emptyList(),
+    /** This file's own settings: most sources (0: global), "no needed part" delay (-1: global). */
+    val maxSources: Int = 0,
+    val dropNoNeeded: Int = -1,
+    /** Sources removed for good from this file. */
+    val forbiddenCount: Int = 0,
 ) {
     val progress: Float get() = if (size <= 0) 0f else (done.toFloat() / size).coerceIn(0f, 1f)
 }
@@ -188,6 +203,10 @@ internal class DownloadStore(private val dir: File) {
                 finishedAt = p.getProperty("finishedAt")?.toLongOrNull() ?: 0,
                 size = p.getProperty("size")?.toLongOrNull() ?: 0,
                 path = p.getProperty("path")?.takeIf { it.isNotEmpty() },
+                maxSources = p.getProperty("maxSources")?.toIntOrNull() ?: 0,
+                dropNoNeeded = p.getProperty("dropNoNeeded")?.toIntOrNull() ?: -1,
+                forbidden = p.getProperty("forbidden").orEmpty().split(',').filter { it.contains(':') },
+                warnings = p.getProperty("warnings").orEmpty().split(',').filter { it.isNotBlank() },
             )
         }.getOrNull()
     }
@@ -210,6 +229,10 @@ internal class DownloadStore(private val dir: File) {
             p["finishedAt"] = m.finishedAt.toString()
             p["size"] = m.size.toString()
             p["path"] = m.path.orEmpty()
+            p["maxSources"] = m.maxSources.toString()
+            p["dropNoNeeded"] = m.dropNoNeeded.toString()
+            p["forbidden"] = m.forbidden.joinToString(",")
+            p["warnings"] = m.warnings.joinToString(",")
             val tmp = File(metaDir, "${m.id}.tmp")
             tmp.outputStream().use { p.store(it, null) }
             tmp.renameTo(File(metaDir, "${m.id}.properties"))
@@ -322,3 +345,6 @@ object MassRename {
             fr.lillite.partage.core.Links.safeName(prefix + base + suffix + num + ext)
         }
 }
+
+/** One point of a download's graph (sampled every 10 s, one hour kept). */
+data class GraphPoint(val time: Long, val sources: Int, val active: Int, val rate: Long)

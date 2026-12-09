@@ -35,9 +35,9 @@ data class EmuleSettings(
     val portMapping: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
-    val maxConnections: Int = 500,
-    val newConnectionsPer5s: Int = 50,
-    val halfOpen: Int = 50,
+    val maxConnections: Int = 2_000,
+    val newConnectionsPer5s: Int = 100,
+    val halfOpen: Int = 100,
     /** Seconds: to open a connection, and of silence before a client is dropped. */
     val connectTimeout: Int = 30,
     val idleTimeout: Int = 40,
@@ -100,11 +100,22 @@ data class EmuleSettings(
     val uploadSlots: Int = 0,
     val maxQueue: Int = 5_000,
     val uploadCompression: Boolean = true,
+    val compressionLevel: Int = 6,
     /** eMule credits (clients.met): who sent us data moves up our queue. */
     val credits: Boolean = true,
     // ---- Mods (step 8) ----
     /** PowerShare: files (MD4) served before the queue, and how many slots they may take. */
     val powerShare: Set<String> = emptySet(),
+    // ---- lot 3: upload mods ----
+    /** Release Bonus: files we just released (MD4 hex); their downloaders count double waiting time. */
+    val releaseFiles: Set<String> = emptySet(),
+    val powerShareMaxCopies: Int = 0,
+    val spreadCredits: Boolean = true,
+    val payBackFirst: Boolean = false,
+    val fairPlay: Boolean = true,
+    val recycleSlowSlots: Boolean = true,
+    /** Enforce Ratio: download held to N × what we send (0 = off; never on by default). */
+    val enforceRatio: Int = 0,
     val powerShareSlots: Int = 1,
     val sotn: Boolean = false,
     /** Hide parts already sent this many times (0 = off). */
@@ -138,11 +149,47 @@ data class EmuleSettings(
     val antiLeechNames: List<String> = emptyList(),
     val antiLeechCreditThieves: Boolean = true,
     val antiLeechAggressive: Boolean = true,
+    val antiLeechNickThief: Boolean = true,
+    val antiLeechFakeMods: Boolean = true,
+    val antiLeechSxAbuse: Boolean = true,
+    /** Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. */
+    val antiLeechListUrl: String = "",
+    val antiLeechOnline: List<String> = emptyList(),
+    val antiLeechListUpdated: Long = 0,
+    /** White list (never filtered) and static filter (always blocked): IPs, CIDR or ranges. */
+    val ipWhitelist: List<String> = emptyList(),
+    val ipStaticBlock: List<String> = emptyList(),
+    /** VPN Guard: eMule stops while our public address is in one of these countries (ISO codes). */
+    val vpnGuardCountries: Set<String> = emptySet(),
+    /** A new random port at each start (off by default: useless, even harmful, with a forwarded port). */
+    val randomPort: Boolean = false,
+    /** LanCast: other Partage phones on the same Wi-Fi become sources (off: it tells the LAN we run the app). */
+    val lanCast: Boolean = false,
+    /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
+    val proxy: String = "",
+    val proxyUser: String = "",
+    val proxyPassword: String = "",
     // ---- Community (step 8) ----
     /** Who may list our shared files: 0 nobody, 1 friends, 2 everybody. */
     val showShared: Int = 1,
     val messages: Boolean = true,
     val messagesFriendsOnly: Boolean = true,
+    /** Strangers copy a few letters before their first message reaches us (eMule's chat captcha). */
+    val chatCaptcha: Boolean = true,
+    // ---- IRC (eMule's chat window), off by default ----
+    val ircEnabled: Boolean = false,
+    val ircServer: String = fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER,
+    val ircPort: Int = 6667,
+    val ircTls: Boolean = false,
+    val ircNick: String = "",
+    val ircChannels: List<String> = listOf("#emule"),
+    val ircShowJoins: Boolean = false,
+    // ---- Partage P2P directory (voluntary; each field is the user's choice) ----
+    val directoryEnabled: Boolean = false,
+    val directoryPseudo: String = "",
+    val directoryShowFiles: Boolean = true,
+    val directoryShowCountry: Boolean = false,
+    val directoryOpenList: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
     // ---- Notifications (step 8) ----
@@ -173,7 +220,8 @@ data class EmuleSettings(
     val kadPublish: Boolean = true,
     /** Be the buddy of a firewalled client when we are open. */
     val kadServeBuddy: Boolean = true,
-    val kadMaxResults: Int = 300,
+    /** Kad answers kept per search (0 = all). */
+    val kadMaxResults: Int = 0,
     val kadParallel: Int = 5,
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
@@ -190,18 +238,19 @@ data class EmuleSettings(
     val firstLastFirst: Boolean = true,
     /** A4AF: 0 automatic, 1 to the rarest file, 2 manual. */
     val a4afMode: Int = 0,
-    val maxSourcesPerFile: Int = 600,
-    val maxSourcesTotal: Int = 5_000,
+    /** Sources per file and in all (0 = no limit: a rare file never loses a source). */
+    val maxSourcesPerFile: Int = 0,
+    val maxSourcesTotal: Int = 0,
     val autoHardLimit: Boolean = true,
     val sourceExchange: Boolean = true,
     val lanSources: Boolean = false,
     /** Dropping of useless sources: minutes without a needed part (0 = never), full queue, rank. */
-    val dropNoNeededMinutes: Int = 40,
-    val dropFullQueue: Boolean = true,
-    val dropRankAbove: Int = 3_000,
+    val dropNoNeededMinutes: Int = 0,
+    val dropFullQueue: Boolean = false,
+    val dropRankAbove: Int = 0,
     /** Source saver: sources kept between two runs. */
     val saveSources: Boolean = true,
-    val savedSourcesPerFile: Int = 30,
+    val savedSourcesPerFile: Int = 500,
     /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
     val finishedFolder: String = "",
     // ---- Rates (step 10) ----
@@ -237,7 +286,25 @@ data class EmuleSettings(
     val profile: String = "MAX_SPEED",
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
-)
+    /** 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). */
+    val limitsRev: Int = 0,
+) {
+    /**
+     * Idriss's rule (9 Dec. 2026): no setting may make him miss a file or a source. Settings
+     * saved before it get no source, search or drop limits, and at least the new connection
+     * values; later choices of his are kept (limitsRev = 1).
+     */
+    fun unlimited(): EmuleSettings = if (limitsRev >= 1) this else copy(
+        maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
+        dropNoNeededMinutes = 0, dropFullQueue = false, dropRankAbove = 0,
+        savedSourcesPerFile = maxOf(savedSourcesPerFile, 500),
+        maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
+        limitsRev = 1,
+    )
+
+    /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
+    fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
+}
 
 @Serializable
 data class UserSettings(
@@ -257,6 +324,8 @@ data class UserSettings(
     val webUi: Boolean = false,
     val webUiPort: Int = 8080,
     val webUiPassword: String = "",
+    /** Guest account of the web interface: read only (empty: none). */
+    val webUiGuestPassword: String = "",
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -291,7 +360,8 @@ class Prefs(context: Context) {
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     private fun load(): UserSettings =
-        prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings()
+        (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
+            .let { it.copy(emule = it.emule.unlimited()) }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value

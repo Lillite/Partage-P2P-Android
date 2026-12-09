@@ -10,6 +10,14 @@ import java.net.InetAddress
  */
 object LocalHosts {
     private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
+    /** eMule list sites that only serve plain HTTP (public lists, checked before use). */
+    private val HTTP_LISTS = listOf("emule-security.org", "gruk.org", "nodes-dat.com")
+
+    fun isHttpListSite(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        return HTTP_LISTS.any { h == it || h.endsWith(".$it") }
+    }
+
     private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
     /** A host name or literal address that points to this device or the local network, decided without DNS. */
@@ -40,6 +48,7 @@ object LocalHosts {
     fun requireSecure(uri: java.net.URI) {
         if (!uri.scheme.equals("http", true)) return
         val host = uri.host ?: throw java.io.IOException("Adresse sans hôte")
+        if (isHttpListSite(host)) return
         val ok = isLocalHost(host) && runCatching { InetAddress.getAllByName(host.trim('[', ']')).all(::isLocalAddress) }.getOrDefault(false)
         if (!ok) throw java.io.IOException("HTTP non chiffré refusé hors du réseau local : $host")
     }

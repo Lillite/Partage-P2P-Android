@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HTTPS everywhere on the Internet. Plain HTTP is allowed at the system level only so that a
-     server on the user's own network works (bitmagnet, Jackett, Prowlarr on a PC or a NAS at
-     192.168.x.x, nas.local…, which rarely have a certificate): Android cannot express "private
-     addresses only" here. The app enforces it itself: every HTTP request goes through
-     Http.LocalOnlyCleartext (search module), which checks the address actually connected to and
-     refuses plain HTTP to any public address, redirections included. The user approved this on
-     9 Dec. 2026 ("réseau local seulement"). Peer traffic is raw TCP/UDP and not affected. -->
+<!-- HTTPS everywhere on the Internet, with two exceptions that Android cannot express here:
+     - servers on the user's own network (bitmagnet, Jackett, Prowlarr on a PC or a NAS at
+       192.168.x.x, nas.local…), which rarely have a certificate (approved by the user on
+       9 Dec. 2026, "réseau local seulement");
+     - the eMule list sites (emule-security.org, gruk.org, nodes-dat.com: IP filter, server.met,
+       nodes.dat), which only serve plain HTTP; the app tries https first, and the lists are
+       public and checked before use.
+     So the system allows plain HTTP and the app enforces the rule itself: Http.LocalOnlyCleartext
+     (OkHttp, address actually connected to) and LocalHosts.requireSecure (HttpURLConnection, each
+     redirection) refuse plain HTTP to any other public address. Peer traffic is raw TCP/UDP. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

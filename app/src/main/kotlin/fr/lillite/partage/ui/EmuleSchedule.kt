@@ -83,6 +83,8 @@ private fun parseHm(t: String): Int? {
     return if (h in 0..24 && mi in 0..59) (h * 60 + mi) % (24 * 60) else null
 }
 
+private val DATE_FMT = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
 @Composable
 private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -> Unit)?, onSave: (ScheduleRule) -> Unit) {
     var name by remember { mutableStateOf(rule.name) }
@@ -94,8 +96,11 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
     var slots by remember { mutableStateOf(rule.slots?.toString() ?: "") }
     var conns by remember { mutableStateOf(rule.connections?.toString() ?: "") }
     var pause by remember { mutableStateOf(rule.pause) }
+    var once by remember { mutableStateOf(rule.date != null) }
+    var date by remember { mutableStateOf(rule.date?.format(DATE_FMT) ?: java.time.LocalDate.now().format(DATE_FMT)) }
+    val day = runCatching { java.time.LocalDate.parse(date.trim(), DATE_FMT) }.getOrNull()
     val s = parseHm(start); val en = parseHm(end)
-    val valid = s != null && en != null && days != 0 &&
+    val valid = s != null && en != null && (if (once) day != null else days != 0) &&
         listOf(up, down, slots, conns).all { it.isBlank() || it.trim().toIntOrNull()?.let { v -> v >= 0 } == true }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -103,7 +108,12 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Une seule fois (à une date)", Modifier.weight(1f))
+                    Switch(once, { once = it })
+                }
+                if (once) OutlinedTextField(date, { date = it }, label = { Text("Date (jj/mm/aaaa)") }, singleLine = true, isError = day == null)
+                else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     DAY_NAMES.forEachIndexed { i, d ->
                         FilterChip(days and (1 shl i) != 0, { days = days xor (1 shl i) }, label = { Text(d) })
                     }
@@ -138,7 +148,7 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
                         name = name.trim(), enabled = rule.enabled, days = days, startMinute = s!!, endMinute = en!!,
                         upKiB = up.trim().toIntOrNull().takeIf { !pause }, downKiB = down.trim().toIntOrNull().takeIf { !pause },
                         slots = slots.trim().toIntOrNull().takeIf { !pause }, connections = conns.trim().toIntOrNull()?.coerceAtLeast(5).takeIf { !pause },
-                        pause = pause,
+                        pause = pause, date = if (once) day else null,
                     ),
                 )
             }) { Text("OK") }

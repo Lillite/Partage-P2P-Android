@@ -49,6 +49,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val finishedPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
     val settingsExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { vm.exportEmuleSettings(it) } }
     val settingsImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importEmuleSettings(it) } }
+    val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it) } }
+    val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
     val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importEmuleConfig(uris) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -58,6 +60,14 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
             TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
+        }
+        Text(
+            "Sauvegarde complète : réglages, amis, crédits, fichiers connus, notes, bannis, catégories, historique, serveurs, statistiques et identité, dans un seul fichier .zip (à garder privé : il contient ta clé).",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        )
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ backupExport.launch("sauvegarde-emule.zip") }) { Text("Tout sauvegarder") }
+            TextButton({ backupImport.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restaurer") }
         }
         Clickable(
             "Importer depuis eMule ou aMule",
@@ -148,6 +158,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(uploadSlots = v) } }
         Clickable("Taille de la file d'attente", "${e.maxQueue} clients au plus") { editing = "queue" }
         Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
+        if (e.uploadCompression) Count(
+            "Niveau de compression",
+            "1 : rapide, moins de batterie ; 9 : le plus petit (eMule). 6 est un bon compromis",
+            e.compressionLevel, max = 9,
+        ) { v -> vm.updateEmule { it.copy(compressionLevel = v.coerceIn(1, 9)) } }
         Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
         Heading("Débits")
@@ -209,6 +224,21 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(hideOvershares = v) } }
         Switch2("Pousser les petits fichiers", "Les clients qui veulent un fichier de moins de 9,28 Mo passent devant (×2)", e.pushSmallFiles) { v -> vm.updateEmule { it.copy(pushSmallFiles = v) } }
         Switch2("Pousser les fichiers rares", "Les clients d'un fichier que peu d'autres attendent passent devant (×1,5 à ×3)", e.pushRareFiles) { v -> vm.updateEmule { it.copy(pushRareFiles = v) } }
+        Count(
+            "Arrêter le PowerShare après",
+            if (e.powerShareMaxCopies == 0) "Jamais : le PowerShare dure tant que tu le laisses" else "${e.powerShareMaxCopies} copie(s) complète(s) envoyée(s) d'un fichier",
+            e.powerShareMaxCopies, max = 20,
+        ) { v -> vm.updateEmule { it.copy(powerShareMaxCopies = v) } }
+        Text("Bonus de sortie : ${e.releaseFiles.size} fichier(s) (à choisir dans Partagés) ; leurs demandeurs comptent double temps d'attente.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        Switch2("Slot pour les nouveaux venus", "Toutes les 20 min, un slot va à quelqu'un qui n'a encore rien échangé avec toi : les crédits ne bloquent pas les débutants", e.spreadCredits) { v -> vm.updateEmule { it.copy(spreadCredits = v) } }
+        Switch2("Rembourser d'abord (PayBackFirst)", "Ceux qui t'ont envoyé plus que tu ne leur as rendu passent avant les autres", e.payBackFirst) { v -> vm.updateEmule { it.copy(payBackFirst = v) } }
+        Switch2("Fair Play", "Un même fichier ne prend pas plus de la moitié des slots : les autres fichiers avancent aussi", e.fairPlay) { v -> vm.updateEmule { it.copy(fairPlay = v) } }
+        Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -> vm.updateEmule { it.copy(recycleSlowSlots = v) } }
+        Count(
+            "Imposer un ratio (Enforce Ratio)",
+            if (e.enforceRatio == 0) "Désactivé (conseillé) : ta réception n'est jamais bridée par ton envoi" else "Réception limitée à ${e.enforceRatio} fois ce que tu envoies vraiment (10 Ko/s au moins)",
+            e.enforceRatio, max = 10,
+        ) { v -> vm.updateEmule { it.copy(enforceRatio = v) } }
 
         Heading("Téléchargements")
         Count("Téléchargements simultanés", if (e.maxActiveDownloads == 0) "Tous en même temps (eMule)" else "Les autres attendent leur tour dans la file", e.maxActiveDownloads, max = 20) { v -> vm.updateEmule { it.copy(maxActiveDownloads = v) } }
@@ -224,9 +254,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         if (e.finishedFolder.isNotEmpty()) TextButton({ vm.setFinishedFolder(null) }, Modifier.padding(start = 8.dp)) { Text("Aucun dossier de copie") }
 
         Heading("Sources")
-        Clickable("Sources max. par fichier", "${e.maxSourcesPerFile} (eMule : 400 ; 600 ici pour les fichiers rares)") { editing = "srcFile" }
-        Clickable("Sources max. en tout", "${e.maxSourcesTotal} pour tous les téléchargements ensemble") { editing = "srcTotal" }
-        Switch2("Limite automatique", "Baisse la limite par fichier pour que chaque téléchargement ait sa part du total", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
+        Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité : aucune source n'est refusée (eMule : 400)" else "${e.maxSourcesPerFile} (0 = illimité)") { editing = "srcFile" }
+        Clickable("Sources max. en tout", if (e.maxSourcesTotal <= 0) "Illimité" else "${e.maxSourcesTotal} pour tous les téléchargements ensemble (0 = illimité)") { editing = "srcTotal" }
+        Switch2("Limite automatique", "Avec un total limité seulement : baisse la limite par fichier pour que chaque téléchargement ait sa part", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
         Switch2("Échange de sources", "Demande aux autres clients les sources qu'ils connaissent, et répond aux leurs (SX)", e.sourceExchange) { v -> vm.updateEmule { it.copy(sourceExchange = v) } }
         Switch2("Sources du réseau local", "Accepte les adresses privées reçues par échange ; utile seulement avec d'autres clients chez toi", e.lanSources) { v -> vm.updateEmule { it.copy(lanSources = v) } }
         Clickable(
@@ -234,13 +264,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             (if (e.dropNoNeededMinutes == 0) "Sans partie utile : gardées" else "Sans partie utile depuis ${e.dropNoNeededMinutes} min") +
                 (if (e.dropFullQueue) " · file pleine" else "") + (if (e.dropRankAbove > 0) " · rang au-delà de ${e.dropRankAbove}" else ""),
         ) { editing = "drop" }
-        Switch2("Abandonner si leur file est pleine", "Une source qui refuse tout nouveau client ne sert à rien", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
-        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 3 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
+        Switch2("Abandonner si leur file est pleine", "Libère une place, mais une source rare peut rouvrir sa file plus tard : déconseillé", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
+        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 7 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
 
         Heading("Kad")
         Switch2("Publier mes fichiers dans Kad", "Mots-clés, sources, notes et commentaires, republiés comme eMule (24 h, 5 h, 24 h)", e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
         Switch2("Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé", e.kadServeBuddy) { v -> vm.updateEmule { it.copy(kadServeBuddy = v) } }
-        Clickable("Réponses max. par recherche Kad", "${e.kadMaxResults} (eMule : 300)") { editing = "kadResults" }
+        Clickable("Réponses max. par recherche Kad", if (e.kadMaxResults <= 0) "Toutes (eMule s'arrête à 300)" else "${e.kadMaxResults} (0 = toutes)") { editing = "kadResults" }
         Count("Recherches Kad simultanées", "Pris en compte au prochain démarrage d'eMule", e.kadParallel, max = 10) { v -> vm.updateEmule { it.copy(kadParallel = v.coerceAtLeast(1)) } }
         Count(
             "Contacts max. par sous-réseau /24",
@@ -302,8 +332,24 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Messages", "Les autres clients peuvent t'écrire (onglet Clients)", e.messages) { v -> vm.updateEmule { it.copy(messages = v) } }
         if (e.messages) {
             Switch2("Amis seulement", "Ignore les messages de ceux qui ne sont pas tes amis", e.messagesFriendsOnly) { v -> vm.updateEmule { it.copy(messagesFriendsOnly = v) } }
+            if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -> vm.updateEmule { it.copy(chatCaptcha = v) } }
             Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
             if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+        }
+
+        Heading("Chat IRC")
+        Switch2(
+            "Chat IRC",
+            "Un onglet IRC dans eMule, comme la fenêtre IRC d'eMule : salons publics et messages privés, liens ed2k cliquables. " +
+                "Coupé par défaut ; les gens du salon voient ton pseudo et ton adresse IP (sauf masquage par le serveur)",
+            e.ircEnabled,
+        ) { v -> vm.updateEmule { it.copy(ircEnabled = v) } }
+        if (e.ircEnabled) {
+            Clickable("Serveur IRC", "${e.ircServer}:${e.ircPort}" + if (e.ircTls) " (TLS)" else "") { editing = "ircServer" }
+            Switch2("Connexion chiffrée (TLS)", "Le port est souvent 6697 en TLS, 6667 sans", e.ircTls) { v -> vm.updateEmule { it.copy(ircTls = v) } }
+            Clickable("Pseudo IRC", e.ircNick.ifBlank { "Le même que sur eMule (${e.nickname})" }) { editing = "ircNick" }
+            Clickable("Salons rejoints à la connexion", e.ircChannels.joinToString(", ").ifEmpty { "Aucun" }) { editing = "ircChannels" }
+            Switch2("Arrivées et départs", "Affiche qui entre et sort des salons", e.ircShowJoins) { v -> vm.updateEmule { it.copy(ircShowJoins = v) } }
         }
 
         Heading("Pays")
@@ -325,19 +371,63 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Heading("Anti-leecher")
         Switch2(
             "Détecter les leechers",
-            "Bannit les mods de leechers connus (DarkMule, LSD…), les empreintes impossibles et les faux clients eMule",
+            "Refuse l'envoi aux mods de leechers connus (DarkMule, LSD…), aux empreintes impossibles et aux faux clients eMule. Tu peux toujours télécharger chez eux ; les mods honnêtes (Xtreme, MorphXT, ScarAngel…) ne sont jamais visés",
             e.antiLeech,
         ) { v -> vm.updateEmule { it.copy(antiLeech = v) } }
         if (e.antiLeech) {
-            Switch2("Vol de crédits", "Bannit le client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
-            Switch2("Clients agressifs", "Bannit qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
-            Count("Durée du bannissement", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
+            Switch2("Vol de crédits", "Plus d'envoi au client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
+            Switch2("Clients agressifs", "Plus d'envoi à qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
+            Count("Durée du refus d'envoi", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
             Clickable("Noms et mods à bannir en plus", if (e.antiLeechNames.isEmpty()) "Aucun : la liste intégrée seulement" else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
+            Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
+            Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
+            Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Clickable(
+                "Liste anti-leecher en ligne",
+                (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +
+                    "\nUn nom ou un mod par ligne, téléchargé chaque semaine. Appuie pour changer l'adresse",
+            ) { editing = "leechUrl" }
+            if (e.antiLeechListUrl.isNotBlank()) TextButton({ vm.updateAntiLeechList() }, Modifier.padding(horizontal = 8.dp)) { Text("Mettre à jour maintenant") }
+            Text("Jamais banni : tes amis, et ceux qui t'ont envoyé au moins 1 Mo.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
+        Clickable(
+            "Liste blanche",
+            if (e.ipWhitelist.isEmpty()) "Aucune : adresses jamais filtrées ni bannies" else e.ipWhitelist.joinToString(", "),
+        ) { editing = "whitelist" }
+        Clickable(
+            "Filtre IP fixe",
+            if (e.ipStaticBlock.isEmpty()) "Aucun : plages bloquées à la main, en plus du filtre IP" else e.ipStaticBlock.joinToString(", "),
+        ) { editing = "staticBlock" }
         val banCount = remember(editing) { vm.bans().size }
         Clickable("Clients bannis", if (banCount == 0) "Aucun" else "$banCount client(s) : appuie pour voir ou lever") { editing = "bans" }
 
         Heading("VPN")
+        Clickable(
+            "VPN Guard",
+            (if (e.vpnGuardCountries.isEmpty()) "Désactivé" else "eMule s'arrête si ton adresse publique est en " + e.vpnGuardCountries.joinToString(", ")) +
+                "\nMets ton propre pays : si le VPN tombe et que ta vraie adresse apparaît, eMule se coupe. Vérifié toutes les 2 min (Cloudflare)",
+        ) { editing = "guard" }
+        Switch2(
+            "Port au hasard à chaque démarrage",
+            "Un nouveau port à chaque lancement de l'appli. Déconseillé si tu as ouvert un port sur ta box ou ton VPN : il ne servirait plus",
+            e.randomPort,
+        ) { v -> vm.updateEmule { it.copy(randomPort = v) } }
+        Switch2(
+            "LanCast (même Wi-Fi)",
+            "Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources de tes téléchargements, à la vitesse du réseau local. " +
+                "Seulement en Wi-Fi. Coupé par défaut : ton réseau local saurait que tu as l'appli (pas ce que tu partages)",
+            e.lanCast,
+        ) { v -> vm.updateEmule { it.copy(lanCast = v) } }
+        Clickable(
+            "Proxy SOCKS5",
+            (e.proxy.ifBlank { "Aucun" }) + (if (e.proxyUser.isNotEmpty()) " · identifiant ${e.proxyUser}" else "") +
+                "\nPour les connexions sortantes (serveurs et clients). Kad, l'UDP et les connexions entrantes n'y passent pas : " +
+                "ce n'est pas un outil d'anonymat, un VPN l'est. Si le proxy ne répond pas, rien ne sort (pas de repli direct)",
+        ) { editing = "proxy" }
+        if (e.proxy.isNotBlank()) {
+            Clickable("Identifiant du proxy", e.proxyUser.ifBlank { "Aucun" }) { editing = "proxyUser" }
+            Clickable("Mot de passe du proxy", if (e.proxyPassword.isEmpty()) "Aucun" else "••••••") { editing = "proxyPass" }
+        }
         Switch2(
             "Lier eMule au VPN",
             "Toutes les connexions eMule passent par l'adresse du VPN ; si le VPN tombe, eMule s'arrête aussitôt (aucune fuite) et repart avec lui",
@@ -482,8 +572,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "lineUp" -> NumberEditor("Capacité de la ligne en envoi", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineUpKb, { editing = null }) { v -> vm.updateEmule { it.copy(lineUpKb = v.coerceAtLeast(0)) } }
         "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
         "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
-        "srcFile" -> NumberEditor("Sources max. par fichier", "Entre 10 et 5000 (eMule : 400)", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = v.coerceIn(10, 5_000)) } }
-        "srcTotal" -> NumberEditor("Sources max. en tout", "Entre 100 et 50000 ; plus de sources, plus de connexions et de mémoire", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = v.coerceIn(100, 50_000)) } }
+        "srcFile" -> NumberEditor("Sources max. par fichier", "0 = illimité (conseillé : une source refusée peut être la seule à avoir un fichier rare). Sinon 10 au moins", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
+        "srcTotal" -> NumberEditor("Sources max. en tout", "0 = illimité (conseillé). Une source occupe environ 1 Ko de mémoire ; les connexions restent bornées par « Connexions max. »", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = if (v <= 0) 0 else v.coerceAtLeast(100)) } }
         "drop" -> NumberEditor(
             "Sans partie utile depuis (minutes)",
             "0 : ne jamais abandonner. Le rang max. se règle ensuite (0 : pas de limite de rang)",
@@ -506,7 +596,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             },
             confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
         )
+<<<<<<< HEAD
         "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "Entre 10 et 5000 (eMule : 300). Pour les recherches enregistrées ; dans l'onglet Recherche, la suite se charge page après page", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = v.coerceIn(10, 5_000)) } }
+=======
+        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "0 = toutes (conseillé). Sinon 10 au moins", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
+>>>>>>> origin/main
         "kadNodes" -> ListEditor(
             "Adresses de nodes.dat",
             "Une par ligne, essayées dans l'ordre quand Kad n'a plus de contact (http ou https)",
@@ -517,6 +611,34 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "spamWords" -> ListEditor(
             "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
+        "whitelist" -> ListEditor(
+            "Liste blanche", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; jamais filtrées ni bannies par adresse",
+            e.ipWhitelist, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(ipWhitelist = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
+        "staticBlock" -> ListEditor(
+            "Filtre IP fixe", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; toujours bloquées",
+            e.ipStaticBlock, emptyList(), { editing = null },
+        ) { v -> vm.updateEmule { it.copy(ipStaticBlock = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
+        "leechUrl" -> TextEditor("Liste anti-leecher en ligne", "Adresse https d'un fichier texte (un nom par ligne) ; vide = aucune", e.antiLeechListUrl, { editing = null }) { v ->
+            if (v.isBlank() || v.startsWith("https://") || v.startsWith("http://")) vm.updateEmule { it.copy(antiLeechListUrl = v.trim(), antiLeechListUpdated = 0) }
+        }
+        "ircServer" -> TextEditor("Serveur IRC", "hôte:port (ex. ${fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER}:6667)", "${e.ircServer}:${e.ircPort}", { editing = null }) { v ->
+            val host = v.substringBeforeLast(':').trim()
+            val port = v.substringAfterLast(':', "").trim().toIntOrNull()?.takeIf { it in 1..65_535 } ?: e.ircPort
+            if (host.isNotEmpty()) vm.updateEmule { it.copy(ircServer = host, ircPort = port) }
+        }
+        "ircNick" -> TextEditor("Pseudo IRC", "Lettres, chiffres et _-[]{}|^` ; vide = ton pseudo eMule", e.ircNick, { editing = null }) { v -> vm.updateEmule { it.copy(ircNick = fr.lillite.partage.ed2k.IrcClient.clean(v)) } }
+        "ircChannels" -> TextEditor("Salons à rejoindre", "Séparés par des virgules (ex. #emule, #partage)", e.ircChannels.joinToString(", "), { editing = null }) { v ->
+            vm.updateEmule { it.copy(ircChannels = v.split(',', ' ').map { c -> c.trim() }.filter { c -> c.length > 1 }.map { c -> if (c.startsWith("#") || c.startsWith("&")) c else "#$c" }.distinct().take(20)) }
+        }
+        "proxy" -> TextEditor("Proxy SOCKS5", "hôte:port (ex. 127.0.0.1:1080) ; vide = aucun", e.proxy, { editing = null }) { v ->
+            vm.updateEmule { it.copy(proxy = v.trim()) }
+        }
+        "proxyUser" -> TextEditor("Identifiant du proxy", "Vide si le proxy n'en demande pas", e.proxyUser, { editing = null }) { v -> vm.updateEmule { it.copy(proxyUser = v.trim()) } }
+        "proxyPass" -> TextEditor("Mot de passe du proxy", "Gardé sur le téléphone seulement", e.proxyPassword, { editing = null }) { v -> vm.updateEmule { it.copy(proxyPassword = v) } }
+        "guard" -> TextEditor("VPN Guard", "Codes pays à deux lettres séparés par des virgules (ex. FR) ; vide = désactivé", e.vpnGuardCountries.joinToString(", "), { editing = null }) { v ->
+            vm.updateEmule { it.copy(vpnGuardCountries = v.split(',', ' ', ';').map { c -> c.trim().uppercase() }.filter { c -> c.length == 2 && c.all(Char::isLetter) }.toSet()) }
+        }
         "leechNames" -> ListEditor(
             "Noms et mods à bannir", "Un mot par ligne (4 lettres au moins pour un pseudo) : tout pseudo ou mod qui le contient est banni",
             e.antiLeechNames, emptyList(), { editing = null },
@@ -547,9 +669,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         )
         "tcpPort" -> NumberEditor("Port TCP", "1024 à 65535 ; pense à le rediriger sur la box si l'ouverture automatique échoue", e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
         "udpPort" -> NumberEditor("Port UDP", "0 = TCP + 10", e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
-        "maxConn" -> NumberEditor("Connexions max.", "20 à 2000", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 2_000)) } }
-        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 500", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 500)) } }
-        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 500", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 500)) } }
+        "maxConn" -> NumberEditor("Connexions max.", "20 à 10000. Seul vrai garde-fou : Android et le routeur de l'opérateur (4G/5G) supportent mal des milliers de connexions ouvertes à la fois. Aucune source n'est perdue : au-delà, elles attendent leur tour", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
+        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 1000 ; trop d'un coup sature certaines box", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
+        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 1000", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
         "timeouts" -> NumberEditor("Délai d'ouverture d'une connexion", "Secondes, 5 à 120 (le délai d'inactivité suit : + 10 s)", e.connectTimeout, { editing = null }) { v ->
             vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
         }
@@ -620,7 +742,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                                 Column(Modifier.weight(1f)) {
                                     Text(b.name, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        listOfNotNull(b.address, b.reason, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
+                                        listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -688,7 +810,7 @@ private fun SimpleEmuleSettings(
     if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
     Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
     Heading("Téléchargements et partage")
-    Clickable("Sources max. par fichier", "${e.maxSourcesPerFile}") { open("srcFile") }
+    Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité" else "${e.maxSourcesPerFile}") { open("srcFile") }
     Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
     Clickable("Dossiers partagés", (listOf("Téléchargements eMule") + e.shareFolders.map { vm.shareFolderLabel(it) }).joinToString(", ") + "\nAppuie pour en ajouter") { addFolder() }
     Clickable(

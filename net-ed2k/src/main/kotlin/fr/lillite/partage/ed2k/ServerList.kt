@@ -244,8 +244,27 @@ class ServerList(
 
         fun download(url: String): ByteArray = download(url, MAX_MET)
 
-        /** HTTP(S) GET with redirects (http and https only), at most [max] bytes. */
+        /**
+         * HTTP(S) GET with redirects (http and https only), at most [max] bytes. An http://
+         * address is tried in https first: Android refuses plain HTTP except for the eMule list
+         * sites allowed in network_security_config, and https hides what is fetched.
+         */
         fun download(url: String, max: Int): ByteArray {
+            val uri = URI(url)
+            require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
+            if (uri.scheme == "https") return fetch(url, max)
+            val secure = runCatching { fetch("https" + url.substring(4), max) }
+            secure.getOrNull()?.let { return it }
+            return try {
+                fetch(url, max)
+            } catch (e: Exception) {
+                if (e.message.orEmpty().let { it.contains("Cleartext", ignoreCase = true) || it.contains("non chiffré") })
+                    throw java.io.IOException("HTTP non chiffré refusé pour ${uri.host} et le site ne répond pas en https : donne une adresse https", e)
+                throw e
+            }
+        }
+
+        private fun fetch(url: String, max: Int): ByteArray {
             val uri = URI(url)
             require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
             var target = uri.toURL()

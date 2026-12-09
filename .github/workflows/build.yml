@@ -35,8 +35,29 @@ jobs:
         run: |
           for f in $(find . -name 'hs_err_pid*.log' -not -path './.gradle/*'); do echo "== $f"; head -120 "$f"; done
           find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts | xargs -r grep -l '<failure' | xargs -r head -60
+      # Clé de signature fixe (secrets créés une fois par cle-signature.yml) : sans elle, chaque
+      # exécution signerait avec une clé de débogage neuve et Android refuserait la mise à jour.
+      - name: Clé de signature de l'appli
+        env:
+          KEYSTORE_B64: ${{ secrets.PARTAGE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PARTAGE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Secrets PARTAGE_KEYSTORE_B64 / PARTAGE_KEYSTORE_PASSWORD absents : APK signé avec une clé de débogage jetable (ne s'installera pas par-dessus les Releases)."
+            exit 0
+          fi
+          ks="$RUNNER_TEMP/partage.p12"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          {
+            echo "PARTAGE_KEYSTORE=$ks"
+            echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "PARTAGE_KEY_ALIAS=partage"
+          } >> "$GITHUB_ENV"
       - name: APK de débogage
         run: ./gradlew :app:assembleDebug
+      - name: Effacer la clé du disque
+        if: always()
+        run: rm -f "$RUNNER_TEMP/partage.p12"
       - uses: actions/upload-artifact@v7
         with:
           name: apk-debug
@@ -81,11 +102,21 @@ jobs:
             files+=("$out")
           done
           ls -la "${files[@]}"
+          # Empreinte du certificat de signature : elle doit rester la même d'une version à l'autre.
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          certs=$([ -n "$apksigner" ] && "$apksigner" verify --print-certs "${files[0]}" 2>&1 || true)
+          cert=$(printf '%s\n' "$certs" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          if printf '%s\n' "$certs" | grep -q 'CN=Android Debug'; then
+            signature="⚠️ Signé avec une clé de débogage jetable (secrets de signature absents) : il faudra désinstaller l'ancienne version avant d'installer celle-ci."
+          else
+            signature="Signé avec la clé de l'appli : s'installe par-dessus la version précédente sans rien perdre."
+          fi
           cat > notes.md <<NOTES
           APK de débogage construit depuis \`${GITHUB_SHA::7}\` sur \`${GITHUB_REF_NAME}\`.
 
           Installation : sur un téléphone récent (OnePlus 15 compris), prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
-          Version de débogage : signée avec une clé de test, à réinstaller par-dessus les builds précédents.
+          ${signature}
+          Empreinte SHA-256 du certificat : \`${cert}\`
 
           Changements : voir les pull requests fusionnées dans ce commit.
           NOTES

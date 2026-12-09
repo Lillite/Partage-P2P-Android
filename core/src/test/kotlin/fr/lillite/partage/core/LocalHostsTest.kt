@@ -27,6 +27,9 @@ class LocalHostsTest {
         LocalHosts.requireSecure(URI("https://example.com/x"))
         LocalHosts.requireSecure(URI("http://127.0.0.1:8080/x"))
         assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://8.8.8.8/x")) }
-        assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://www.gruk.org/server.met")) }
+        LocalHosts.requireSecure(URI("http://www.gruk.org/server.met"))
+        LocalHosts.requireSecure(URI("http://upd.emule-security.org/ipfilter.zip"))
+        assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://gruk.org.evil.com/server.met")) }
+        assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://example.com/server.met")) }
     }
 }

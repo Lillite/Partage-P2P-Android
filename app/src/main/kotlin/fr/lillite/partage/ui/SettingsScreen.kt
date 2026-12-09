@@ -379,8 +379,14 @@ private fun AppSettings(vm: MainViewModel) {
                 OutlinedTextField(pass, { pass = it }, Modifier.weight(1f), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(start = 8.dp).weight(0.5f), label = { Text("Port") }, singleLine = true)
             }
-            TextButton({ vm.update { it.copy(webUiPassword = pass, webUiPort = (port.toIntOrNull() ?: 8080).coerceIn(1024, 65535)) } },
-                Modifier.padding(horizontal = 8.dp), enabled = pass.length >= 8) { Text("Enregistrer") }
+            var guest by remember { mutableStateOf(s.webUiGuestPassword) }
+            OutlinedTextField(
+                guest, { guest = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                label = { Text("Mot de passe invité (lecture seule, facultatif)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                supportingText = { Text("L'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d'une minute, puis de plus en plus long") },
+            )
+            TextButton({ vm.update { it.copy(webUiPassword = pass, webUiGuestPassword = guest, webUiPort = (port.toIntOrNull() ?: 8080).coerceIn(1024, 65535)) } },
+                Modifier.padding(horizontal = 8.dp), enabled = pass.length >= 8 && (guest.isEmpty() || (guest.length >= 8 && guest != pass))) { Text("Enregistrer") }
             if (s.webUi) {
                 val err = vm.engines.webUiError
                 Text(

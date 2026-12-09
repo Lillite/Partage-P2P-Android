@@ -19,21 +19,24 @@ enum class EmuleProfile(val label: String, val help: String) {
     ),
     MAX_SPEED(
         "Vitesse maximale",
-        "Dimensionné pour un téléphone récent sur Wi-Fi : 500 connexions, 600 sources par fichier, 3 serveurs secondaires",
+        "Dimensionné pour un téléphone récent sur Wi-Fi : 2000 connexions, sources illimitées, 3 serveurs secondaires",
     ),
     DISCREET(
         "Discret",
         "Chiffrement exigé, aucune liste de fichiers montrée, pas de buddy ni de serveurs secondaires, messages des amis seulement",
     );
 
-    /** [e] with this profile's values. */
+    /**
+     * [e] with this profile's values. No profile limits sources: profiles change the load
+     * (connections, servers), never what can be found (Idriss's rule, 9 Dec. 2026).
+     */
     fun applyTo(e: EmuleSettings): EmuleSettings {
         val base = e.copy(profile = name)
         return when (this) {
             SIMPLE -> base.copy(
                 maxConnections = 200, newConnectionsPer5s = 25, halfOpen = 20,
                 secondaryWifi = 1, secondaryMobile = 0,
-                maxSourcesPerFile = 300, maxSourcesTotal = 2_000,
+                maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 3, maxQueue = 2_000, uploadSlots = 0,
                 obfuscation = 2, showShared = 1, kadServeBuddy = true,
                 diskBufferMb = 16, linkIpv6 = true, linkNatTraversal = true,
@@ -41,15 +44,15 @@ enum class EmuleProfile(val label: String, val help: String) {
             BALANCED -> base.copy(
                 maxConnections = 300, newConnectionsPer5s = 35, halfOpen = 30,
                 secondaryWifi = 2, secondaryMobile = 0,
-                maxSourcesPerFile = 400, maxSourcesTotal = 3_500,
+                maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 4, maxQueue = 5_000, uploadSlots = 0,
                 obfuscation = 2, showShared = 1, kadServeBuddy = true,
                 diskBufferMb = 24, linkIpv6 = true, linkNatTraversal = true,
             )
             MAX_SPEED -> base.copy(
-                maxConnections = 500, newConnectionsPer5s = 50, halfOpen = 50,
+                maxConnections = 2_000, newConnectionsPer5s = 100, halfOpen = 100,
                 secondaryWifi = 3, secondaryMobile = 0,
-                maxSourcesPerFile = 600, maxSourcesTotal = 5_000,
+                maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 5, maxQueue = 5_000, uploadSlots = 0,
                 obfuscation = 2, showShared = 1, kadServeBuddy = true,
                 diskBufferMb = 32, linkIpv6 = true, linkNatTraversal = true,
@@ -57,7 +60,7 @@ enum class EmuleProfile(val label: String, val help: String) {
             DISCREET -> base.copy(
                 maxConnections = 250, newConnectionsPer5s = 25, halfOpen = 25,
                 secondaryWifi = 0, secondaryMobile = 0,
-                maxSourcesPerFile = 400, maxSourcesTotal = 3_000,
+                maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 3, maxQueue = 2_000,
                 obfuscation = 3, showShared = 0, messagesFriendsOnly = true, spamFilter = true,
                 kadServeBuddy = false, showServerMessages = false, addAnnouncedServers = false,
@@ -77,7 +80,7 @@ enum class EmuleProfile(val label: String, val help: String) {
         /** What is never exported: tied to this phone (folders, ports, dates, counters). */
         private val LOCAL = setOf(
             "shareFolders", "finishedFolder", "tcpPort", "udpPort", "lastListUpdate", "ipFilterLastUpdate",
-            "vpnInterface", "powerShare",
+            "vpnInterface", "powerShare", "proxyPassword",
         )
 
         /** The eMule settings as JSON, without what belongs to this phone only. */
