@@ -1,6 +1,5 @@
 package fr.lillite.partage
 
-import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -49,16 +48,21 @@ class PremierLancementTest {
 
     @Test
     fun uneToucheDuClavierNeFaitPasPlanterLAssistant() {
-        // Le singe (graine 20, Android 9) a fait planter l'appli d'une touche au premier lancement :
-        // « Cannot obtain node coordinator » en quittant le mode tactile. Clavier, manette, télécommande :
-        // les touches de direction et Entrée doivent marcher dès l'assistant.
+        // Le singe (graines 20 et 22, Android 9) a fait planter l'appli au premier lancement : un doigt
+        // sur l'écran puis une touche (clavier, manette, boule de commande) qui fait quitter le mode
+        // tactile → « Cannot obtain node coordinator » dans Compose.
         compose.onNodeWithText("Passer").assertIsDisplayed()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_A).forEach {
-            instrumentation.sendKeyDownUpSync(it)
-            compose.waitForIdle()
-        }
+        Clavier.quitterLeModeTactile(compose)
         compose.onNodeWithText("Passer").assertIsDisplayed()
+    }
+
+    @Test
+    fun uneToucheDuClavierNeFaitPasPlanterLesNouveautes() {
+        // Même geste sur la fenêtre « Nouveautés » (AlertDialog), montrée après une mise à jour.
+        prefs.update { it.copy(onboardingDone = true, newsSeen = emptyList()) }
+        compose.waitForIdle()
+        Clavier.quitterLeModeTactile(compose)
+        compose.onNodeWithText("Nouveautés").assertIsDisplayed()
     }
 
     @Test

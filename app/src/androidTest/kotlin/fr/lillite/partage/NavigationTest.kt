@@ -52,11 +52,7 @@ class NavigationTest {
     @Test
     fun leClavierNeFaitPasPlanterLaBarreDOnglets() {
         // Clavier, manette ou télécommande : quitter le mode tactile ne doit rien faire planter.
-        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        listOf(android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_TAB, android.view.KeyEvent.KEYCODE_DPAD_UP).forEach {
-            instrumentation.sendKeyDownUpSync(it)
-            compose.waitForIdle()
-        }
+        Clavier.quitterLeModeTactile(compose)
         onglet("Recherche").assertIsDisplayed()
     }
 
