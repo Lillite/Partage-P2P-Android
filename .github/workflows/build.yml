@@ -95,6 +95,10 @@ jobs:
             echo "Code le plus lourd de $(basename "$apk") (octets par paquet, 25 premiers) :"
             "$ANDROID_HOME"/cmdline-tools/latest/bin/apkanalyzer dex packages --defined-only "$apk" 2>/dev/null \
               | awk '$1 == "P" { print $5, $6 }' | sort -rn | awk '$2 ~ /^[^.]+(\.[^.]+){0,2}$/' | head -25 || true
+            # Code rangé compressé (« Defl ») ou tel quel (« Stored ») : avec minSdk >= 28, AGP range le
+            # code non compressé (Android l'utilise en place, sans en extraire une copie à l'installation).
+            echo "Rangement du code dans $(basename "$apk") :"
+            unzip -v "$apk" 'classes*.dex' 2>/dev/null | awk '$NF ~ /\.dex$/ { print "  " $NF, $2, $1 " octets" }' || true
           done
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
