@@ -19,6 +19,13 @@ class CrashReports(private val context: Context) {
     private val dir = File(context.filesDir, "plantages").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("plantages", Context.MODE_PRIVATE)
 
+    /**
+     * Whether the previous run ended in a crash. Then the transfers that were running come back
+     * paused, so a torrent that kills the app cannot make it crash again at every launch.
+     */
+    @Volatile var abnormalExit = false
+        private set
+
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -63,11 +70,17 @@ class CrashReports(private val context: Context) {
         val am = context.getSystemService(ActivityManager::class.java)
         val last = prefs.getLong("derniereSortie", 0)
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
+        // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
+        abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
         for (i in infos.sortedBy { it.timestamp }) {
             fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
-                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio")
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio" +
+                if (i.reason == ApplicationExitInfo.REASON_SIGNALED) " · signal ${signalName(i.status)}" else "")
             val kind = when (i.reason) {
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
+                // Killed by a signal without going through Android's crash handler (no tombstone):
+                // a native library that resets SIGBUS/SIGSEGV to the default action and re-raises it.
+                ApplicationExitInfo.REASON_SIGNALED -> "signal"
                 ApplicationExitInfo.REASON_ANR -> "blocage"
                 ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
                 ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
@@ -79,10 +92,17 @@ class CrashReports(private val context: Context) {
                 i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
                 else -> trace.toString(Charsets.UTF_8)
             }
-            write(kind, "Raison : ${i.description ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
+            write(kind, signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }
+    }
+
+    private fun signalName(n: Int): String = when (n) {
+        4 -> "4 (SIGILL)"; 6 -> "6 (SIGABRT)"; 7 -> "7 (SIGBUS, accès mémoire à un fichier impossible)"
+        8 -> "8 (SIGFPE)"; 9 -> "9 (SIGKILL, tué par le système)"; 11 -> "11 (SIGSEGV)"; 15 -> "15 (SIGTERM)"
+        else -> n.toString()
     }
 
     /** Runs of printable characters, at least 4 long: frames, library names and messages from a binary tombstone. */

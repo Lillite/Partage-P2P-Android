@@ -45,6 +45,7 @@ class PartageApp : Application() {
             }.launchIn(scope)
         }
         engines = Engines(this, prefs)
+        engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         watchNetwork()
     }
