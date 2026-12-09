@@ -59,11 +59,11 @@ class PremierLancementTest {
 
     @Test
     fun uneToucheDuClavierNeFaitPasPlanterLesNouveautes() {
-        // Même geste sur la fenêtre « Nouveautés » (AlertDialog), montrée après une mise à jour.
+        // Même geste sur la fenêtre « Nouveautés de la version … » (AlertDialog), montrée après une mise à jour.
         prefs.update { it.copy(onboardingDone = true, newsSeen = emptyList()) }
-        compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés", substring = true).fetchSemanticsNodes().isNotEmpty() }
         Clavier.quitterLeModeTactile(compose)
-        compose.onNodeWithText("Nouveautés").assertIsDisplayed()
+        compose.onNodeWithText("Nouveautés", substring = true).assertIsDisplayed()
     }
 
     @Test
