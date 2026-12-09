@@ -40,6 +40,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI (lint.yml), sans bloquer la compilation.
+    lint {
+        sarifReport = true
+        abortOnError = false
+        checkDependencies = true
+    }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
