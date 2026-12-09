@@ -48,8 +48,9 @@ internal class Aria2Client(
     }
 
     override suspend fun test(): SeedboxInfo {
-        val v = call("aria2.getVersion", emptyList()).jsonObject["version"]?.jsonPrimitive?.contentOrNull ?: "?"
-        val dir = runCatching { call("aria2.getGlobalOption", emptyList()).jsonObject["dir"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+        val v = ((call("aria2.getVersion", emptyList()) as? JsonObject) ?: throw SeedboxException("Réponse d'aria2 illisible : est-ce bien l'adresse JSON-RPC ?"))
+            .get("version")?.jsonPrimitive?.contentOrNull ?: "?"
+        val dir = runCatching { (call("aria2.getGlobalOption", emptyList()) as? JsonObject)?.get("dir")?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
         return SeedboxInfo("aria2 $v", dir, listOf(dir).filter { it.isNotBlank() })
     }
 

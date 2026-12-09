@@ -35,6 +35,9 @@ enum class SeedboxKind(val label: String, val example: String) {
 
     /** Clients that only ask for a secret (password or token), never a user name. */
     val secretOnly: Boolean get() = this == DELUGE || this == ARIA2
+
+    /** Clients that keep a category, label or tag for a torrent. */
+    val supportsLabel: Boolean get() = this != ARIA2 && this != SYNOLOGY
 }
 
 /** One seedbox the user saved. [secret] is the password, or a qBittorrent API key (qbt_…). */
@@ -52,7 +55,7 @@ data class SeedboxConfig(
 /** Where and how the seedbox adds the torrent. Empty values = the seedbox's own defaults. */
 data class SendOptions(
     val folder: String = "",
-    /** qBittorrent category, Transmission label, Deluge label (Label plugin). */
+    /** qBittorrent category, Transmission label, Deluge label (Label plugin), ruTorrent label (custom1), Flood tag. */
     val label: String = "",
     val paused: Boolean = false,
     val sequential: Boolean = false,

@@ -91,8 +91,8 @@ private fun guide(kind: SeedboxKind): Pair<String, String> = when (kind) {
     SeedboxKind.SYNOLOGY ->
         "1. Installez Download Station sur le NAS (Centre de paquets). L'adresse est celle de DSM, par exemple https://nas:5001.\n" +
             "2. Utilisez un compte DSM qui a le droit d'utiliser Download Station.\n" +
-            "3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films)." to
-            "https://cndl.synology.cn/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf"
+            "3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films). Le certificat auto-signé livré avec DSM est refusé : installez un certificat valide (Let's Encrypt, dans DSM) ou utilisez l'adresse http:// du réseau local." to
+            "https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf"
 }
 
 /** Adding or changing one seedbox, with « Tester la connexion ». [onDone] null = cancelled. */
@@ -300,7 +300,9 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                     // Typing a folder stays possible, as a second choice.
                     OutlinedTextField(folder, { folder = it }, label = { Text("Autre dossier (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     val labels = info?.labels.orEmpty()
-                    if (labels.isNotEmpty()) {
+                    if (first?.kind?.supportsLabel == false) {
+                        // aria2 and Download Station keep no label: nothing to choose.
+                    } else if (labels.isNotEmpty()) {
                         Text("Catégorie ou étiquette", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(label.isEmpty(), { label = "" }, label = { Text("Aucune") })

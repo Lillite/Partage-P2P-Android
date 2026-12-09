@@ -279,6 +279,17 @@ class SeedboxTest {
         }
     }
 
+    @Test fun rtorrentValuesCannotEscapeTheirQuotes() = runTest {
+        server(xml("<i4>0</i4>")).use { s ->
+            val c = Seedboxes.client(SeedboxConfig("1", "R", SeedboxKind.RTORRENT, s.url("/RPC2").toString()), http)
+            c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "C:\\dl\\", label = "a\\\"b"))
+            val body = s.takeRequest().body!!.utf8()
+            assertTrue(body, body.contains("<string>d.directory.set=\"C:\\\\dl\\\\\"</string>"))
+            assertTrue(body, body.contains("<string>d.custom1.set=\"a\\\\\\\"b\"</string>"))
+            assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "a\nb")) } }
+        }
+    }
+
     // ---- aria2 ----
 
     @Test fun aria2SendsTheTokenFirst() = runTest {
@@ -333,13 +344,17 @@ class SeedboxTest {
 
     @Test fun synologyLogsInWithoutCredentialsInTheAddressThenUploads() = runTest {
         server(
+            // DSM 7: the APIs live in entry.cgi, as SYNO.API.Info says.
+            ok("""{"data":{"SYNO.API.Auth":{"path":"entry.cgi","minVersion":1,"maxVersion":7},"SYNO.DownloadStation.Task":{"path":"DownloadStation/task.cgi","minVersion":1,"maxVersion":3}},"success":true}"""),
             ok("""{"data":{"sid":"SID42"},"success":true}"""),
+            ok("""{"success":true}"""),
             ok("""{"success":true}"""),
         ).use { s ->
             val c = Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http)
             assertEquals(SendResult.Added, c.sendTorrent(torrent, "a.torrent", SendOptions(folder = "/downloads/films")))
+            assertEquals("/webapi/query.cgi", s.takeRequest().url.encodedPath)
             val login = s.takeRequest()
-            assertEquals("/webapi/auth.cgi", login.url.encodedPath)
+            assertEquals("/webapi/entry.cgi", login.url.encodedPath)
             assertEquals(null, login.url.query)
             val form = login.body!!.utf8()
             assertTrue(form.contains("account=idriss") && form.contains("passwd=motdepasse") && form.contains("session=DownloadStation") && form.contains("format=sid"))
@@ -349,15 +364,19 @@ class SeedboxTest {
             assertEquals("SID42", part(body, "_sid"))
             assertEquals("downloads/films", part(body, "destination"))
             assertTrue(body.indexOf("name=\"file\"") > body.indexOf("name=\"destination\""))
+            // The session is closed afterwards, so that they never pile up on the NAS.
+            val logout = s.takeRequest()
+            assertEquals("/webapi/entry.cgi", logout.url.encodedPath)
+            assertTrue(logout.body!!.utf8().contains("method=logout") && logout.body!!.utf8().contains("_sid=SID42"))
         }
     }
 
     @Test fun synologyExplainsItsErrorCodes() = runTest {
-        server(ok("""{"error":{"code":400},"success":false}""")).use { s ->
+        server(code(404), ok("""{"error":{"code":400},"success":false}""")).use { s ->
             val e = assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http).test() } }
             assertTrue(e.message!!.contains("mot de passe"))
         }
-        server(ok("""{"data":{"sid":"S"},"success":true}"""), ok("""{"error":{"code":403},"success":false}""")).use { s ->
+        server(code(404), ok("""{"data":{"sid":"S"},"success":true}"""), ok("""{"error":{"code":403},"success":false}"""), ok("""{"success":true}""")).use { s ->
             val e = assertThrows(SeedboxException::class.java) {
                 kotlinx.coroutines.runBlocking { Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http).sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "x")) }
             }

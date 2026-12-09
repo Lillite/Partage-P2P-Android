@@ -61,9 +61,9 @@ internal class RtorrentClient(
     }
 
     private fun commands(options: SendOptions): Array<Param> = buildList<Param> {
-        if (options.folder.isNotBlank()) add(Param.Str("d.directory.set=\"" + options.folder.trim().replace("\"", "\\\"") + "\""))
+        if (options.folder.isNotBlank()) add(Param.Str("d.directory.set=" + quote(options.folder.trim())))
         // ruTorrent keeps its label in custom1.
-        if (options.label.isNotBlank()) add(Param.Str("d.custom1.set=\"" + options.label.trim().replace("\"", "\\\"") + "\""))
+        if (options.label.isNotBlank()) add(Param.Str("d.custom1.set=" + quote(options.label.trim())))
     }.toTypedArray()
 
     override suspend fun sendTorrent(bytes: ByteArray, fileName: String, options: SendOptions): SendResult {
@@ -76,6 +76,26 @@ internal class RtorrentClient(
         return SendResult.Added
     }
 
-    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    private fun unesc(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+    /**
+     * A value inside an rTorrent command, between quotes: backslashes first, then quotes, so the value
+     * can never close the quotes and add a command; control characters (newlines…) are refused.
+     */
+    private fun quote(v: String): String {
+        if (v.any { it < ' ' }) throw SeedboxException("Dossier ou étiquette invalide : caractère de contrôle")
+        return "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    }
+
+    private fun esc(s: String) = s.filter { it >= ' ' || it == '\t' }.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    private fun unesc(s: String) = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|quot|apos|amp);").replace(s) { m ->
+        val e = m.groupValues[1]
+        when {
+            e.startsWith("#x") -> e.drop(2).toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
+            e.startsWith("#") -> e.drop(1).toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
+            e == "lt" -> "<"
+            e == "gt" -> ">"
+            e == "quot" -> "\""
+            e == "apos" -> "'"
+            else -> "&"
+        }
+    }
 }
