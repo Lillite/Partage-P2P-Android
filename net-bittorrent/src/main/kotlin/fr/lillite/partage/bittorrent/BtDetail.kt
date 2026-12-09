@@ -7,7 +7,10 @@ data class PeerRow(
     /** Short qBittorrent-style flags, for example "D U E P" (see [PeerFlags.legend]). */
     val flags: String,
     val source: String,
+    /** Transport: TCP, µTP, I2P, WebTorrent (WebRTC) or web seed, plus « percé » after a holepunch. */
     val connection: String,
+    /** « chiffré (RC4) », « en-tête chiffré », « TLS » or « en clair ». */
+    val encryption: String = "",
     val progress: Float,
     val downRate: Int,
     val upRate: Int,
@@ -63,14 +66,43 @@ object PeerFlags {
         "O" to "envoi optimiste (pour découvrir les pairs rapides)",
         "S" to "pair au ralenti (snubbed)",
         "I" to "connexion entrante",
-        "E" to "chiffrée",
+        "E" to "chiffrée (tout le flux en RC4, ou seulement l'en-tête)",
         "P" to "µTP",
+        "2" to "I2P (réseau anonyme)",
+        "W" to "WebTorrent (pair d'un navigateur, WebRTC)",
+        "h" to "connexion obtenue par perçage de NAT (holepunch)",
         "X" to "pair trouvé par PEX",
         "H" to "pair trouvé par la DHT",
         "L" to "pair du réseau local (LSD)",
         "T" to "pair donné par un tracker",
         "K" to "le pair ne veut rien de nous",
     )
+
+    // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002).
+    const val HOLEPUNCHED = 1 shl 15
+    const val I2P = 1 shl 16
+    const val UTP = 1 shl 17
+    const val SSL = 1 shl 18
+    const val RC4 = 1 shl 19
+    const val HEADER_ONLY = 1 shl 20
+    const val RTC = 1 shl 21
+
+    /** Transport of a standard BitTorrent connection. */
+    fun transport(flags: Int): String = when {
+        flags and I2P != 0 -> "I2P"
+        flags and RTC != 0 -> "WebTorrent"
+        flags and UTP != 0 -> "µTP"
+        else -> "TCP"
+    } + if (flags and HOLEPUNCHED != 0) " (percé)" else ""
+
+    fun encryption(flags: Int): String = when {
+        flags and SSL != 0 -> "TLS"
+        flags and RC4 != 0 -> "chiffré (RC4)"
+        flags and HEADER_ONLY != 0 -> "en-tête chiffré"
+        flags and I2P != 0 -> "chiffré (I2P)"
+        flags and RTC != 0 -> "chiffré (DTLS)"
+        else -> "en clair"
+    }
 
     fun of(flags: Int, source: Int): String {
         fun f(bit: Int) = flags and bit != 0
@@ -83,8 +115,11 @@ object PeerFlags {
         if (f(2048)) out.append("O ")
         if (f(4096)) out.append("S ")
         if (!f(32)) out.append("I ")
-        if (f(1048576) || f(2097152)) out.append("E ")
-        if (f(131072)) out.append("P ")
+        if (f(RC4) || f(HEADER_ONLY)) out.append("E ")
+        if (f(UTP)) out.append("P ")
+        if (f(I2P)) out.append("2 ")
+        if (f(RTC)) out.append("W ")
+        if (f(HOLEPUNCHED)) out.append("h ")
         if (source and 4 != 0) out.append("X ")
         if (source and 2 != 0) out.append("H ")
         if (source and 8 != 0) out.append("L ")

@@ -281,6 +281,10 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
     }
 }
 
+/** Address without the port: "1.2.3.4:6881" → "1.2.3.4", "[2001:db8::1]:6881" → "2001:db8::1". */
+internal fun peerHost(address: String): String =
+    if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
+
 @Composable
 private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
     var adding by remember { mutableStateOf(false) }
@@ -296,11 +300,14 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
         items(d.peers.distinctBy { it.address }, key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(vm.flag(peerHost(p.address)) + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
                     Text("Bannir", Modifier.clickable { vm.ban(p.address) }.padding(start = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
-                Text("${p.client} · ${p.connection} · ${p.source}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(p.client, p.connection, p.encryption, p.source).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "↓ ${Format.rate(p.downRate.toLong())} · ↑ ${Format.rate(p.upRate.toLong())} · reçu ${Format.size(p.downloaded)} · envoyé ${Format.size(p.uploaded)}" +
                         if (p.flags.isNotEmpty()) " · ${p.flags}" else "",

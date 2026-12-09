@@ -945,7 +945,11 @@ class TorrentEngine(
                 source = PeerFlags.source(src),
                 connection = when (p.connectionType()) {
                     org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> "web seed"
-                    else -> if (p.flags() and 131072 != 0) "µTP" else "TCP"
+                    else -> PeerFlags.transport(p.flags())
+                },
+                encryption = when (p.connectionType()) {
+                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> ""
+                    else -> PeerFlags.encryption(p.flags())
                 },
                 progress = p.progress(),
                 downRate = p.downSpeed(),
