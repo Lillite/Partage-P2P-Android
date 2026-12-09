@@ -102,11 +102,14 @@ class CatalogLoader(
          * HTTPS GET, 1 MB at most, 15 s timeouts. Redirections are followed only on the same site,
          * in HTTPS: a list never sends the app elsewhere.
          */
-        fun httpsGet(url: String): ByteArray? {
+        fun httpsGet(url: String): ByteArray? = httpsGet(url, java.net.Proxy.NO_PROXY)
+
+        /** [httpsGet] through [proxy] ([java.net.Proxy.NO_PROXY]: direct). */
+        fun httpsGet(url: String, proxy: java.net.Proxy): ByteArray? {
             var target = URI(url)
             repeat(4) {
                 if (target.scheme != "https") return null
-                val c = target.toURL().openConnection() as HttpURLConnection
+                val c = target.toURL().openConnection(proxy) as HttpURLConnection
                 c.connectTimeout = 15_000
                 c.readTimeout = 15_000
                 c.instanceFollowRedirects = false

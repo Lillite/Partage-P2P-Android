@@ -41,6 +41,11 @@ object TrackerProbe {
         val i2pHttpProxy: java.net.Proxy? = null,
         /** Tests only: trackers on this machine. */
         val allowLocal: Boolean = false,
+        /**
+         * The app's BitTorrent proxy: HTTP trackers are tested through it, UDP ones are not tested
+         * (they cannot go through it, and going beside it would show the user's address).
+         */
+        val proxy: java.net.Proxy = java.net.Proxy.NO_PROXY,
     )
 
     fun probe(url: String, o: Options = Options()): ProbeResult {
@@ -50,6 +55,11 @@ object TrackerProbe {
         }
         if (t.family.isI2p || t.family == TrackerFamily.YGGDRASIL || t.family.isWebTorrent) {
             return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = "réseau ${t.family} testé ailleurs")
+        }
+        if (o.proxy != java.net.Proxy.NO_PROXY) {
+            // nothing resolved here: the proxy resolves the name
+            if (t.scheme == "udp") return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = "UDP non testé à travers le proxy")
+            return runCatching { probeHttp(t, o, o.proxy) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = it.message?.take(120)) }
         }
         val name = t.host.trim('[', ']')
         val addrs = runCatching { o.resolve(name) }.getOrElse { return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "nom inconnu") }
@@ -62,7 +72,7 @@ object TrackerProbe {
         val has4 = addrs.any { it is Inet4Address }
         val has6 = addrs.any { it is Inet6Address }
         val r = runCatching {
-            if (t.scheme == "udp") probeUdp(addrs, t.port, o) else probeHttp(t, o)
+            if (t.scheme == "udp") probeUdp(addrs, t.port, o) else probeHttp(t, o, pinned = addrs)
         }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = it.message?.take(120)) }
         return r.copy(ips = ips, ipv4 = r.ipv4 ?: if (!has4) false else null, ipv6 = r.ipv6 ?: if (!has6) false else null)
     }
@@ -196,7 +206,13 @@ object TrackerProbe {
 
     private fun pct(b: ByteArray): String = buildString { b.forEach { append('%').append(String.format("%02X", it.toInt() and 0xFF)) } }
 
-    private fun probeHttp(t: TrackerUrl, o: Options, proxy: java.net.Proxy? = null): ProbeResult {
+    /**
+     * [pinned]: the addresses checked by [probe] (none reserved). Plain HTTP connects to one of
+     * them, not to a new lookup of the name, which could now answer with an address of the local
+     * network (DNS rebinding; addresses come from peers through tracker exchange). HTTPS needs the
+     * name for its certificate: a rebound name cannot show one, so nothing is sent there.
+     */
+    private fun probeHttp(t: TrackerUrl, o: Options, proxy: java.net.Proxy? = null, pinned: List<InetAddress> = emptyList()): ProbeResult {
         val hash = randomBytes(20)
         val pid = peerId()
         fun query(event: String, want: Int) =
@@ -205,6 +221,22 @@ object TrackerProbe {
         val t0 = System.nanoTime()
         var hops = 0
         while (true) {
+            val pin = pinned.sortedBy { if (it is Inet4Address) 0 else 1 }.firstOrNull()
+            if (proxy == null && pin != null && target.scheme == "http") {
+                val r = PinnedHttp.get(pin, target, o.timeoutMs, USER_AGENT)
+                if (r.code in 300..399) {
+                    val next = r.location?.let { target.resolve(it) } ?: return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirection vide")
+                    if (!next.host.equals(target.host, true) || ++hops > 2) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirige vers ${next.host}")
+                    target = next
+                    continue
+                }
+                val latency = ((System.nanoTime() - t0) / 1_000_000).toInt()
+                val v = readAnnounce(r.code, r.contentType, r.body)
+                if (v.second == null) return v.first
+                runCatching { PinnedHttp.get(pin, URI(t.url + query("stopped", 0)), o.timeoutMs, USER_AGENT) }
+                val (seeders, leechers, peers) = v.second!!
+                return verdictForRandomTorrent(seeders, leechers, peers, latency)
+            }
             val c = (if (proxy != null) target.toURL().openConnection(proxy) else target.toURL().openConnection()) as HttpURLConnection
             c.connectTimeout = o.timeoutMs; c.readTimeout = o.timeoutMs
             c.instanceFollowRedirects = false
@@ -222,27 +254,35 @@ object TrackerProbe {
                 val stream = if (code >= 400) c.errorStream else c.inputStream
                 val body = stream?.use { it.readUpTo(64 * 1024) } ?: ByteArray(0)
                 val latency = ((System.nanoTime() - t0) / 1_000_000).toInt()
-                val type = c.contentType.orEmpty().lowercase()
-                if (body.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "HTTP $code, réponse vide")
-                if ("html" in type || body.first() == '<'.code.toByte() || body.first() == '{'.code.toByte()) {
-                    return ProbeResult(ProbeResult.Verdict.PARKED, detail = "HTTP $code, page web")
-                }
-                val d = runCatching { MiniBencode.decode(body) as? Map<*, *> }.getOrNull()
-                    ?: return ProbeResult(if (code >= 400) ProbeResult.Verdict.NO_ANSWER else ProbeResult.Verdict.PARKED, detail = "HTTP $code, réponse non BitTorrent")
-                (d["failure reason"] as? ByteArray)?.let { return refusal(String(it, Charsets.UTF_8)) }
-                val seeders = (d["complete"] as? Long)?.toInt() ?: 0
-                val leechers = (d["incomplete"] as? Long)?.toInt() ?: 0
-                val peers = when (val p = d["peers"]) {
-                    is ByteArray -> p.size / 6
-                    is List<*> -> p.size
-                    else -> 0
-                } + ((d["peers6"] as? ByteArray)?.size?.div(18) ?: 0)
+                val v = readAnnounce(code, c.contentType, body)
+                if (v.second == null) return v.first
+                val (seeders, leechers, peers) = v.second!!
                 runCatching { stop(t, query("stopped", 0), o, proxy) }
                 return verdictForRandomTorrent(seeders, leechers, peers, latency)
             } finally {
                 c.disconnect()
             }
         }
+    }
+
+    /** An announce reply: (verdict, null) when it says nothing more, or (_, seeders, leechers, peers). */
+    private fun readAnnounce(code: Int, contentType: String?, body: ByteArray): Pair<ProbeResult, Triple<Int, Int, Int>?> {
+        val type = contentType.orEmpty().lowercase()
+        if (body.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "HTTP $code, réponse vide") to null
+        if ("html" in type || body.first() == '<'.code.toByte() || body.first() == '{'.code.toByte()) {
+            return ProbeResult(ProbeResult.Verdict.PARKED, detail = "HTTP $code, page web") to null
+        }
+        val d = runCatching { MiniBencode.decode(body) as? Map<*, *> }.getOrNull()
+            ?: return ProbeResult(if (code >= 400) ProbeResult.Verdict.NO_ANSWER else ProbeResult.Verdict.PARKED, detail = "HTTP $code, réponse non BitTorrent") to null
+        (d["failure reason"] as? ByteArray)?.let { return refusal(String(it, Charsets.UTF_8)) to null }
+        val seeders = (d["complete"] as? Long)?.toInt() ?: 0
+        val leechers = (d["incomplete"] as? Long)?.toInt() ?: 0
+        val peers = when (val p = d["peers"]) {
+            is ByteArray -> p.size / 6
+            is List<*> -> p.size
+            else -> 0
+        } + ((d["peers6"] as? ByteArray)?.size?.div(18) ?: 0)
+        return ProbeResult(ProbeResult.Verdict.OK) to Triple(seeders, leechers, peers)
     }
 
     private fun stop(t: TrackerUrl, q: String, o: Options, proxy: java.net.Proxy?) {

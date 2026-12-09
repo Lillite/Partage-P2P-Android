@@ -94,6 +94,35 @@ class TrackerProbeTest {
         }
     }
 
+    /**
+     * Plain HTTP goes to the address that was checked, never to a second lookup of the name
+     * (DNS rebinding): here the name exists nowhere but in the checked answer, and the Host
+     * header still carries it.
+     */
+    @Test fun httpConnectsToTheCheckedAddress() {
+        var host: String? = null
+        val srv = HttpServer.create(InetSocketAddress(loop, 0), 0)
+        srv.createContext("/") { ex ->
+            host = ex.requestHeaders.getFirst("Host")
+            val b = "d8:completei0e10:incompletei1e8:intervali1800e5:peers0:e".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
+        }
+        srv.start()
+        try {
+            val url = "http://tracker.rebind.invalid:${srv.address.port}/announce"
+            assertEquals(ProbeResult.Verdict.OK, TrackerProbe.probe(url, opts).verdict)
+            assertEquals("tracker.rebind.invalid:${srv.address.port}", host)
+        } finally {
+            srv.stop(0)
+        }
+    }
+
+    /** Through the app's proxy: UDP is not tested beside it, HTTP goes through it. */
+    @Test fun behindAProxyUdpIsNotTested() {
+        val o = TrackerProbe.Options(proxy = java.net.Proxy(java.net.Proxy.Type.SOCKS, InetSocketAddress(loop, 9)))
+        assertEquals(ProbeResult.Verdict.NOT_TESTED, TrackerProbe.probe("udp://tracker.example.org:6969/announce", o).verdict)
+    }
+
     @Test fun localAddressesAreRefused() {
         val o = TrackerProbe.Options(resolve = { listOf(InetAddress.getByName("192.168.1.1")) })
         assertEquals(ProbeResult.Verdict.LOCAL_ADDRESS, TrackerProbe.probe("udp://evil.example.org:6969", o).verdict)

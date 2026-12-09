@@ -46,4 +46,13 @@ class PrivateTrackersTest {
         assertFalse(PrivateTrackers.isKnownPrivateHost("org"))
         assertFalse(PrivateTrackers.isKnownPrivateHost("example.org"))
     }
+
+    @Test fun addressesJavaRejectsAreStillRead() {
+        // « _ » in a host, spaces: java.net.URI gives no host, the check must not stop there
+        assertTrue(PrivateTrackers.isPrivateTracker("https://tracker_1.torrentleech.org/a/announce"))
+        assertTrue(PrivateTrackers.isPrivateTracker("http://tracker_x.example.org/announce?passkey=0123456789abcdef0123"))
+        assertTrue(PrivateTrackers.isPrivateTracker("http://bad host/0123456789abcdef0123456789abcdef/announce"))
+        assertFalse(PrivateTrackers.isPrivateTracker("udp://open_tracker.example.org:1337/announce"))
+        assertTrue(PrivateTrackers.hostOf("http://a_b.Example.org:80/x") == "a_b.example.org")
+    }
 }

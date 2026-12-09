@@ -262,7 +262,8 @@ class I2pDhtSamTest {
             try {
                 engine.start()
                 val id = engine.addTorrentBytes(torrent)
-                val ih = id.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                // the v1 info hash (i2psnark's DHT knows no other), also for a hybrid torrent
+                val ih = engine.detail(id)!!.v1Hash!!.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
                 // 1. libtorrent opened a MASTER session with the stream and both datagram subsessions
                 waitFor("sous-sessions SAM") { sam.replyForward != 0 }

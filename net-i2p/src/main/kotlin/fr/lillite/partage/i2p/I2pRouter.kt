@@ -70,13 +70,18 @@ data class I2pStatus(
 object I2pRouter {
     @Volatile var running = false
         private set
+    private var initialized = false
 
     /** Null when started, else the reason. */
     @Synchronized
     fun start(dataDir: File, config: I2pConfig = I2pConfig()): String? {
         if (running) return null
         dataDir.mkdirs()
-        I2pdNative.init(dataDir.absolutePath, config.args(dataDir))?.let { return it }
+        // i2pd initialises once per process: after a start that failed, only the start is tried again
+        if (!initialized) {
+            I2pdNative.init(dataDir.absolutePath, config.args(dataDir))?.let { return it }
+            initialized = true
+        }
         I2pdNative.start()?.let { return it }
         running = true
         return null

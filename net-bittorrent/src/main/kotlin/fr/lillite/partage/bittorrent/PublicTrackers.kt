@@ -32,8 +32,16 @@ import java.util.concurrent.ConcurrentHashMap
  * Private torrents never reach this class: the engine checks [fr.lillite.partage.core.PrivateTrackers]
  * first, everywhere.
  */
-class PublicTrackers(private val dataDir: File) {
-    private val loader = CatalogLoader(File(dataDir, "trackers-catalogue.json"), log = { Journal.i(TAG, it) })
+class PublicTrackers(
+    private val dataDir: File,
+    /** The proxy the app's own requests go through (see BtSettings.sideProxy); null: none made. */
+    private val route: () -> java.net.Proxy? = { java.net.Proxy.NO_PROXY },
+) {
+    private val loader = CatalogLoader(
+        File(dataDir, "trackers-catalogue.json"),
+        fetch = { url -> route()?.let { CatalogLoader.httpsGet(url, it) } },
+        log = { Journal.i(TAG, it) },
+    )
     @Volatile var catalog: TrackerCatalog = CatalogLoader.bundled() ?: TrackerCatalog(origin = "vide")
         private set
     val health = TrackerHealth()
@@ -212,8 +220,12 @@ class PublicTrackers(private val dataDir: File) {
         val now = System.currentTimeMillis() / 1000
         val due = harvested.values.filter { now - it.lastTested > 86_400 && it.state != TrackerState.FAKE_PEERS }.take(max)
         due.forEach { e ->
-            val r = runCatching { TrackerProbe.probe(e.url) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER) }
+            val proxy = route() ?: return 0
+            val r = runCatching { TrackerProbe.probe(e.url, TrackerProbe.Options(proxy = proxy)) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER) }
+            // not testable from here (I2P, WebTorrent, UDP through a proxy): not asked again for a day,
+            // or such entries would take every turn from the others
             harvested[e.url] = fr.lillite.partage.core.trackers.CatalogBuilder.applyProbe(e, r, now)
+                .let { if (r.verdict == ProbeResult.Verdict.NOT_TESTED) it.copy(lastTested = now) else it }
         }
         if (due.isNotEmpty()) saveHarvest()
         return due.size
