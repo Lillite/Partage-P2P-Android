@@ -8,3 +8,7 @@ captures/
 *.keystore
 *.jks
 fuzz/.cifuzz-corpus/
+
+# Caches Python (scripts de la CI)
+__pycache__/
+*.pyc
