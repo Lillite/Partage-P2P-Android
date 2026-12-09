@@ -31,6 +31,21 @@ data class Friend(
 
 data class ChatMessage(val incoming: Boolean, val text: String, val time: Long)
 
+/**
+ * A message the filters held back: never thrown away in silence, kept in the Spam folder where
+ * the user can read it, answer it, or say it is not spam (the sender is then trusted).
+ */
+data class SpamMessage(
+    val key: String,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val text: String,
+    val time: Long,
+    /** Why it was held, shown under the message. */
+    val reason: String,
+)
+
 /** A conversation with one client (ED-67). */
 data class Conversation(
     val key: String,
@@ -104,6 +119,17 @@ class Community(
     /** Messages filtered as spam this session. */
     @Volatile var spamBlocked = 0
         private set
+
+    private val spamFile = File(dataDir, "spam.tsv")
+    private val _spam = MutableStateFlow(loadSpam())
+    /** The Spam folder: held messages, newest first (kept between launches, 300 at most). */
+    val spam: StateFlow<List<SpamMessage>> = _spam.asStateFlow()
+
+    private val trustedFile = File(dataDir, "confiance.txt")
+    /** Senders the user marked "not spam": no filter, no captcha, even with "friends only". */
+    private val trusted: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
+        runCatching { if (trustedFile.isFile) trustedFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) } }
+    }
 
     /** Called for each message that got through (notification by the app). */
     @Volatile var onMessage: (Conversation, String) -> Unit = { _, _ -> }
@@ -210,23 +236,26 @@ class Community(
         val friend = friendOf(u, ip, c.remotePoint().port)
         // A directory member may write to the other members: that is what the directory is for.
         val member = cfg.directoryMember && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
-        if (!cfg.messages || (cfg.friendsOnly && friend == null && !member)) { spamBlocked++; return }
+        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
+        val port = c.remotePoint().port
+        val trust = u in trusted
+        if (!cfg.messages) { hold(u, name, ip, port, raw, "Messages coupés dans les réglages"); return }
+        if (cfg.friendsOnly && friend == null && !member && !trust) { hold(u, name, ip, port, raw, "Pas un ami (réglage « amis seulement »)"); return }
         val known = _chats.value.firstOrNull { it.key == u }
         var text = raw
-        if (friend == null && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
-            text = captchaGate(c, u, text) ?: return
+        if (friend == null && !trust && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
+            text = captchaGate(c, u, text, name, ip, port) ?: return
         }
-        if (friend == null && cfg.spamFilter && isSpam(u, text, known, cfg)) {
-            spamBlocked++
-            Journal.i(TAG, "Message indésirable filtré de ${c.remoteName() ?: ip}")
+        if (friend == null && !trust && cfg.spamFilter && isSpam(u, text, known, cfg)) {
+            hold(u, name, ip, port, text, spamReason(text, cfg))
+            Journal.i(TAG, "Message indésirable mis dans le dossier Spam : ${c.remoteName() ?: ip}")
             return
         }
-        val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
         val msg = ChatMessage(true, text, now())
         var conv: Conversation? = null
         _chats.update { l ->
             val old = l.firstOrNull { it.key == u }
-            val next = (old ?: Conversation(u, name, ip, c.remotePoint().port)).let { it.copy(name = name, messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1) }
+            val next = (old ?: Conversation(u, name, ip, port)).let { it.copy(name = name, messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1) }
             conv = next
             listOf(next) + l.filterNot { it.key == u }
         }
@@ -238,33 +267,37 @@ class Community(
      * type back; the right answer releases it. A client without captchas gets eMule's notice
      * once. Returns the message to show, or null while it is held or refused.
      */
-    private fun captchaGate(c: PeerConnection, u: String, text: String): String? {
+    private fun captchaGate(c: PeerConnection, u: String, text: String, name: String, ip: String, port: Int): String? {
         val ch = challenges[u]
         if (ch != null) {
             if (Captcha.solves(text, ch.text)) {
                 challenges.remove(u); passed.add(u)
                 c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(0)))
                 Journal.i(TAG, "Captcha résolu par ${c.remoteName() ?: u} : message montré")
+                // What waited for the captcha leaves the Spam folder: it is shown in the conversation.
+                _spam.update { l -> l.filterNot { it.key == u && it.reason == REASON_CAPTCHA_WAIT && it.text == ch.held } }
+                saveSpam()
                 return ch.held
             }
             challenges.remove(u)
             c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(if (ch.tries < 3) 1 else 2)))
-            spamBlocked++
+            hold(u, name, ip, port, text, "Mauvaise réponse au captcha")
             return null // its next message gets a new captcha, up to 3 in all (tries)
         }
         if (!c.remote().supportsCaptcha()) {
             if (noticed.add(u)) c.send(RawPacket(EDONKEY, OP_MESSAGE, message(CAPTCHA_NOTICE)))
-            spamBlocked++
+            hold(u, name, ip, port, text, "Son logiciel ne sait pas répondre au captcha")
             return null
         }
         val n = tries[u] ?: 0
-        if (n >= 3) { spamBlocked++; return null }
+        if (n >= 3) { hold(u, name, ip, port, text, "Trois captchas ratés"); return null }
         if (tries.size > 2_000) tries.clear()
         val t = Captcha.newText()
         challenges[u] = Challenge(t, text, n + 1)
         tries[u] = n + 1
         if (challenges.size > 500) challenges.remove(challenges.keys.first())
         c.send(RawPacket(EMULE, OP_CHATCAPTCHAREQ, byteArrayOf(0) + Captcha.image(t)))
+        hold(u, name, ip, port, text, REASON_CAPTCHA_WAIT)
         Journal.debug(TAG) { "Captcha envoyé à ${c.remoteName() ?: u}" }
         return null
     }
@@ -339,6 +372,84 @@ class Community(
 
     fun markRead(key: String) = _chats.update { l -> l.map { if (it.key == key) it.copy(unread = 0) else it } }
     fun forget(key: String) = _chats.update { l -> l.filterNot { it.key == key } }
+
+    // ---- Spam folder ----
+
+    private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String) {
+        if (reason != REASON_CAPTCHA_WAIT) spamBlocked++
+        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, now(), reason)) + l).take(MAX_SPAM) }
+        saveSpam()
+    }
+
+    /** Why the spam filter held [text], in words. */
+    private fun spamReason(text: String, cfg: CommunityConfig): String {
+        val t = text.lowercase()
+        if (LINK.containsMatchIn(t)) return "Contient un lien (inconnu à qui tu n'as pas répondu)"
+        val word = (SPAM_WORDS + cfg.spamWords.map { it.lowercase().trim() }).firstOrNull { it.length >= 3 && t.contains(it) }
+        if (word != null) return "Contient « $word »"
+        return "Plus de 3 messages en une minute"
+    }
+
+    /** Moves the held messages of [key] into its conversation (oldest first). */
+    private fun release(key: String): SpamMessage? {
+        val held = _spam.value.filter { it.key == key }.sortedBy { it.time }
+        if (held.isEmpty()) return null
+        _spam.update { l -> l.filterNot { it.key == key } }
+        saveSpam()
+        val last = held.last()
+        _chats.update { l ->
+            val old = l.firstOrNull { it.key == key }
+            val msgs = held.map { ChatMessage(true, it.text, it.time) }
+            val next = (old ?: Conversation(key, last.name, last.host, last.port)).let { it.copy(messages = (it.messages + msgs).sortedBy { m -> m.time }.takeLast(MAX_HISTORY)) }
+            listOf(next) + l.filterNot { it.key == key }
+        }
+        return last
+    }
+
+    /** "Not spam": the sender is trusted from now on and its messages join its conversation. */
+    fun notSpam(key: String) {
+        trusted.add(key)
+        passed.add(key)
+        runCatching { trustedFile.writeText(trusted.joinToString("\n", postfix = "\n")) }
+        release(key)
+    }
+
+    /** Answers a held message: it joins the conversation, and our answer goes out. */
+    fun replyToSpam(key: String, text: String) {
+        val m = release(key) ?: return
+        sendMessage(m.host, m.port, m.name, text)
+    }
+
+    fun deleteSpam(key: String, time: Long) { _spam.update { l -> l.filterNot { it.key == key && it.time == time } }; saveSpam() }
+    fun clearSpam() { _spam.value = emptyList(); saveSpam() }
+    fun isTrusted(key: String): Boolean = key in trusted
+
+    private fun loadSpam(): List<SpamMessage> = runCatching {
+        if (!spamFile.isFile) return@runCatching emptyList()
+        spamFile.readLines().mapNotNull { l ->
+            val p = l.split('\t')
+            if (p.size < 7) return@mapNotNull null
+            SpamMessage(p[0], unesc(p[1]), p[2], p[3].toIntOrNull() ?: return@mapNotNull null, unesc(p[4]), p[5].toLongOrNull() ?: 0, unesc(p[6]))
+        }.take(MAX_SPAM)
+    }.getOrDefault(emptyList())
+
+    @Synchronized private fun saveSpam() {
+        runCatching {
+            val tmp = File(dataDir, "spam.tsv.tmp")
+            tmp.writeText(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
+            if (!tmp.renameTo(spamFile)) { spamFile.delete(); tmp.renameTo(spamFile) }
+        }
+    }
+
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "")
+    private fun unesc(s: String): String {
+        val b = StringBuilder(); var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) { b.append(when (s[i + 1]) { 't' -> '\t'; 'n' -> '\n'; else -> s[i + 1] }); i += 2 } else { b.append(c); i++ }
+        }
+        return b.toString()
+    }
 
     private fun userKey(host: String, port: Int) =
         _friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
@@ -437,6 +548,8 @@ class Community(
         private const val TAG = "eMule client"
         const val EDONKEY = 0xE3.toByte()
         const val EMULE = 0xC5.toByte()
+        const val MAX_SPAM = 300
+        const val REASON_CAPTCHA_WAIT = "En attente de sa réponse au captcha"
         const val OP_ASKSHAREDFILES = 0x4A.toByte()
         const val OP_ASKSHAREDFILESANSWER = 0x4B.toByte()
         const val OP_MESSAGE = 0x4E.toByte()
