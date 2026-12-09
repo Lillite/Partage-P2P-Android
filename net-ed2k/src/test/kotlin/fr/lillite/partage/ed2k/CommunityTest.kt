@@ -97,6 +97,13 @@ class CommunityTest {
         assertEquals(listOf("Carnet de voyage.txt"), files.map { it.name })
         assertEquals(40_000L, files.single().size)
         assertTrue(a.community.friends.value.single().userHash != null)
+
+        // both met each other: the list shows B with its user hash, and a private note sticks to it
+        waitFor("A note B dans les clients rencontrés", 5_000) { a.metClients.clients.value.any { it.host == B && it.key.length == 32 } }
+        val met = a.metClients.clients.value.first { it.host == B }
+        a.metClients.setNote(met.key, "Envoie vite\tet bien")
+        assertEquals("Envoie vite et bien", a.metClients.noteFor(met.key, null, 0))
+        assertEquals("Envoie vite et bien", MetClients(File(root, "a/data")).notes.value[met.key])
     }
 
     private companion object {

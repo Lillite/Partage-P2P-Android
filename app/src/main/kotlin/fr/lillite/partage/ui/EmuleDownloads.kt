@@ -673,6 +673,10 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
     val browse by vm.remoteFiles.collectAsState()
     var chatting by remember { mutableStateOf(false) }
     var banning by remember { mutableStateOf(false) }
+    var noting by remember { mutableStateOf(false) }
+    val notes by vm.clientNotes.collectAsState()
+    val noteKey = s.userHash ?: "${s.address}:${s.port}"
+    val note = notes[noteKey]
     androidx.compose.material3.AlertDialog(
         onDismissRequest = close,
         title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -688,6 +692,7 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
                     if (s.obfuscation) "Connexion chiffrée" else null,
                     s.userHash?.let { "Empreinte : $it" },
                 ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!note.isNullOrBlank()) Text("Ta note : $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 if (s.lowId) Text("ID basse : il n'est joignable que par son serveur ou par Kad ; un message peut ne pas arriver.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 TextButton({ chatting = true }) { Text("Envoyer un message") }
                 TextButton({ vm.askShared(s.address, s.port, name) }) { Text("Voir ses fichiers partagés") }
@@ -697,6 +702,7 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
                         .setPrimaryClip(android.content.ClipData.newPlainText("ed2k", fr.lillite.partage.core.Links.friendLink(name, s.address, s.port)))
                     vm.copyMessage("Lien ami copié")
                 }) { Text("Copier son lien ami") }
+                TextButton({ noting = true }) { Text(if (note.isNullOrBlank()) "Ajouter une note privée" else "Modifier ta note") }
                 TextButton({ banning = true }) { Text("Bannir…", color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -710,6 +716,7 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
         ) { chatting = false }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+    if (noting) ClientNoteDialog(name, note.orEmpty(), save = { vm.setClientNote(noteKey, it) }) { noting = false }
     if (banning) androidx.compose.material3.AlertDialog(
         onDismissRequest = { banning = false },
         title = { Text("Bannir $name ?") },

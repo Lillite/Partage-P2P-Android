@@ -342,6 +342,10 @@ class Ed2kEngine(
     private var lastServer: String? = null
     private var diskWarnedAt = 0L
 
+    /** Clients met this session, and our private notes on them. */
+    val metClients = MetClients(dataDir)
+    /** What we sent to and received from [userHash], all sessions (clients.met). */
+    fun creditOf(userHash: String): Credit = credits.get(userHash)
     val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
     /** Address the sockets are bound to (VPN), null when not bound. */
     @Volatile var boundTo: String? = null
@@ -634,7 +638,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
@@ -1259,6 +1263,7 @@ class Ed2kEngine(
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
+                if (tick % 5 == 2) metClients.tick()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

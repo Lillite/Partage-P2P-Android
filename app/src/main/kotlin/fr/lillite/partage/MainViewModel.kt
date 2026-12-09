@@ -894,6 +894,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val friends get() = engines.ed2k.community.friends
     val conversations get() = engines.ed2k.community.conversations
+    val metClients get() = engines.ed2k.metClients.clients
+    val clientNotes get() = engines.ed2k.metClients.notes
+    fun setClientNote(key: String, text: String) = background { engines.ed2k.metClients.setNote(key, text) }
+    fun clearMetClients() = background { engines.ed2k.metClients.clear() }
+    fun clientCredit(userHash: String): fr.lillite.partage.ed2k.Credit = engines.ed2k.creditOf(userHash)
     val remoteFiles get() = engines.ed2k.community.browse
 
     fun addFriend(name: String, host: String, port: Int) = background { engines.ed2k.community.addFriend(name, host, port) }
