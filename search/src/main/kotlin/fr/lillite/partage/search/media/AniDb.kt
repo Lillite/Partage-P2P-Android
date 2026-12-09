@@ -189,9 +189,17 @@ class AniDbUdp(
     private var cipher: SecretKeySpec? = null
     private var lastPacket = 0L
     private var sent = 0
+    /** The pause AniDB asked for, kept beside the cache so a new session or a restart keeps it. */
+    private val pauseFile = File(cache.parentFile, "pause.txt")
     private var pausedUntil = 0L
     private var pauses = 0
     private var tagCount = 0
+
+    init {
+        runCatching { pauseFile.readText().trim().split(' ').let { p -> pausedUntil = p[0].toLong(); pauses = p[1].toInt() } }
+    }
+
+    private fun savePause() = runCatching { pauseFile.parentFile?.mkdirs(); pauseFile.writeText("$pausedUntil $pauses") }
 
     sealed class Result {
         data class Found(val file: AniDbFile) : Result()
@@ -275,10 +283,11 @@ class AniDbUdp(
         if (code in BACK_OFF) {
             pauses++
             pausedUntil = now() + PAUSE_MS * (1L shl minOf(pauses - 1, 4))
+            savePause()
             session = null; cipher = null
             throw IOException("AniDB : ${r.message.ifBlank { code.toString() }}. On arrête de lui écrire pendant ${(pausedUntil - now()) / 60_000} min.")
         }
-        if (code in 200..399) pauses = 0
+        if (code in 200..399 && pauses != 0) { pauses = 0; savePause() }
         return r
     }
 

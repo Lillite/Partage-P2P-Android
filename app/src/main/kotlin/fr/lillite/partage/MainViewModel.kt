@@ -1186,6 +1186,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val rss get() = engines.rss
 
+    /** Adds a feed (sealing a private address takes the Keystore: off the main thread), then [done] on screen. */
+    fun addRssFeed(url: String, name: String, minutes: Int, account: Boolean, done: () -> Unit) {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.rss.addFeed(url, name, minutes, account = account) }
+            done()
+        }
+    }
+
+    /** A private feed's address pasted again (sealed off the main thread). */
+    fun setRssAddress(f: fr.lillite.partage.search.RssFeed, url: String, done: () -> Unit) {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.rss.setAddress(f, url) }
+            done()
+        }
+    }
+
     /** Whether the user is signed in on [site] (an access kept in the app's page) or entered one of its keys. */
     fun siteConnected(site: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): Boolean {
         fun hostOf(u: String?) = u?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")

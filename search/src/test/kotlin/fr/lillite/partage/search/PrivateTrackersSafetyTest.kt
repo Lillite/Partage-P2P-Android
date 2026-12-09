@@ -151,4 +151,69 @@ class PrivateTrackersSafetyTest {
         assertEquals("/rss/12.***", path)
         assertNotNull(path)
     }
+
+    @Test fun failedPrivateFeedWaitsItsIntervalToo() = runBlocking {
+        val (a, _) = store()
+        a.addFeed(RssAutomation.SITE + "monsite", "Nouveautés", account = true)
+        val reads = AtomicInteger()
+        val failing: suspend (String) -> List<RssItem>? = { reads.incrementAndGet(); throw java.io.IOException("HTTP 500") }
+        a.refresh(now = 5_000_000, siteRecent = failing)
+        a.refresh(now = 5_000_000 + 60_000, siteRecent = failing)
+        a.refresh(now = 5_000_000 + 29 * 60_000L, siteRecent = failing)
+        assertEquals(1, reads.get())
+        a.refresh(now = 5_000_000 + 30 * 60_000L, siteRecent = failing)
+        assertEquals(2, reads.get())
+    }
+
+    @Test fun privateGuidsAreKeptHashed() {
+        val (a, dir) = store()
+        val f = a.addFeed(passkeyUrl, "Mon tracker")
+        val guid = "https://tracker.example/download.php?id=1&passkey=0123456789abcdef0123456789abcdef"
+        a.process(f, listOf(RssItem("A", guid, null, guid, null, 0, 0, 0, null, null)))
+        assertFalse(File(dir, "rss.json").readText().contains("0123456789abcdef"))
+        // Still recognised as seen.
+        a.setRules(listOf(everything))
+        a.setFeeds(a.feeds.map { it.copy(autoDownload = true) })
+        assertTrue(a.process(a.feeds.single(), listOf(RssItem("A", guid, null, guid, null, 0, 0, 0, null, null))).isEmpty())
+    }
+
+    @Test fun clearPrivateFeedsOfBeforeAreSealed() {
+        val dir = Files.createTempDirectory("rss").toFile()
+        // As saved by the previous version: the address with its passkey in clear.
+        val old = RssAutomation(File(dir, "rss.json"))
+        old.setFeeds(listOf(RssFeed(passkeyUrl, "Ancien")))
+        old.setRules(listOf(RssRule("r", feeds = setOf(passkeyUrl))))
+        old.process(old.feeds.single(), listOf(item("A")))
+        assertTrue(File(dir, "rss.json").readText().contains("0123456789abcdef"))
+        val a = RssAutomation(File(dir, "rss.json"))
+        a.initSecrets({ b -> b.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() }, { b -> b.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() })
+        val f = a.feeds.single()
+        assertTrue(f.url.startsWith(RssAutomation.SEALED))
+        assertEquals(passkeyUrl, a.realUrl(f))
+        assertEquals(setOf(f.url), a.rules.single().feeds)
+        assertFalse(File(dir, "rss.json").readText().contains("0123456789abcdef"))
+        // What was seen stays seen.
+        a.setRules(listOf(everything)); a.setFeeds(a.feeds.map { it.copy(autoDownload = true) })
+        assertTrue(a.process(a.feeds.single(), listOf(item("A"))).isEmpty())
+    }
+
+    @Test fun addressAddedBeforeTheKeystoreIsKept() {
+        val dir = Files.createTempDirectory("rss").toFile()
+        val a = RssAutomation(File(dir, "rss.json"))
+        a.addFeed(passkeyUrl, "Tôt") // before initSecrets
+        val x: (ByteArray) -> ByteArray = { b -> b.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() }
+        a.initSecrets(x, x)
+        val b = RssAutomation(File(dir, "rss.json"))
+        b.initSecrets(x, x)
+        assertEquals(passkeyUrl, b.realUrl(b.feeds.single()))
+    }
+
+    @Test fun pausesSurviveARestart() {
+        val f = File(Files.createTempDirectory("pauses").toFile(), "pauses-sites.tsv")
+        SitePolicy.persistTo(f)
+        val site = "persist-" + System.nanoTime()
+        SitePolicy.failed(site, careful = true, e = java.io.IOException("HTTP 429"))
+        assertTrue(f.readText().contains(site))
+        assertTrue(SitePolicy.pausedMinutes(site) in 29..30)
+    }
 }

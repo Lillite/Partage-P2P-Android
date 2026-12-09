@@ -329,12 +329,16 @@ class MediaDbsTest {
         var clock = 1_000_000L
         val fake = FakeAniDb(null, { clock })
         fake.fileReply = "555 BANNED\nflood"
-        val a = AniDbUdp("u", "p", null, cache = File(Files.createTempDirectory("anidb").toFile(), "f.tsv"),
-            transport = fake, now = { clock }, sleep = { clock += it })
+        val cacheFile = File(Files.createTempDirectory("anidb").toFile(), "f.tsv")
+        val a = AniDbUdp("u", "p", null, cache = cacheFile, transport = fake, now = { clock }, sleep = { clock += it })
         assertTrue(runCatching { a.identify("c".repeat(32), 2L) }.isFailure)
         val before = fake.sent.size
         assertTrue(runCatching { a.identify("d".repeat(32), 3L) }.exceptionOrNull()!!.message!!.contains("pause"))
         assertEquals(before, fake.sent.size) // nothing sent during the pause
+        // A new session (new account details, app restarted) keeps the pause too.
+        val again = AniDbUdp("u2", "p", null, cache = cacheFile, transport = fake, now = { clock }, sleep = { clock += it })
+        assertTrue(runCatching { again.identify("e".repeat(32), 4L) }.exceptionOrNull()!!.message!!.contains("pause"))
+        assertEquals(before, fake.sent.size)
         clock += 31L * 60 * 1000
         fake.fileReply = "320 NO SUCH FILE"
         assertEquals(AniDbUdp.Result.Unknown, a.identify("d".repeat(32), 3L))

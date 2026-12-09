@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
+import kotlin.coroutines.coroutineContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -83,7 +84,12 @@ object Http {
         withContext(Dispatchers.IO) {
             val b = Request.Builder().url(url).header("User-Agent", "PartageP2P")
             headers.forEach { (k, v) -> b.header(k, v) }
-            client.newCall(b.build()).execute().use { r ->
+            // A data dump takes minutes: no limit on the whole call, only on each read; cancelled with the caller.
+            val big = client.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+            val call = big.newCall(b.build())
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val handle = job?.invokeOnCompletion { if (it != null) call.cancel() }
+            try { call.execute().use { r ->
                 if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                 target.parentFile?.mkdirs()
                 val tmp = java.io.File(target.path + ".part")
@@ -99,7 +105,7 @@ object Http {
                 } }
                 if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException("Impossible d'enregistrer ${target.name}") }
                 n
-            }
+            } } finally { handle?.dispose() }
         }
 
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
@@ -141,9 +147,11 @@ object Http {
             send(client, request, t0)
         } catch (e: javax.net.ssl.SSLException) {
             // A blocking operator may lead the name to its own server: once, the address from encrypted DNS.
-            // The certificate is checked just as strictly the second time.
+            // The certificate is checked just as strictly the second time. Only when the secure connection
+            // could not even be set up (nothing was sent yet), and only for a read (GET), never a form or login.
             val dnsOf = client.dns as? FallbackDns
-            if (dnsOf != null && kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) })
+            val beforeSending = e is javax.net.ssl.SSLHandshakeException || e is javax.net.ssl.SSLPeerUnverifiedException
+            if (dnsOf != null && beforeSending && request.method == "GET" && kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) })
                 try { send(client, request, t0) } catch (e2: javax.net.ssl.SSLException) { throw tlsError(request.url.host, e2) }
             else throw tlsError(request.url.host, e)
         }

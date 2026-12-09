@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -874,6 +875,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
 
     init {
+        // Right away (a search at start-up), then at each change.
+        searchHistory.enabled = !prefs.settings.value.searchHistoryOff
         scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
     }
 
@@ -972,6 +975,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
         scope.launch(Dispatchers.IO) {
             runCatching { KeystoreSealer("partage-flux-prives") }.getOrNull()?.let { k -> rss.initSecrets(k::seal, k::open) }
+            // A tracker's own feed shares its turn and its pauses with the search of that tracker.
+            rss.siteIdForHost = { host ->
+                val h = host.removePrefix("www.")
+                sites.sites().firstOrNull { s -> s.links.any { it.substringAfter("://").substringBefore('/').removePrefix("www.") == h } }?.id
+            }
+            // Pauses asked by the sites (429, 503) survive a restart of the app.
+            fr.lillite.partage.search.SitePolicy.persistTo(File(context.filesDir, "pauses-sites.tsv"))
         }
     }
 
@@ -1006,7 +1016,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
-    suspend fun checkRss(force: Boolean = false): List<String> {
+    suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
+
+    /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
+    private val rssLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun checkRssNow(force: Boolean): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
@@ -1020,6 +1035,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching {
                 ensureStarted()
                 if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
+                else if (fr.lillite.partage.search.SearchDownloads.handles(link)) {
+                    // A site's result (details page, cookies or key needed): through the site's own download rules.
+                    when (val r = fr.lillite.partage.search.SearchDownloads.resolve(link)) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> torrent.addMagnet(r.uri, opts)
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> torrent.addTorrentBytesEx(r.bytes, opts)
+                    }
+                }
                 else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
             }.onSuccess {
                 kotlinx.coroutines.withContext(Dispatchers.IO) { rss.markDone(m) }

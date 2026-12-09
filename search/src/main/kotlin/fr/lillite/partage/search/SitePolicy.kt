@@ -46,11 +46,44 @@ object SitePolicy {
         if (careful && (m.startsWith("HTTP 429") || m.startsWith("HTTP 503"))) {
             val n = strikes.merge(site, 1, Int::plus) ?: 1
             cooldown[site] = now + minOf(MAX_COOLDOWN_MS, COOLDOWN_MS shl (n - 1).coerceAtMost(10))
+            persist()
         }
     }
 
     /** A request that went through: the next « slow down » starts again from the shortest pause. */
-    fun succeeded(site: String) { strikes.remove(site) }
+    fun succeeded(site: String) { if (strikes.remove(site) != null) persist() }
+
+    @Volatile private var store: java.io.File? = null
+
+    /**
+     * Keeps the pauses on disk, so that a restart of the app (frequent on Android) neither forgets a
+     * pause under way nor restarts the doubling from the shortest one. One line per site: id, end, count.
+     */
+    fun persistTo(file: java.io.File) {
+        store = file
+        runCatching {
+            if (!file.exists()) return
+            val now = System.currentTimeMillis()
+            file.readLines().forEach { line ->
+                val p = line.split('\t')
+                if (p.size != 3) return@forEach
+                val until = p[1].toLongOrNull() ?: return@forEach
+                val n = p[2].toIntOrNull() ?: return@forEach
+                if (until > now) cooldown.merge(p[0], until, ::maxOf)
+                if (n > 0) strikes.merge(p[0], n, ::maxOf)
+            }
+        }
+    }
+
+    private fun persist() {
+        val f = store ?: return
+        runCatching {
+            val lines = (cooldown.keys + strikes.keys).toSet().joinToString("") { k -> "$k\t${cooldown[k] ?: 0}\t${strikes[k] ?: 0}\n" }
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeText(lines)
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+    }
 
     /** Minutes left before the site may be asked again; 0 when it may. */
     fun pausedMinutes(site: String, now: Long = System.currentTimeMillis()): Long =

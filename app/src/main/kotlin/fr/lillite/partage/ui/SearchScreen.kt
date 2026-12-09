@@ -299,9 +299,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             WhileVisible(current.id, s.query) { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
             fun isNew(key: String) = (firstSeen[key] ?: 0L).let { it > 0 && clock - it < NEW_MS }
             // Always three screens ahead: the sources fetch their next page as the user scrolls on.
+            // The filtered-out count changes as results arrive: read its latest value, not the one at start.
+            val hidden by androidx.compose.runtime.rememberUpdatedState(s.hits.size - hits.size)
             LaunchedEffect(current.id, s.query) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-                    vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
+                    vm.wantResults(current.id, hidden + last + 3 * AHEAD)
                 }
             }
             LaunchedEffect(current.id, hits.size) {

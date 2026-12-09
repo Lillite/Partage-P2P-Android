@@ -119,7 +119,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
                         var again by remember { mutableStateOf("") }
                         Text("L'adresse scellée de ce flux est perdue (clé du téléphone réinitialisée) : recolle-la depuis ton profil sur le site.", style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(again, { again = it.trim() }, label = { Text("Adresse du flux") }, singleLine = true)
-                        TextButton({ vm.rss.setAddress(f, again); changed() }, enabled = again.startsWith("https://")) { Text("Enregistrer") }
+                        TextButton({ vm.setRssAddress(f, again, changed) }, enabled = again.startsWith("https://")) { Text("Enregistrer") }
                     }
                 }
                 vm.rss.items[f.url].orEmpty().take(100).forEach { i ->
@@ -160,7 +160,7 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
                     OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Actualiser toutes les … minutes") }, singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // An address with a key in it is always treated as private.
-                        Checkbox(privateFeed, { privateFeed = it; touched = true }, enabled = !RssAutomation.looksPrivate(url))
+                        Checkbox(privateFeed || RssAutomation.looksPrivate(url), { privateFeed = it; touched = true }, enabled = !RssAutomation.looksPrivate(url))
                         Text("Flux personnel d'un tracker privé")
                     }
                     Text(
@@ -179,8 +179,8 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
                     sites.forEach { (site, connected) ->
                         Row(
                             Modifier.fillMaxWidth().clickable(enabled = connected) {
-                                vm.rss.addFeed(RssAutomation.SITE + site.id, "Nouveautés · " + site.name, RssAutomation.PRIVATE_MIN_MINUTES, account = true)
-                                close(); added()
+                                vm.addRssFeed(RssAutomation.SITE + site.id, "Nouveautés · " + site.name, RssAutomation.PRIVATE_MIN_MINUTES, true, added)
+                                close()
                             }.padding(vertical = 8.dp),
                         ) {
                             Column {
@@ -194,8 +194,8 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
         },
         confirmButton = {
             if (mode == 0) TextButton({
-                vm.rss.addFeed(url, name, (minutes.toIntOrNull() ?: 30), account = privateFeed)
-                close(); added()
+                vm.addRssFeed(url, name, (minutes.toIntOrNull() ?: 30), privateFeed, added)
+                close()
             }, enabled = url.startsWith("https://") || url.startsWith("http://")) { Text("Ajouter") }
         },
         dismissButton = { TextButton(close) { Text("Annuler") } },

@@ -98,9 +98,34 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     @Synchronized
     fun initSecrets(seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
         this.seal = seal; this.open = open
+        val pending = HashMap(secrets) // added before the Keystore was ready: kept in memory only so far
         runCatching {
             if (secretsFile.exists()) json.decodeFromString(SECRETS, String(open(secretsFile.readBytes()), Charsets.UTF_8)).let { secrets.putAll(it) }
         }.onFailure { fr.lillite.partage.core.Journal.w("RSS", "Adresses des flux privés illisibles : ${it.javaClass.simpleName}") }
+        secrets.putAll(pending)
+        val migrated = sealClearFeeds()
+        if (pending.isNotEmpty() || migrated) saveSecrets()
+    }
+
+    /**
+     * Feeds saved before addresses were sealed: an address with a key in clear in rss.json gets a
+     * sealed reference, and everything keyed by it (seen items, times, rules) follows.
+     */
+    private fun sealClearFeeds(): Boolean {
+        val clear = state.feeds.filter { !it.url.startsWith(SEALED) && !it.url.startsWith(SITE) && looksPrivate(it.url) }
+        if (clear.isEmpty()) return false
+        val refs = clear.associate { it.url to (SEALED + java.util.UUID.randomUUID().toString()) }
+        refs.forEach { (url, ref) -> secrets[ref] = url }
+        fun <V> rekey(m: Map<String, V>) = m.mapKeys { (k, _) -> refs[k] ?: k }
+        state = state.copy(
+            feeds = state.feeds.map { f -> refs[f.url]?.let { f.copy(url = it, account = true) } ?: f },
+            rules = state.rules.map { r -> r.copy(feeds = r.feeds.map { refs[it] ?: it }.toSet()) },
+            seen = rekey(state.seen).mapValues { (k, v) -> if (k in refs.values) v.map { g -> if (HASHED.matches(g)) g else hashGuid(g) } else v },
+            lastRefresh = rekey(state.lastRefresh),
+            ttl = rekey(state.ttl),
+        )
+        save()
+        return true
     }
 
     private fun saveSecrets() {
@@ -172,8 +197,19 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         return maxOf(if (left > 0) (left + 59_999) / 60_000 else 0, paused)
     }
 
+    /**
+     * The key of the feed's site for the care rules: the id of the tracker in the catalog when the
+     * address belongs to one ([siteIdForHost]), so that RSS, search and live feed share one turn and
+     * one pause; otherwise « rss:host ».
+     */
     private fun siteKey(f: RssFeed): String? =
-        if (f.url.startsWith(SITE)) null else realUrl(f)?.let { runCatching { java.net.URI(it).host }.getOrNull() }?.let { "rss:$it" }
+        if (f.url.startsWith(SITE)) null else realUrl(f)?.let { runCatching { java.net.URI(it).host }.getOrNull() }?.let { h -> siteIdForHost?.invoke(h) ?: "rss:$h" }
+
+    /** Set by the app: the catalog id of the tracker at this host, if any. */
+    @Volatile var siteIdForHost: ((String) -> String?)? = null
+
+    /** What is remembered of an item: for a private feed a hash, as private GUIDs often hold the passkey. */
+    private fun seenKey(f: RssFeed, guid: String): String = if (isPrivate(f)) hashGuid(guid) else guid
 
     /**
      * Fetches the feeds that are due (or all with [force]) and returns what the rules
@@ -196,6 +232,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             // « Actualiser » skips the user's interval on public feeds only: a private feed keeps its care floor.
             val wait = if (force && !private) 0L else intervalMinutes(feed) * 60_000L
             if (last > 0 && now - last < wait) continue
+            // A private feed counts as read once asked, even if it fails: never asked again before its interval.
+            if (private) synchronized(this) { state = state.copy(lastRefresh = state.lastRefresh + (feed.url to now)); save() }
             val list = runCatching { read(feed, private, siteRecent) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
@@ -233,14 +271,15 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val out = mutableListOf<RssMatch>()
         val batch = HashMap<String, MutableSet<String>>() // episodes already picked in this batch, per rule
         for (item in list.reversed()) { // oldest first, so the first release of an episode wins
-            if (item.guid in seen) continue
+            val key = seenKey(feed, item.guid)
+            if (key in seen) continue
             val rule = if (firstTime || !autoDownloads(feed)) null
                 else state.rules.firstOrNull { it.enabled && (it.feeds.isEmpty() || feed.url in it.feeds) && matches(it, item.title) }
-            if (rule == null) { seen += item.guid; continue }
+            if (rule == null) { seen += key; continue }
             if (rule.smartEpisodes) {
                 val ep = episodeOf(item.title)
                 if (ep != null) {
-                    if (ep in state.episodes[rule.name].orEmpty()) { seen += item.guid; continue }
+                    if (ep in state.episodes[rule.name].orEmpty()) { seen += key; continue }
                     if (!batch.getOrPut(rule.name) { mutableSetOf() }.add(ep)) continue // another release, kept for a retry
                 }
             }
@@ -257,7 +296,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     /** Remembers an added item (and its episode for smart rules) so it is never downloaded again. */
     @Synchronized
     fun markDone(m: RssMatch) {
-        val seen = state.seen[m.feed.url].orEmpty().let { if (m.item.guid in it) it else it + m.item.guid }
+        val key = seenKey(m.feed, m.item.guid)
+        val seen = state.seen[m.feed.url].orEmpty().let { if (key in it) it else it + key }
         var episodes = state.episodes
         if (m.rule.smartEpisodes) episodeOf(m.item.title)?.let { ep ->
             val taken = episodes[m.rule.name].orEmpty()
@@ -294,6 +334,11 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
         /** The host, shown in place of an address that may hold a key. */
         fun displayHost(url: String): String = if (url.startsWith(SITE)) url.removePrefix(SITE) else url.substringAfter("://").substringBefore('/').substringBefore('?')
+
+        private val HASHED = Regex("[0-9a-f]{32}")
+
+        /** SHA-256 of a GUID, 32 hex characters. */
+        fun hashGuid(guid: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(guid.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
 
         fun matches(rule: RssRule, title: String): Boolean {
             val t = title.lowercase()
