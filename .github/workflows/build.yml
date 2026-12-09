@@ -13,8 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -61,7 +63,7 @@ jobs:
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk-debug
           path: app/build/outputs/apk/debug/*.apk
@@ -77,7 +79,7 @@ jobs:
           # Dernière version publiée, pré-versions comprises.
           last=$(gh release list -R "$GITHUB_REPOSITORY" -L 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
           [ -n "$last" ] && gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
-          python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
   # une version à chaque étiquette v* (par ex. v1.0.0).
@@ -91,8 +93,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk-debug
           path: apk

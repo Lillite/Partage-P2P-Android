@@ -23,6 +23,9 @@ jobs:
   mesures:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write   # ticket si le passage du lundi trouve un problème
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,8 +65,17 @@ jobs:
           disable-animations: true
           script: .github/scripts/performances-emulateur.sh
       - name: Comparer avec main
+        id: comparaison
         if: always() && hashFiles('mesures/*.json') != ''
-        run: python3 .github/scripts/comparer-mesures.py mesures mesures-main >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/comparer-mesures.py mesures mesures-main | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+          if grep -q "(dégradé)" comparaison.md; then echo "degrade=oui" >> "$GITHUB_OUTPUT"; fi
+      - name: Signaler (exécution du lundi)
+        if: github.event_name == 'schedule' && (failure() || steps.comparaison.outputs.degrade == 'oui')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Performances : dégradation ou échec des mesures" "Les mesures du lundi sur main ont échoué, ou une mesure s'est dégradée de plus de 25 % (voir le tableau dans le journal de l'exécution)."
       - name: Garder ces mesures comme référence
         if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
         run: rm -rf mesures-main && cp -r mesures mesures-main

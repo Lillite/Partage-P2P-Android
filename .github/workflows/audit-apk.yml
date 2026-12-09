@@ -25,15 +25,20 @@ jobs:
     name: MobSF
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write   # ticket si le passage du lundi trouve un problème
     services:
       mobsf:
-        image: opensecurity/mobile-security-framework-mobsf:latest
+        image: opensecurity/mobile-security-framework-mobsf:v4.7.1@sha256:1b45341273da0e3e520a979903b5c75a5814d165e31e3093fe20540ae70dec96
         ports: ['8000:8000']
         env:
           MOBSF_API_KEY: audit-ci-partage
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -67,8 +72,14 @@ jobs:
               echo "### Points « $level »"
               jq -r --arg l "$level" '.[$l] // [] | .[] | "- **\(.title // "?")** (\(.section // "?")) : \(.description // "" | gsub("\n"; " ") | .[0:300])"' audit/synthese.json
             done
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Signaler (exécution du lundi)
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Audit MobSF : échec de l'analyse" "L'audit MobSF du lundi n'a pas pu analyser l'APK (voir le journal)."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: audit-apk
