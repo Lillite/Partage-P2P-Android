@@ -284,7 +284,8 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             "magnetcat", "magnetdownload", "megapeer", "mikan", "nekobt", "newstudio", "nipponsei", "noname-club", "nyaasi",
             "pandacd", "pctorrent", "rutor", "shanaproject", "tokyotosho", "torrentby", "torrentbyte", "torrentdownload",
             "torrentkitty", "torrentproject2", "torrentsome", "torrenttip", "uindex", "world-torrent", "zamundalife",
-            "mactorrentsdownload", "mixtapetorrent", "blueroms",
+            // MixtapeTorrent is left out: it only works in plain HTTP (its HTTPS is broken), refused outside the home network
+            "mactorrentsdownload", "blueroms",
             // Jackett only
             "therarbg", "anirena", "rutracker-ru",
             // ours
