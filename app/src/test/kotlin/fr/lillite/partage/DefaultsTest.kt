@@ -50,3 +50,71 @@ class DefaultsTest {
         assertEquals(50, mine.emule.uploadLimitMobile)
     }
 }
+
+/**
+ * The settings of Idriss's phone as saved by build 296 (diagnostic of 9 Dec. 2026 15:33, port and
+ * dates neutralised): after the move to the new defaults, every value is at its useful maximum.
+ */
+class SavedSettingsOfBuild296Test {
+    private val saved: UserSettings = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        .decodeFromString(UserSettings.serializer(), javaClass.getResource("/reglages-build-296.json")!!.readText())
+
+    @Test fun everythingAtFullAfterTheMove() {
+        assertEquals(0, saved.defaultsRev)
+        assertEquals(1, saved.emule.limitsRev)
+        val s = migrate(saved)
+        assertEquals(1, s.defaultsRev)
+        assertEquals(2, s.emule.limitsRev)
+        assertEquals(0, s.lowBatteryPercent)
+        assertFalse(s.chargingOnly)
+        assertTrue(s.startOnBoot)
+        val bt = s.bt!!
+        val max = BtSettings.preset(BtProfile.MAX_SPEED)
+        assertEquals(BtProfile.MAX_SPEED, bt.profile)
+        assertEquals(max.connectionsLimit, bt.connectionsLimit)
+        assertEquals(max.connectionsPerTorrent, bt.connectionsPerTorrent)
+        assertEquals(max.activeDownloads, bt.activeDownloads)
+        assertEquals(max.activeSeeds, bt.activeSeeds)
+        assertEquals(max.activeLimit, bt.activeLimit)
+        assertEquals(max.maxPeerlistSize, bt.maxPeerlistSize)
+        assertEquals(0, bt.hashingThreads)
+        assertTrue(bt.multipleConnectionsPerIp)
+        assertTrue(bt.dhtIndexerOnMobile)
+        assertEquals(0, bt.downloadLimit)
+        assertEquals(0, bt.uploadLimit)
+        val e = s.emule
+        assertTrue(e.onMobile)
+        assertTrue(e.uploadOnMobile)
+        assertEquals(0, e.uploadLimitMobile)
+        assertEquals(0, e.downloadLimitMobile)
+        assertEquals(0, e.mobileQuotaMb)
+        assertFalse(e.crossLimits)
+        assertFalse(e.hashOnlyCharging)
+        assertEquals(3, e.secondaryMobile)
+        assertEquals(5_000, e.savedSourcesPerFile)
+        assertEquals(0, e.maxSourcesPerFile)
+        assertEquals(0, e.maxSourcesTotal)
+        assertEquals(0, e.kadMaxResults)
+        // A second launch changes nothing.
+        assertEquals(s, migrate(s))
+    }
+
+    @Test fun mobileDataIsAtFullExceptTheCarrierPortLimit() {
+        val max = BtSettings.preset(BtProfile.MAX_SPEED)
+        val mobile = migrate(saved).bt!!.withProfile(BtProfile.MOBILE_DATA)
+        assertEquals(BtSettings.MOBILE_CONNECTIONS, mobile.connectionsLimit)
+        assertEquals(BtSettings.MOBILE_CONNECTIONS_PER_TORRENT, mobile.connectionsPerTorrent)
+        assertEquals(
+            max.copy(profile = BtProfile.MOBILE_DATA),
+            BtSettings.preset(BtProfile.MOBILE_DATA).copy(
+                connectionsLimit = max.connectionsLimit, connectionsPerTorrent = max.connectionsPerTorrent,
+                torrentConnectBoost = max.torrentConnectBoost,
+            ),
+        )
+        assertEquals(max.uploadSlots, mobile.uploadSlots)
+        assertEquals(max.activeDownloads, mobile.activeDownloads)
+        assertEquals(max.numWant, mobile.numWant)
+        assertEquals(max.maxPeerlistSize, mobile.maxPeerlistSize)
+        assertTrue(mobile.dhtIndexer && mobile.dhtIndexerOnMobile)
+    }
+}

@@ -400,6 +400,9 @@ data class UserSettings(
     )
 }
 
+/** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
+fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited()).maxed()
+
 /** User settings, stored as one JSON document in private app storage. */
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
@@ -407,9 +410,16 @@ class Prefs(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
-    private fun load(): UserSettings =
-        (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
-            .let { it.copy(emule = it.emule.unlimited()).maxed() }
+    private fun load(): UserSettings {
+        val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
+        val settings = migrate(saved ?: UserSettings())
+        // The one-time moves to the new defaults are written back at once, so the stored file
+        // (export, backup, settings shared between processes) holds what the app really uses.
+        if (saved != null && settings != saved) {
+            prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), settings)).apply()
+        }
+        return settings
+    }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value

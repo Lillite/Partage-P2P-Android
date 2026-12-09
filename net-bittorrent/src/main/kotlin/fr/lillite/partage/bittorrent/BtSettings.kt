@@ -509,6 +509,10 @@ data class BtSettings(
     }
 
     companion object {
+        /** Connections on mobile data (see [preset], MOBILE_DATA). */
+        const val MOBILE_CONNECTIONS = 500
+        const val MOBILE_CONNECTIONS_PER_TORRENT = 200
+
         /** SAM port of the built-in I2P router (127.0.0.1 only). */
         const val I2P_SAM_PORT = 7656
         /** HTTP proxy of the built-in I2P router, to reach .i2p sites. */
@@ -541,14 +545,14 @@ data class BtSettings(
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
-            // Mobile data: as many peers as a carrier's shared address (CGNAT) takes without running
-            // out of ports; the data plan is the user's business (« Wi-Fi uniquement » exists).
-            BtProfile.MOBILE_DATA -> BtSettings(
-                profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 500, connectionsPerTorrent = 200,
-                uploadSlots = 20, uploadSlotsPerTorrent = 8, connectionsPerSecond = 50, torrentConnectBoost = 200,
-                activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 200, multipleConnectionsPerIp = true,
-                boostBelowPeers = 50, maxOutRequestQueue = 1500, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 0,
-                maxQueuedDiskMiB = 32, checkingMemBlocks = 1024, sendBufferKiB = 2048, filePoolSize = 300, dhtSearchBranching = 16,
+            // Mobile data, « à fond » too (Idriss, card of 9 Dec. 2026 11:50): every value of
+            // [MAX_SPEED] except the number of connections. That one is a real limit, not caution:
+            // behind a carrier's shared address (CGNAT) every peer takes one of the few hundred
+            // ports the carrier gives the phone, shared with eMule and every other app; past it,
+            // new connections (and the phone's other apps) fail.
+            BtProfile.MOBILE_DATA -> preset(BtProfile.MAX_SPEED).copy(
+                profile = p, connectionsLimit = MOBILE_CONNECTIONS, connectionsPerTorrent = MOBILE_CONNECTIONS_PER_TORRENT,
+                torrentConnectBoost = MOBILE_CONNECTIONS_PER_TORRENT,
             )
             BtProfile.POOR_LINK -> BtSettings(
                 profile = p, connectionsLimit = 50, connectionsPerTorrent = 30, uploadSlots = 4, uploadSlotsPerTorrent = 2,
