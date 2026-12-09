@@ -80,7 +80,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Heading("Connexion")
         Switch2(
             "eMule en données mobiles",
-            "Coupé par défaut : en 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
+            "Actif par défaut. En 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
             e.onMobile,
         ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
         Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
@@ -143,7 +143,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
         Heading("Envoi")
         Switch2("Envoi activé", "Désactivé : personne ne peut télécharger chez toi, et ton rang chez les autres baisse (crédits)", e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
-        Switch2("Envoi en données mobiles", "Coupé par défaut : l'envoi consomme le forfait en continu", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
+        Switch2("Envoi en données mobiles", "Actif par défaut : envoyer rapporte des crédits eMule, donc plus de vitesse ; consomme du forfait", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
         Switch2(
             "Limite d'envoi automatique en Wi-Fi",
             upAutoLabel(vm),
@@ -778,7 +778,7 @@ private fun SimpleEmuleSettings(
     finishedFolder: () -> Unit,
 ) {
     Heading("Connexion")
-    Switch2("eMule en données mobiles", "Coupé par défaut : ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+    Switch2("eMule en données mobiles", "Actif par défaut ; ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
     Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
     Clickable("Ports", "TCP ${e.tcpPort} · UDP " + (if (e.udpPort == 0) e.tcpPort + 10 else e.udpPort)) { open("tcpPort") }
     Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }

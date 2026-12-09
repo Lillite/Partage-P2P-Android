@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.content.Context
+import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,8 +25,8 @@ const val AUTO_LIMIT = -1
 /** eMule settings (Réglages › eMule); defaults are the ones of the specification. */
 @Serializable
 data class EmuleSettings(
-    /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
-    val onMobile: Boolean = false,
+    /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
+    val onMobile: Boolean = true,
     // ---- Connection (step 10) ----
     /** TCP port; 0 until the first start picks one at random (10000–60000). */
     val tcpPort: Int = 0,
@@ -46,7 +47,7 @@ data class EmuleSettings(
     val autoConnect: Boolean = true,
     val favoritesOnly: Boolean = false,
     val secondaryWifi: Int = 3,
-    val secondaryMobile: Int = 0,
+    val secondaryMobile: Int = 3,
     val globalSearch: Boolean = true,
     val udpSources: Boolean = true,
     val updateListOnStart: Boolean = true,
@@ -71,21 +72,21 @@ data class EmuleSettings(
     /** Share the verified parts of files still downloading (eMule does, it helps rare files). */
     val shareIncomplete: Boolean = true,
     /** Hash new shared files only while charging (MD4 + AICH reads the whole file). */
-    val hashOnlyCharging: Boolean = true,
+    val hashOnlyCharging: Boolean = false,
     val uploadEnabled: Boolean = true,
-    /** Upload on mobile data: off by default (data plan). */
-    val uploadOnMobile: Boolean = false,
+    /** Upload on mobile data (eMule credits: who sends gets more). */
+    val uploadOnMobile: Boolean = true,
     /** Upload limits in KiB/s; 0 = no limit. On Wi-Fi, [AUTO_LIMIT] = 80 % of the line's capacity. */
     val uploadLimitWifi: Int = AUTO_LIMIT,
     /** Line capacity in KiB/s, given by the user; 0 = the measured one (speed test on Wi-Fi). */
     val lineDownKb: Int = 0,
     val lineUpKb: Int = 0,
-    val uploadLimitMobile: Int = 50,
+    val uploadLimitMobile: Int = 0,
     /** Download limits in KiB/s; 0 = no limit. */
     val downloadLimitWifi: Int = 0,
     val downloadLimitMobile: Int = 0,
-    /** eMule's 1:3 / 1:4 rule: a small upload limit caps the download. */
-    val crossLimits: Boolean = true,
+    /** eMule's 1:3 / 1:4 rule: a small upload limit caps the download (off: the download is never held back). */
+    val crossLimits: Boolean = false,
     /** Scheduler rules, one per line (Schedule.encode). */
     val schedule: List<String> = emptyList(),
     /** Adaptive upload: 0 off, 1 latency (USS), 2 whole device (NAFC). */
@@ -252,7 +253,7 @@ data class EmuleSettings(
     val dropRankAbove: Int = 0,
     /** Source saver: sources kept between two runs. */
     val saveSources: Boolean = true,
-    val savedSourcesPerFile: Int = 500,
+    val savedSourcesPerFile: Int = 5_000,
     /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
     val finishedFolder: String = "",
     // ---- Rates (step 10) ----
@@ -264,7 +265,7 @@ data class EmuleSettings(
     val altPercent: Int = 50,
     // ---- Mobile data and battery (step 10) ----
     /** eMule pauses past this much mobile data in a month, MiB (0 = no quota). */
-    val mobileQuotaMb: Int = 5_120,
+    val mobileQuotaMb: Int = 0,
     /** Pause eMule while the phone is hot (Android's thermal state, severe and above). */
     val heatPause: Boolean = true,
     // ---- Files and storage (step 10) ----
@@ -296,13 +297,24 @@ data class EmuleSettings(
      * saved before it get no source, search or drop limits, and at least the new connection
      * values; later choices of his are kept (limitsRev = 1).
      */
-    fun unlimited(): EmuleSettings = if (limitsRev >= 1) this else copy(
+    fun unlimited(): EmuleSettings = (if (limitsRev >= 1) this else copy(
         maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
         dropNoNeededMinutes = 0, dropFullQueue = false, dropRankAbove = 0,
         savedSourcesPerFile = maxOf(savedSourcesPerFile, 500),
         maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
         limitsRev = 1,
-    )
+    )).let { e ->
+        // limitsRev 2 (Idriss, 9 Dec. 2026: everything at full by default): values still at the
+        // old cautious defaults move to the new ones; a value he chose himself stays.
+        if (e.limitsRev >= 2) e else e.copy(
+            onMobile = true, uploadOnMobile = true,
+            uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
+            mobileQuotaMb = if (e.mobileQuotaMb == 5_120) 0 else e.mobileQuotaMb,
+            secondaryMobile = maxOf(e.secondaryMobile, 3), crossLimits = false, hashOnlyCharging = false,
+            savedSourcesPerFile = maxOf(e.savedSourcesPerFile, 5_000),
+            limitsRev = 2,
+        )
+    }
 
     /** eMule may run on mobile data (« Réseau utilisé » and « eMule en données mobiles »). */
     fun runsOnMobile(): Boolean = networkMode == 2 || (networkMode == 0 && onMobile)
@@ -323,10 +335,10 @@ data class UserSettings(
     val keepAwake: Boolean = true,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
-    /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */
-    val lowBatteryPercent: Int = 15,
-    /** Start the transfer service when the phone boots. */
-    val startOnBoot: Boolean = false,
+    /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
+    val lowBatteryPercent: Int = 0,
+    /** Start the transfer service when the phone boots: transfers go on after a restart. */
+    val startOnBoot: Boolean = true,
     /** Remote control page for a computer on the same network. */
     val webUi: Boolean = false,
     val webUiPort: Int = 8080,
@@ -359,7 +371,20 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
-)
+    /** 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]). */
+    val defaultsRev: Int = 0,
+) {
+    /**
+     * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
+     * Settings saved before it move to the new values where they still hold the old defaults.
+     */
+    fun maxed(): UserSettings = if (defaultsRev >= 1) this else copy(
+        lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
+        startOnBoot = true,
+        bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.withProfile(BtProfile.MAX_SPEED) else b },
+        defaultsRev = 1,
+    )
+}
 
 /** User settings, stored as one JSON document in private app storage. */
 class Prefs(context: Context) {
@@ -370,7 +395,7 @@ class Prefs(context: Context) {
 
     private fun load(): UserSettings =
         (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
-            .let { it.copy(emule = it.emule.unlimited()) }
+            .let { it.copy(emule = it.emule.unlimited()).maxed() }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value

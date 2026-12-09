@@ -302,6 +302,8 @@ data class BtSettings(
             aioThreads = base.aioThreads, hashingThreads = base.hashingThreads, maxQueuedDiskMiB = base.maxQueuedDiskMiB,
             checkingMemBlocks = base.checkingMemBlocks, sendBufferKiB = base.sendBufferKiB, filePoolSize = base.filePoolSize,
             dhtSearchBranching = base.dhtSearchBranching, dhtAggressiveLookups = base.dhtAggressiveLookups,
+            multipleConnectionsPerIp = base.multipleConnectionsPerIp, boostBelowPeers = base.boostBelowPeers,
+            dhtIndexer = base.dhtIndexer, dhtIndexerOnMobile = base.dhtIndexerOnMobile,
         )
     }
 
@@ -521,11 +523,14 @@ data class BtSettings(
 
         /** All values of a profile. */
         fun preset(p: BtProfile): BtSettings = when (p) {
+            // Everything at its useful maximum (Idriss, 9 Dec. 2026: nothing to touch). Values past
+            // these gain nothing measured or exhaust the router (see BtSettingsCatalog).
             BtProfile.MAX_SPEED -> BtSettings(
-                profile = p, dhtIndexer = true, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
-                connectionsPerSecond = 100, torrentConnectBoost = 400, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
-                maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 0, maxQueuedDiskMiB = 64,
-                checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
+                profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 2000, connectionsPerTorrent = 500,
+                uploadSlots = 50, uploadSlotsPerTorrent = 16, connectionsPerSecond = 100, torrentConnectBoost = 500,
+                activeDownloads = 20, activeSeeds = 50, activeLimit = 200, numWant = 400, multipleConnectionsPerIp = true,
+                boostBelowPeers = 50, maxOutRequestQueue = 2000, maxPeerlistSize = 50000, aioThreads = 8, hashingThreads = 0,
+                maxQueuedDiskMiB = 64, checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
             )
             BtProfile.BALANCED -> BtSettings(profile = p)
             BtProfile.BATTERY -> BtSettings(
@@ -534,11 +539,14 @@ data class BtSettings(
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
+            // Mobile data: as many peers as a carrier's shared address (CGNAT) takes without running
+            // out of ports; the data plan is the user's business (« Wi-Fi uniquement » exists).
             BtProfile.MOBILE_DATA -> BtSettings(
-                profile = p, connectionsLimit = 120, connectionsPerTorrent = 60, uploadSlots = 8, uploadSlotsPerTorrent = 4,
-                connectionsPerSecond = 15, torrentConnectBoost = 60, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
-                maxOutRequestQueue = 800, maxPeerlistSize = 4000, aioThreads = 4, hashingThreads = 2, maxQueuedDiskMiB = 8,
-                checkingMemBlocks = 256, sendBufferKiB = 1024, filePoolSize = 60, dhtSearchBranching = 8,
+                profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 500, connectionsPerTorrent = 200,
+                uploadSlots = 20, uploadSlotsPerTorrent = 8, connectionsPerSecond = 50, torrentConnectBoost = 200,
+                activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 200, multipleConnectionsPerIp = true,
+                boostBelowPeers = 50, maxOutRequestQueue = 1500, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 0,
+                maxQueuedDiskMiB = 32, checkingMemBlocks = 1024, sendBufferKiB = 2048, filePoolSize = 300, dhtSearchBranching = 16,
             )
             BtProfile.POOR_LINK -> BtSettings(
                 profile = p, connectionsLimit = 50, connectionsPerTorrent = 30, uploadSlots = 4, uploadSlotsPerTorrent = 2,
