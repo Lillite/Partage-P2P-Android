@@ -45,6 +45,13 @@ android.testOptions.unitTests.all {
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
+// The throughput tests here push gigabits through the loopback and load every core; aMule
+// 2.3.3 stops reading a connection under that load (see net-ed2k's AmuleStallWatch), which
+// failed the eD2k interoperability tests when both ran at once. Ours wait for them.
+tasks.withType<Test>().configureEach {
+    rootProject.findProject(":net-ed2k")?.let { ed2k -> mustRunAfter(ed2k.tasks.withType<Test>()) }
+}
+
 dependencies {
     api(project(":core"))
     api(project(":third-party:libtorrent4j"))
