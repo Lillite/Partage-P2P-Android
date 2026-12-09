@@ -44,6 +44,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     /** One extraction at a time: they are heavy on the storage. */
     private val extracting = Mutex()
 
+    /** The separate RAR extension (UnRAR), when installed: RAR archives go through it. */
+    val rar = RarExtension(context)
+
     /** An extraction in progress, for the screens. */
     data class Work(val name: String, val bytes: Long)
 
@@ -155,7 +158,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             is Extractor.Result.Done -> notify("Archive extraite", "${f.name} : ${r.files} fichier(s) dans « ${r.dir.name} »", f.name)
             Extractor.Result.NeedsPassword -> notify("Mot de passe demandé", "${f.name} est protégée : ouvre « Mes fichiers » pour l'extraire avec son mot de passe", f.name)
             is Extractor.Result.Failed -> notify("Extraction impossible", "${f.name} : ${r.reason}", f.name)
-            is Extractor.Result.Unsupported, Extractor.Result.LaterVolume -> Unit
+            is Extractor.Result.Unsupported ->
+                if (r.reason == Extractor.RAR_MISSING) notify("Archive RAR terminée", "${f.name} : installe l'extension RAR (Réglages › Fichiers terminés) pour l'extraire, même protégée par un mot de passe", f.name)
+            Extractor.Result.LaterVolume -> Unit
         }
     }
 
@@ -172,8 +177,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         val free = f.parentFile?.let { freeBytes(it) } ?: 0L
         val r = runCatching {
             Extractor.extract(f, password = password, limits = Extractor.Limits(maxBytes = (free - 200L * 1024 * 1024).coerceAtLeast(0)),
-                progress = { b -> if (b - (_work.value?.bytes ?: 0) > 4L * 1024 * 1024) _work.value = Work(f.name, b) })
+                progress = { b -> if (b - (_work.value?.bytes ?: 0) > 4L * 1024 * 1024) _work.value = Work(f.name, b) },
+                rar = rar.takeIf { it.ready() })
         }.getOrElse { Extractor.Result.Failed(it.message ?: "erreur") }
+        // The password was only for this attempt: wiped, never kept nor logged.
+        password?.fill('\u0000')
         _work.value = null
         when (r) {
             is Extractor.Result.Done -> {

@@ -1372,6 +1372,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
         viewModelScope.launch { app.updater.download(r, a) }
     }
+    /** The separate RAR extension (UnRAR): installed, signed by another key, or missing. */
+    fun rarExtension(): fr.lillite.partage.files.RarExtension.State = engines.files.rar.state()
+    fun installRarExtension() { viewModelScope.launch { app.updater.installExtension() } }
+    fun openRarExtensionAbout() { runCatching { app.startActivity(engines.files.rar.aboutIntent()) } }
+
     fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
 
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)

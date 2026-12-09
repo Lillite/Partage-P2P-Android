@@ -21,7 +21,8 @@ import java.io.InputStream
  * tar, tar.gz, tar.bz2, tar.xz and single .gz, .bz2, .xz files. Safe by construction: every
  * entry must land inside the destination (no « ../ », no absolute path, no link), the total
  * written is capped (free space, and a ratio that only a zip bomb reaches), and a failed or
- * cancelled extraction leaves nothing behind. RAR is recognised and reported, not unpacked yet.
+ * cancelled extraction leaves nothing behind. RAR goes through an [External] reader (on Android, the
+ * separate RAR extension), which never chooses a path: it gets, entry by entry, a file made here.
  */
 object Extractor {
     enum class Kind(val label: String) { ZIP("zip"), SEVEN_Z("7z"), TAR("tar"), TAR_GZ("tar.gz"), TAR_BZ2("tar.bz2"), TAR_XZ("tar.xz"), GZ("gz"), BZ2("bz2"), XZ("xz"), RAR("rar") }
@@ -47,6 +48,48 @@ object Extractor {
     )
 
     private class Stop(msg: String) : IOException(msg)
+
+    /**
+     * A reader that lives outside this module, for formats it cannot read itself (RAR, read by the
+     * separate RAR extension). It reads [volumes] (first one first) and asks [sink] where each entry
+     * goes. It must never write anywhere else, nor more than the budget it is given.
+     */
+    interface External {
+        fun extract(volumes: List<File>, password: CharArray?, sink: ExternalSink, cancelled: () -> Boolean, progress: (Long) -> Unit): ExternalOutcome
+    }
+
+    sealed interface ExternalOutcome {
+        data object Ok : ExternalOutcome
+        /** No password, or a wrong one: ask (again). */
+        data object NeedsPassword : ExternalOutcome
+        data class Failed(val reason: String) : ExternalOutcome
+    }
+
+    /** A file made for one entry, and the bytes the reader may write into it at most. */
+    class Target(val file: File, val budget: Long)
+
+    /** The only way an [External] reader gets somewhere to write: same checks as every other format. */
+    class ExternalSink internal constructor(private val out: Writer) {
+        private var current: File? = null
+
+        /** Where entry [name] goes, or null to skip it (folders are made here, links never followed). */
+        fun target(name: String, isDir: Boolean, isLink: Boolean): Target? {
+            finishCurrent()
+            if (isLink) return null
+            if (isDir) { out.dir(name); return null }
+            val t = out.external(name) ?: return null
+            current = t.file
+            return t
+        }
+
+        /** The reader finished the whole archive without error: the last entry counts too. */
+        fun finish() = finishCurrent()
+
+        internal fun finishCurrent() {
+            current?.let { out.externalDone(it) }
+            current = null
+        }
+    }
 
     /** The archive kind, from the first bytes (the name only tells a tar apart in a compressed file). */
     fun kindOf(f: File): Kind? {
@@ -74,6 +117,37 @@ object Extractor {
         return Regex("\\.7z\\.(\\d{3})$").find(n)?.groupValues?.get(1)?.let { it != "001" } == true ||
             Regex("\\.part0*(\\d+)\\.rar$").find(n)?.groupValues?.get(1)?.let { it != "1" } == true ||
             Regex("\\.r\\d{2}$").containsMatchIn(n)
+    }
+
+    /**
+     * Every volume of the RAR whose first volume is [first], in order: « name.part1.rar »,
+     * « name.part2.rar »… (any number of leading zeros), or « name.rar », « name.r00 », « name.r01 »…,
+     * « name.s00 »… For a single archive, just [first].
+     */
+    fun rarVolumes(first: File): List<File> {
+        val dir = first.parentFile ?: return listOf(first)
+        Regex("^(.*)\\.part(0*1)\\.rar$", RegexOption.IGNORE_CASE).find(first.name)?.let { m ->
+            val prefix = m.groupValues[1]
+            val volumes = dir.listFiles().orEmpty().mapNotNull { f ->
+                Regex("^" + Regex.escape(prefix) + "\\.part(\\d+)\\.rar$", RegexOption.IGNORE_CASE).find(f.name)
+                    ?.groupValues?.get(1)?.toIntOrNull()?.let { it to f }
+            }.filter { it.second.isFile }.sortedBy { it.first }
+            // Only the unbroken run from part 1: a missing part is reported by the reader.
+            val run = ArrayList<File>()
+            for ((i, v) in volumes.withIndex()) { if (v.first != i + 1) break; run += v.second }
+            return run.ifEmpty { listOf(first) }
+        }
+        val base = first.name.replace(Regex("(?i)\\.rar$"), "")
+        if (base == first.name) return listOf(first)
+        val list = arrayListOf(first)
+        loop@ for (letter in 'r'..'z') {
+            for (i in 0..99) {
+                val v = dir.listFiles().orEmpty().firstOrNull { it.name.equals(base + ".%c%02d".format(letter, i), ignoreCase = true) }
+                if (v == null || !v.isFile) break@loop
+                list += v
+            }
+        }
+        return list
     }
 
     /** The first volume of a split 7z (« .7z.001 »): read as one archive with its siblings. */
@@ -112,11 +186,15 @@ object Extractor {
         limits: Limits = Limits(),
         cancelled: () -> Boolean = { false },
         progress: (Long) -> Unit = {},
+        rar: External? = null,
     ): Result {
         if (isLaterVolume(archive)) return Result.LaterVolume
         val volumes = sevenZVolumes(archive)
         val kind = if (volumes != null) Kind.SEVEN_Z else kindOf(archive) ?: return Result.Unsupported("ce fichier n'est pas une archive reconnue")
-        if (kind == Kind.RAR) return Result.Unsupported("les archives RAR ne sont pas encore prises en charge")
+        if (kind == Kind.RAR) {
+            if (rar == null) return Result.Unsupported(RAR_MISSING)
+            return external(rar, rarVolumes(archive), dest, password, limits, cancelled, progress)
+        }
         val work = File(dest.parentFile, "." + dest.name + ".extraction")
         work.deleteRecursively()
         if (!work.mkdirs()) return Result.Failed("impossible de créer le dossier ${dest.name}")
@@ -150,8 +228,35 @@ object Extractor {
         }
     }
 
+    /** Shown when a RAR comes and the RAR extension is not there. */
+    const val RAR_MISSING = "les archives RAR s'ouvrent avec l'extension RAR de Partage P2P, pas encore installée"
+
+    private fun external(reader: External, volumes: List<File>, dest: File, password: CharArray?, limits: Limits, cancelled: () -> Boolean, progress: (Long) -> Unit): Result {
+        val work = File(dest.parentFile, "." + dest.name + ".extraction")
+        work.deleteRecursively()
+        if (!work.mkdirs()) return Result.Failed("impossible de créer le dossier ${dest.name}")
+        val out = Writer(work, limits, volumes.sumOf { it.length() }, cancelled, progress)
+        val sink = ExternalSink(out)
+        return try {
+            when (val o = reader.extract(volumes, password, sink, cancelled, progress)) {
+                ExternalOutcome.Ok -> {
+                    sink.finish()
+                    if (out.files == 0) { work.deleteRecursively(); return Result.Failed("l'archive est vide") }
+                    if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed("impossible de renommer le dossier extrait") }
+                    Result.Done(dest, out.files, out.bytes)
+                }
+                ExternalOutcome.NeedsPassword -> { work.deleteRecursively(); Result.NeedsPassword }
+                is ExternalOutcome.Failed -> { work.deleteRecursively(); Result.Failed(o.reason) }
+            }
+        } catch (e: Stop) {
+            work.deleteRecursively(); Result.Failed(e.message ?: "arrêté")
+        } catch (e: Throwable) {
+            work.deleteRecursively(); Result.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     /** Writes entries inside [root] only, counting files and bytes against the limits. */
-    private class Writer(val root: File, val limits: Limits, val sizeIn: Long, val cancelled: () -> Boolean, val progress: (Long) -> Unit) {
+    internal class Writer(val root: File, val limits: Limits, val sizeIn: Long, val cancelled: () -> Boolean, val progress: (Long) -> Unit) {
         var files = 0; var bytes = 0L; private var entries = 0
         private val canon = root.canonicalPath + File.separator
 
@@ -164,6 +269,29 @@ object Extractor {
         }
 
         fun dir(name: String) { target(name)?.mkdirs() }
+
+        /** An empty file for an entry an [External] reader writes, and what it may write there. */
+        fun external(name: String): Target? {
+            if (cancelled()) throw Stop("extraction annulée")
+            if (++entries > limits.maxEntries) throw Stop("trop de fichiers dans l'archive")
+            val f = target(name) ?: return null
+            if (f.isDirectory) return null
+            f.parentFile?.mkdirs()
+            if (!f.exists() && !runCatching { f.createNewFile() }.getOrDefault(false)) return null
+            val ratioCap = maxOf(limits.ratioFloor, if (sizeIn > Long.MAX_VALUE / limits.maxRatio) Long.MAX_VALUE else sizeIn * limits.maxRatio)
+            val budget = minOf(limits.maxBytes, ratioCap) - bytes
+            if (budget <= 0) throw Stop("pas assez de place pour tout extraire")
+            return Target(f, budget)
+        }
+
+        /** The reader is done with [f]: count it, and check what it really wrote. */
+        fun externalDone(f: File) {
+            bytes += f.length()
+            files++
+            if (bytes > limits.maxBytes) throw Stop("pas assez de place pour tout extraire")
+            if (bytes > limits.ratioFloor && bytes > sizeIn * limits.maxRatio) throw Stop("archive piégée (bombe de décompression) : extraction arrêtée")
+            progress(bytes)
+        }
 
         fun file(name: String, input: InputStream) {
             if (++entries > limits.maxEntries) throw Stop("trop de fichiers dans l'archive")

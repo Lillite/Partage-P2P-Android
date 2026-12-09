@@ -36,6 +36,7 @@
 - Suppression avec « Annuler », et corbeille gardée 7 jours (réglable).
 - Noms propres à la fin du téléchargement, avec tes propres règles ; rangement automatique des films, séries et musiques.
 - Extraction des archives zip, 7z (même en plusieurs parties ou protégées par mot de passe), tar, gz, bz2 et xz.
+- Archives RAR, même protégées par un mot de passe ou en plusieurs parties, avec l'extension RAR à installer depuis Réglages › Fichiers terminés.
 - Empreintes d'un fichier (eD2k, SHA-1, SHA-256, BitTorrent), comparaison et recherche de sources.
 - Avertissement avant d'ouvrir un programme ou un fichier déguisé ; contrôle VirusTotal par empreinte, avec ta clé gratuite (coupé par défaut).
 - Place occupée : ce qui pèse, restes inutilisés à nettoyer.

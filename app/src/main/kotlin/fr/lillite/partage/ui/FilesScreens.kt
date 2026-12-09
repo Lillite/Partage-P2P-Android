@@ -301,7 +301,7 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
         onDismissRequest = close,
         title = { Text(item.name, maxLines = 3, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${Format.size(item.size)} · ${item.type.label}" + (item.network?.let { " · ${it.label}" } ?: ""), style = MaterialTheme.typography.bodySmall)
                 if (danger.level != Danger.Level.NONE) Text(danger.reason.orEmpty(), color = if (danger.level == Danger.Level.DANGER) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                 verdicts[item.file.path]?.let { Text(verdictText(it), color = verdictColor(it)) }
@@ -309,6 +309,9 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
                 Spacer(Modifier.padding(4.dp))
                 Button({ if (settings.files.warnDangerous && danger.level != Danger.Level.NONE) warn = danger else { vm.openFile(item.file); close() } }, Modifier.fillMaxWidth()) { Text("Ouvrir") }
                 OutlinedButton({ vm.shareFile(item.file) }, Modifier.fillMaxWidth()) { Text("Partager") }
+                if (archive && Extractor.kindOf(item.file) == Extractor.Kind.RAR && vm.rarExtension() !is fr.lillite.partage.files.RarExtension.State.Ready) {
+                    RarExtensionCard(vm)
+                }
                 if (archive) OutlinedButton({
                     status = "Extraction…"
                     scope.launch { status = extractText(vm.extract(item.file, null)) { password = true } }
@@ -529,7 +532,8 @@ fun FilesSettingsScreen(vm: MainViewModel) {
         Line("Noms propres", "Points et tirets bas remplacés par des espaces, publicités de sites retirées (« www.site.com - »)", f.cleanNames) { v -> set { it.copy(cleanNames = v) } }
         TextButton({ rules = true }, Modifier.padding(start = 8.dp)) { Text("Mes règles de nettoyage (${f.nameRules.size})") }
         Line("Ranger automatiquement", "Films dans « ${f.moviesFolder}/Titre (Année) », séries dans « ${f.seriesFolder}/Nom/Saison N », musique par artiste et album. Une catégorie avec son propre dossier garde la priorité.", f.organize) { v -> set { it.copy(organize = v) } }
-        Line("Extraire les archives", "zip, 7z, tar, gz, bz2, xz à la fin du téléchargement, dans un dossier à côté. L'archive est gardée (elle reste partagée).", f.extract) { v -> set { it.copy(extract = v) } }
+        Line("Extraire les archives", "zip, 7z, tar, gz, bz2, xz (et RAR avec l'extension RAR) à la fin du téléchargement, dans un dossier à côté. L'archive est gardée (elle reste partagée).", f.extract) { v -> set { it.copy(extract = v) } }
+        RarExtensionCard(vm)
         Line("Supprimer l'archive après extraction", "Elle part à la corbeille et n'est plus partagée", f.deleteArchive) { v -> set { it.copy(deleteArchive = v) } }
         Row(Modifier.fillMaxWidth().clickable { days = true }.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Column {
@@ -560,6 +564,64 @@ fun FilesSettingsScreen(vm: MainViewModel) {
         },
         confirmButton = { TextButton({ days = false }) { Text("Fermer") } },
     )
+}
+
+/** The RAR extension: what it is, whether it is there, and how to get it (from the project's releases). */
+@Composable
+fun RarExtensionCard(vm: MainViewModel) {
+    val c = LocalContext.current
+    val install by vm.updater.extension.collectAsState()
+    val state by produceState(vm.rarExtension(), install) {
+        while (true) { value = vm.rarExtension(); delay(2_000) }
+    }
+    var tick by remember { mutableIntStateOf(0) }
+    val canInstall = remember(tick, install) { vm.updater.canInstall() }
+    LaunchedEffect(Unit) { while (true) { delay(2_000); tick++ } }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Extension RAR", style = MaterialTheme.typography.titleMedium)
+            when (val st = state) {
+                is fr.lillite.partage.files.RarExtension.State.Ready -> {
+                    Text("Installée (version ${st.version}). Les archives RAR s'extraient, même protégées par un mot de passe ou en plusieurs parties.", style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton({ vm.openRarExtensionAbout() }) { Text("À propos et licence") }
+                        TextButton({ vm.installRarExtension() }, enabled = canInstall) { Text("Mettre à jour") }
+                    }
+                }
+                fr.lillite.partage.files.RarExtension.State.OtherKey -> Text(
+                    "Une extension RAR est installée, mais signée par une autre clé que l'appli : elles refusent de se parler. " +
+                        "Désinstalle-la, puis installe celle qui va avec cette version de l'appli.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                )
+                fr.lillite.partage.files.RarExtension.State.Missing -> {
+                    Text(
+                        "Les archives RAR (y compris protégées par un mot de passe, RAR 5 et RAR 7) s'ouvrent avec une petite appli à part, " +
+                            "l'extension RAR, publiée avec chaque version de Partage P2P. Elle est à part parce qu'elle utilise UnRAR, " +
+                            "sous une licence que l'appli principale ne peut pas inclure. Elle n'a pas accès à Internet ni à tes fichiers.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!canInstall) {
+                        Text("Autorise d'abord Partage P2P à installer des applis :", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ runCatching { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) } }) { Text("Autoriser") }
+                    }
+                    Button({ vm.installRarExtension() }, Modifier.padding(top = 6.dp), enabled = canInstall && install !is fr.lillite.partage.update.Updater.ExtensionState.Downloading) {
+                        Text("Installer l'extension RAR")
+                    }
+                }
+            }
+            when (val i = install) {
+                fr.lillite.partage.update.Updater.ExtensionState.Searching -> Text("Recherche de l'extension dans les versions du projet…", style = MaterialTheme.typography.bodySmall)
+                is fr.lillite.partage.update.Updater.ExtensionState.Downloading -> {
+                    Text("Téléchargement : ${Format.size(i.done)} / ${Format.size(i.total)}", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator({ if (i.total > 0) i.done.toFloat() / i.total else 0f }, Modifier.fillMaxWidth())
+                }
+                fr.lillite.partage.update.Updater.ExtensionState.Installing -> Text("Vérifiée (même clé que l'appli). Android demande ta confirmation pour l'installer.", style = MaterialTheme.typography.bodySmall)
+                fr.lillite.partage.update.Updater.ExtensionState.Installed -> Text("Extension RAR installée.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                is fr.lillite.partage.update.Updater.ExtensionState.Failed -> Text(i.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                fr.lillite.partage.update.Updater.ExtensionState.Idle -> Unit
+            }
+        }
+    }
 }
 
 @Composable

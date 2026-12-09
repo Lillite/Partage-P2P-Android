@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Partage P2P – Extension RAR</string>
+    <string name="permission_label">Extraire des archives RAR</string>
+    <string name="permission_description">Permet à Partage P2P de confier une archive RAR à son extension pour l\'extraire.</string>
+</resources>
