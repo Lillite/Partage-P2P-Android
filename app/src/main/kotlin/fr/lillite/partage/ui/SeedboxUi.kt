@@ -73,6 +73,26 @@ private fun guide(kind: SeedboxKind): Pair<String, String> = when (kind) {
             "c'est « deluge » : changez-le dans l'interface web (Préférences › Interface).\n" +
             "3. Seedbox louée : l'adresse et le mot de passe sont dans le tableau de bord de l'hébergeur, rubrique Deluge." to
             "https://deluge.readthedocs.io/en/latest/devguide/how-to/curl-jsonrpc.html"
+    SeedboxKind.RTORRENT ->
+        "1. Il faut l'adresse XML-RPC de rTorrent, pas celle de la page ruTorrent : le plus souvent https://votre-seedbox/RPC2.\n" +
+            "2. L'identifiant et le mot de passe sont ceux qui protègent cette adresse (souvent les mêmes que pour ruTorrent).\n" +
+            "3. Seedbox louée : l'adresse « XML-RPC » ou « RPC2 » est donnée dans le tableau de bord de l'hébergeur." to
+            "https://rtorrent-docs.readthedocs.io/en/latest/cmd-ref.html"
+    SeedboxKind.FLOOD ->
+        "1. L'adresse est celle de la page Flood (port 3000 par défaut).\n" +
+            "2. L'identifiant et le mot de passe sont ceux de votre compte Flood (créé au premier lancement).\n" +
+            "3. Seedbox louée : tout est dans le tableau de bord de l'hébergeur, rubrique Flood." to
+            "https://github.com/jesec/flood"
+    SeedboxKind.ARIA2 ->
+        "1. aria2 doit tourner avec --enable-rpc ; l'adresse est http://ordinateur:6800/jsonrpc (port 6800 par défaut).\n" +
+            "2. Le « mot de passe » est le jeton choisi avec --rpc-secret (sans le préfixe token:). Pas d'identifiant.\n" +
+            "3. Pour l'utiliser depuis le téléphone, ajoutez --rpc-listen-all=true." to
+            "https://aria2.github.io/manual/en/html/aria2c.html"
+    SeedboxKind.SYNOLOGY ->
+        "1. Installez Download Station sur le NAS (Centre de paquets). L'adresse est celle de DSM, par exemple https://nas:5001.\n" +
+            "2. Utilisez un compte DSM qui a le droit d'utiliser Download Station.\n" +
+            "3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films)." to
+            "https://cndl.synology.cn/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf"
 }
 
 /** Adding or changing one seedbox, with « Tester la connexion ». [onDone] null = cancelled. */
@@ -94,7 +114,7 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
     fun current() = SeedboxConfig(
         id = initial?.id ?: java.util.UUID.randomUUID().toString(),
         name = name.trim().ifEmpty { kind.label },
-        kind = kind, url = url.trim(), username = if (kind == SeedboxKind.DELUGE) "" else user.trim(), secret = secret,
+        kind = kind, url = url.trim(), username = if (kind.secretOnly) "" else user.trim(), secret = secret,
         defaults = initial?.defaults ?: SendOptions(),
     )
 
@@ -113,12 +133,20 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
                     placeholder = { Text(kind.example) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
-                if (kind != SeedboxKind.DELUGE) {
+                if (!kind.secretOnly) {
                     OutlinedTextField(user, { user = it; result = null }, label = { Text("Identifiant") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(
                     secret, { secret = it; result = null },
-                    label = { Text(if (kind == SeedboxKind.QBITTORRENT) "Mot de passe ou clé d'API (qbt_…)" else "Mot de passe") },
+                    label = {
+                        Text(
+                            when (kind) {
+                                SeedboxKind.QBITTORRENT -> "Mot de passe ou clé d'API (qbt_…)"
+                                SeedboxKind.ARIA2 -> "Jeton secret (rpc-secret)"
+                                else -> "Mot de passe"
+                            },
+                        )
+                    },
                     singleLine = true,
                     visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -282,7 +310,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                         OutlinedTextField(label, { label = it }, label = { Text("Catégorie ou étiquette (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) { Text("Ajouter en pause", Modifier.weight(1f)); Switch(paused, { paused = it }) }
-                    if (first?.kind != SeedboxKind.TRANSMISSION) {
+                    // Only the clients that have a sequential mode get the switch.
+                    if (first?.kind in setOf(SeedboxKind.QBITTORRENT, SeedboxKind.DELUGE, SeedboxKind.FLOOD)) {
                         Row(verticalAlignment = Alignment.CenterVertically) { Text("Téléchargement séquentiel", Modifier.weight(1f)); Switch(sequential, { sequential = it }) }
                     }
                 }

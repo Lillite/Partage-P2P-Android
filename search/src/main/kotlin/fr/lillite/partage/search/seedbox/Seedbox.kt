@@ -27,6 +27,14 @@ enum class SeedboxKind(val label: String, val example: String) {
     QBITTORRENT("qBittorrent", "https://ma-seedbox.example:8080"),
     TRANSMISSION("Transmission", "https://ma-seedbox.example:9091"),
     DELUGE("Deluge", "https://ma-seedbox.example:8112"),
+    RTORRENT("rTorrent / ruTorrent", "https://ma-seedbox.example/RPC2"),
+    FLOOD("Flood", "https://ma-seedbox.example:3000"),
+    ARIA2("aria2", "http://192.168.1.10:6800/jsonrpc"),
+    SYNOLOGY("Synology Download Station", "https://mon-nas.example:5001"),
+    ;
+
+    /** Clients that only ask for a secret (password or token), never a user name. */
+    val secretOnly: Boolean get() = this == DELUGE || this == ARIA2
 }
 
 /** One seedbox the user saved. [secret] is the password, or a qBittorrent API key (qbt_…). */
@@ -82,6 +90,10 @@ object Seedboxes {
             SeedboxKind.QBITTORRENT -> QbittorrentClient(config, base, http)
             SeedboxKind.TRANSMISSION -> TransmissionClient(config, base, http)
             SeedboxKind.DELUGE -> DelugeClient(config, base, http)
+            SeedboxKind.RTORRENT -> RtorrentClient(config, base, http)
+            SeedboxKind.FLOOD -> FloodClient(config, base, http)
+            SeedboxKind.ARIA2 -> Aria2Client(config, base, http)
+            SeedboxKind.SYNOLOGY -> SynologyClient(config, base, http)
         }
     }
 

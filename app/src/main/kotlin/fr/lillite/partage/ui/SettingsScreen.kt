@@ -165,7 +165,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
-            Entry("Seedbox", "qBittorrent, Transmission, Deluge : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
+            Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }

@@ -244,6 +244,127 @@ class SeedboxTest {
         }
     }
 
+    // ---- rTorrent ----
+
+    private fun xml(value: String) = ok("<?xml version=\"1.0\"?><methodResponse><params><param><value>$value</value></param></params></methodResponse>")
+
+    @Test fun rtorrentLoadsTheRawTorrentWithFolderAndLabel() = runTest {
+        server(xml("<i4>0</i4>")).use { s ->
+            val c = SeedboxConfig("1", "R", SeedboxKind.RTORRENT, s.url("/RPC2").toString(), "idriss", "motdepasse")
+            assertEquals(SendResult.Added, Seedboxes.client(c, http).sendTorrent(torrent, "a.torrent", SendOptions(folder = "/home/films", label = "HD")))
+            val r = s.takeRequest()
+            assertEquals("/RPC2", r.url.encodedPath)
+            assertEquals(okhttp3.Credentials.basic("idriss", "motdepasse", Charsets.UTF_8), r.headers["Authorization"])
+            val body = r.body!!.utf8()
+            assertTrue(body.contains("<methodName>load.raw_start</methodName>"))
+            assertTrue(body.contains("<param><value><string></string></value></param>"))
+            assertTrue(body.contains("<base64>" + Base64.getEncoder().encodeToString(torrent) + "</base64>"))
+            assertTrue(body.contains("<string>d.directory.set=\"/home/films\"</string>"))
+            assertTrue(body.contains("<string>d.custom1.set=\"HD\"</string>"))
+        }
+    }
+
+    @Test fun rtorrentMagnetPausedAndFaults() = runTest {
+        server(
+            xml("<i4>0</i4>"),
+            ok("<?xml version=\"1.0\"?><methodResponse><fault><value><struct><member><name>faultCode</name><value><i4>-503</i4></value></member><member><name>faultString</name><value><string>Could not find info-hash.</string></value></member></struct></value></fault></methodResponse>"),
+        ).use { s ->
+            val c = Seedboxes.client(SeedboxConfig("1", "R", SeedboxKind.RTORRENT, s.url("/RPC2").toString()), http)
+            c.sendMagnet("magnet:?xt=urn:btih:00&dn=a&b", SendOptions(paused = true))
+            val body = s.takeRequest().body!!.utf8()
+            assertTrue(body.contains("<methodName>load.normal</methodName>"))
+            assertTrue(body.contains("magnet:?xt=urn:btih:00&amp;dn=a&amp;b"))
+            val e = assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { c.test() } }
+            assertTrue(e.message!!.contains("Could not find info-hash."))
+        }
+    }
+
+    // ---- aria2 ----
+
+    @Test fun aria2SendsTheTokenFirst() = runTest {
+        server(ok("""{"jsonrpc":"2.0","id":"partage","result":"2089b05ecca3d829"}""")).use { s ->
+            val c = SeedboxConfig("1", "A", SeedboxKind.ARIA2, s.url("/").toString(), secret = "s3cret")
+            Seedboxes.client(c, http).sendTorrent(torrent, "a.torrent", SendOptions(folder = "/dl", paused = true))
+            val r = s.takeRequest()
+            assertEquals("/jsonrpc", r.url.encodedPath)
+            val j = Json.parseToJsonElement(r.body!!.utf8()).jsonObject
+            assertEquals("aria2.addTorrent", j["method"]!!.jsonPrimitive.content)
+            val p = j["params"]!!.jsonArray
+            assertEquals("token:s3cret", p[0].jsonPrimitive.content)
+            assertEquals(Base64.getEncoder().encodeToString(torrent), p[1].jsonPrimitive.content)
+            assertEquals("/dl", p[3].jsonObject["dir"]!!.jsonPrimitive.content)
+            assertEquals("true", p[3].jsonObject["pause"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test fun aria2WrongToken() = runTest {
+        server(ok("""{"jsonrpc":"2.0","id":"partage","error":{"code":1,"message":"Unauthorized"}}""")).use { s ->
+            val c = Seedboxes.client(SeedboxConfig("1", "A", SeedboxKind.ARIA2, s.url("/jsonrpc").toString(), secret = "x"), http)
+            val e = assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions()) } }
+            assertTrue(e.message!!.contains("jeton"))
+        }
+    }
+
+    // ---- Flood ----
+
+    @Test fun floodAuthenticatesThenAddsUrls() = runTest {
+        server(
+            ok("""{"success":true,"username":"idriss","level":10}""", "Set-Cookie" to "jwt=tok; Path=/; HttpOnly"),
+            ok("[\"ABCDEF\"]"),
+            MockResponse.Builder().code(202).body("[]").build(),
+        ).use { s ->
+            val c = Seedboxes.client(cfg(SeedboxKind.FLOOD, s), http)
+            assertEquals(SendResult.Added, c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "/dl", label = "films", paused = true)))
+            val auth = Json.parseToJsonElement(s.takeRequest().body!!.utf8()).jsonObject
+            assertEquals("idriss", auth["username"]!!.jsonPrimitive.content)
+            val add = s.takeRequest()
+            assertEquals("/api/torrents/add-urls", add.url.encodedPath)
+            assertEquals("jwt=tok", add.headers["Cookie"])
+            val j = Json.parseToJsonElement(add.body!!.utf8()).jsonObject
+            assertEquals("/dl", j["destination"]!!.jsonPrimitive.content)
+            assertEquals("false", j["start"]!!.jsonPrimitive.content)
+            assertEquals("films", j["tags"]!!.jsonArray[0].jsonPrimitive.content)
+            assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { c.sendTorrent(torrent, "a.torrent", SendOptions()) } }
+            assertEquals("/api/torrents/add-files", s.takeRequest().url.encodedPath)
+        }
+    }
+
+    // ---- Synology ----
+
+    @Test fun synologyLogsInWithoutCredentialsInTheAddressThenUploads() = runTest {
+        server(
+            ok("""{"data":{"sid":"SID42"},"success":true}"""),
+            ok("""{"success":true}"""),
+        ).use { s ->
+            val c = Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http)
+            assertEquals(SendResult.Added, c.sendTorrent(torrent, "a.torrent", SendOptions(folder = "/downloads/films")))
+            val login = s.takeRequest()
+            assertEquals("/webapi/auth.cgi", login.url.encodedPath)
+            assertEquals(null, login.url.query)
+            val form = login.body!!.utf8()
+            assertTrue(form.contains("account=idriss") && form.contains("passwd=motdepasse") && form.contains("session=DownloadStation") && form.contains("format=sid"))
+            val task = s.takeRequest()
+            assertEquals("/webapi/DownloadStation/task.cgi", task.url.encodedPath)
+            val body = task.body!!.utf8()
+            assertEquals("SID42", part(body, "_sid"))
+            assertEquals("downloads/films", part(body, "destination"))
+            assertTrue(body.indexOf("name=\"file\"") > body.indexOf("name=\"destination\""))
+        }
+    }
+
+    @Test fun synologyExplainsItsErrorCodes() = runTest {
+        server(ok("""{"error":{"code":400},"success":false}""")).use { s ->
+            val e = assertThrows(SeedboxException::class.java) { kotlinx.coroutines.runBlocking { Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http).test() } }
+            assertTrue(e.message!!.contains("mot de passe"))
+        }
+        server(ok("""{"data":{"sid":"S"},"success":true}"""), ok("""{"error":{"code":403},"success":false}""")).use { s ->
+            val e = assertThrows(SeedboxException::class.java) {
+                kotlinx.coroutines.runBlocking { Seedboxes.client(cfg(SeedboxKind.SYNOLOGY, s), http).sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "x")) }
+            }
+            assertTrue(e.message!!.contains("dossier"))
+        }
+    }
+
     // ---- Addresses ----
 
     @Test fun addressesAreCompletedAndPlainHttpStaysLocal() {
