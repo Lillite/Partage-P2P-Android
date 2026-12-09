@@ -84,8 +84,13 @@ fun TorrentFilesHost(vm: MainViewModel) {
     val files: TorrentFilesModel = viewModel()
     val step by files.step.collectAsState()
     val message by files.message.collectAsState()
-    LaunchedEffect(message) { message?.let { vm.copyMessage(it); files.messageShown() } }
     val ctx = LocalContext.current
+    // A toast, not the main snackbar: the add screen and a torrent's page are full-screen windows above it.
+    LaunchedEffect(message) {
+        message?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show(); files.messageShown() }
+    }
+    val verify by files.verify.collectAsState()
+    LaunchedEffect(verify) { verify?.let { vm.openVerification(it); files.verifyShown() } }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TorrentFilesModel.MIME)) { files.write(it) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { files.writeMany(it) }
 
@@ -144,7 +149,7 @@ fun TorrentFilesHost(vm: MainViewModel) {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 send.clipData = ClipData.newRawUri(s.info.fileName, uri)
                 ctx.startActivity(Intent.createChooser(send, "Partager le fichier .torrent"))
-            }.onFailure { vm.copyMessage("Partage impossible : " + (it.message ?: "erreur")) }
+            }.onFailure { android.widget.Toast.makeText(ctx, "Partage impossible : " + (it.message ?: "erreur"), android.widget.Toast.LENGTH_LONG).show() }
             files.shared()
         }
     }

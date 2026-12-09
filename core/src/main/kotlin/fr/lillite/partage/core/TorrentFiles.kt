@@ -53,6 +53,8 @@ object TorrentFiles {
 
     /** Largest .torrent read (the engine refuses larger ones too). */
     const val MAX_SIZE = 10 * 1024 * 1024
+    private const val MAX_NAME_BYTES = 200
+    private val personalParam = Regex("[?&](passkey|authkey|torrent_pass|pk|uid|secure|key|apikey|rsskey)=")
 
     /** Reads a .torrent. Throws [IllegalArgumentException] when it is not one. */
     fun inspect(bytes: ByteArray): Info {
@@ -98,8 +100,8 @@ object TorrentFiles {
 
         // Every key except info is re-encoded from its decoded value; info is copied as raw bytes.
         val out = linkedMapOf<String, Any>()
-        top.values.forEach { (k, v) -> if (k != "info") out[k] = v }
-        out["info"] = Raw(bytes.copyOfRange(infoSpan.first, infoSpan.last + 1))
+        // Entries this function does not write are copied as they were, byte for byte.
+        top.spans.forEach { (k, span) -> out[k] = Raw(bytes.copyOfRange(span.first, span.last + 1)) }
         val tiers = mutableListOf<List<String>>()
         @Suppress("UNCHECKED_CAST")
         (top.values["announce-list"] as? List<Any>)?.forEach { tier ->
@@ -108,7 +110,7 @@ object TorrentFiles {
         val announce = text(top.values["announce"])
         if (tiers.isEmpty() && announce != null && addTrackers.isNotEmpty()) tiers += listOf(announce)
         addTrackers.forEach { tiers += listOf(it) }
-        if (tiers.isNotEmpty()) out["announce-list"] = tiers.map { t -> t.map { utf8(it) } }
+        if (addTrackers.isNotEmpty() && tiers.isNotEmpty()) out["announce-list"] = tiers.map { t -> t.map { utf8(it) } }
         if (announce == null && (tiers.firstOrNull()?.firstOrNull() != null)) out["announce"] = utf8(tiers.first().first())
         if (addSeeds.isNotEmpty()) out["url-list"] = (haveSeeds + addSeeds).map { utf8(it) }
         if ("created by" !in out) out["created by"] = utf8(createdBy)
@@ -119,16 +121,20 @@ object TorrentFiles {
     /** True when a tracker address carries a personal key (passkey=…, or a long token with digits). */
     fun isPersonalTracker(url: String): Boolean {
         val u = url.lowercase()
-        if (Regex("[?&](passkey|authkey|torrent_pass|pk|uid|secure|key|apikey|rsskey)=").containsMatchIn(u)) return true
+        if (personalParam.containsMatchIn(u)) return true
         val path = u.substringAfter("://").substringAfter('/', "").substringBefore('?')
         return path.split('/').any { seg -> seg.length >= 24 && seg.all { it.isLetterOrDigit() } && seg.any { it.isDigit() } && seg.any { it.isLetter() } }
     }
 
     /** "Big Buck Bunny: 1080p?" → "Big Buck Bunny_ 1080p_.torrent". */
     fun fileNameFor(name: String): String {
-        val clean = name.map { c -> if (c in "/\\:*?\"<>|" || c.code < 32) '_' else c }.joinToString("")
-            .trim().trimStart('.').take(150).trim()
-        val base = clean.ifEmpty { "torrent" }
+        var clean = name.map { c -> if (c in "/\\:*?\"<>|" || c.code < 32) '_' else c }.joinToString("")
+            .trim().trimStart('.')
+        // File systems allow 255 bytes: keep room for ".torrent" and never cut a character in two.
+        while (clean.toByteArray(Charsets.UTF_8).size > MAX_NAME_BYTES) {
+            clean = clean.dropLast(if (clean.length >= 2 && clean[clean.length - 1].isLowSurrogate()) 2 else 1)
+        }
+        val base = clean.trim().ifEmpty { "torrent" }
         return if (base.endsWith(".torrent", ignoreCase = true)) base else "$base.torrent"
     }
 

@@ -58,6 +58,10 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
 
     private val _step = MutableStateFlow<Step?>(null)
     val step: StateFlow<Step?> = _step.asStateFlow()
+    /** A site asks for a human check (Cloudflare…): the host opens the same page as « Télécharger » does. */
+    private val _verify = MutableStateFlow<String?>(null)
+    val verify: StateFlow<String?> = _verify.asStateFlow()
+    fun verifyShown() { _verify.value = null }
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     private var job: Job? = null
@@ -77,7 +81,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             else copy(magnet.raw, sensitive = false)
             return
         }
-        run(label ?: magnet?.name ?: "Torrent", fromPeers = magnet != null, goal) { bytesOf(l) }
+        run(label ?: magnet?.name ?: "Torrent", fromPeers = magnet != null, goal) { bytesOf(l, goal) }
     }
 
     /** A .torrent already in hand (the add screen once its file list is known). [magnet]: its trackers are added. */
@@ -98,9 +102,14 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         if (ids.isNotEmpty()) _step.value = Step.SaveMany(ids.toList())
     }
 
+    /** A page that resolved to a magnet when only the magnet was asked: no need to ask peers for the file. */
+    private class MagnetOnly(val magnet: ParsedLink.Magnet) : Exception()
+
     private fun run(label: String, fromPeers: Boolean, goal: Goal, get: suspend () -> ByteArray) {
         job?.cancel()
         _step.value = Step.Fetching(label, fromPeers)
+        // A magnet may need BitTorrent running: started here, on the main thread, while the app is in front.
+        if (fromPeers && goal != Goal.MAGNET) runCatching { TransferService.start(app) }
         job = viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { get() }
@@ -108,15 +117,25 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 proceed(ready, goal, warned = false)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                Journal.w(TAG, "Fichier .torrent impossible pour « $label » : ${e.message}")
+            } catch (e: MagnetOnly) {
+                if (e.magnet.trackers.any(TorrentFiles::isPersonalTracker)) _step.value = Step.Warn(null, e.magnet.raw, goal, label)
+                else { _step.value = null; copy(e.magnet.raw, sensitive = false) }
+            } catch (e: fr.lillite.partage.core.NeedsVerification) {
                 _step.value = null
-                _message.value = "Fichier .torrent impossible : " + (e.message ?: "erreur")
+                _message.value = e.message
+                _verify.value = e.url
+            } catch (e: Exception) {
+                // Never the raw error in the log or on screen: it may hold a .torrent address with its passkey.
+                val why = Journal.redact(e.message ?: e.javaClass.simpleName)
+                Journal.w(TAG, "Fichier .torrent impossible : $why")
+                _step.value = null
+                _message.value = "Fichier .torrent impossible : $why"
             }
         }
     }
 
-    private fun proceed(ready: Ready, goal: Goal, warned: Boolean) {
+    /** Runs inside [job], so « Annuler » also stops writing the file to share. */
+    private suspend fun proceed(ready: Ready, goal: Goal, warned: Boolean) {
         val personal = ready.info.isPersonal
         if (personal && !warned && goal != Goal.SAVE) {
             _step.value = Step.Warn(ready, null, goal, ready.info.name)
@@ -125,10 +144,17 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         when (goal) {
             Goal.SAVE -> _step.value = Step.Save(ready)
             Goal.MAGNET -> { _step.value = null; copy(ready.info.magnet(), personal) }
-            Goal.SHARE -> viewModelScope.launch {
-                runCatching { withContext(Dispatchers.IO) { shareFile(ready) } }
-                    .onSuccess { _step.value = Step.Share(it, ready.info) }
-                    .onFailure { _step.value = null; _message.value = "Partage impossible : " + (it.message ?: "erreur") }
+            Goal.SHARE -> {
+                val file = try {
+                    withContext(Dispatchers.IO) { shareFile(ready) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _step.value = null
+                    _message.value = "Partage impossible : " + Journal.redact(e.message ?: "erreur")
+                    return
+                }
+                _step.value = Step.Share(file, ready.info)
             }
         }
     }
@@ -137,7 +163,12 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     fun confirmWarning() {
         val w = _step.value as? Step.Warn ?: return
         when {
-            w.ready != null -> proceed(w.ready, w.goal, warned = true)
+            w.ready != null -> {
+                // The warning leaves the screen at once: a second tap does nothing.
+                _step.value = Step.Fetching(w.label, fromPeers = false)
+                job?.cancel()
+                job = viewModelScope.launch { proceed(w.ready, w.goal, warned = true) }
+            }
             w.magnet != null -> { _step.value = null; copy(w.magnet, sensitive = true) }
             else -> _step.value = null
         }
@@ -179,7 +210,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                     "Fichier .torrent enregistré : " + ready.info.fileName +
                         if (ready.info.isPersonal) ". Torrent privé : il contient votre clé personnelle, ne le donnez à personne." else ""
                 },
-                { "Enregistrement impossible : " + (it.message ?: "erreur") },
+                { "Enregistrement impossible : " + Journal.redact(it.message ?: "erreur") },
             )
         }
     }
@@ -201,7 +232,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                         val name = TorrentFiles.inspect(bytes).fileName
                         val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error("dossier refusé")
                         app.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
-                    }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + it.message + ")" }
+                    }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + Journal.redact(it.message ?: "erreur") + ")" }
                 }
                 ok to failed
             }
@@ -210,16 +241,16 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun bytesOf(link: String): ByteArray {
+    private suspend fun bytesOf(link: String, goal: Goal): ByteArray {
         if (SearchDownloads.handles(link)) {
             return when (val r = SearchDownloads.resolve(link)) {
                 is SearchDownloads.Result.Torrent -> r.bytes
-                is SearchDownloads.Result.Magnet -> bytesOf(r.uri)
+                is SearchDownloads.Result.Magnet -> bytesOf(r.uri, goal)
             }
         }
         return when (val p = Links.parse(link)) {
             is ParsedLink.Magnet -> {
-                TransferService.start(app)
+                if (goal == Goal.MAGNET) throw MagnetOnly(p)
                 if (!engines.started) engines.start()
                 val preview = engines.torrent.fetchMetadata(p.raw, timeoutSeconds = 120)
                     ?: error("aucun pair n'a encore envoyé la liste des fichiers. Réessayez plus tard, ou copiez le magnet")
@@ -238,8 +269,10 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     private fun shareFile(ready: Ready): File {
         val dir = File(app.cacheDir, "partage/torrents").apply { mkdirs() }
         // Only the last shared files are kept: the share target has read them by then.
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
-        return File(dir, ready.info.fileName).apply { writeBytes(ready.bytes) }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.deleteRecursively() }
+        // One folder per torrent: two torrents with the same name never overwrite each other.
+        val own = File(dir, ready.info.v1Hash ?: ready.info.v2Hash ?: "torrent").apply { mkdirs() }
+        return File(own, ready.info.fileName).apply { writeBytes(ready.bytes) }
     }
 
     /** [sensitive]: the magnet holds a personal key, hidden from the clipboard preview (Android 13+). */

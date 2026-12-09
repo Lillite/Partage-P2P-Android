@@ -84,6 +84,23 @@ class TorrentFilesTest {
         assertEquals("Big Buck Bunny_ 1080p_.torrent", TorrentFiles.fileNameFor("Big Buck Bunny: 1080p?"))
         assertEquals("torrent.torrent", TorrentFiles.fileNameFor("  "))
         assertEquals("a_b.torrent", TorrentFiles.fileNameFor("a/b.torrent"))
+        // Long accented or Asian names stay under the 255-byte limit of file systems, no character cut.
+        val long = TorrentFiles.fileNameFor("é".repeat(150) + "日本語".repeat(40) + "😀")
+        assertTrue(long.toByteArray(Charsets.UTF_8).size <= 255)
+        assertTrue(long.endsWith(".torrent"))
+        assertFalse(long.contains('\uFFFD'))
+        val emoji = TorrentFiles.fileNameFor("😀".repeat(80))
+        assertTrue(emoji.removeSuffix(".torrent").codePoints().allMatch { it == 0x1F600 })
+    }
+
+    @Test
+    fun otherEntriesAreCopiedByteForByte() {
+        // A non-UTF-8 comment and an unusual integer must come back exactly as they were.
+        val comment = byteArrayOf(0xE9.toByte(), 0x41)
+        val src = "d7:comment2:".toByteArray() + comment + "4:info".toByteArray() + info + "e".toByteArray()
+        val out = TorrentFiles.complete(src, listOf("udp://a.example:1/announce"), creationDate = 1)
+        val at = String(out, Charsets.ISO_8859_1).indexOf("7:comment2:") + 11
+        assertArrayEquals(comment, out.copyOfRange(at, at + 2))
     }
 
     @Test
