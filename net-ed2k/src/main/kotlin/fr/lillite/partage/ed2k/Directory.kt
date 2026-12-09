@@ -24,6 +24,8 @@ data class DirectoryConfig(
     val openList: Boolean = false,
     /** Two-letter country code, given by the app (only sent when [showCountry]). */
     val country: String = "",
+    /** Entries of the DHT index we let other users search (0: not shared). */
+    val sharedIndex: Int = 0,
 )
 
 /** One Partage P2P user found in the directory. */
@@ -37,6 +39,8 @@ data class DirectoryEntry(
     val openList: Boolean,
     /** Behind a firewall (low ID): a message or a list request may not reach it. */
     val firewalled: Boolean,
+    /** Entries of the DHT index this user lets others search (0: not shared). */
+    val indexEntries: Int = 0,
 )
 
 data class DirectoryState(
@@ -140,6 +144,7 @@ class Directory(
         const val TAG_COUNTRY = "PPdc"
         const val TAG_OPEN = "PPdl"
         const val TAG_FIREWALLED = "PPdf"
+        const val TAG_INDEX = "PPdi"
         const val VERSION = 1
         const val MAX_PSEUDO = 40
         const val MAX_MEMBERS = 5000
@@ -159,6 +164,7 @@ class Directory(
             if (c.showCountry && c.country.length == 2) e.info.add(Tag.tag(0.toByte(), TAG_COUNTRY, c.country.uppercase()))
             if (c.openList) e.info.add(Tag.tag(0.toByte(), TAG_OPEN, 1))
             if (m.firewalled) e.info.add(Tag.tag(0.toByte(), TAG_FIREWALLED, 1))
+            if (c.sharedIndex > 0) e.info.add(Tag.tag(0.toByte(), TAG_INDEX, c.sharedIndex))
             return e
         }
 
@@ -168,7 +174,7 @@ class Directory(
         fun parse(list: List<KadSearchEntry>): List<DirectoryEntry> = list.mapNotNull { e ->
             runCatching {
                 var pseudo = ""; var version = 0; var address = ""; var files: Int? = null
-                var country: String? = null; var open = false; var firewalled = false
+                var country: String? = null; var open = false; var firewalled = false; var index = 0
                 for (t in e.info) when {
                     t.id == Tag.TAG_FILENAME -> pseudo = KadNote.fixUtf8(t.asStringValue() ?: "")
                     t.name() == TAG_VERSION -> version = t.asIntValue()
@@ -177,6 +183,7 @@ class Directory(
                     t.name() == TAG_COUNTRY -> country = (t.asStringValue() ?: "").uppercase().takeIf { it.length == 2 && it.all(Char::isLetter) }
                     t.name() == TAG_OPEN -> open = t.asIntValue() != 0
                     t.name() == TAG_FIREWALLED -> firewalled = t.asIntValue() != 0
+                    t.name() == TAG_INDEX -> index = t.asIntValue().coerceAtLeast(0)
                 }
                 if (version < 1) return@runCatching null
                 val host = address.substringBeforeLast(':')
@@ -184,7 +191,7 @@ class Directory(
                 if (port !in 1..65535 || !isIpv4(host)) return@runCatching null
                 DirectoryEntry(
                     userHash = e.kid.toString().lowercase(), pseudo = cleanPseudo(pseudo).ifEmpty { "Partage P2P" },
-                    host = host, port = port, fileCount = files, country = country, openList = open, firewalled = firewalled,
+                    host = host, port = port, fileCount = files, country = country, openList = open, firewalled = firewalled, indexEntries = index,
                 )
             }.getOrNull()
         }.distinctBy { it.userHash }

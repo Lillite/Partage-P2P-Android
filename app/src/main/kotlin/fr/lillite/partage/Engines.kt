@@ -286,8 +286,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 enabled = e.directoryEnabled, pseudo = e.directoryPseudo.ifBlank { e.nickname },
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
                 country = java.util.Locale.getDefault().country,
+                sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
             ),
         )
+    }
+
+    /** 12 345 -> 10 000: the profile is published again only when the order of magnitude changes. */
+    private fun roughCount(n: Int): Int {
+        if (n <= 0) return 0
+        var p = 1
+        while (p <= n / 10) p *= 10
+        return n / p * p
+    }
+
+    /** Answers other users' searches in our DHT index, while the user shares it. */
+    private fun serveIndex(request: ByteArray): ByteArray? {
+        val e = prefs.settings.value.emule
+        if (!e.directoryEnabled || !e.directoryShareIndex || torrent.dhtIndex.size == 0) return null
+        return fr.lillite.partage.core.SharedIndex.serve(request) { t, l, o -> torrent.dhtIndex.shared(t, l, o) }
     }
 
     /**
@@ -666,6 +682,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.internetArchive) list += InternetArchiveSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
             if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
@@ -947,7 +964,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2kServers.blocked = { s -> patterns.any { it.matches(s.name) || it.matches(s.host) || it.matches(s.id) } }
     }
 
-    init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() } }
+    init {
+        ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
+        ed2k.indexExchange.serve = ::serveIndex
+    }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }
 
