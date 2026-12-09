@@ -16,6 +16,47 @@ buildscript {
     }
 }
 
+// Même chose pour les configurations des modules (lint, outils d'AGP, Detekt…) qui tirent ces
+// bibliothèques hors du classpath ci-dessus : une version trop ancienne est relevée au minimum
+// corrigé, jamais abaissée, dans toutes les configurations de tous les modules.
+val versionsMinimales = mapOf(
+    "org.bouncycastle:bcprov-jdk18on" to "1.85",
+    "org.bouncycastle:bcpkix-jdk18on" to "1.85",
+    "org.bouncycastle:bcutil-jdk18on" to "1.85",
+    "com.google.guava:guava" to "33.7.2",
+    "org.apache.commons:commons-lang3" to "3.18.0",
+    "org.apache.httpcomponents:httpclient" to "4.5.14",
+    "org.bitbucket.b_c:jose4j" to "0.9.6",
+    "org.jdom:jdom2" to "2.0.6.1",
+)
+
+fun plusAncienne(version: String, minimum: String): Boolean {
+    fun parties(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val a = parties(version)
+    val b = parties(minimum)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x < y
+    }
+    return false
+}
+
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            val minimum = versionsMinimales["${requested.group}:${requested.name}"] ?: return@eachDependency
+            val demandee = requested.version ?: return@eachDependency
+            if (plusAncienne(demandee, minimum)) {
+                // Guava garde sa variante (-jre ou -android) : seul le numéro change.
+                val variante = demandee.substringAfter('-', "").let { if (it.isEmpty()) "" else "-$it" }
+                useVersion(if (requested.name == "guava") "$minimum$variante" else minimum)
+                because("version corrigée d'une faille signalée par Dependabot (outil de compilation)")
+            }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
