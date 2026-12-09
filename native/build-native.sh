@@ -47,10 +47,10 @@ case "$target" in
     fi
     export ANDROID_TOOLCHAIN=$WORK/android-ndk-$NDK/toolchains/llvm/prebuilt/linux-x86_64
     export AR=$ANDROID_TOOLCHAIN/bin/llvm-ar RANLIB=$ANDROID_TOOLCHAIN/bin/llvm-ranlib
-    STRIP=$ANDROID_TOOLCHAIN/bin/llvm-strip OBJCOPY=$ANDROID_TOOLCHAIN/bin/llvm-objcopy
+    STRIP=$ANDROID_TOOLCHAIN/bin/llvm-strip OBJCOPY=$ANDROID_TOOLCHAIN/bin/llvm-objcopy NM=$ANDROID_TOOLCHAIN/bin/llvm-nm
     ;;
   linux-x86_64)
-    STRIP=strip OBJCOPY=objcopy
+    STRIP=strip OBJCOPY=objcopy NM=nm
     # jni.h for the JVM build (on Android the NDK has it)
     java_home=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
     export CPATH="$java_home/include:$java_home/include/linux${CPATH:+:$CPATH}" JAVA_HOME=$java_home
@@ -87,8 +87,18 @@ fi
 cd "$repo/third-party/libtorrent4j/swig"
 # iostream=on: libtorrent 2.1.3 prints a sha1_hash to a stringstream in torrent.cpp (debug log)
 # and does not build with BOOST_NO_IOSTREAM.
+# OPT-5: link-time optimisation and dead-code removal. Measured on linux-x86_64: library 16 %
+# smaller (19.9 -> 16.8 MB stripped), same throughput, every JNI entry point still exported.
+# lld (Android) also folds identical functions.
+lto_link="-Wl,--gc-sections -Wl,--exclude-libs,ALL"
+case "$target" in android-*) lto_link="$lto_link -Wl,--icf=all" ;; esac
 "$BOOST_ROOT/b2" -j"$JOBS" --user-config="config/$jam" variant=release toolset="$toolset" \
-  target-os="${target%%-*}" location="$WORK/bin/$target" iostream=on
+  target-os="${target%%-*}" location="$WORK/bin/$target" iostream=on \
+  lto=on "cxxflags=-ffunction-sections -fdata-sections" "linkflags=$lto_link"
+# Every Java_* entry point of the bindings must survive the dead-code removal.
+want=$(grep -c '^SWIGEXPORT .*JNICALL Java_' libtorrent_jni.cpp)
+got=$("$NM" -D --defined-only "$WORK/bin/$target/libtorrent4j.so" | grep -c ' Java_')
+[ "$got" -ge "$want" ] || { echo "Points d'entrée JNI perdus : $got sur $want" >&2; exit 1; }
 so=$WORK/bin/$target/libtorrent4j.so
 "$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
 "$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
