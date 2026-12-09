@@ -1820,7 +1820,10 @@ class TorrentEngine(
         val full = h.makeMagnetUri()
         val ours = publicTrackers.addedTo(id)
         val urls = h.trackers().map { it.url() }
-        val best = publicTrackers.select(networkFor(urls), familyChoice()).filter { it in ours }.take(20).toSet()
+        // ours in the catalogue's order of quality, then those it does not rank (just answered,
+        // resting, harvested): the 20 first are kept
+        val ranked = publicTrackers.select(networkFor(urls), familyChoice()).filter { it in ours && it in urls }
+        val best = (ranked + urls.filter { it in ours && it !in ranked }).take(20).toSet()
         val keep = urls.filter { it !in ours || it in best }.toSet()
         val q = full.substringAfter('?', "")
         val params = q.split('&').filter { p ->
