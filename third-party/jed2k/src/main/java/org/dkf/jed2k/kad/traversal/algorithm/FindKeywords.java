@@ -12,14 +12,20 @@ import org.dkf.jed2k.protocol.kad.KadId;
 public class FindKeywords extends FindData {
 
     private final org.dkf.jed2k.protocol.Serializable expression;
+    private final int startPosition;
 
     public FindKeywords(NodeImpl ni, KadId t, final Listener l) {
         this(ni, t, null, l);
     }
 
     public FindKeywords(NodeImpl ni, KadId t, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) {
+        this(ni, t, expression, 0, l);
+    }
+
+    public FindKeywords(NodeImpl ni, KadId t, final org.dkf.jed2k.protocol.Serializable expression, final int startPosition, final Listener l) {
         super(ni, t, 0, l);
         this.expression = expression;
+        this.startPosition = startPosition;
     }
 
     @Override
@@ -29,6 +35,6 @@ public class FindKeywords extends FindData {
 
     @Override
     protected Direct newTraversal() throws JED2KException {
-        return new SearchKeywords(nodeImpl, target, expression, sink);
+        return new SearchKeywords(nodeImpl, target, expression, startPosition, sink);
     }
 }

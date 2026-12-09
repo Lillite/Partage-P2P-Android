@@ -272,6 +272,7 @@ class PortMapper(
     }
 
     private fun http(url: String, body: String?, soapAction: String?): ByteArray {
+        fr.lillite.partage.core.LocalHosts.requireSecure(URI(url))
         val c = URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
         c.connectTimeout = 3_000
         c.readTimeout = 5_000

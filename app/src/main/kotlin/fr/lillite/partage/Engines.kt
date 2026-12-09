@@ -286,8 +286,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 enabled = e.directoryEnabled, pseudo = e.directoryPseudo.ifBlank { e.nickname },
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
                 country = java.util.Locale.getDefault().country,
+                sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
             ),
         )
+    }
+
+    /** 12 345 -> 10 000: the profile is published again only when the order of magnitude changes. */
+    private fun roughCount(n: Int): Int {
+        if (n <= 0) return 0
+        var p = 1
+        while (p <= n / 10) p *= 10
+        return n / p * p
+    }
+
+    /** Answers other users' searches in our DHT index, while the user shares it. */
+    private fun serveIndex(request: ByteArray): ByteArray? {
+        val e = prefs.settings.value.emule
+        if (!e.directoryEnabled || !e.directoryShareIndex || torrent.dhtIndex.size == 0) return null
+        return fr.lillite.partage.core.SharedIndex.serve(request) { t, l, o -> torrent.dhtIndex.shared(t, l, o) }
     }
 
     /**
@@ -664,12 +680,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         if (bittorrent) {
             if (s.internetArchive) list += InternetArchiveSource()
+            if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
+            if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
                     "rss" -> RssSearchSource(it.name, it.url)
+                    "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
                     "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                    // bitmagnet answers Torznab under /torznab (pages through offset)
+                    "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
                     else -> TorznabSource(it.name, it.url, it.apiKey)
                 }
             }
@@ -750,6 +772,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Runs the saved searches that are due; returns how many new results were found. */
     suspend fun checkSavedSearches(force: Boolean = false): Int =
         savedSearches.check(force, prefs.settings.value.savedSearchHours) { q, emule, bt -> search(q, emule, bt, "all") }
+
+    /**
+     * Sites searched through Cardigann definitions (Prowlarr, Jackett, ours), and the accesses the
+     * user opened in the app's page (cookies sealed with a Keystore key; kept in memory only when
+     * the Keystore is unavailable).
+     */
+    val sites = fr.lillite.partage.search.cardigann.CardigannCatalog(File(context.filesDir, "cardigann"))
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            // The Keystore and the file: not on the main thread, which builds this object.
+            runCatching { KeystoreSealer("partage-acces-sites") }.getOrNull()?.let { k ->
+                fr.lillite.partage.search.SiteAccess.init(File(context.filesDir, "acces-sites.bin"), k::seal, k::open)
+            }
+            runCatching { KeystoreSealer("partage-cles-sites") }.getOrNull()?.let { k -> sites.initSecrets(k::seal, k::open) }
+            if (sites.isStale()) runCatching { sites.refresh() }.onFailure { Journal.w("Cardigann", "Mise à jour des sites : ${it.message}") }
+        }
+    }
 
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
@@ -926,7 +966,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2kServers.blocked = { s -> patterns.any { it.matches(s.name) || it.matches(s.host) || it.matches(s.id) } }
     }
 
-    init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() } }
+    init {
+        ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
+        ed2k.indexExchange.serve = ::serveIndex
+    }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }
 

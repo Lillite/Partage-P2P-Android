@@ -32,4 +32,22 @@ class DhtIndexTest {
         assertFalse(h(1) in idx) // oldest dropped
         assertEquals(idx.size, DhtIndex(f, maxEntries = 10).size)
     }
+
+    @Test fun wholeWordsInTheNameComeFirstAndBannedNamesAreRefused() {
+        val idx = DhtIndex(File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl"))
+        idx.add(DhtEntry(h(1), "Collection", 1, 2, listOf("Linux/notes.txt"), seen = 9))
+        idx.add(DhtEntry(h(2), "Linuxmint 22", 1, 1, seen = 8))
+        idx.add(DhtEntry(h(3), "Debian Linux 12", 1, 1, seen = 1))
+        assertEquals(listOf(h(3), h(2), h(1)), idx.search("linux").map { it.hash })
+        assertFalse(idx.add(DhtEntry(h(4), "pthc thing", 1, 1)))
+    }
+
+    @Test fun recentHashesRememberThenForget() {
+        val r = RecentHashes(bits = 1 shl 16, perGeneration = 100)
+        assertFalse(r.testAndAdd(h(1)))
+        assertTrue(r.testAndAdd(h(1)))
+        val rnd = java.util.Random(1)
+        repeat(250) { r.testAndAdd("%040x".format(java.math.BigInteger(160, rnd))) }
+        assertFalse(r.testAndAdd(h(1))) // two generations later: tried again
+    }
 }

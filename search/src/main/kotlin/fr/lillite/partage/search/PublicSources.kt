@@ -2,6 +2,9 @@ package fr.lillite.partage.search
 
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NumberedPager
+import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
@@ -70,7 +73,7 @@ object PublicSources {
     }
 }
 
-/** The Pirate Bay through its JSON interface (apibay). */
+/** The Pirate Bay through its JSON interface (apibay). It gives its 100 best results and has no further pages. */
 class ApiBaySource(
     private val baseUrl: String = "https://apibay.org",
     private val client: OkHttpClient = Http.client,
@@ -102,27 +105,37 @@ class ApiBaySource(
     }
 }
 
-/** Knaben: a cached index of many public trackers (1337x, TPB, Nyaa, RuTracker…) behind one JSON API. */
+/**
+ * Knaben: a cached index of many public trackers (1337x, TPB, Nyaa, RuTracker…) behind one JSON API.
+ * Pages of 300 (its maximum) through `from`; its index stops at 10 000 results per query.
+ */
 class KnabenSource(
     private val apiUrl: String = "https://api.knaben.org/v1",
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     override val name = "Knaben (multi-sites)"
     override val network = NetworkId.BITTORRENT
 
-    fun requestBody(query: SearchQuery): String = buildJsonObject {
+    fun requestBody(query: SearchQuery, from: Int = 0): String = buildJsonObject {
         put("search_type", "100%")
         put("search_field", "title")
         put("query", query.text)
         put("order_by", "seeders")
         put("order_direction", "desc")
-        put("size", 150)
+        put("size", PAGE)
+        if (from > 0) put("from", from)
         put("hide_unsafe", true)
         put("hide_xxx", true)
     }.toString()
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        parse(Http.postJson(client, apiUrl, requestBody(query))).forEach { emit(it) }
+    override fun pager(query: SearchQuery): SearchPager = NumberedPager(maxPages = MAX_WINDOW / PAGE) { page ->
+        parse(Http.postJson(client, apiUrl, requestBody(query, page * PAGE)))
+    }
+
+    companion object {
+        const val PAGE = 300
+        /** Elasticsearch's default window: results past it cannot be reached by offset. */
+        const val MAX_WINDOW = 10_000
     }
 
     fun parse(body: String): List<SearchHit> = with(PublicSources) {
@@ -144,20 +157,26 @@ class KnabenSource(
 class YtsSource(
     private val baseUrls: List<String> = MIRRORS,
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     constructor(baseUrl: String, client: OkHttpClient = Http.client) : this(listOf(baseUrl), client)
 
     override val name = "YTS (films)"
     override val network = NetworkId.BITTORRENT
     @Volatile private var working: String? = null
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        if (query.category != Category.ALL && query.category != Category.VIDEO) return@flow
+    /** Pages of 50 films (several torrents each), as many as YTS has. */
+    override fun pager(query: SearchQuery): SearchPager {
+        if (query.category != Category.ALL && query.category != Category.VIDEO) return SearchPager { false }
+        return NumberedPager { page -> fetch(query, page + 1) }
+    }
+
+    private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
         var last: Exception? = null
         val order = listOfNotNull(working) + baseUrls.filter { it != working }
         for (base in order) {
             val url = "$base/api/v2/list_movies.json".toHttpUrl().newBuilder()
-                .addQueryParameter("query_term", query.text).addQueryParameter("limit", "50").build()
+                .addQueryParameter("query_term", query.text).addQueryParameter("limit", "50")
+                .apply { if (page > 1) addQueryParameter("page", page.toString()) }.build()
             val hits = try {
                 val body = Http.get(client, url.toString())
                 // A parked or seized domain answers HTML: not YTS.
@@ -165,8 +184,7 @@ class YtsSource(
                 parse(body)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e; continue }
             working = base
-            hits.forEach { emit(it) }
-            return@flow
+            return hits
         }
         throw last ?: java.io.IOException("Aucun miroir YTS ne répond")
     }
@@ -191,51 +209,75 @@ class YtsSource(
     }
 }
 
-/** torrents-csv: an open index built by crawling the DHT, so it lists what nobody publishes on a site. */
+/**
+ * torrents-csv: an open index built by crawling the DHT, so it lists what nobody publishes on a site.
+ * Further pages: the `next` cursor of the current server (`after=`), or `page=` on older ones.
+ */
 class TorrentsCsvSource(
     private val baseUrl: String = "https://torrents-csv.com",
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     override val name = "Torrents-CSV (DHT)"
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+    override fun pager(query: SearchQuery): SearchPager {
         // The server refuses queries under 3 characters (HTTP 400).
-        if (query.text.trim().length < 3) return@flow
-        fun url(size: Int) = "$baseUrl/service/search".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query.text.trim()).addQueryParameter("size", size.toString()).build().toString()
-        val body = try { Http.get(client, url(100)) } catch (e: java.io.IOException) {
-            // Older or busier servers cap the page size: ask again with their default.
-            if (e.message?.startsWith("HTTP 400") == true) Http.get(client, url(25)) else throw e
+        if (query.text.trim().length < 3) return SearchPager { false }
+        var size = 100
+        var after: String? = null
+        var page = 1
+        val seen = HashSet<String>()
+        return SearchPager { emit ->
+            fun url() = "$baseUrl/service/search".toHttpUrl().newBuilder()
+                .addQueryParameter("q", query.text.trim()).addQueryParameter("size", size.toString())
+                .apply { if (after != null) addQueryParameter("after", after) else if (page > 1) addQueryParameter("page", page.toString()) }
+                .build().toString()
+            val body = try { Http.get(client, url()) } catch (e: java.io.IOException) {
+                // Older or busier servers cap the page size: ask again with their default.
+                if (size > 25 && e.message?.startsWith("HTTP 400") == true) { size = 25; Http.get(client, url()) } else throw e
+            }
+            val (hits, next) = parsePage(body)
+            var fresh = 0
+            for (h in hits) if (seen.add(h.link)) { fresh++; emit(h) }
+            page++
+            after = next
+            fresh > 0 && page <= 500
         }
-        parse(body).forEach { emit(it) }
     }
 
-    /** Accepts both the current `{"torrents":[…]}` shape and the older bare array. */
-    fun parse(body: String): List<SearchHit> = with(PublicSources) {
+    fun parse(body: String): List<SearchHit> = parsePage(body).first
+
+    /** Accepts both the current `{"torrents":[…], "next": …}` shape and the older bare array. */
+    fun parsePage(body: String): Pair<List<SearchHit>, String?> = with(PublicSources) {
         val root: JsonElement = json.parseToJsonElement(body)
-        val list = (root as? JsonArray) ?: ((root as? JsonObject)?.get("torrents") as? JsonArray) ?: return emptyList()
+        val next = ((root as? JsonObject)?.get("next") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+        val list = (root as? JsonArray) ?: ((root as? JsonObject)?.get("torrents") as? JsonArray) ?: return emptyList<SearchHit>() to null
         list.mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             hit(name, o.str("name") ?: return@mapNotNull null, o.str("infohash"), o.long("size_bytes"), o.int("seeders"), o.int("leechers"))
-        }
+        } to next
     }
 }
 
 /**
  * Any RSS search feed with `{q}` in its address (Nyaa, LimeTorrents, a private tracker's
  * search RSS…). Reads Nyaa's and Torrent RSS namespaces as well as plain enclosures.
+ * With `{p}` in the address (page number from 1), further pages are fetched as the list is read;
+ * the public feeds below have a single page (their sites ignore a page number in RSS).
  */
 class RssSearchSource(
     override val name: String,
     private val urlTemplate: String,
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        val url = urlTemplate.replace("{q}", URLEncoder.encode(query.text, "UTF-8"))
-        parse(Http.get(client, url)).forEach { emit(it) }
+    fun url(text: String, page: Int = 1): String =
+        urlTemplate.replace("{q}", URLEncoder.encode(text, "UTF-8")).replace("{p}", page.toString())
+
+    override fun pager(query: SearchQuery): SearchPager {
+        val paged = urlTemplate.contains("{p}")
+        return NumberedPager(maxPages = if (paged) 500 else 1) { page -> parse(Http.get(client, url(query.text, page + 1))) }
     }
 
     fun parse(xml: String): List<SearchHit> = RssParser.parse(xml).mapNotNull { i ->

@@ -1,0 +1,61 @@
+# Written for Partage P2P (GPL-3.0). SubsPlease's JSON API: one object per episode, each with
+# one magnet per resolution.
+id: subsplease
+name: SubsPlease
+description: "Anime sous-titré en anglais, sorties du jour (API publique)"
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - https://subsplease.org/
+caps:
+  categorymappings:
+    - {id: 1, cat: TV/Anime, desc: "Anime"}
+search:
+  paths:
+    - path: api/
+      response:
+        type: json
+        noResultsMessage: "[]"
+  inputs:
+    f: search
+    tz: UTC
+    s: "{{ .Keywords }}"
+  keywordsfilters:
+    - name: re_replace
+      args: ["(?i)\\[?SubsPlease\\]?\\s*", ""]
+    - name: re_replace
+      args: ["(?i)\\b(480|720|1080)p\\b", ""]
+    - name: trim
+  rows:
+    selector: "*"
+    attribute: downloads
+    multiple: true
+  fields:
+    _show:
+      selector: ..show
+    _episode:
+      selector: ..episode
+    _res:
+      selector: res
+    title:
+      text: "[SubsPlease] {{ .Result._show }} - {{ .Result._episode }} ({{ .Result._res }}p)"
+    magnet:
+      selector: magnet
+    size:
+      selector: magnet
+      optional: true
+      filters:
+        - name: regexp
+          args: "[&?]xl=(\\d+)"
+    details:
+      selector: ..page
+      filters:
+        - name: prepend
+          args: "{{ .Config.sitelink }}shows/"
+    category:
+      text: 1
+    seeders:
+      text: 1
+    leechers:
+      text: 1
