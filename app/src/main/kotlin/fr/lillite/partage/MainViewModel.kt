@@ -940,6 +940,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveFilter(f: fr.lillite.partage.wishes.SavedFilter) = app.prefs.update { s ->
         s.copy(savedFilters = s.savedFilters.filterNot { it.name.equals(f.name, ignoreCase = true) } + f)
     }
+    /** Forgets the files finished here (CF-38): « Supprimé depuis » is shown again only for those finished from now on. */
+    fun clearDownloadLog() = background { engines.downloadLog.clear() }
     fun deleteFilter(name: String) = app.prefs.update { s -> s.copy(savedFilters = s.savedFilters.filterNot { it.name == name }) }
 
     /** Downloads every chosen result at once (CF-39): each its best link, without a dialog per file. */
@@ -949,7 +951,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             var ok = 0
             val failed = ArrayList<String>()
-            for (h in hits) runCatching { engines.download(h.best.link) }.onSuccess { ok++ }.onFailure { failed += h.title }
+            for (h in hits) runCatching { engines.downloadResult(h.best.link) }.onSuccess { ok++ }.onFailure { failed += h.title }
             _message.value = "$ok téléchargement(s) ajouté(s)" + if (failed.isNotEmpty()) ", ${failed.size} échec(s) : " + failed.take(2).joinToString() else ""
         }
     }
@@ -1014,7 +1016,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.checkWishes(force = true) }
-                .fold({ if (it.isEmpty()) "Rien de nouveau pour l'instant" else "Téléchargé : " + it.joinToString() }, { "Échec : " + (it.message ?: "erreur") })
+                .fold({
+                    when {
+                        it == null -> "Une vérification est déjà en cours"
+                        it.isEmpty() -> "Rien de nouveau pour l'instant (au plus 12 recherches par heure : le reste suit)"
+                        else -> "Téléchargé : " + it.joinToString()
+                    }
+                }, { "Échec : " + (it.message ?: "erreur") })
         }
     }
 

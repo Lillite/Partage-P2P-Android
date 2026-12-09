@@ -68,6 +68,8 @@ data class FollowedShow(
     val criteria: WishCriteria = WishCriteria(kinds = setOf(ContentKind.TV_SHOW.name)),
     val enabled: Boolean = true,
     val got: Set<String> = emptySet(),
+    /** When each episode was last searched (« S01E05 » → time), to take turns among those not found yet. */
+    val tried: Map<String, Long> = emptyMap(),
     val lastCalendar: Long = 0,
     val episodes: List<Ep> = emptyList(),
     val lastCheck: Long = 0,

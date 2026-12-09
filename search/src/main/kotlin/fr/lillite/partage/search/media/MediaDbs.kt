@@ -72,7 +72,8 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
             season = o.i("season") ?: return@mapNotNull null,
             number = o.i("number") ?: return@mapNotNull null,
             name = o.s("name").orEmpty(),
-            airedAt = fr.lillite.partage.core.search.Published.parse(o.s("airstamp")),
+            // An air date can be far ahead or long ago: read as is, not with the publication-date bounds.
+            airedAt = o.s("airstamp")?.let { a -> runCatching { java.time.OffsetDateTime.parse(a).toInstant().toEpochMilli() }.getOrNull() },
         )
     }
 }

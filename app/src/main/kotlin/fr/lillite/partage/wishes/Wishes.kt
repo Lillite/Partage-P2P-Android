@@ -65,10 +65,20 @@ class Wishes(private val context: Context, dir: File) {
         l.filterNot { it.tvmaze == tvmaze } + FollowedShow(tvmaze, name, System.currentTimeMillis(), pastToo, criteria)
     }
 
+    /** Something enabled to look for: otherwise a check does nothing at all. */
+    fun hasWork(): Boolean = _wishes.value.any { it.enabled && !it.done } || _shows.value.any { it.enabled }
+
+    /** One check at a time: two at once could take the same wish twice. */
+    private val busy = kotlinx.coroutines.sync.Mutex()
+
+    /** When the last searches ran, for a cap per hour (a check runs every minute while the app runs). */
+    private val recent = ArrayDeque<Long>()
+
     /**
      * Runs what is due: the wishes every [hours] hours, the series' calendars twice a day and their
-     * aired episodes every [hours] hours. Returns the titles downloaded. At most [maxSearches]
-     * searches per run, so that a long list never floods the sources.
+     * aired episodes every [hours] hours. Returns the titles downloaded, or null when a check is
+     * already running. At most [perHour] searches in any hour, so that a long list never floods
+     * the sources; what is left waits for the next run.
      */
     suspend fun check(
         force: Boolean,
@@ -77,21 +87,42 @@ class Wishes(private val context: Context, dir: File) {
         autoAllowed: (String) -> Boolean,
         download: suspend (String) -> Unit,
         episodes: suspend (Int) -> List<Series.Episode>,
-        maxSearches: Int = 12,
+        perHour: Int = 12,
+    ): List<String>? {
+        if (!busy.tryLock()) return null
+        try {
+            return checkLocked(force, hours, search, autoAllowed, download, episodes, perHour)
+        } finally {
+            busy.unlock()
+        }
+    }
+
+    private suspend fun checkLocked(
+        force: Boolean,
+        hours: Int,
+        search: (SearchQuery, Boolean, Boolean) -> UnifiedSearch,
+        autoAllowed: (String) -> Boolean,
+        download: suspend (String) -> Unit,
+        episodes: suspend (Int) -> List<Series.Episode>,
+        perHour: Int,
     ): List<String> {
         val now = System.currentTimeMillis()
         val every = hours.coerceIn(1, 168) * 3_600_000L
         val taken = ArrayList<String>()
-        var budget = maxSearches
+        while (recent.isNotEmpty() && now - recent.first() > 3_600_000L) recent.removeFirst()
+        fun spend(): Boolean = (recent.size < perHour).also { if (it) recent.addLast(System.currentTimeMillis()) }
 
-        for (w in _wishes.value.filter { it.enabled && !it.done && (force || now - it.lastCheck >= every) }) {
-            if (budget-- <= 0) break
+        for (w in _wishes.value.filter { it.enabled && !it.done && (force || now - it.lastCheck >= every) }.sortedBy { it.lastCheck }) {
+            if (!spend()) return taken
             val q = SearchQuery(w.text, runCatching { Category.valueOf(w.category) }.getOrDefault(Category.ALL))
-            val pick = run(q, w.criteria, search)?.let { Wishlist.pick(w.text, w.criteria.core(), it.hits, autoAllowed) }
-            if (pick != null && runCatching { download(pick.link.link) }.isSuccess) {
+            // an error never stops the others, and the wish waits its usual time before the next try
+            val pick = runCatching { run(q, w.criteria, search)?.let { Wishlist.pick(w.text, w.criteria.core(), it.hits, autoAllowed) } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "Souhait « ${w.text} » : ${it.message}") }
+                .getOrNull()
+            if (pick != null && tryDownload(download, pick.link.link)) {
                 Journal.i(TAG, "Souhait « ${w.text} » trouvé : ${pick.hit.title}")
                 taken += pick.hit.title
-                notify("Souhait trouvé : ${w.text}", pick.hit.title, w.id)
+                notify("Souhait trouvé : ${w.text}", pick.hit.title, "souhait-${w.id}")
                 changeWishes { l -> l.map { if (it.id == w.id) it.copy(lastCheck = now, gotTitle = pick.hit.title, gotAt = now) else it } }
             } else {
                 changeWishes { l -> l.map { if (it.id == w.id) it.copy(lastCheck = now) else it } }
@@ -105,25 +136,47 @@ class Wishes(private val context: Context, dir: File) {
                     show = show.copy(lastCalendar = now, episodes = eps.map { FollowedShow.Ep(it.season, it.number, it.name, it.airedAt) })
                     val snapshot = show
                     changeShows { l -> l.map { if (it.tvmaze == snapshot.tvmaze) it.copy(lastCalendar = now, episodes = snapshot.episodes) else it } }
-                }.onFailure { Journal.w(TAG, "Calendrier de « ${show.name} » : ${it.message}") }
-            }
-            if (!force && now - show.lastCheck < every) continue
-            for (e in show.due(now, AIR_DELAY_MS).take(3)) {
-                if (budget-- <= 0) break
-                val code = Series.code(e.season, e.number)
-                val q = SearchQuery(Series.query(show.name, e), Category.VIDEO)
-                val pick = run(q, show.criteria, search)?.let { Wishlist.pick(show.name, show.criteria.core(e.season, e.number), it.hits, autoAllowed) }
-                if (pick != null && runCatching { download(pick.link.link) }.isSuccess) {
-                    Journal.i(TAG, "« ${show.name} » $code trouvé : ${pick.hit.title}")
-                    taken += pick.hit.title
-                    notify("${show.name} $code", pick.hit.title, show.tvmaze.toLong())
-                    changeShows { l -> l.map { if (it.tvmaze == show.tvmaze) it.copy(got = it.got + code) else it } }
+                }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    // TVmaze unreachable or the show gone: tried again in an hour, not at every run
+                    Journal.w(TAG, "Calendrier de « ${show.name} » : ${it.message}")
+                    val retry = now - CALENDAR_MS + CALENDAR_RETRY_MS
+                    show = show.copy(lastCalendar = retry)
+                    changeShows { l -> l.map { e -> if (e.tvmaze == s.tvmaze) e.copy(lastCalendar = retry) else e } }
                 }
             }
-            changeShows { l -> l.map { if (it.tvmaze == show.tvmaze) it.copy(lastCheck = now) else it } }
+            if (!force && now - show.lastCheck < every) continue
+            // The least recently searched first: an episode never found does not hold back the next ones.
+            val due = show.due(now, AIR_DELAY_MS).sortedBy { show.tried[Series.code(it.season, it.number)] ?: 0L }
+            var complete = true
+            for (e in due.take(EPISODES_PER_RUN)) {
+                if (!spend()) { complete = false; break }
+                val code = Series.code(e.season, e.number)
+                val q = SearchQuery(Series.query(show.name, e), Category.VIDEO)
+                val pick = runCatching {
+                    run(q, show.criteria, search)?.let { Wishlist.pick(show.name, show.criteria.core(e.season, e.number), it.hits, autoAllowed) }
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "« ${show.name} » $code : ${it.message}") }.getOrNull()
+                val got = pick != null && tryDownload(download, pick.link.link)
+                if (got) {
+                    Journal.i(TAG, "« ${show.name} » $code trouvé : ${pick!!.hit.title}")
+                    taken += pick.hit.title
+                    notify("${show.name} $code", pick.hit.title, "serie-${show.tvmaze}-$code")
+                }
+                changeShows { l -> l.map { if (it.tvmaze == show.tvmaze) it.copy(got = if (got) it.got + code else it.got, tried = it.tried + (code to now)) else it } }
+            }
+            if (due.size > EPISODES_PER_RUN) complete = false
+            // Searched again at the next run when some episodes had to wait, after [hours] otherwise.
+            if (complete) changeShows { l -> l.map { if (it.tvmaze == show.tvmaze) it.copy(lastCheck = now) else it } }
+            if (recent.size >= perHour) break
         }
         return taken
     }
+
+    private suspend fun tryDownload(download: suspend (String) -> Unit, link: String): Boolean =
+        runCatching { download(link) }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Journal.w(TAG, "Téléchargement non lancé : ${it.message}")
+        }.isSuccess
 
     private suspend fun run(q: SearchQuery, c: WishCriteria, search: (SearchQuery, Boolean, Boolean) -> UnifiedSearch): SearchSnapshot? =
         withTimeoutOrNull(90_000) {
@@ -132,7 +185,8 @@ class Wishes(private val context: Context, dir: File) {
             last
         }
 
-    private fun notify(title: String, text: String, id: Long) = runCatching {
+    /** One notification per wish or episode, under its own tag: never in another feature's numbers. */
+    private fun notify(title: String, text: String, tag: String) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Liste de souhaits et séries", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
@@ -143,16 +197,20 @@ class Wishes(private val context: Context, dir: File) {
             .setContentTitle(title).setContentText("Téléchargement lancé : $text").setContentIntent(open).setAutoCancel(true)
         val settings = (context.applicationContext as? fr.lillite.partage.PartageApp)?.prefs?.settings?.value
         if (settings != null) fr.lillite.partage.QuietHours.apply(context, settings, b, "souhait(s) trouvé(s)")
-        nm.notify(NOTIFY_BASE + (id % 1000).toInt(), b.build())
+        nm.notify(tag, NOTIFY_ID, b.build())
     }
 
     companion object {
         private const val TAG = "Souhaits"
         private const val CHANNEL = "souhaits"
-        private const val NOTIFY_BASE = 7700
+        private const val NOTIFY_ID = 1
         /** TVmaze's calendar is read twice a day at most. */
         private const val CALENDAR_MS = 12 * 3_600_000L
         /** Files of an episode appear some time after it airs: searched one hour after. */
         private const val AIR_DELAY_MS = 3_600_000L
+        /** A calendar that could not be read is asked again an hour later. */
+        private const val CALENDAR_RETRY_MS = 3_600_000L
+        /** Episodes of one series searched per run, the least recently searched first. */
+        private const val EPISODES_PER_RUN = 3
     }
 }

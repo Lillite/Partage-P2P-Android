@@ -24,12 +24,29 @@ enum class ResultSort(val label: String) {
         SIZE_ASC -> hits.sortedBy { it.size }
         // Many sources give no date: those rows come after the dated ones, in their usual order.
         DATE -> hits.sortedWith(compareBy<MergedHit> { it.published == null }.thenByDescending { it.published ?: 0L })
-        NAME -> collator().let { c -> hits.sortedWith { a, b -> c.compare(a.title, b.title) } }
+        NAME -> collator().let { c -> hits.sortedWith { a, b -> natural(c, a.title, b.title) } }
     }
 
     companion object {
-        /** Accents and case ignored, numbers in their written order: « é » next to « e ». */
+        /** Accents and case ignored: « é » next to « e ». */
         private fun collator() = Collator.getInstance(Locale.FRENCH).apply { strength = Collator.PRIMARY }
+
+        private val CHUNK = Regex("\\d+|\\D+")
+
+        /** Numbers by their value (« Ep 2 » before « Ep 10 »), the rest by the collator. */
+        internal fun natural(c: Collator, a: String, b: String): Int {
+            val x = CHUNK.findAll(a).map { it.value }.toList()
+            val y = CHUNK.findAll(b).map { it.value }.toList()
+            for (i in 0 until minOf(x.size, y.size)) {
+                val p = x[i]; val q = y[i]
+                val r = if (p[0].isDigit() && q[0].isDigit()) {
+                    val u = p.trimStart('0'); val v = q.trimStart('0')
+                    if (u.length != v.length) u.length - v.length else u.compareTo(v)
+                } else c.compare(p, q)
+                if (r != 0) return r
+            }
+            return x.size - y.size
+        }
 
         fun of(name: String?): ResultSort = entries.firstOrNull { it.name == name } ?: RELEVANCE
     }

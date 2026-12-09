@@ -34,17 +34,18 @@ object Wishlist {
 
     /** [match]: the words every name must hold (the wish, or the series name for an episode). */
     fun pick(match: String, criteria: Criteria, hits: List<MergedHit>, autoAllowed: (origin: String) -> Boolean): Pick? {
-        val words = words(match)
+        val (words, excluded) = required(match)
         return hits.asSequence()
             .filter { h -> h.check.marks.none { it in HAVE } }
-            .filter { h -> words(h.title).let { t -> words.all { it in t } } }
+            .filter { h -> words(h.title).let { t -> words.all { it in t } && excluded.none { it in t } } }
             .filter { h -> criteria.minSize?.let { h.size >= it } ?: true }
             .filter { h -> criteria.maxSize?.let { h.size <= it } ?: true }
             .filter { h -> criteria.release.keeps(h.title) }
             .filter { h -> episodeMatches(h.title, criteria) }
             .mapNotNull { h ->
                 val link = h.links.filter { autoAllowed(it.origin) }.maxByOrNull { it.sources } ?: return@mapNotNull null
-                Pick(h, link).takeIf { h.sources >= criteria.minSources.coerceAtLeast(1) && link.sources >= 1 }
+                // the link taken must have the sources asked for, not only the whole result
+                Pick(h, link).takeIf { link.sources >= criteria.minSources.coerceAtLeast(1) }
             }
             .maxWithOrNull(compareBy<Pick> { it.hit.completeSources }.thenBy { it.hit.sources })
     }
@@ -57,8 +58,26 @@ object Wishlist {
         return c.episode == null || c.episode in inSeason
     }
 
-    /** Lower case, accents removed, split on anything that is not a letter or a digit. */
+    /** Lower case, accents and apostrophes removed (« Grey's » = « Greys »), split on anything that is not a letter or a digit. */
     fun words(s: String): Set<String> =
-        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("['’`]"), "")
             .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
+
+    /**
+     * The words every name must hold, and those it must not, from a wish written like a search:
+     * « NOT cam » excludes « cam »; a group with OR (« (voyage OR trip) ») asks none of its words
+     * (either may be missing); AND, OR and a show's year in brackets (« Doctor Who (2005) ») are
+     * not words of the name.
+     */
+    fun required(match: String): Pair<Set<String>, Set<String>> {
+        var s = match.replace(Regex("\\s*\\((?:19|20)\\d\\d\\)\\s*$"), " ")
+        val excluded = HashSet<String>()
+        // NOT followed by a group or a word
+        s = Regex("\\bNOT\\s+(\\([^)]*\\)|\"[^\"]*\"|\\S+)").replace(s) { m -> excluded += words(m.groupValues[1]); " " }
+        // groups with alternatives, and words on either side of a bare OR
+        s = Regex("\\([^)]*\\bOR\\b[^)]*\\)").replace(s, " ")
+        s = Regex("\\S+\\s+OR\\s+\\S+(?:\\s+OR\\s+\\S+)*").replace(s, " ")
+        s = Regex("\\bAND\\b").replace(s, " ")
+        return words(s) to (excluded - words(s))
+    }
 }

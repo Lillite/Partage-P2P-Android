@@ -187,7 +187,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     // CF-39: results chosen by a long press, downloaded together
     var picked by remember { mutableStateOf(setOf<String>()) }
     var wishing by rememberSaveable { mutableStateOf(false) }
-    var workOfHit by rememberSaveable { mutableStateOf(false) }
+    var workOfHit by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(Filters()) }
     val settings by vm.settings.collectAsState()
     val tabs by vm.searchTabs.collectAsState()
@@ -400,7 +400,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     SelectionBar(
                         picked.size,
                         onDownload = { vm.downloadAll(s.hits.filter { it.key in picked }); picked = emptySet() },
-                        onAll = { picked = hits.map { it.key }.toSet() },
+                        // « Tout » never takes a known or suspected fake: those are chosen one by one, knowingly
+                        onAll = { picked = hits.filter { h -> HitMark.FAKE !in h.check.marks && HitMark.SUSPECT !in h.check.marks }.map { it.key }.toSet() },
                         onClear = { picked = emptySet() },
                     )
                 }
@@ -715,6 +716,12 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     Switch(settings.showOrigins, { vm.setShowOrigins(it) })
                 }
                 Text("Sous chaque résultat : les sites et réseaux qui l'ont donné (« Trouvé sur »), pour découvrir d'où viennent les fichiers.", style = MaterialTheme.typography.bodySmall)
+                var forgot by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Fichiers déjà téléchargés ici", Modifier.weight(1f))
+                    TextButton({ vm.clearDownloadLog(); forgot = true }, enabled = !forgot) { Text(if (forgot) "Oubliés" else "Oublier") }
+                }
+                Text("Ils portent la marque « Supprimé depuis » quand ils ne sont plus sur le téléphone. « Oublier » efface cette liste, rien d'autre.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Recherche en direct", Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })

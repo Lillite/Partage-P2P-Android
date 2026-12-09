@@ -53,7 +53,7 @@ class DownloadLog(private val file: File, private val max: Int = 20_000) {
         val have = setOf(HitMark.SHARED, HitMark.DOWNLOADING, HitMark.DOWNLOADED)
         if (here.marks.any { it in have }) return@HitInspector here
         val past = links.firstNotNullOfOrNull { l -> l.id?.let(::get) } ?: return@HitInspector here
-        here + HitCheck(setOf(HitMark.DELETED), listOf("Téléchargé ici le ${day(past.at)} puis supprimé"))
+        here + HitCheck(setOf(HitMark.DELETED), listOf("Téléchargé ici le ${day(past.at)}, plus dans tes transferts ni tes fichiers partagés"))
     }
 
     private fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

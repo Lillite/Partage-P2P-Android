@@ -29,6 +29,11 @@ private fun hit(
 
 /** Lot R of the « fonctions manquantes » list: one test per line (CF-37, 38, 40, 43, 44). */
 class ResultSortTest {
+    @Test fun namesWithNumbersByValue() {
+        val l = listOf(hit("Show Ep 10"), hit("Show Ep 2"), hit("show ep 1"))
+        assertEquals(listOf("show ep 1", "Show Ep 2", "Show Ep 10"), ResultSort.NAME.apply(l).map { it.title })
+    }
+
     private val a = hit("Bravo", size = 300, sources = 5, complete = 1).copy(links = listOf(link("Bravo", published = 2_000_000_000L)))
     private val b = hit("alpha", size = 100, sources = 50, complete = 40)
     private val c = hit("Écho", size = 200, sources = 20, complete = 40).copy(links = listOf(link("Écho", published = 3_000_000_000L)))
@@ -50,7 +55,13 @@ class PublishedTest {
     @Test fun rss() = assertEquals(1_765_274_400_000L, Published.parse("Tue, 09 Dec 2025 10:00:00 +0000", NOW, utc))
     @Test fun iso() = assertEquals(1_765_274_400_000L, Published.parse("2025-12-09T10:00:00Z", NOW, utc))
     @Test fun local() = assertEquals(1_765_274_400_000L, Published.parse("2025-12-09 10:00:00", NOW, utc))
-    @Test fun day() = assertEquals(1_765_238_400_000L, Published.parse("09/12/2025", NOW, utc))
+    @Test fun day() {
+        assertEquals(1_765_238_400_000L, Published.parse("09.12.2025", NOW, utc))
+        assertEquals(1_765_238_400_000L + 16 * 86_400_000L, Published.parse("25/12/2025", NOW, utc))
+        // 9 December or 12 September: never guessed
+        assertNull(Published.parse("09/12/2025", NOW, utc))
+        assertEquals(1_765_238_400_000L + 3 * 86_400_000L, Published.parse("12/12/2025", NOW, utc))
+    }
     @Test fun unix() {
         assertEquals(1_765_274_400_000L, Published.parse("1765274400", NOW, utc))
         assertEquals(1_765_274_400_000L, Published.parse("1765274400000", NOW, utc))
@@ -107,6 +118,22 @@ class WishlistTest {
         assertNull(Wishlist.pick("movie", Wishlist.Criteria(minSources = 4), listOf(h), ok))
         assertNull(Wishlist.pick("movie", Wishlist.Criteria(release = ReleaseCriteria(minRes = 2160)), listOf(h), ok))
         assertNull(Wishlist.pick("movie", Wishlist.Criteria(), listOf(hit("Movie", sources = 0)), ok))
+    }
+
+    @Test fun wishWrittenLikeASearch() {
+        assertEquals(setOf("dune") to setOf("cam"), Wishlist.required("Dune NOT cam"))
+        assertEquals(setOf("film") to emptySet<String>(), Wishlist.required("film (voyage OR trip)"))
+        assertEquals(setOf("doctor", "who") to emptySet<String>(), Wishlist.required("Doctor Who (2005)"))
+        assertNotNull(Wishlist.pick("Grey's Anatomy", Wishlist.Criteria(), listOf(hit("Greys.Anatomy.S20E01.1080p")), ok))
+        assertNotNull(Wishlist.pick("film (voyage OR trip) NOT cam", Wishlist.Criteria(), listOf(hit("Film Trip 2024 1080p")), ok))
+        assertNull(Wishlist.pick("film (voyage OR trip) NOT cam", Wishlist.Criteria(), listOf(hit("Film Trip 2024 CAM")), ok))
+    }
+
+    @Test fun theLinkTakenHasTheSourcesAskedFor() {
+        // 20 sources in all, but only 2 on the link that may be taken
+        val h = hit("Movie", sources = 20, links = listOf(link("Movie", origin = "PrivateHD", sources = 18), link("Movie", origin = "Nyaa", sources = 2)))
+        assertNull(Wishlist.pick("movie", Wishlist.Criteria(minSources = 3), listOf(h), { it != "PrivateHD" }))
+        assertNotNull(Wishlist.pick("movie", Wishlist.Criteria(minSources = 2), listOf(h), { it != "PrivateHD" }))
     }
 
     @Test fun exactEpisodeOnly() {

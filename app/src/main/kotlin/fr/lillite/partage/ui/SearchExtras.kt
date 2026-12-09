@@ -166,7 +166,7 @@ internal fun WorkOfHitDialog(vm: MainViewModel, close: () -> Unit) {
         },
         confirmButton = { TextButton(done) { Text("Fermer") } },
     )
-    follow?.let { w -> FollowShowDialog(vm, w.ids.tvmaze!!, w.title) { follow = null } }
+    follow?.let { w -> w.ids.tvmaze?.let { id -> FollowShowDialog(vm, id, w.title) { follow = null } } }
 }
 
 /** Criteria of a wish or a followed series: type, quality, language, size, sources, networks. */
@@ -197,7 +197,8 @@ private fun CriteriaEditor(c: WishCriteria, onChange: (WishCriteria) -> Unit, sh
         )
         num(c.minSizeMb, "Taille min (Mo)") { onChange(c.copy(minSizeMb = it)) }
         num(c.maxSizeMb, "Taille max (Mo)") { onChange(c.copy(maxSizeMb = it)) }
-        num(c.minSources, "Sources min") { onChange(c.copy(minSources = it.coerceAtLeast(1))) }
+        // can be erased while typing; the engine always asks for 1 source at least
+        num(c.minSources, "Sources min") { onChange(c.copy(minSources = it)) }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(c.emule, { if (c.bittorrent || !c.emule) onChange(c.copy(emule = !c.emule)) }, label = { Text("eMule") })
@@ -337,7 +338,7 @@ fun WishlistScreen(vm: MainViewModel) {
                     Text(
                         listOfNotNull(
                             "${f.got.size} épisode(s) pris",
-                            next?.let { "prochain : " + fr.lillite.partage.core.search.Series.code(it.season, it.number) + " " + android.text.format.DateUtils.getRelativeTimeSpanString(it.airedAt!!) },
+                            next?.let { "prochain : " + fr.lillite.partage.core.search.Series.code(it.season, it.number) + " " + android.text.format.DateUtils.getRelativeTimeSpanString(it.airedAt ?: 0L) },
                             if (f.lastCalendar == 0L) "calendrier pas encore lu" else null,
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -354,7 +355,7 @@ fun WishlistScreen(vm: MainViewModel) {
         )
     }
     if (adding) WishDialog(vm, "", Category.ALL, WishCriteria()) { adding = false }
-    following?.let { w -> FollowShowDialog(vm, w.ids.tvmaze!!, w.title) { following = null; found = null; showName = "" } }
+    following?.let { w -> w.ids.tvmaze?.let { id -> FollowShowDialog(vm, id, w.title) { following = null; found = null; showName = "" } } }
 }
 
 /** Saved filters (CF-40): one chip each to apply it, and « Enregistrer ces filtres ». */

@@ -933,26 +933,50 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val wishes by lazy { fr.lillite.partage.wishes.Wishes(context, context.filesDir) }
 
     /**
-     * Which sources may start a download by themselves: never a site where the user has an
-     * account (private trackers: nothing downloads without the user), nor an indexer the user
-     * added (it may be private). Public sites, DHT, eMule, Internet Archive, PeerTube: yes.
+     * Which sources may start a download by themselves (CF-43): never a site where the user has an
+     * account (private and semi-private trackers, native trackers, any definition with a login),
+     * nor an indexer the user added (it may be private), PeerTube servers included. Public sites,
+     * DHT, eMule, Internet Archive: yes. An allow-list: the wish searches ask only these sources.
      */
-    fun autoDownloadAllowed(): (String) -> Boolean {
-        val account = (sites.sites().filter { it.needsAccount }.map { it.name } + fr.lillite.partage.search.trackers.NativeTrackers.ALL.map { it.name })
-            .map { it.lowercase() }.toSet()
-        val own = prefs.settings.value.indexers.filter { it.kind != "peertube" }.map { it.name.lowercase() }.toSet()
-        return { origin -> origin.lowercase().let { it !in account && it !in own } }
+    private fun autoSource(src: SearchSource, denied: Set<String>): Boolean = when {
+        src.name.lowercase() in denied -> false
+        src is fr.lillite.partage.search.cardigann.CardigannSource -> src.definition.type == "public" && src.definition.login == null
+        else -> true
+    }
+
+    /** Names never allowed to download by themselves: every site with an account, every indexer the user added. */
+    private fun autoDenied(): Set<String> =
+        (sites.sites().filter { it.needsAccount }.map { it.name } + fr.lillite.partage.search.trackers.NativeTrackers.ALL.map { it.name } +
+            prefs.settings.value.indexers.map { it.name }).map { it.lowercase() }.toSet()
+
+    /** A wish search: only the sources allowed to download by themselves are asked (no automated traffic on accounts). */
+    private fun wishSearch(q: fr.lillite.partage.core.SearchQuery, emule: Boolean, bt: Boolean, denied: Set<String>): UnifiedSearch {
+        val s = prefs.settings.value
+        val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
+        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+    }
+
+    /** A result's link as the engines take it: details pages and links needing the site's cookies read first. */
+    suspend fun downloadResult(link: String): String {
+        if (!fr.lillite.partage.search.SearchDownloads.handles(link)) return download(link)
+        return when (val r = fr.lillite.partage.search.SearchDownloads.resolve(link)) {
+            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> download(r.uri)
+            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> addTorrentFile(r.bytes)
+        }
     }
 
     /** Searches the wishes and the aired episodes that are due; returns the titles downloaded. */
-    suspend fun checkWishes(force: Boolean = false): List<String> {
+    suspend fun checkWishes(force: Boolean = false): List<String>? {
+        if (!wishes.hasWork()) return emptyList()
+        val denied = autoDenied()
         val tvmaze = fr.lillite.partage.search.media.TvMazeDb()
         return wishes.check(
             force = force,
             hours = prefs.settings.value.wishHours,
-            search = { q, emule, bt -> search(q, emule, bt, "all") },
-            autoAllowed = autoDownloadAllowed(),
-            download = { link -> download(link) },
+            search = { q, emule, bt -> wishSearch(q, emule, bt, denied) },
+            // second lock on the result itself: a link whose origin is a denied name is never taken
+            autoAllowed = { origin -> origin.lowercase() !in denied },
+            download = { link -> downloadResult(link) },
             episodes = { id -> tvmaze.episodes(id) },
         )
     }

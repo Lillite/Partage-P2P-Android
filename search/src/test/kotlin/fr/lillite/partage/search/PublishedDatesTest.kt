@@ -79,4 +79,12 @@ class PublishedDatesTest {
         assertNull(eps[1].airedAt)
         assertEquals("Winter Is Coming", eps[0].name)
     }
+
+    /** The calendar keeps episodes far ahead (« prochain épisode ») and shows older than 1995. */
+    @Test fun tvmazeEpisodesFarAheadAndLongAgo() {
+        val json = """[{"season":3,"number":1,"airstamp":"2031-01-05T20:00:00-05:00"},{"season":1,"number":1,"airstamp":"1963-11-23T17:15:00+00:00"}]"""
+        val eps = TvMazeDb().parseEpisodes(json)
+        assertEquals(java.time.OffsetDateTime.parse("2031-01-05T20:00:00-05:00").toInstant().toEpochMilli(), eps[0].airedAt)
+        assertEquals(java.time.OffsetDateTime.parse("1963-11-23T17:15:00+00:00").toInstant().toEpochMilli(), eps[1].airedAt)
+    }
 }
