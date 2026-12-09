@@ -41,4 +41,8 @@ include(
     ":net-ed2k",
     ":third-party:jed2k",
     ":fuzz",
+    // Extension RAR : APK séparé (UnRAR sous licence RARLAB, notre code sous Apache-2.0).
+    // L'appli n'en dépend pas et l'extension ne dépend d'aucun module GPL : seul le contrat est commun.
+    ":extension-rar-contrat",
+    ":extension-rar",
 )

@@ -30,7 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - run: ./gradlew :app:lintDebug
+      - run: ./gradlew :app:lintDebug :extension-rar:lintDebug
       # Constats dans le journal et en annotations : lisibles sans accès à l'onglet Security.
       - name: Résumé d'Android Lint
         if: always()
@@ -40,3 +40,8 @@ jobs:
         with:
           sarif_file: app/build/reports/lint-results-debug.sarif
           category: android-lint
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: always() && hashFiles('extension-rar/build/reports/lint-results-debug.sarif') != ''
+        with:
+          sarif_file: extension-rar/build/reports/lint-results-debug.sarif
+          category: android-lint-extension-rar

@@ -152,6 +152,8 @@ dependencies {
     implementation(project(":search"))
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))
+    // Seulement le contrat d'échange avec l'extension RAR (Apache-2.0), jamais l'extension elle-même.
+    implementation(project(":extension-rar-contrat"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

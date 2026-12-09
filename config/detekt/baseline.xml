@@ -32,10 +32,13 @@
     <ID>BlankLineBetweenWhenConditions:EmuleSettingsScreen.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:EmuleSharingTabs.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:Engines.kt:Engines$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Extractor.kt:Extractor$ </ID>
     <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$ </ID>
     <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_OFFERFILES</ID>
     <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_QUERY_MORE_RESULT</ID>
     <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_SEARCHREQUEST</ID>
+    <ID>BlankLineBetweenWhenConditions:FilePipeline.kt:FilePipeline$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FilesScreens.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:Filters.kt:Filters$ </ID>
     <ID>BlankLineBetweenWhenConditions:IndexExchange.kt:IndexExchange$ </ID>
     <ID>BlankLineBetweenWhenConditions:IpFilter.kt:IpFilter.Companion$ </ID>
@@ -51,8 +54,11 @@
     <ID>BlankLineBetweenWhenConditions:Messaging.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:NatTraversal$ </ID>
     <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:UdpStream$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Organizer.kt:Organizer$ </ID>
     <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$ </ID>
     <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$// NOT_AUTHORIZED</ID>
+    <ID>BlankLineBetweenWhenConditions:RarExtension.kt:RarExtension$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RarService.kt:RarService.&lt;no name provided&gt;$ </ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:CrossLimit$ </ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:CrossLimit$// unlimited upload: nothing to cap</ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:ScheduleRule$ </ID>
@@ -114,6 +120,8 @@
     <ID>ComplexCondition:HomeScreen.kt:(settings.bittorrent || settings.ed2k || settings.kad) &amp;&amp; !bt.running &amp;&amp; ed2k.reachability == Reachability.STOPPED &amp;&amp; !vm.networksStarted</ID>
     <ID>ComplexCondition:Journal.kt:Journal$e == null &amp;&amp; l != null &amp;&amp; l.lv == lv &amp;&amp; l.tag == tag &amp;&amp; l.msg == msg &amp;&amp; l.fields == f &amp;&amp; now - l.since &lt; BURST_MS</ID>
     <ID>ComplexCondition:KadPeerBootstrap.kt:KadPeerBootstrap$addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress</ID>
+    <ID>ComplexCondition:Library.kt:Library$f.isDirectory &amp;&amp; f != e.downloadRoot &amp;&amp; !f.name.startsWith(".") &amp;&amp; f.list()?.isEmpty() == true</ID>
+    <ID>ComplexCondition:Library.kt:Library$f.name.startsWith(".") || f.absolutePath in owned || f.absolutePath in busy || f.absolutePath in kept</ID>
     <ID>ComplexCondition:MainViewModel.kt:MainViewModel$(!force &amp;&amp; !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length &gt; 64 * 1024</ID>
     <ID>ComplexCondition:NatTraversal.kt:Stun$(type == 0x0020 || type == 0x0001) &amp;&amp; l &gt;= 8 &amp;&amp; p[v + 1].toInt() == 1</ID>
     <ID>ComplexCondition:PartMet.kt:PartMet.Companion$raw.size &gt;= 3 &amp;&amp; raw[0] == 0xEF.toByte() &amp;&amp; raw[1] == 0xBB.toByte() &amp;&amp; raw[2] == 0xBF.toByte()</ID>
@@ -183,10 +191,13 @@
     <ID>CyclomaticComplexMethod:Engines.kt:Engines$fun searchSources: List&lt;SearchSource&gt;</ID>
     <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun ed2kAllowed: Boolean</ID>
     <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun withStartError</ID>
+    <ID>CyclomaticComplexMethod:Extractor.kt:Extractor$fun extract: Result</ID>
+    <ID>CyclomaticComplexMethod:Extractor.kt:Extractor$fun kindOf: Kind?</ID>
     <ID>CyclomaticComplexMethod:FakeCheck.kt:FakeCheck$fun inspect: HitCheck</ID>
     <ID>CyclomaticComplexMethod:FakeEd2kServer.kt:FakeEd2kServer$private fun serve</ID>
     <ID>CyclomaticComplexMethod:FallbackDns.kt:FallbackDns$private fun resolve: Pair&lt;List&lt;InetAddress&gt;, Long&gt;?</ID>
     <ID>CyclomaticComplexMethod:FileCheck.kt:FileCheck$fun check: List&lt;Problem&gt;</ID>
+    <ID>CyclomaticComplexMethod:FilePipeline.kt:FilePipeline$fun torrentFinished</ID>
     <ID>CyclomaticComplexMethod:FileReport.kt:FileReport$fun build: String</ID>
     <ID>CyclomaticComplexMethod:Filters.kt:Filters$fun apply: String?</ID>
     <ID>CyclomaticComplexMethod:Filters.kt:Filters$internal fun netClasses: String</ID>
@@ -198,6 +209,8 @@
     <ID>CyclomaticComplexMethod:Journal.kt:Journal.Category.Companion$private fun guess: Category</ID>
     <ID>CyclomaticComplexMethod:KadPeerBootstrap.kt:KadPeerBootstrap$override fun onHelloDone</ID>
     <ID>CyclomaticComplexMethod:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
+    <ID>CyclomaticComplexMethod:Library.kt:Library$fun leftovers: List&lt;Leftover&gt;</ID>
+    <ID>CyclomaticComplexMethod:Library.kt:Library$fun scan: List&lt;Item&gt;</ID>
     <ID>CyclomaticComplexMethod:Links.kt:Links$fun parseEd2k: ParsedLink?</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$@Suppress("DEPRECATION") private fun shared</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun handle</ID>
@@ -205,10 +218,13 @@
     <ID>CyclomaticComplexMethod:MainViewModel.kt:MainViewModel$fun openAddLink</ID>
     <ID>CyclomaticComplexMethod:NatTraversal.kt:UdpStream$internal fun onPacket</ID>
     <ID>CyclomaticComplexMethod:NatTraversal.kt:UdpStream$private fun onAck</ID>
+    <ID>CyclomaticComplexMethod:Organizer.kt:Organizer$fun folderFor: String?</ID>
     <ID>CyclomaticComplexMethod:PartMet.kt:PartMet$fun resumeData: Pair&lt;TransferResumeData, Int&gt;</ID>
     <ID>CyclomaticComplexMethod:PartMet.kt:PartMet.Companion$fun parse: PartMet</ID>
     <ID>CyclomaticComplexMethod:PortMapper.kt:PortMapper$private fun discover: Igd</ID>
     <ID>CyclomaticComplexMethod:PublicSources.kt:RssParser$fun parse: List&lt;RssItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:RarContract.kt:RarContract$fun describe: String</ID>
+    <ID>CyclomaticComplexMethod:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun describe: String</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun matches: Boolean</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:SpeedSense$fun step: Long</ID>
@@ -253,9 +269,11 @@
     <ID>EmptyElseBlock:Ed2kAich.kt:Ed2kAich$if (linked.remove(md4Hex.lowercase()) != null) save()</ID>
     <ID>EmptyElseBlock:Ed2kEngine.kt:Ed2kEngine$if (diskPaused.isNotEmpty()) resumeDiskPaused()</ID>
     <ID>EmptyElseBlock:Ed2kTags.kt:Ed2kTags$if (n &lt; 0 || n &gt; b.remaining()) throw TagFormatException("blob trop long")</ID>
+    <ID>EmptyElseBlock:Extractor.kt:Extractor$if (v.first != i + 1) break</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp$if (b &gt; e[last]) e[last] = b</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (n !in 0..255) return null</ID>
     <ID>EmptyElseBlock:Journal.kt:Journal$if (ms &gt; s.max) s.max = ms</ID>
+    <ID>EmptyElseBlock:Library.kt:Library$if (depth &lt; 24) walk(f, depth + 1)</ID>
     <ID>EmptyElseBlock:MainViewModel.kt:MainViewModel$if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"</ID>
     <ID>EmptyElseBlock:MessagingTest.kt:MessagingTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:PartageLinksTest.kt:PartageLinksTest$if (ok()) return</ID>
@@ -292,6 +310,7 @@
     <ID>ImportOrdering:EmuleSharingTabs.kt:import</ID>
     <ID>ImportOrdering:EndpointTest.kt:import</ID>
     <ID>ImportOrdering:Engines.kt:import</ID>
+    <ID>ImportOrdering:Extractor.kt:import</ID>
     <ID>ImportOrdering:FileNotesTest.kt:import</ID>
     <ID>ImportOrdering:FinishedFiles.kt:import</ID>
     <ID>ImportOrdering:Http.kt:import</ID>
@@ -358,10 +377,13 @@
     <ID>LoopWithTooManyJumpStatements:ArchiveRecovery.kt:ArchiveRecovery$while</ID>
     <ID>LoopWithTooManyJumpStatements:CardigannSource.kt:CardigannSource$for</ID>
     <ID>LoopWithTooManyJumpStatements:Ed2kUploads.kt:Ed2kUploads$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Extractor.kt:Extractor$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Extractor.kt:Extractor$while</ID>
     <ID>LoopWithTooManyJumpStatements:FakeCheck.kt:FakeCheck$for</ID>
     <ID>LoopWithTooManyJumpStatements:FakeList.kt:FakeList$for</ID>
     <ID>LoopWithTooManyJumpStatements:FallbackDns.kt:FallbackDns$for</ID>
     <ID>LoopWithTooManyJumpStatements:Filters.kt:Filters$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Fingerprint.kt:Fingerprint$while</ID>
     <ID>LoopWithTooManyJumpStatements:GeoIp.kt:GeoIp$for</ID>
     <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Anidub$for</ID>
     <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Libble$for</ID>
@@ -372,6 +394,7 @@
     <ID>LoopWithTooManyJumpStatements:Irc.kt:IrcClient$while</ID>
     <ID>LoopWithTooManyJumpStatements:KnownMet.kt:KnownMet$for</ID>
     <ID>LoopWithTooManyJumpStatements:LanCast.kt:LanCast$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Library.kt:Library$for</ID>
     <ID>LoopWithTooManyJumpStatements:NatTraversal.kt:NatTraversal$while</ID>
     <ID>LoopWithTooManyJumpStatements:NatTraversal.kt:UdpStream$while</ID>
     <ID>LoopWithTooManyJumpStatements:PageSources.kt:MagnetPageSource.Companion$while</ID>
@@ -422,6 +445,7 @@
     <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -&gt; vm.updateEmule { it.copy(recycleSlowSlots = v) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -&gt; vm.updateEmule { it.copy(chatCaptcha = v) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · ")</ID>
+    <ID>MaxLineLength:FilesScreens.kt:Line("Ranger automatiquement", "Films dans « ${f.moviesFolder}/Titre (Année) », séries dans « ${f.seriesFolder}/Nom/Saison N », musique par artiste et album. Une catégorie avec son propre dossier garde la priorité.", f.organize) { v -&gt; set { it.copy(organize = v) } }</ID>
     <ID>MaxLineLength:Help.kt:Glossary$Term("ID haute / ID basse", "Ce que le serveur eMule dit de toi. ID haute : les autres peuvent se connecter à toi, tu reçois plus de sources. ID basse : ton port n'est pas joignable depuis Internet (box, opérateur, VPN), seuls ceux qui ont une ID haute peuvent t'envoyer. Ouvrir le port (UPnP ou à la main sur la box) donne l'ID haute.", listOf("id haute", "id basse", "lowid", "highid"))</ID>
     <ID>MaxLineLength:IrcTest.kt:IrcTest$if (l.startsWith("JOIN")) { say(":$nick2!u@h JOIN #emule"); say(":srv 353 $nick2 = #emule :@Op $nick2 Alice"); say(":srv 366 $nick2 #emule :End"); say(":Alice!a@h PRIVMSG #emule :ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|/") }</ID>
     <ID>MaxLineLength:MainViewModel.kt:MainViewModel$val ok = report.listUrls.filter { u -&gt; u.startsWith("https://", true) || fr.lillite.partage.core.LocalHosts.allowedUrl(u) || runCatching { fr.lillite.partage.core.LocalHosts.isHttpListSite(java.net.URI(u).host) }.getOrDefault(false) }</ID>
@@ -450,6 +474,7 @@
     <ID>NestedBlockDepth:ArchiveRecovery.kt:ArchiveRecovery$fun recoverZip: RecoveryResult</ID>
     <ID>NestedBlockDepth:PartMet.kt:PartMet$fun resumeData: Pair&lt;TransferResumeData, Int&gt;</ID>
     <ID>NestedBlockDepth:Template.kt:Template$private fun tokens: List&lt;String&gt;</ID>
+    <ID>NestedBlockDepth:Updater.kt:Updater$private fun fetch: String?</ID>
     <ID>NoBlankLineBeforeRbrace:SearchExpr.kt:SearchExpr.Companion$ </ID>
     <ID>NoMultipleSpaces:Ed2kIdentity.kt:Ed2kIdentity.Tag$ </ID>
     <ID>NoMultipleSpaces:ToolsTest.kt:ToolsTest$ </ID>
@@ -471,6 +496,7 @@
     <ID>ReturnCount:Community.kt:Community$private fun filterReason: String?</ID>
     <ID>ReturnCount:Community.kt:Community$private fun incoming</ID>
     <ID>ReturnCount:Community.kt:Community$private fun isSpam: Boolean</ID>
+    <ID>ReturnCount:Danger.kt:Danger$fun check: Verdict</ID>
     <ID>ReturnCount:Directory.kt:Directory$fun tick</ID>
     <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$fun trusted: ByteArray?</ID>
     <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$override fun onPieceCorrupted: Boolean</ID>
@@ -485,6 +511,7 @@
     <ID>ReturnCount:Ed2kUploads.kt:Ed2kUploads$private fun served: Served?</ID>
     <ID>ReturnCount:Engines.kt:Engines$private fun measureLineIfDue</ID>
     <ID>ReturnCount:Engines.kt:Engines$suspend fun download: String</ID>
+    <ID>ReturnCount:Extractor.kt:Extractor$fun extract: Result</ID>
     <ID>ReturnCount:FallbackDns.kt:FallbackDns$override fun lookup: List&lt;InetAddress&gt;</ID>
     <ID>ReturnCount:Irc.kt:IrcClient$fun handle</ID>
     <ID>ReturnCount:Journal.kt:Journal$fun enabled: Boolean</ID>
@@ -495,6 +522,8 @@
     <ID>ReturnCount:LocalHosts.kt:LocalHosts$fun isLocalHost: Boolean</ID>
     <ID>ReturnCount:MainActivity.kt:MainActivity$private fun handle</ID>
     <ID>ReturnCount:NatTraversal.kt:Stun$fun parse: InetSocketAddress?</ID>
+    <ID>ReturnCount:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
+    <ID>ReturnCount:RarService.kt:RarService.Bridge$override fun begin: Int</ID>
     <ID>ReturnCount:ServerList.kt:ServerList$private fun acceptable: Boolean</ID>
     <ID>ReturnCount:ServerNatT.kt:ServerNatT$internal fun ask: Boolean</ID>
     <ID>ReturnCount:ServerTrust.kt:ServerTrust$fun quarantine: String?</ID>
@@ -531,6 +560,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:EmuleSharingTabs.kt: </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Engines.kt:Engines$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:FakeEd2kServer.kt:FakeEd2kServer$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FileKeys.kt:FileKeys$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:GeoIp.kt:GeoIp$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:IndexExchange.kt:IndexExchange$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:IpFilter.kt:IpFilter$ </ID>
@@ -605,8 +635,12 @@
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Slot$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:Engines$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:NumberedPager$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.ExternalOutcome.NeedsPassword$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.Result.LaterVolume$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.Result.NeedsPassword$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer.Login$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FilePipeline.kt:FilePipeline$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:IndexExchange.kt:IndexExchange.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:IpFilter.kt:IpFilter.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:KadPeerBootstrap.kt:KadPeerBootstrap.Companion$/**</ID>
@@ -632,6 +666,8 @@
     <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:AddPreset$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:Tabs$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PublicSources.kt:KnabenSource.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RarExtension.kt:RarExtension.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RarExtension.kt:RarExtension.State.OtherKey$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Hashes are 32, 40 or 64 hex digits; any longer run (glued to other digits) goes as a whole.</ID>
     <ID>SpacingBetweenDeclarationsWithComments:SavedSearches.kt:SavedSearches$/**</ID>
@@ -662,6 +698,8 @@
     <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SourceState.Failed$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SourceState.Fetching$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:UnifiedSearch$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Updater.kt:Updater.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:VirusTotal.kt:VirusTotal.Verdict.Unknown$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:VpnForward.kt:VpnForward.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:WebUiServer.kt:WebUiServer$/**</ID>
     <ID>StringShouldBeRawString:AmuleInteropTest.kt:AmuleInteropTest$"envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts)\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value + "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n")</ID>
@@ -687,10 +725,16 @@
     <ID>StringShouldBeRawString:ConfigImportSourcesTest.kt:ConfigImportSourcesTest$"https://upd.emule-security.org/server.met\n\nhttp://www.gruk.org/server.met\nftp://x\njavascript:alert(1)\n"</ID>
     <ID>StringShouldBeRawString:CrashReports.kt:CrashReports$"Fil : ${t.name}\n\n" + trace + "\n\n" + runCatching { around(trace) }.getOrDefault("")</ID>
     <ID>StringShouldBeRawString:CrashReports.kt:CrashReports$"Signature : ${fr.lillite.partage.core.CrashSignature.of(text)} · ${fr.lillite.partage.core.CrashSignature.title(text)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" + "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text</ID>
+    <ID>StringShouldBeRawString:Danger.kt:Danger$"[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F]"</ID>
     <ID>StringShouldBeRawString:Diagnostic.kt:Diagnostic$"\n\n==================== $title ====================\n"</ID>
     <ID>StringShouldBeRawString:Ed2kEngine.kt:Ed2kEngine$"# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"</ID>
     <ID>StringShouldBeRawString:Ed2kIndex.kt:Ed2kIndex$"${e.md4}\t${e.size}\t${e.sources}\t${e.complete}\t${e.seen}\t${e.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\n"</ID>
     <ID>StringShouldBeRawString:EmuleIrc.kt:"ed2k://\\\\|[^\\\\s]+"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"(?i)\\.(tar\\.(gz|bz2|xz)|tgz|tbz2?|txz|7z\\.001|zip|7z|tar|gz|bz2|xz|rar)$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"\\.7z\\.(\\d{3})$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"\\.part0*(\\d+)\\.rar$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"^" + Regex.escape(prefix) + "\\.part(\\d+)\\.rar$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"^(.*\\.7z)\\.(\\d{3})$"</ID>
     <ID>StringShouldBeRawString:FakeList.kt:FakeList.Companion$"ed2k://\\|file\\|([^|]+)\\|(\\d+)\\|([0-9a-fA-F]{32})\\|"</ID>
     <ID>StringShouldBeRawString:FallbackDns.kt:FallbackDns.Companion$"^\\d{1,3}(\\.\\d{1,3}){3}$"</ID>
     <ID>StringShouldBeRawString:Filters.kt:Filters$"[\\\\/:*?\"&lt;&gt;|]"</ID>
@@ -709,10 +753,15 @@
     <ID>StringShouldBeRawString:Journal.kt:Journal.Event$",\"k\":\""</ID>
     <ID>StringShouldBeRawString:Journal.kt:Journal.Event$",\"l\":\""</ID>
     <ID>StringShouldBeRawString:JournalTest.kt:JournalStructuredTest$"Contact \"ajouté\"\nligne 2"</ID>
+    <ID>StringShouldBeRawString:Library.kt:Library$"(?i)\\.(7z\\.\\d{3}|r\\d{2}|part\\d+\\.rar)$"</ID>
     <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
     <ID>StringShouldBeRawString:MainActivity.kt:MainActivity$"(magnet:\\?\\S+|ed2k://\\S+)"</ID>
     <ID>StringShouldBeRawString:MainViewModel.kt:MainViewModel.Companion$"(magnet:\\?[^\\s&lt;&gt;\"]+|ed2k://\\|[^\\s&lt;&gt;\"]+)"</ID>
     <ID>StringShouldBeRawString:Messaging.kt:"(?i)(magnet:\\?[^\\s]+|ed2k://\\|[^\\s]+|https?://[^\\s]+|www\\.[^\\s]+)"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"(?i)\\s+[-–—|]*\\s*[\\[({]?\\s*(?:www\\.)?[a-z0-9-]+\\.(?:com|net|org|info|biz|tv|to|cc|ws|me|io|co|xyz|fr|ru|se|nu|li|ch|be|ca|eu|lol|club|site|top|vip|pro|one|world|link)\\s*[\\])}]?\\s*$"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"(?i)^\\s*[\\[({]?\\s*(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|net|org|info|biz|tv|to|cc|ws|me|io|co|xyz|fr|ru|se|nu|li|ch|be|ca|eu|lol|club|site|top|vip|pro|one|world|link)\\s*[\\])}]?\\s*[-–—:|_.]*\\s+"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"[\\\\/:*?\"&lt;&gt;|\\x00-\\x1F]"</ID>
+    <ID>StringShouldBeRawString:Organizer.kt:Organizer$"[\\\\/:*?\"&lt;&gt;|\\x00-\\x1F]"</ID>
     <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"&lt;?xml version=\"1.0\"?&gt;\r\n&lt;s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"&gt;&lt;s:Body&gt;"</ID>
     <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $st\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:PortMapperTest.kt:PortMapperTest$"HTTP/1.1 200 OK\r\nLOCATION: http://93.184.216.34/desc.xml\r\n\r\n"</ID>
@@ -759,11 +808,14 @@
     <ID>SwallowedException:CardigannSource.kt:CardigannSource$e: Exception</ID>
     <ID>SwallowedException:Ed2kTags.kt:Ed2kTags$e: BufferUnderflowException</ID>
     <ID>SwallowedException:Engines.kt:Engines$e: Exception</ID>
+    <ID>SwallowedException:Extractor.kt:Extractor$e: PasswordRequiredException</ID>
     <ID>SwallowedException:FallbackDns.kt:FallbackDns$e: UnknownHostException</ID>
     <ID>SwallowedException:FuzzTest.kt:FuzzTest$e: java.io.IOException</ID>
     <ID>SwallowedException:NatTraversal.kt:NatTraversal$e: IOException</ID>
     <ID>SwallowedException:ServerUdp.kt:ServerUdp$e: SocketException</ID>
     <ID>ThrowsCount:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun external: Target?</ID>
+    <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun file</ID>
     <ID>ThrowsCount:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
     <ID>ThrowsCount:PublicSources.kt:YtsSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
     <ID>ThrowsCount:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
@@ -775,11 +827,15 @@
     <ID>TooGenericExceptionCaught:Ed2kEngine.kt:Ed2kEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Engines.kt:Engines$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Engines.kt:Engines$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:Extractor.kt:Extractor$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:GeoIp.kt:GeoIp$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:Irc.kt:IrcClient$e: Exception</ID>
     <ID>TooGenericExceptionCaught:KadPublisher.kt:KadPublisher$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MessageActions.kt:MessageActions$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PublicSources.kt:YtsSource$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:RarExtension.kt:RarExtension$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:RarExtension.kt:RarExtension$e: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:RarService.kt:RarService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerList.kt:ServerList.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerUdp.kt:ServerUdp$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SharedFiles.kt:SharedFiles$e: Exception</ID>
@@ -801,6 +857,8 @@
     <ID>TooManyFunctions:EmuleKadTab.kt:fr.lillite.partage.ui.EmuleKadTab.kt</ID>
     <ID>TooManyFunctions:EmuleSettingsScreen.kt:fr.lillite.partage.ui.EmuleSettingsScreen.kt</ID>
     <ID>TooManyFunctions:Engines.kt:Engines</ID>
+    <ID>TooManyFunctions:Extractor.kt:Extractor</ID>
+    <ID>TooManyFunctions:FilesScreens.kt:fr.lillite.partage.ui.FilesScreens.kt</ID>
     <ID>TooManyFunctions:Irc.kt:IrcClient</ID>
     <ID>TooManyFunctions:Journal.kt:Journal</ID>
     <ID>TooManyFunctions:KadPublisher.kt:KadPublisher</ID>
@@ -847,6 +905,7 @@
     <ID>TrailingCommaOnCallSite:EmuleScreen.kt:)</ID>
     <ID>TrailingCommaOnCallSite:Engines.kt:Engines$)</ID>
     <ID>TrailingCommaOnCallSite:FileCheck.kt:FileCheck$)</ID>
+    <ID>TrailingCommaOnCallSite:FilePipeline.kt:FilePipeline$)</ID>
     <ID>TrailingCommaOnCallSite:FuzzTest.kt:FuzzTest$)</ID>
     <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Anidex$)</ID>
     <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Anidub$)</ID>
@@ -883,6 +942,7 @@
     <ID>TrailingCommaOnCallSite:SpeedWidget.kt:SpeedWidget.Companion$)</ID>
     <ID>TrailingCommaOnCallSite:StreamServer.kt:StreamServer$)</ID>
     <ID>TrailingCommaOnCallSite:TransferService.kt:TransferService$)</ID>
+    <ID>TrailingCommaOnCallSite:Updater.kt:Updater$)</ID>
     <ID>TrailingCommaOnCallSite:Widgets.kt:Widgets$)</ID>
     <ID>TrailingCommaOnDeclarationSite:AddOptions.kt:FilePriority.MAX$;</ID>
     <ID>TrailingCommaOnDeclarationSite:BtSettings.kt:BtProfile.POOR_LINK$;</ID>
