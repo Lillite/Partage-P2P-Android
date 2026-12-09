@@ -95,7 +95,11 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                if (key.isEmpty()) ConversationList(vm) else ChatView(vm, key)
+                val column = this
+                // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
+                KeptPages(key, forget = { it.isNotEmpty() }) { shown ->
+                    if (shown.isEmpty()) ConversationList(vm) else with(column) { ChatView(vm, shown) }
+                }
             }
         }
     }

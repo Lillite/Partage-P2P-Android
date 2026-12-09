@@ -362,8 +362,8 @@ data class EmuleSettings(
             onMobile = true, uploadOnMobile = true,
             uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
             mobileQuotaMb = if (e.mobileQuotaMb == 5_120) 0 else e.mobileQuotaMb,
-            secondaryMobile = maxOf(e.secondaryMobile, 3), crossLimits = false, hashOnlyCharging = false,
-            savedSourcesPerFile = maxOf(e.savedSourcesPerFile, 5_000),
+            secondaryMobile = if (e.secondaryMobile == 0) 3 else e.secondaryMobile, crossLimits = false, hashOnlyCharging = false,
+            savedSourcesPerFile = if (e.savedSourcesPerFile == 500) 5_000 else e.savedSourcesPerFile,
             limitsRev = 2,
         )
     }
@@ -454,6 +454,12 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    /**
+     * Start the networks as soon as the app is opened (screen shown), not only at the first
+     * search or download. On by default: without it the Home screen stayed on
+     * « démarrage en cours… » until the user did something.
+     */
+    val startOnOpen: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
@@ -480,6 +486,8 @@ data class UserSettings(
     val preReleases: Boolean = true,
     /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
     val autoDownloadUpdate: Boolean = true,
+    /** What happens to finished files (lot F). */
+    val files: FilesSettings = FilesSettings(),
     /**
      * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
      * ([maxed]); 2 once the DHT routers added that day were given to them.
@@ -494,7 +502,8 @@ data class UserSettings(
         val s = if (defaultsRev >= 1) this else copy(
             lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
             startOnBoot = true,
-            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.withProfile(BtProfile.MAX_SPEED) else b },
+            // only the values still at the former MAX_SPEED preset move: a field the user set stays
+            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.movedToProfile(BtProfile.MAX_SPEED, BtSettings.MAX_SPEED_BEFORE_DEC_2026) else b },
             defaultsRev = 1,
         )
         if (s.defaultsRev >= 2) return s
@@ -508,6 +517,35 @@ data class UserSettings(
 
 /** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
 fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
+
+/** Finished files (lot F): names, tidying, archives, trash, safety checks. */
+@Serializable
+data class FilesSettings(
+    /** CF-49: dots and underscores become spaces, site adverts go away. */
+    val cleanNames: Boolean = true,
+    /** CF-49: the user's own replacements, after the built-in ones. */
+    val nameRules: List<NameRule> = emptyList(),
+    /** CF-50: films, series and music go to their folders (Kodi, Plex and Jellyfin layouts). */
+    val organize: Boolean = true,
+    val moviesFolder: String = "Films",
+    val seriesFolder: String = "Séries",
+    val musicFolder: String = "Musique",
+    /** CF-34: archives are unpacked next to themselves (kept: they are still shared). */
+    val extract: Boolean = true,
+    /** Delete the archive once unpacked (it is then no longer shared). */
+    val deleteArchive: Boolean = false,
+    /** CF-47: days a deleted file stays in the trash (0: deleted at once, after the « Annuler » delay). */
+    val trashDays: Int = 7,
+    /** CF-52: warn before opening a program, a script or a disguised file. */
+    val warnDangerous: Boolean = true,
+    /** CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). */
+    val virusTotal: Boolean = false,
+    /** Check every finished program or archive automatically (otherwise: on demand). */
+    val virusTotalAuto: Boolean = true,
+)
+
+@Serializable
+data class NameRule(val find: String, val replace: String = "", val regex: Boolean = false)
 
 /** Bottom tabs, by stable id (CF-57). */
 object Tabs {
@@ -531,21 +569,25 @@ class Prefs(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
+    /** Writes [s], keeping the settings this version does not know (written by a newer one). */
+    private fun store(s: UserSettings) {
+        val encoded = json.encodeToString(UserSettings.serializer(), s)
+        prefs.edit().putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)).apply()
+    }
+
     private fun load(): UserSettings {
         val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
         val settings = migrate(saved ?: UserSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
-        if (saved != null && settings != saved) {
-            prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), settings)).apply()
-        }
+        if (saved != null && settings != saved) store(settings)
         return settings
     }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
-        prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), next)).apply()
+        store(next)
         _settings.value = next
         if (next != before) runCatching { logChanges(before, next) }
     }
@@ -561,4 +603,21 @@ class Prefs(context: Context) {
         val changed = (x.keys + y.keys).filter { x[it] != y[it] }
         fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
     }
+}
+
+/**
+ * [encoded] with the keys of [old] that it lacks, at every level: settings saved by a newer
+ * version (installed, then replaced by an older test build) survive a write by this one.
+ */
+fun keepUnknownKeys(old: String?, encoded: String): String {
+    if (old.isNullOrBlank()) return encoded
+    fun merge(o: kotlinx.serialization.json.JsonElement, n: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        if (o !is kotlinx.serialization.json.JsonObject || n !is kotlinx.serialization.json.JsonObject) return n
+        val out = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(n)
+        for ((k, v) in o) out[k] = n[k]?.let { merge(v, it) } ?: v
+        return kotlinx.serialization.json.JsonObject(out)
+    }
+    return runCatching {
+        merge(Json.parseToJsonElement(old), Json.parseToJsonElement(encoded)).toString()
+    }.getOrDefault(encoded)
 }

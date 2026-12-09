@@ -13,10 +13,16 @@ package fr.lillite.partage.ed2k
 object ModName {
     const val DEFAULT = "Partage"
 
-    /** The mod string sent: the user's choice when anti-leech mods accept it, else [DEFAULT]. */
+    /**
+     * The mod string sent: the user's choice when anti-leech mods accept it, else [DEFAULT].
+     * It always starts with [DEFAULT]: that is how two Partage P2P recognise each other at the
+     * first Hello (our tags go only to them, eMuleAI penalises unknown ones), so a custom name
+     * is shown after it (« Partage MonMod »).
+     */
     fun shown(wanted: String?): String {
-        val m = wanted.orEmpty().trim().take(50)
-        return if (m.isNotEmpty() && accepted(m)) m else DEFAULT
+        val m = wanted.orEmpty().trim()
+        if (m.isEmpty() || !accepted(m)) return DEFAULT
+        return (if (isPartage(m)) m else "$DEFAULT $m").take(50).trimEnd(' ', '.', '-').ifEmpty { DEFAULT }
     }
 
     /** A mod string announced by Partage P2P (the default or the former "Partage P2P"). */

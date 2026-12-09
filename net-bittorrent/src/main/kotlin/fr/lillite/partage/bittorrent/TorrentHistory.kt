@@ -223,12 +223,19 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
          * The magnet to copy or share. A private torrent's trackers carry the user's personal key:
          * they are left out (the hash and name stay), so nothing private ever leaves the phone.
          */
-        fun shareMagnet(e: BtHistoryEntry): String = magnet(e, e.trackers.filter { !(e.isPrivate || PrivateTrackers.isPrivateTracker(it)) })
+        fun shareMagnet(e: BtHistoryEntry): String {
+            // a private torrent (flag or known private tracker) shares no tracker at all; otherwise
+            // any tracker that might carry a key (unreadable address, masked by the journal) stays home
+            if (PrivateTrackers.isPrivate(e.isPrivate, e.trackers)) return magnet(e, emptyList(), webSeeds = false)
+            return magnet(e, e.trackers.filter { url ->
+                PrivateTrackers.hostOf(url) != null && !PrivateTrackers.hasPersonalKey(url) && Journal.redact(url) == url
+            })
+        }
 
         /** The full magnet, for adding again on this phone only (it may hold a passkey). */
         internal fun fullMagnet(e: BtHistoryEntry): String = magnet(e, e.trackers)
 
-        private fun magnet(e: BtHistoryEntry, trackers: List<String>): String = buildString {
+        private fun magnet(e: BtHistoryEntry, trackers: List<String>, webSeeds: Boolean = !e.isPrivate): String = buildString {
             append("magnet:?")
             val xt = mutableListOf<String>()
             e.v1Hash?.let { xt += "xt=urn:btih:$it" }
@@ -238,7 +245,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
             if (e.name.isNotBlank()) append("&dn=").append(enc(e.name))
             if (e.size > 0) append("&xl=").append(e.size)
             trackers.forEach { append("&tr=").append(enc(it)) }
-            if (!e.isPrivate) e.webSeeds.forEach { append("&ws=").append(enc(it)) }
+            if (webSeeds) e.webSeeds.forEach { append("&ws=").append(enc(it)) }
         }
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

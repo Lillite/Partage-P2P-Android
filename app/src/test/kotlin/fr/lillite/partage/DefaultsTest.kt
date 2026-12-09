@@ -30,16 +30,20 @@ class DefaultsTest {
     @Test fun savedSettingsMoveToTheNewDefaults() {
         val old = UserSettings(
             lowBatteryPercent = 15, startOnBoot = false,
-            bt = BtSettings.preset(BtProfile.MAX_SPEED).copy(connectionsLimit = 1500, multipleConnectionsPerIp = false, encryption = fr.lillite.partage.bittorrent.Encryption.REQUIRED),
-            emule = EmuleSettings(onMobile = false, uploadOnMobile = false, uploadLimitMobile = 50, mobileQuotaMb = 5_120, crossLimits = true, limitsRev = 1),
+            bt = BtSettings.MAX_SPEED_BEFORE_DEC_2026.first().copy(numWant = 123, encryption = fr.lillite.partage.bittorrent.Encryption.REQUIRED),
+            emule = EmuleSettings(onMobile = false, uploadOnMobile = false, uploadLimitMobile = 50, mobileQuotaMb = 5_120, crossLimits = true,
+                secondaryMobile = 1, savedSourcesPerFile = 1_000, limitsRev = 1),
         )
         val s = old.copy(emule = old.emule.unlimited()).maxed()
         assertEquals(0, s.lowBatteryPercent)
         assertTrue(s.startOnBoot)
         assertEquals(2000, s.bt!!.connectionsLimit)
         assertTrue(s.bt.multipleConnectionsPerIp)
-        // The user's own choices outside the profile stay.
+        // The user's own choices stay, in the profile (a field set by hand) and outside it.
+        assertEquals(123, s.bt.numWant)
         assertEquals(fr.lillite.partage.bittorrent.Encryption.REQUIRED, s.bt.encryption)
+        assertEquals(1, s.emule.secondaryMobile)
+        assertEquals(1_000, s.emule.savedSourcesPerFile)
         assertTrue(s.emule.onMobile)
         assertEquals(0, s.emule.uploadLimitMobile)
         assertEquals(0, s.emule.mobileQuotaMb)
@@ -48,6 +52,15 @@ class DefaultsTest {
         val mine = s.copy(lowBatteryPercent = 20, emule = s.emule.copy(uploadLimitMobile = 50)).let { it.copy(emule = it.emule.unlimited()).maxed() }
         assertEquals(20, mine.lowBatteryPercent)
         assertEquals(50, mine.emule.uploadLimitMobile)
+    }
+
+    /** A setting written by a newer version survives a write by this one, at every level. */
+    @Test fun unknownSettingsAreKept() {
+        val old = """{"theme":"dark","futur":1,"emule":{"nickname":"x","futur2":[1,2]}}"""
+        val merged = kotlinx.serialization.json.Json.parseToJsonElement(keepUnknownKeys(old, """{"theme":"light","emule":{"nickname":"y"}}"""))
+        assertEquals("""{"theme":"light","emule":{"nickname":"y","futur2":[1,2]},"futur":1}""", merged.toString())
+        assertEquals("{}", keepUnknownKeys(null, "{}"))
+        assertEquals("{}", keepUnknownKeys("pas du json", "{}"))
     }
 }
 

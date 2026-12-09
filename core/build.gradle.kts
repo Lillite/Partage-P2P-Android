@@ -17,6 +17,9 @@ kotlin {
 dependencies {
     api(libs.coroutines.core)
     implementation(libs.serialization.json)
+    // Archives finished downloads are unpacked from (CF-34): zip, 7z, tar, gz, bz2, xz; xz brings LZMA for 7z.
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

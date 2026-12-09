@@ -160,6 +160,8 @@ class Ed2kEngine(
     private val downloadConfig: () -> DownloadConfig = { DownloadConfig() },
     /** A download is complete and in its folder (the app copies it elsewhere, scans media…). */
     private val onFinished: (File, Ed2kCategory?) -> Unit = { _, _ -> },
+    /** When set, called instead of [onFinished] with the download's id too (finished-file processing). */
+    private val onFinishedDownload: ((String, File, Ed2kCategory?) -> Unit)? = null,
     /** Download limit, cross limits, scheduler and adaptive upload; read every second. */
     private val rateConfig: () -> RateConfig = { RateConfig() },
     /** Round trip to a host past the router, ms (null: no answer); blocking, called off the loop. */
@@ -961,7 +963,7 @@ class Ed2kEngine(
         _state.value = Ed2kState(ports = ports())
     }
 
-    fun close() { stop(); scope.cancel() }
+    fun close() { stop(); emuleAiNatT.close(); scope.cancel() }
 
     /** Connects to a specific server, picked by the user: it becomes the primary one. */
     fun connect(server: ServerEntry) {
@@ -1169,6 +1171,13 @@ class Ed2kEngine(
 
     /** eMule's "swap every A4AF to this file now" (null: back to automatic). */
     fun forceA4af(id: String?) { session?.forceA4af(id?.let { Hash.fromString(it.uppercase()) }) }
+
+    /** Files still being downloaded (the library and the space manager leave them alone). */
+    fun unfinishedFiles(): Set<String> = metas.entries.filter { it.value.finishedAt == 0L }
+        .mapNotNull { (id, _) -> runCatching { handle(id)?.file?.absolutePath }.getOrNull() }.toSet()
+
+    /** Where a finished download's file is now (after a rename or a move), or null while it downloads. */
+    fun finishedFile(id: String): File? = metas[id]?.takeIf { it.finishedAt > 0 }?.path?.let(::File)
 
     /** Renames a download (applied to the file once complete) or a finished file. */
     fun rename(id: String, name: String) {
@@ -1384,7 +1393,7 @@ class Ed2kEngine(
         Journal.i(TAG, "Téléchargement terminé : ${dest.name} → ${dir.path}")
         stats.fileFinished()
         _events.tryEmit(Ed2kEvent.Finished(dest.name, problems.map { it.label }))
-        runCatching { onFinished(dest, cat) }
+        runCatching { onFinishedDownload?.invoke(id, dest, cat) ?: onFinished(dest, cat) }
         scope.launch(Dispatchers.IO) { shared.rescan() }
     }
 

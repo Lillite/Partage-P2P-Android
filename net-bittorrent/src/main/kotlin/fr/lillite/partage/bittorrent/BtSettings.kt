@@ -332,6 +332,41 @@ data class BtSettings(
         )
     }
 
+    /**
+     * Moves saved settings to [p]'s preset field by field, only where a field still holds the
+     * value of one of [olds] (the preset as earlier versions shipped it): a value the user changed
+     * stays (a field changed by hand does not change [profile]).
+     */
+    fun movedToProfile(p: BtProfile, olds: List<BtSettings>): BtSettings = preset(p).let { n ->
+        fun <T> m(cur: T, was: (BtSettings) -> T, now: T): T = if (olds.any { was(it) == cur }) now else cur
+        copy(
+            connectionsLimit = m(connectionsLimit, { it.connectionsLimit }, n.connectionsLimit),
+            connectionsPerTorrent = m(connectionsPerTorrent, { it.connectionsPerTorrent }, n.connectionsPerTorrent),
+            uploadSlots = m(uploadSlots, { it.uploadSlots }, n.uploadSlots),
+            uploadSlotsPerTorrent = m(uploadSlotsPerTorrent, { it.uploadSlotsPerTorrent }, n.uploadSlotsPerTorrent),
+            connectionsPerSecond = m(connectionsPerSecond, { it.connectionsPerSecond }, n.connectionsPerSecond),
+            torrentConnectBoost = m(torrentConnectBoost, { it.torrentConnectBoost }, n.torrentConnectBoost),
+            activeDownloads = m(activeDownloads, { it.activeDownloads }, n.activeDownloads),
+            activeSeeds = m(activeSeeds, { it.activeSeeds }, n.activeSeeds),
+            activeLimit = m(activeLimit, { it.activeLimit }, n.activeLimit),
+            numWant = m(numWant, { it.numWant }, n.numWant),
+            maxOutRequestQueue = m(maxOutRequestQueue, { it.maxOutRequestQueue }, n.maxOutRequestQueue),
+            maxPeerlistSize = m(maxPeerlistSize, { it.maxPeerlistSize }, n.maxPeerlistSize),
+            aioThreads = m(aioThreads, { it.aioThreads }, n.aioThreads),
+            hashingThreads = m(hashingThreads, { it.hashingThreads }, n.hashingThreads),
+            maxQueuedDiskMiB = m(maxQueuedDiskMiB, { it.maxQueuedDiskMiB }, n.maxQueuedDiskMiB),
+            checkingMemBlocks = m(checkingMemBlocks, { it.checkingMemBlocks }, n.checkingMemBlocks),
+            sendBufferKiB = m(sendBufferKiB, { it.sendBufferKiB }, n.sendBufferKiB),
+            filePoolSize = m(filePoolSize, { it.filePoolSize }, n.filePoolSize),
+            dhtSearchBranching = m(dhtSearchBranching, { it.dhtSearchBranching }, n.dhtSearchBranching),
+            dhtAggressiveLookups = m(dhtAggressiveLookups, { it.dhtAggressiveLookups }, n.dhtAggressiveLookups),
+            multipleConnectionsPerIp = m(multipleConnectionsPerIp, { it.multipleConnectionsPerIp }, n.multipleConnectionsPerIp),
+            boostBelowPeers = m(boostBelowPeers, { it.boostBelowPeers }, n.boostBelowPeers),
+            dhtIndexer = m(dhtIndexer, { it.dhtIndexer }, n.dhtIndexer),
+            dhtIndexerOnMobile = m(dhtIndexerOnMobile, { it.dhtIndexerOnMobile }, n.dhtIndexerOnMobile),
+        )
+    }
+
     /** [hashingThreads], with 0 turned into one per core (at most 8). */
     val effectiveHashingThreads: Int
         get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
@@ -572,6 +607,20 @@ data class BtSettings(
         val DHT_ROUTERS_ADDED_DEC_2026 = listOf("router.silotis.us:6881", "dht.anacrolix.link:42069", "router.bittorrent.cloud:42069")
 
         /** All values of a profile. */
+        /**
+         * MAX_SPEED as earlier versions shipped it (before 9 Dec. 2026), for [movedToProfile]:
+         * 4 hashing threads and no connect boost saved (the default) until the optimisations.
+         */
+        val MAX_SPEED_BEFORE_DEC_2026: List<BtSettings> get() = MAX_SPEED_DEC_2026_EARLY.let { listOf(it, it.copy(hashingThreads = 4, torrentConnectBoost = BtSettings().torrentConnectBoost)) }
+
+        private val MAX_SPEED_DEC_2026_EARLY: BtSettings get() = BtSettings(
+            profile = BtProfile.MAX_SPEED, dhtIndexer = true, dhtIndexerOnMobile = false, connectionsLimit = 1500, connectionsPerTorrent = 400,
+            uploadSlots = 50, uploadSlotsPerTorrent = 16, connectionsPerSecond = 100, torrentConnectBoost = 400, activeDownloads = 10,
+            activeSeeds = 10, activeLimit = 40, numWant = 400, maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8,
+            hashingThreads = 0, maxQueuedDiskMiB = 64, checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500,
+            dhtSearchBranching = 16, dhtAggressiveLookups = true, multipleConnectionsPerIp = false, boostBelowPeers = 15,
+        )
+
         fun preset(p: BtProfile): BtSettings = when (p) {
             // Everything at its useful maximum (Idriss, 9 Dec. 2026: nothing to touch). Values past
             // these gain nothing measured or exhaust the router (see BtSettingsCatalog).

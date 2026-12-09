@@ -379,24 +379,25 @@ public class NodeImpl implements ReqDispatcher {
             } else if (s instanceof Kad2FindBuddyReq) {
                 firewall.request(ep.getIP());
                 Kad2FindBuddyReq req = (Kad2FindBuddyReq) s;
-                if (bl != null && bl.onFindBuddyRequest(req, address)) {
+                long now = Time.currentTimeHiRes();
+                long when = buddyAnswerTime(ep.getIP(), now);
+                // the listener learns when we answer, so it waits for the connection from then on
+                if (bl != null && when >= now && bl.onFindBuddyRequest(req, address, when - now)) {
                     Kad2FindBuddyRes res = new Kad2FindBuddyRes();
                     res.setBuddyId(req.getBuddyId());
                     res.setUserId(new KadId(clientHash));
                     res.setTcpPort(tcpPort);
                     res.setOptions(connectOptions & 0xFF);
-                    long now = Time.currentTimeHiRes();
-                    long when = buddyAnswerTime(ep.getIP(), now);
                     if (when == now) {
                         tracker.write(res, address);
-                    } else if (when > now) {
+                    } else {
                         // they asked us for a firewall check moments ago: answering now would be refused
                         log.debug("[node] buddy answer to {} delayed {} ms (firewall check collision)", address, when - now);
                         delayedAnswers.removeIf(d -> d.to.equals(address));
                         delayedAnswers.add(new DelayedAnswer(when, res, address));
-                    } else {
-                        log.debug("[node] buddy request from {} too close to its firewall check, not answered", address);
                     }
+                } else if (when < now) {
+                    log.debug("[node] buddy request from {} too close to its firewall check, not answered", address);
                 }
             } else if (bl != null) {
                 firewall.request(ep.getIP());

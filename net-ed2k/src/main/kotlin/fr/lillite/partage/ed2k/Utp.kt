@@ -57,7 +57,9 @@ class UtpEndpoint(
      * null after [timeoutMs]. The SYN is repeated every [synEvery] ms: the first ones usually die
      * in a NAT that the other side has not opened yet.
      */
-    fun connect(to: InetSocketAddress, timeoutMs: Long = 20_000, synEvery: Long = 700, onResult: (UtpConnection?) -> Unit): UtpConnection {
+    fun connect(to: InetSocketAddress, timeoutMs: Long = 20_000, synEvery: Long = 700, onResult: (UtpConnection?) -> Unit): UtpConnection? {
+        // the same ceiling as incoming streams: hole punches from many ports cannot multiply ours
+        if (conns.size >= MAX_CONNS) { onResult(null); return null }
         var recv: Int
         do { recv = random.nextInt(0x10000) } while (conns.containsKey(key(to, recv)))
         val c = UtpConnection(this, to, recvId = recv, sendId = (recv + 1) and 0xFFFF, initiator = true)
@@ -178,6 +180,9 @@ class UtpConnection internal constructor(
     // receive side
     private var ackNr = 0
     private val outOfOrder = HashMap<Int, ByteArray>()
+    private var oooBytes = 0
+    /** The receive window in our last packet: a reader that frees room reopens it (libutp waits). */
+    private var advertised = RX_LIMIT
     private var peerFin = -1
     private val rx = ArrayDeque<ByteArray>()
     private var rxHead = 0
@@ -257,7 +262,9 @@ class UtpConnection internal constructor(
                 return
             }
             if (!connected) {
-                if (!initiator || type != UtpEndpoint.ST_STATE || ack != synSeq) return
+                // libutp takes any packet acknowledging the SYN: eMuleAI says Hello first, so its
+                // data may come before (or instead of a lost) bare SYN-ACK.
+                if (!initiator || ack != synSeq || type == UtpEndpoint.ST_RESET) return
                 // SYN acknowledged: their next packet is seq, the last "received" seq - 1
                 connected = true
                 ackNr = (seq - 1) and 0xFFFF
@@ -267,14 +274,20 @@ class UtpConnection internal constructor(
             when (type) {
                 UtpEndpoint.ST_DATA, UtpEndpoint.ST_FIN -> {
                     val d = UtpEndpoint.seqDiff(seq, (ackNr + 1) and 0xFFFF)
-                    if (d in 0 until RX_PACKETS) {
+                    val size = off + len - at
+                    // A peer that ignores our window cannot make us buffer more than the window
+                    // (dropped, not acknowledged: it sends again); nor send oversized packets.
+                    val fits = type == UtpEndpoint.ST_FIN ||
+                        (size <= MAX_PAYLOAD && (outOfOrder.containsKey(seq) || rxBytes + oooBytes + size <= RX_LIMIT))
+                    if (d in 0 until RX_PACKETS && fits) {
                         if (type == UtpEndpoint.ST_FIN) peerFin = seq
-                        else outOfOrder[seq] = p.copyOfRange(at, off + len)
+                        else if (!outOfOrder.containsKey(seq)) { outOfOrder[seq] = p.copyOfRange(at, off + len); oooBytes += size }
                         var delivered = false
                         while (true) {
                             val nextSeq = (ackNr + 1) and 0xFFFF
                             if (nextSeq == peerFin) { ackNr = nextSeq; eof = true; break }
                             val data = outOfOrder.remove(nextSeq) ?: break
+                            oooBytes -= data.size
                             ackNr = nextSeq
                             if (data.isNotEmpty()) { rx.addLast(data); rxBytes += data.size; delivered = true; gotData = true }
                         }
@@ -363,13 +376,15 @@ class UtpConnection internal constructor(
         b.putShort(connId.toShort())
         b.putInt(owner.micros())
         b.putInt(replyMicro)
-        b.putInt(window())
+        val w = window()
+        advertised = w
+        b.putInt(w)
         b.putShort(seq.toShort())
         b.putShort(ack.toShort())
         return b.array()
     }
 
-    private fun window(): Int = (RX_LIMIT - rxBytes).coerceAtLeast(0)
+    private fun window(): Int = (RX_LIMIT - rxBytes - oooBytes).coerceAtLeast(0)
 
     /** ST_STATE, with a selective acknowledgement when packets wait behind a hole. */
     private fun sendState() {
@@ -509,10 +524,11 @@ class UtpConnection internal constructor(
                     copied += k; rxHead += k
                     if (rxHead == head.size) { rx.removeFirst(); rxHead = 0 }
                 }
-                val before = rxBytes
                 rxBytes -= copied
-                // The window reopens: tell the sender, which may have stopped on a full window.
-                reopen = before >= RX_LIMIT - 8 * owner.segment && rxBytes < RX_LIMIT / 2
+                // The window reopens: tell the sender, which may have stopped on a small window
+                // (libutp then waits for our next packet or its zero-window probe, ~15 s).
+                val w = window()
+                reopen = (advertised < 4 * owner.segment && w >= 4 * owner.segment) || w - advertised >= RX_LIMIT / 4
                 copied
             }
             if (reopen) lock.withLock { if (connected && !closed) sendState() }
@@ -544,6 +560,8 @@ class UtpConnection internal constructor(
     private companion object {
         const val RX_PACKETS = 1_000
         const val RX_LIMIT = 1024 * 1024
+        /** libutp sends at most one UDP datagram of payload (about 1.4 KB). */
+        const val MAX_PAYLOAD = 4096
         const val TX_LIMIT = 512 * 1024
         const val MAX_CWND = 600.0
         const val MIN_RTO = 300L

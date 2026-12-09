@@ -720,7 +720,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "modShown" -> TextEditor(
             "Mod affiché",
             "Lettres, chiffres, espaces, points et tirets, par exemple « Partage v1.2 ». Les anti-leechers d'eMuleAI et de nombreux mods " +
-                "bloquent les envois vers un mod au nom suspect (ponctuation, lettre collée après un chiffre comme dans « P2P »). Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est",
+                "bloquent les envois vers un mod au nom suspect (ponctuation, lettre collée après un chiffre comme dans « P2P »). Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est. " +
+                "Le nom commence toujours par « Partage » (« Partage MonMod ») : c'est ainsi que deux Partage P2P se reconnaissent",
             fr.lillite.partage.ed2k.ModName.shown(e.modShown), { editing = null },
             problem = { v ->
                 when {

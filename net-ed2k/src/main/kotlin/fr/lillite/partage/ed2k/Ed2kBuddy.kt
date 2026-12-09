@@ -133,12 +133,12 @@ class Ed2kBuddy(
 
     // ---- Kad side (Kad thread) ----
 
-    override fun onFindBuddyRequest(req: Kad2FindBuddyReq, from: InetSocketAddress): Boolean {
+    override fun onFindBuddyRequest(req: Kad2FindBuddyReq, from: InetSocketAddress, answerInMs: Long): Boolean {
         if (!enabled || !serve || !open()) return false
         if (served?.isClosed == false) return false
         if ((expected?.until ?: 0) > now()) return false
         val ip = Endpoint.fromInet(from).ip
-        expected = Pending(Hash(req.userId), ip, from.port, now() + CONNECT_WAIT, req.buddyId.getValue().copyOf())
+        expected = Pending(Hash(req.userId), ip, from.port, now() + answerInMs.coerceAtLeast(0) + CONNECT_WAIT, req.buddyId.getValue().copyOf())
         Journal.debug(TAG) { "Kad : un client derrière un pare-feu nous demande d'être son buddy (${from.address.hostAddress})" }
         return true
     }
