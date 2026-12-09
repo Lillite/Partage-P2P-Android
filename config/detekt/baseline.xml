@@ -12,6 +12,9 @@
     <ID>BlankLineBetweenWhenConditions:BtSettings.kt:BtSettings.Companion$ </ID>
     <ID>BlankLineBetweenWhenConditions:BtSettings.kt:RawSettings$ </ID>
     <ID>BlankLineBetweenWhenConditions:CardigannSource.kt:CardigannSource$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ChatCodec.kt:ChatCodec$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ChatStore.kt:ChatStore$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Community.kt:Community$ </ID>
     <ID>BlankLineBetweenWhenConditions:CrashReports.kt:CrashReports$ </ID>
     <ID>BlankLineBetweenWhenConditions:CrashReports.kt:CrashReports$// tombstone (protobuf): keep the readable parts</ID>
     <ID>BlankLineBetweenWhenConditions:Ed2kBuddy.kt:Ed2kBuddy$ </ID>
@@ -20,6 +23,7 @@
     <ID>BlankLineBetweenWhenConditions:Ed2kIdentity.kt:Ed2kIdentity$ </ID>
     <ID>BlankLineBetweenWhenConditions:Ed2kIdentity.kt:Ed2kIdentity$// the address it signs is its own, as we see it</ID>
     <ID>BlankLineBetweenWhenConditions:Ed2kServers.kt:Ed2kServers$ </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleDirectory.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:EmuleDownloads.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:EmuleProfiles.kt:EmuleProfile$ </ID>
     <ID>BlankLineBetweenWhenConditions:EmuleScreen.kt: </ID>
@@ -39,6 +43,8 @@
     <ID>BlankLineBetweenWhenConditions:Links.kt:Links$ </ID>
     <ID>BlankLineBetweenWhenConditions:MainActivity.kt:MainActivity$ </ID>
     <ID>BlankLineBetweenWhenConditions:MainViewModel.kt:MainViewModel$ </ID>
+    <ID>BlankLineBetweenWhenConditions:MessageActions.kt:MessageActions$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Messaging.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:NatTraversal$ </ID>
     <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:UdpStream$ </ID>
     <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$ </ID>
@@ -72,8 +78,11 @@
     <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize &gt; maxInMemory || usize &gt; maxInMemory</ID>
     <ID>ComplexCondition:Classifier.kt:Classifier$more.isNotEmpty() &amp;&amp; m.groupValues[3].contains('-') &amp;&amp; more.size == 1 &amp;&amp; more[0] &gt; first &amp;&amp; more[0] - first &lt; 200</ID>
     <ID>ComplexCondition:Classifier.kt:Classifier$s in 1..40 &amp;&amp; e in 1..999 &amp;&amp; !(m.groupValues[1].length == 1 &amp;&amp; m.groupValues[2] == "264")</ID>
-    <ID>ComplexCondition:Community.kt:Community$!cfg.messages || (cfg.friendsOnly &amp;&amp; friend == null &amp;&amp; !member)</ID>
-    <ID>ComplexCondition:Community.kt:Community$friend == null &amp;&amp; cfg.captcha &amp;&amp; u !in passed &amp;&amp; known?.messages?.none { !it.incoming } != false</ID>
+    <ID>ComplexCondition:Community.kt:Community$!m.incoming &amp;&amp; m.id in ids &amp;&amp; (force || m.state.before(to) || m.state == MessageState.QUEUED)</ID>
+    <ID>ComplexCondition:Community.kt:Community$cfg.friendsOnly &amp;&amp; friend == null &amp;&amp; !member &amp;&amp; !trust</ID>
+    <ID>ComplexCondition:Community.kt:Community$cfg.spamFilter &amp;&amp; cfg.traps &amp;&amp; u !in trusted &amp;&amp; friendOf(u, null, 0) == null</ID>
+    <ID>ComplexCondition:Community.kt:Community$friend == null &amp;&amp; !trust &amp;&amp; cfg.captcha &amp;&amp; u !in passed &amp;&amp; known?.messages?.none { !it.incoming } != false</ID>
+    <ID>ComplexCondition:Community.kt:Community$id != 0L &amp;&amp; _chats.value.any { cv -&gt; cv.key == u &amp;&amp; cv.messages.any { it.id == id &amp;&amp; it.incoming } }</ID>
     <ID>ComplexCondition:Community.kt:Community$l.any { (userHash != null &amp;&amp; it.userHash == userHash) || (it.host == host &amp;&amp; it.port == port) }</ID>
     <ID>ComplexCondition:Ed2kBuddy.kt:Ed2kBuddy$!enabled || buddy != null || (pending?.until ?: 0) &gt; now() || !needBuddy()</ID>
     <ID>ComplexCondition:Ed2kBuddy.kt:Ed2kBuddy$k != null &amp;&amp; contacts &gt; 0 &amp;&amp; buddy == null &amp;&amp; (pending?.until ?: 0) &lt; t &amp;&amp; t - lastSearch &gt; searchEvery</ID>
@@ -119,8 +128,10 @@
     <ID>CyclomaticComplexMethod:Classifier.kt:Classifier$private fun compute: ReleaseInfo</ID>
     <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun binary: Ed2kCollection</ID>
     <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun readTag: Tag</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$fun tick</ID>
     <ID>CyclomaticComplexMethod:Community.kt:Community$override fun onPacket</ID>
-    <ID>CyclomaticComplexMethod:Community.kt:Community$private fun onChat</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$private fun incoming</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$private fun onRoomMessage</ID>
     <ID>CyclomaticComplexMethod:ConfigImport.kt:ConfigImport$fun settings: ImportedSettings</ID>
     <ID>CyclomaticComplexMethod:CrashReports.kt:CrashReports$private fun collectExitReasons</ID>
     <ID>CyclomaticComplexMethod:Diagnostic.kt:Diagnostic$fun build: File</ID>
@@ -129,6 +140,7 @@
     <ID>CyclomaticComplexMethod:Ed2kBuddy.kt:Ed2kBuddy$fun tick</ID>
     <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$fun importConfig: ConfigImportReport</ID>
     <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun applyRates</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun mimeOf: String</ID>
     <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun refresh</ID>
     <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private suspend fun loop</ID>
     <ID>CyclomaticComplexMethod:Ed2kHasher.kt:Ed2kHasher$fun hash: FileHashes</ID>
@@ -207,6 +219,7 @@
     <ID>EmptyElseBlock:Ed2kTags.kt:Ed2kTags$if (n &lt; 0 || n &gt; b.remaining()) throw TagFormatException("blob trop long")</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp$if (b &gt; e[last]) e[last] = b</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (n !in 0..255) return null</ID>
+    <ID>EmptyElseBlock:MessagingTest.kt:MessagingTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:PartageLinksTest.kt:PartageLinksTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:ProxyTest.kt:ProxyTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:RssAutomation.kt:RssAutomation$if (it is kotlinx.coroutines.CancellationException) throw it</ID>
@@ -226,6 +239,7 @@
     <ID>ImportOrdering:ArchiveRecoveryTest.kt:import</ID>
     <ID>ImportOrdering:CaptchaTest.kt:import</ID>
     <ID>ImportOrdering:CardigannSource.kt:import</ID>
+    <ID>ImportOrdering:Community.kt:import</ID>
     <ID>ImportOrdering:CrashReports.kt:import</ID>
     <ID>ImportOrdering:DhtIndexTest.kt:import</ID>
     <ID>ImportOrdering:DownloadManagerTest.kt:import</ID>
@@ -244,7 +258,6 @@
     <ID>ImportOrdering:Http.kt:import</ID>
     <ID>ImportOrdering:InternetArchiveSource.kt:import</ID>
     <ID>ImportOrdering:LocalHostsTest.kt:import</ID>
-    <ID>ImportOrdering:MainActivity.kt:import</ID>
     <ID>ImportOrdering:MainViewModel.kt:import</ID>
     <ID>ImportOrdering:PageSources.kt:import</ID>
     <ID>ImportOrdering:PageSourcesTest.kt:import</ID>
@@ -273,7 +286,9 @@
     <ID>Kdoc:Ed2kEngine.kt:Ed2kEngine$/**</ID>
     <ID>Kdoc:Ed2kUploads.kt:Ed2kUploads$/**</ID>
     <ID>Kdoc:PeerBridge.kt:PeerBridge$/**</ID>
+    <ID>Kdoc:Prefs.kt:/**</ID>
     <ID>Kdoc:TorrentEngine.kt:TorrentEngine$/**</ID>
+    <ID>LargeClass:Community.kt:Community : ClientExtension</ID>
     <ID>LargeClass:Ed2kEngine.kt:Ed2kEngine : TransferEngine</ID>
     <ID>LargeClass:Ed2kUploads.kt:Ed2kUploads : UploadHandler</ID>
     <ID>LargeClass:Engines.kt:Engines</ID>
@@ -332,6 +347,7 @@
     <ID>LoopWithTooManyJumpStatements:TorrentEngine.kt:TorrentEngine$for</ID>
     <ID>LoopWithTooManyJumpStatements:WebUiServer.kt:WebUiServer$while</ID>
     <ID>MatchingDeclarationName:EmuleProfiles.kt:EmuleProfile</ID>
+    <ID>MatchingDeclarationName:Help.kt:Glossary</ID>
     <ID>MaxLineLength:AmuleSxTest.kt:AmuleSxTest$waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }</ID>
     <ID>MaxLineLength:BlockedSitesTest.kt:BlockedSitesTest$live.enqueue(MockResponse.Builder().body("""{"status":"ok","data":{"movies":[{"title_long":"Film (2020)","url":"u","torrents":[{"hash":"0123456789abcdef0123456789abcdef01234567","quality":"1080p","type":"web","size_bytes":1000,"seeds":5,"peers":1}]}]}}""").build())</ID>
     <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -&gt; b.copy(dhtIndexer = v) })</ID>
@@ -343,15 +359,22 @@
     <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("mixedMode", S.CONNECTION, "Partage TCP / µTP", "Comment répartir le débit quand des pairs TCP et µTP sont connectés.", MixedMode.entries.toTypedArray(), listOf("Priorité à TCP", "Proportionnel au nombre de pairs"), { it.mixedMode }, { b, v -&gt; b.copy(mixedMode = v) })</ID>
     <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -&gt; b.copy(proxyType = v) })</ID>
     <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -&gt; b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })</ID>
+    <ID>MaxLineLength:Ed2kEngine.kt:Ed2kEngine$val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 &amp;&amp; host.isNotBlank()) host to port else null), null)</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"dropRank" -&gt; NumberEditor("Abandonner au-delà du rang", "Une source où tu es au-delà de ce rang dans la file est remplacée (0 : jamais)", e.dropRankAbove, { editing = null }) { v -&gt; vm.updateEmule { it.copy(dropRankAbove = v.coerceIn(0, 100_000)) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"kadResults" -&gt; NumberEditor("Réponses max. par recherche Kad", "0 = toutes (conseillé). Sinon 10 au moins. Pour les recherches enregistrées ; dans l'onglet Recherche, la suite se charge page après page", e.kadMaxResults, { editing = null }) { v -&gt; vm.updateEmule { it.copy(kadMaxResults = if (v &lt;= 0) 0 else v.coerceAtLeast(10)) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"maxConn" -&gt; NumberEditor("Connexions max.", "20 à 10000. Seul vrai garde-fou : Android et le routeur de l'opérateur (4G/5G) supportent mal des milliers de connexions ouvertes à la fois. Aucune source n'est perdue : au-delà, elles attendent leur tour", e.maxConnections, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"offered" -&gt; NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"srcFile" -&gt; NumberEditor("Sources max. par fichier", "0 = illimité (conseillé : une source refusée peut être la seule à avoir un fichier rare). Sinon 10 au moins", e.maxSourcesPerFile, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxSourcesPerFile = if (v &lt;= 0) 0 else v.coerceAtLeast(10)) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:"srcTotal" -&gt; NumberEditor("Sources max. en tout", "0 = illimité (conseillé). Une source occupe environ 1 Ko de mémoire ; les connexions restent bornées par « Connexions max. »", e.maxSourcesTotal, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxSourcesTotal = if (v &lt;= 0) 0 else v.coerceAtLeast(100)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Accusés de lecture", "Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message (« reçu » reste toujours envoyé). Les autres logiciels eMule ne voient que « envoyé »", e.readReceipts) { v -&gt; vm.updateEmule { it.copy(readReceipts = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Filtre qui apprend", "Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts ; il agit après 5 exemples de chaque sorte. Rien ne quitte le téléphone", e.spamLearning) { v -&gt; vm.updateEmule { it.copy(spamLearning = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -&gt; vm.updateEmule { it.copy(sharedSpamList = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -&gt; vm.updateEmule { it.copy(autoAttachments = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -&gt; vm.updateEmule { it.copy(spamTraps = v) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -&gt; vm.updateEmule { it.copy(recycleSlowSlots = v) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -&gt; vm.updateEmule { it.copy(chatCaptcha = v) } }</ID>
     <ID>MaxLineLength:EmuleSettingsScreen.kt:listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · ")</ID>
+    <ID>MaxLineLength:Help.kt:Glossary$Term("ID haute / ID basse", "Ce que le serveur eMule dit de toi. ID haute : les autres peuvent se connecter à toi, tu reçois plus de sources. ID basse : ton port n'est pas joignable depuis Internet (box, opérateur, VPN), seuls ceux qui ont une ID haute peuvent t'envoyer. Ouvrir le port (UPnP ou à la main sur la box) donne l'ID haute.", listOf("id haute", "id basse", "lowid", "highid"))</ID>
     <ID>MaxLineLength:IrcTest.kt:IrcTest$if (l.startsWith("JOIN")) { say(":$nick2!u@h JOIN #emule"); say(":srv 353 $nick2 = #emule :@Op $nick2 Alice"); say(":srv 366 $nick2 #emule :End"); say(":Alice!a@h PRIVMSG #emule :ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|/") }</ID>
     <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$200 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;u:GetExternalIPAddressResponse xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1"&gt;&lt;NewExternalIPAddress&gt;192.0.2.44&lt;/NewExternalIPAddress&gt;&lt;/u:GetExternalIPAddressResponse&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
     <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$500 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;s:Fault&gt;&lt;detail&gt;&lt;UPnPError xmlns="urn:schemas-upnp-org:control-1-0"&gt;&lt;errorCode&gt;725&lt;/errorCode&gt;&lt;/UPnPError&gt;&lt;/detail&gt;&lt;/s:Fault&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
@@ -394,7 +417,9 @@
     <ID>ReturnCount:BtTools.kt:IpFilterParser$private fun range: IpRange?</ID>
     <ID>ReturnCount:CardigannCatalog.kt:CardigannCatalog$private fun builtin: CardigannDefinition?</ID>
     <ID>ReturnCount:CardigannSource.kt:CardigannSource$private fun nextPage: Triple&lt;String, List&lt;Pair&lt;String, String&gt;&gt;, String&gt;?</ID>
-    <ID>ReturnCount:Community.kt:Community$private fun captchaGate: String?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun captchaGate: Challenge?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun filterReason: String?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun incoming</ID>
     <ID>ReturnCount:Directory.kt:Directory$fun tick</ID>
     <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$fun trusted: ByteArray?</ID>
     <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$override fun onPieceCorrupted: Boolean</ID>
@@ -414,6 +439,7 @@
     <ID>ReturnCount:KadPublisher.kt:KadPublisher$fun tick</ID>
     <ID>ReturnCount:Links.kt:Links$fun parseEd2k: ParsedLink?</ID>
     <ID>ReturnCount:LocalHosts.kt:LocalHosts$fun isLocalHost: Boolean</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$private fun handle</ID>
     <ID>ReturnCount:NatTraversal.kt:Stun$fun parse: InetSocketAddress?</ID>
     <ID>ReturnCount:ServerList.kt:ServerList$private fun acceptable: Boolean</ID>
     <ID>ReturnCount:StreamServer.kt:StreamServer$private fun serve</ID>
@@ -431,6 +457,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:AntiLeech.kt:AntiLeech$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:BtTorrent.kt:MetaStore$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:CardigannDefinition.kt:CardigannDefinition.Companion$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Community.kt:Community$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Credits.kt:Credits$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:DecoderFuzzTest.kt:DecoderFuzzTest$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Directory.kt:Directory$ </ID>
@@ -466,6 +493,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:SharedFiles.kt:SharedEntry$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:SharedFiles.kt:SharedFiles$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:SharedIndex.kt:SharedIndex.RateLimit$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SpamLearner.kt:SpamLearner$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:SpeedWidget.kt:SpeedWidget.Companion$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:StreamServer.kt:StreamServer$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:ToolsTest.kt:ToolsTest$ </ID>
@@ -479,9 +507,14 @@
     <ID>SpacingBetweenDeclarationsWithComments:CardigannCatalog.kt:CardigannCatalog$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:CardigannDefinition.kt:CardigannDefinition$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:CardigannSource.kt:CardigannSource.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.FAILED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.READ$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.RECEIVED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.SENT$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Classifier.kt:Classifier$// Episodes: S01E02, S01E02E03, S01E02-E05, S01E02-05, 1x02, S01, S01-S03, Season 2, Saison 2, Complete, E05, " - 05 "</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Community$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Community.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Friend$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ConfigImport.kt:ConfigImport$// eMule writes 65535 for "unlimited"; aMule 0</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich.Companion$/**</ID>
@@ -530,6 +563,8 @@
     <ID>SpacingBetweenDeclarationsWithComments:PeerBridge.kt:PeerStream$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PeerTubeSource.kt:PeerTubeSource.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PortMapper.kt:MapResult.Failed$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:AddPreset$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:Tabs$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PublicSources.kt:KnabenSource.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:SavedSearches.kt:SavedSearches$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:ServerList.kt:ServerList$/**</ID>
@@ -571,6 +606,8 @@
     <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])s(\\d{1,2})(?:[ ._-]*(?:-|to|à|a)[ ._-]*s?(\\d{1,2}))?(?![\\p{L}\\p{N}])"</ID>
     <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])s(\\d{1,2})[ ._-]?e(\\d{1,4})((?:[ ._-]?-?[ ._-]?e?\\d{1,4})*)(?![\\p{L}\\p{N}])"</ID>
     <ID>StringShouldBeRawString:Classifier.kt:Classifier$"^\\s*[\\[【]([^\\]】]{2,30})[\\]】]"</ID>
+    <ID>StringShouldBeRawString:Community.kt:Community$"${it.key.replace('\t', ' ')}\t${it.value}\n"</ID>
+    <ID>StringShouldBeRawString:Community.kt:Community$"${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n"</ID>
     <ID>StringShouldBeRawString:Community.kt:Community.Companion$"(https?://|www\\.|\\.(com|net|org|ru|cn|info|biz|xyz)\\b|ed2k://)"</ID>
     <ID>StringShouldBeRawString:Diagnostic.kt:Diagnostic$"\n\n==================== $title ====================\n"</ID>
     <ID>StringShouldBeRawString:Ed2kEngine.kt:Ed2kEngine$"# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"</ID>
@@ -592,6 +629,9 @@
     <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&amp;\"',;}]+"</ID>
     <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)(Authorization:\\s*\\w+\\s+)\\S+"</ID>
     <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
+    <ID>StringShouldBeRawString:MainActivity.kt:MainActivity$"(magnet:\\?\\S+|ed2k://\\S+)"</ID>
+    <ID>StringShouldBeRawString:MainViewModel.kt:MainViewModel.Companion$"(magnet:\\?[^\\s&lt;&gt;\"]+|ed2k://\\|[^\\s&lt;&gt;\"]+)"</ID>
+    <ID>StringShouldBeRawString:Messaging.kt:"(?i)(magnet:\\?[^\\s]+|ed2k://\\|[^\\s]+|https?://[^\\s]+|www\\.[^\\s]+)"</ID>
     <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"&lt;?xml version=\"1.0\"?&gt;\r\n&lt;s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"&gt;&lt;s:Body&gt;"</ID>
     <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $st\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:PortMapperTest.kt:PortMapperTest$"HTTP/1.1 200 OK\r\nLOCATION: http://93.184.216.34/desc.xml\r\n\r\n"</ID>
@@ -606,6 +646,8 @@
     <ID>StringShouldBeRawString:SecurityTest.kt:SecurityTest$"Anti P2P corp:9.9.9.0-9.9.9.255\n# commentaire\nAutre:8.8.0.0-8.8.255.255\n"</ID>
     <ID>StringShouldBeRawString:SettingsScreen.kt:"\n\n==========\n\n"</ID>
     <ID>StringShouldBeRawString:SharedFiles.kt:SharedFiles$"$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n"</ID>
+    <ID>StringShouldBeRawString:SpamTraps.kt:SpamTraps$"[\\u200B-\\u200F\\u2060-\\u2064\\uFEFF\\u00AD]"</ID>
+    <ID>StringShouldBeRawString:SpamTraps.kt:SpamTraps$"\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{2,5})?\\b"</ID>
     <ID>StringShouldBeRawString:Step10Test.kt:Step10Test$"[eMule]\nPort=99999\nMaxUpload=0\n"</ID>
     <ID>StringShouldBeRawString:StreamServer.kt:StreamServer$"HTTP/1.1 $code $text\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:StreamServer.kt:StreamServer$"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */${f.size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
@@ -642,6 +684,7 @@
     <ID>TooGenericExceptionCaught:GeoIp.kt:GeoIp$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:Irc.kt:IrcClient$e: Exception</ID>
     <ID>TooGenericExceptionCaught:KadPublisher.kt:KadPublisher$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MessageActions.kt:MessageActions$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PublicSources.kt:YtsSource$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerList.kt:ServerList.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ServerUdp.kt:ServerUdp$e: Exception</ID>
@@ -658,6 +701,7 @@
     <ID>TooManyFunctions:Ed2kLinks.kt:Ed2kLinks : ClientExtension</ID>
     <ID>TooManyFunctions:Ed2kServers.kt:Ed2kServers</ID>
     <ID>TooManyFunctions:Ed2kUploads.kt:Ed2kUploads : UploadHandler</ID>
+    <ID>TooManyFunctions:EmuleClientsTab.kt:fr.lillite.partage.ui.EmuleClientsTab.kt</ID>
     <ID>TooManyFunctions:EmuleDownloads.kt:fr.lillite.partage.ui.EmuleDownloads.kt</ID>
     <ID>TooManyFunctions:EmuleKadTab.kt:fr.lillite.partage.ui.EmuleKadTab.kt</ID>
     <ID>TooManyFunctions:EmuleSettingsScreen.kt:fr.lillite.partage.ui.EmuleSettingsScreen.kt</ID>
@@ -667,6 +711,7 @@
     <ID>TooManyFunctions:KadPublisher.kt:KadPublisher</ID>
     <ID>TooManyFunctions:Links.kt:Links</ID>
     <ID>TooManyFunctions:MainViewModel.kt:MainViewModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:Messaging.kt:fr.lillite.partage.ui.Messaging.kt</ID>
     <ID>TooManyFunctions:NatTraversal.kt:NatTraversal</ID>
     <ID>TooManyFunctions:NativeTracker.kt:NativeTracker$Companion</ID>
     <ID>TooManyFunctions:PortMapper.kt:PortMapper</ID>
