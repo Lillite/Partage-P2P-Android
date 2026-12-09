@@ -531,7 +531,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         val want = s.webUi && started && s.webUiPassword.length >= 8
         val cur = webUi
-        if (cur != null && (!want || cur.port != s.webUiPort)) { cur.close(); webUi = null }
+        // A new password closes the server: the old password and every open session stop working at once.
+        if (cur != null && (!want || cur.port != s.webUiPort || !cur.hasPassword(s.webUiPassword))) { cur.close(); webUi = null }
         if (want && webUi == null) {
             webUiError = null
             webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k)) }

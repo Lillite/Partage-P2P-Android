@@ -46,6 +46,9 @@ class WebUiServer(
 
     override fun close() { open = false; runCatching { server.close() }; pool.shutdownNow() }
 
+    /** Whether this server was started with [p] (a changed password restarts it). */
+    fun hasPassword(p: String): Boolean = constantEquals(p, password)
+
     private fun loop() {
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
@@ -62,12 +65,20 @@ class WebUiServer(
         val out = socket.getOutputStream()
         val line = readLine(input) ?: return
         val headers = HashMap<String, String>()
+        // Browsers send about fifteen headers: past [MAX_HEADERS] they are read but not kept,
+        // and past [MAX_HEAD_BYTES] the connection is dropped, so a flood cannot fill the memory.
+        var count = 0
+        var headBytes = 0
         while (true) {
             val l = readLine(input) ?: return
             if (l.isEmpty()) break
+            headBytes += l.length + 2
+            if (headBytes > MAX_HEAD_BYTES) return
+            if (++count > MAX_HEADERS) continue
             val c = l.indexOf(':')
             if (c > 0) headers[l.substring(0, c).trim().lowercase()] = l.substring(c + 1).trim()
         }
+        if (count > MAX_HEADERS) return text(out, 431, "Trop d'en-têtes")
         val parts = line.split(' ')
         if (parts.size < 2) return
         val method = parts[0]
@@ -89,6 +100,8 @@ class WebUiServer(
             method == "POST" && path == "/login" -> {
                 val f = failures[ip]
                 if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < 60_000) return text(out, 429, "Trop d'essais, réessayez dans une minute")
+                // Old failures are forgotten, so the table cannot grow without end.
+                if (failures.size > 1_000) failures.entries.removeIf { now - it.value.second > 60_000 }
                 if (constantEquals(form["password"].orEmpty(), password)) {
                     failures.remove(ip)
                     val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -190,7 +203,7 @@ class WebUiServer(
 
     private fun respond(out: OutputStream, code: Int, type: String, body: String) {
         val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 421 -> "Misdirected Request"; 429 -> "Too Many Requests"; else -> "Error" }
+        val reason = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 421 -> "Misdirected Request"; 429 -> "Too Many Requests"; 431 -> "Request Header Fields Too Large"; else -> "Error" }
         write(out, "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" +
             "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n")
         out.write(bytes); out.flush()
@@ -203,6 +216,8 @@ class WebUiServer(
 
     companion object {
         private const val SESSION_MS = 7L * 24 * 3600_000
+        private const val MAX_HEADERS = 100
+        private const val MAX_HEAD_BYTES = 64 * 1024
         private const val STYLE = "body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}header{padding:12px 16px;background:#1d1d1d;display:flex;gap:12px;align-items:center;flex-wrap:wrap}" +
             "input{padding:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee}button{padding:8px 12px;border-radius:6px;border:0;background:#3a6ea5;color:#fff;cursor:pointer}" +
             "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a2a2a;text-align:left;font-size:14px}progress{width:120px}.b{background:#333;margin-right:4px}"
@@ -223,8 +238,8 @@ function act(id,d){if((d=='delete')&&!confirm('Supprimer aussi les fichiers ?'))
 function add(){const l=document.getElementById('link');post('/api/add','link='+encodeURIComponent(l.value));l.value=''}
 async function refresh(){const r=await fetch('/api/torrents');if(r.status==401){location.reload();return}const s=await r.json();
 document.getElementById('rates').textContent='↓ '+fmt(s.down)+'/s · ↑ '+fmt(s.up)+'/s';document.getElementById('turtle').checked=s.turtle;
-document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.net+'</td><td>'+t.state+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
-(t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+t.id+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
+document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+esc(t.net)+'</td><td>'+esc(t.state)+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
+(t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+encodeURIComponent(t.id).replace(/'/g,'%27')+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
     }
