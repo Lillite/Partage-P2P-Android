@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône à thème d'Android 13 et plus : la même forme, une seule couleur (le système la teinte). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,30 L32,70 M54,30 L76,70 M32,70 L76,70" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,30m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M32,70m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M76,70m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M51,46 L57,46 L57,55 L62,55 L54,64 L46,55 L51,55 Z" />
+</vector>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème de la fenêtre avant que Compose dessine (Compose applique ensuite le thème Material 3). -->
+    <style name="Theme.Partage" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

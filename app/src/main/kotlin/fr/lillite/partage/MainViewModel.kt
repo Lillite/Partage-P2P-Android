@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import fr.lillite.partage.core.readUpTo
 import android.app.Application
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.core.Category
@@ -1269,7 +1270,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun spreadOf(md4Hex: String): IntArray? = runCatching { engines.ed2k.spreadOf(md4Hex) }.getOrNull()
 
+    // ---- Lot S (socle) ----
+
+    private val _goTab = MutableStateFlow<String?>(null)
+    /** A tab another screen asked to show (dashboard, universal search). */
+    val goTab: StateFlow<String?> = _goTab.asStateFlow()
+    fun goTo(tab: String) { _goTab.value = tab }
+
+    private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
+    /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
+    val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
+    fun openSettings(page: String?, query: String = "") { _settingsPage.value = page to query; goTo(Tabs.SETTINGS) }
+    fun settingsPageShown() { _settingsPage.value = null }
+    fun tabShown() { _goTab.value = null }
+
+    private val clipPrefs by lazy { app.getSharedPreferences("presse-papiers", android.content.Context.MODE_PRIVATE) }
+    private val _clipLink = MutableStateFlow<String?>(null)
+    /** A magnet or ed2k link found in the clipboard, offered once (CF-31). */
+    val clipLink: StateFlow<String?> = _clipLink.asStateFlow()
+
+    /** Looks at the clipboard text when the app comes back to the front; the same text is never offered twice. */
+    fun checkClipboard(text: CharSequence?) {
+        if (!settings.value.clipboardLinks || text.isNullOrBlank() || text.length > 64 * 1024) return
+        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: return
+        val sig = link.hashCode().toString() + ":" + link.length
+        if (clipPrefs.getString("dernier", null) == sig) return
+        clipPrefs.edit { putString("dernier", sig) }
+        if (fr.lillite.partage.core.Links.parse(link) == null) return
+        _clipLink.value = link
+    }
+    fun dismissClip() { _clipLink.value = null }
+
+    /** Adds the clipboard link: magnet to the add screen, ed2k with a preset (or the add dialog's defaults). */
+    fun acceptClip(preset: AddPreset?) {
+        val link = _clipLink.value ?: return
+        _clipLink.value = null
+        if (link.startsWith("magnet:", ignoreCase = true)) { openAddLink(link); return }
+        val parsed = fr.lillite.partage.core.Links.parse(link)
+        if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kFile) ed2kAdd(listOf(link), optionsOf(preset))
+        else download(link)
+    }
+
+    fun optionsOf(p: AddPreset?): fr.lillite.partage.ed2k.AddOptions =
+        if (p == null) fr.lillite.partage.ed2k.AddOptions()
+        else fr.lillite.partage.ed2k.AddOptions(
+            category = p.category,
+            priority = p.priority?.let { n -> fr.lillite.partage.ed2k.Ed2kPriority.entries.firstOrNull { it.name == n } },
+            paused = p.paused, sequential = p.sequential,
+        )
+
+    fun savePreset(p: AddPreset) = updateEmule { e -> e.copy(addPresets = (e.addPresets.filterNot { it.name == p.name } + p).take(20)) }
+    fun removePreset(name: String) = updateEmule { e -> e.copy(addPresets = e.addPresets.filterNot { it.name == name }) }
+
+    /** Free space where downloads land, bytes. */
+    fun freeSpace(): Long = runCatching {
+        // what Android can really give, clearable caches included
+        val sm = app.getSystemService(android.os.storage.StorageManager::class.java)
+        sm.getAllocatableBytes(sm.getUuidForPath(engines.downloadRoot))
+    }.getOrElse { runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L) }
+    fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
+
+    fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }
+
     private companion object {
+        val CLIP_LINK = Regex("(magnet:\\?[^\\s<>\"]+|ed2k://\\|[^\\s<>\"]+)", RegexOption.IGNORE_CASE)
         const val MAX_SEARCH_TABS = 8
         /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
         const val INITIAL_DEMAND = 60
