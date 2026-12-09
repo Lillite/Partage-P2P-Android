@@ -16,8 +16,14 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object Http {
-    /** Shared client: HTTPS by default, no cookies, short timeouts, bounded bodies. */
+    /**
+     * Shared client: HTTPS by default, short timeouts, bounded bodies. No cookies, except for the
+     * sites the user opened in the app's page ([SiteAccess]).
+     */
     val client: OkHttpClient = OkHttpClient.Builder()
+        .cookieJar(SiteAccess.cookieJar)
+        .addInterceptor(SiteAccess.interceptor)
+        .addNetworkInterceptor(LocalOnlyCleartext)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
@@ -25,6 +31,24 @@ object Http {
         // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
         .dns(FallbackDns())
         .build()
+
+    /**
+     * Plain HTTP is allowed by the system only so that servers on the user's own network work.
+     * Each hop (redirections included) is checked against the address really connected to:
+     * HTTP to the Internet is refused, even through a name that a DNS points elsewhere.
+     */
+    object LocalOnlyCleartext : okhttp3.Interceptor {
+        override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
+            val req = chain.request()
+            if (!req.isHttps) {
+                val addr = chain.connection()?.route()?.socketAddress?.address
+                val local = if (addr != null) fr.lillite.partage.core.LocalHosts.isLocalAddress(addr)
+                    else fr.lillite.partage.core.LocalHosts.isLocalHost(req.url.host)
+                if (!local) throw IOException("HTTP non chiffré refusé hors du réseau local : ${req.url.host}")
+            }
+            return chain.proceed(req)
+        }
+    }
 
     const val MAX_BODY = 8L * 1024 * 1024
 
@@ -35,11 +59,45 @@ object Http {
         execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").build())
 
+    /** A JSON request with the site's [headers] (API keys), for trackers with an API. */
+    suspend fun postJsonWith(client: OkHttpClient, url: String, json: String, headers: Map<String, String>): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+            .post(json.toRequestBody("application/json".toMediaType())).build())
+
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
             .post(json.toRequestBody("application/json".toMediaType())).build())
 
-    private suspend fun execute(client: OkHttpClient, request: Request): String {
+    /**
+     * Any request: GET with [query] arguments or POST with them as a form, extra [headers], and a
+     * page read in [charset] (sites in windows-1251 and others). Returns the body and the final address.
+     */
+    suspend fun fetch(
+        client: OkHttpClient,
+        url: String,
+        method: String = "GET",
+        form: List<Pair<String, String>> = emptyList(),
+        headers: Map<String, String> = emptyMap(),
+        charset: java.nio.charset.Charset = Charsets.UTF_8,
+        userAgent: String = BROWSER_UA,
+    ): Pair<String, String> {
+        val b = Request.Builder().header("User-Agent", userAgent).header("Accept-Language", "fr,en;q=0.8")
+        headers.forEach { (k, v) -> b.header(k, v) }
+        if (method.equals("POST", true)) {
+            val body = okhttp3.FormBody.Builder(charset).apply { form.forEach { (k, v) -> add(k, v) } }.build()
+            b.url(url).post(body)
+        } else b.url(url)
+        var finalUrl = url
+        val text = execute(client, b.build(), charset) { finalUrl = it }
+        return text to finalUrl
+    }
+
+    private suspend fun execute(
+        client: OkHttpClient,
+        request: Request,
+        charset: java.nio.charset.Charset = Charsets.UTF_8,
+        onFinalUrl: (String) -> Unit = {},
+    ): String {
         val t0 = System.currentTimeMillis()
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine<Response> { cont ->
@@ -56,7 +114,8 @@ object Http {
             val body = r.body.source()
             body.request(MAX_BODY + 1)
             if (body.buffer.size > MAX_BODY) throw IOException("Réponse trop volumineuse")
-            body.buffer.readUtf8()
+            onFinalUrl(r.request.url.toString())
+            body.buffer.readString(charset)
         } }
     }
 }

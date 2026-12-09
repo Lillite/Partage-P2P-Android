@@ -165,6 +165,8 @@ data class EmuleSettings(
     val randomPort: Boolean = false,
     /** LanCast: other Partage phones on the same Wi-Fi become sources (off: it tells the LAN we run the app). */
     val lanCast: Boolean = false,
+    /** Let other users of the app search our DHT index (needs the directory; off by default). */
+    val directoryShareIndex: Boolean = false,
     /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
     val proxy: String = "",
     val proxyUser: String = "",
@@ -333,6 +335,8 @@ data class UserSettings(
     val kad: Boolean = true,
     val emule: EmuleSettings = EmuleSettings(),
     val internetArchive: Boolean = true,
+    /** PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. */
+    val peertube: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */
     val disabledSources: Set<String> = emptySet(),

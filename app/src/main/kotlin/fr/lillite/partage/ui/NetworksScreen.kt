@@ -101,12 +101,18 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
 
         Section("Sources de recherche")
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
+        Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
+        Text(
+            "Les vidéos PeerTube se téléchargent par leur torrent, avec le serveur de la vidéo comme source permanente. " +
+                "Pour chercher aussi sur un serveur PeerTube précis, ajoutez-le comme source ci-dessous.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         val publics = vm.engines.publicSources().map { it.name }
         Toggle("Toutes les sources publiques (${publics.count { it !in settings.disabledSources }}/${publics.size})", publics.none { it in settings.disabledSources }) { v ->
             vm.update { it.copy(disabledSources = if (v) it.disabledSources - publics.toSet() else it.disabledSources + publics) }
         }
         Text(
-            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty) trouvent aussi ce qu'aucun site ne publie. " +
+            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty, FileMood, DaMagNet…) trouvent aussi ce qu'aucun site ne publie. " +
                 "Les sites sans interface officielle sont lus comme des pages : si l'un change, il peut échouer sans gêner les autres.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -117,12 +123,12 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         }
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; else -> "" }, Modifier.weight(1f))
+                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; "bitmagnet" -> " (bitmagnet)"; "peertube" -> " (PeerTube)"; else -> "" }, Modifier.weight(1f))
                 Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
                 IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
             }
         }
-        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS ou un site") }
+        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS, un serveur PeerTube ou un site") }
     }
 
     if (addIndexer) {
@@ -130,22 +136,39 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         var url by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
         var kind by remember { mutableStateOf("torznab") }
-        val templated = kind != "torznab"
-        val valid = name.isNotBlank() && (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")) && (!templated || url.contains("{q}"))
+        val templated = kind == "rss" || kind == "page"
+        val valid = name.isNotBlank() && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}"))
         AlertDialog(
             onDismissRequest = { addIndexer = false },
             title = { Text("Nouvelle source") },
             text = {
                 Column {
-                    listOf("torznab" to "API Torznab", "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet").forEach { (k, label) ->
+                    listOf(
+                        "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
+                        "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
+                        "peertube" to "Serveur PeerTube",
+                    ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(kind == k, { kind = k })
                             Text(label)
                         }
                     }
                     OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text(if (templated) "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "") else "Adresse de l'API Torznab (https://…)") }, singleLine = true)
-                    if (!templated) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
+                        templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
+                        kind == "bitmagnet" -> "Adresse du serveur bitmagnet (http://192.168.x.x:3333…)"
+                        kind == "peertube" -> "Adresse du serveur PeerTube (https://…)"
+                        else -> "Adresse de l'API Torznab (https://… ou http:// en réseau local)"
+                    }) }, singleLine = true)
+                    if (kind == "bitmagnet") Text(
+                        "bitmagnet indexe le DHT en continu sur un PC ou un NAS : l'appli l'interroge comme un moteur de plus.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (url.isNotEmpty() && !fr.lillite.partage.core.LocalHosts.allowedUrl(url)) Text(
+                        "Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                    if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 }
             },
             confirmButton = {

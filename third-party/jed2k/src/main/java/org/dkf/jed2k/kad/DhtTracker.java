@@ -435,8 +435,16 @@ public class DhtTracker extends Thread {
 
     /** Keyword search; [expression] (an eD2k search tree) lets the storing nodes filter. */
     public synchronized void searchKeywords(final String key, final org.dkf.jed2k.protocol.Serializable expression, final Listener l) throws JED2KException {
-        log.debug("[tracker] search keyword {}", key);
-        node.searchKeywords(keywordId(key), expression, l);
+        searchKeywords(key, expression, 0, l);
+    }
+
+    /**
+     * Keyword search from [startPosition]: storing nodes answer at most 300 files per request
+     * (eMule and aMule), skipping the first [startPosition] ones; 0 to 0x7FFF.
+     */
+    public synchronized void searchKeywords(final String key, final org.dkf.jed2k.protocol.Serializable expression, final int startPosition, final Listener l) throws JED2KException {
+        log.debug("[tracker] search keyword {} from {}", key, startPosition);
+        node.searchKeywords(keywordId(key), expression, startPosition, l);
     }
 
     public synchronized void searchNotes(final Hash hash, final long fileSize, final Listener l) throws JED2KException {

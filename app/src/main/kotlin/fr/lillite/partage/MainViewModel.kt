@@ -553,6 +553,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
     fun openAddLink(link: String, label: String? = null) {
+        // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
+        if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
+            _message.value = "Lecture de la page du site…"
+            viewModelScope.launch {
+                runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
+                    .onSuccess { r ->
+                        _message.value = null
+                        when (r) {
+                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label)
+                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes)
+                        }
+                    }
+                    .onFailure { e ->
+                        if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
+                        else _message.value = "Échec : " + (e.message ?: "lien illisible")
+                    }
+            }
+            return
+        }
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
         if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kSearch) {
             _goSearch.value++
@@ -657,6 +676,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentSearch = MutableStateFlow(0L)
     val currentSearch: StateFlow<Long> = _currentSearch.asStateFlow()
     private val searchJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    /** Results each tab wants available: raised as the user moves through the pages, so the next ones load. */
+    private val searchDemand = java.util.concurrent.ConcurrentHashMap<Long, MutableStateFlow<Int>>()
     private var nextTabId = 1L
 
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
@@ -687,20 +708,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // eight tabs at most: the oldest goes
             if (list.size > MAX_SEARCH_TABS) list.drop(list.size - MAX_SEARCH_TABS) else list
         }
-        _searchTabs.value.map { it.id }.toSet().let { live -> searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() } }
+        _searchTabs.value.map { it.id }.toSet().let { live ->
+            searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() }
+            searchDemand.keys.retainAll(live)
+        }
         _currentSearch.value = id
         searchJobs.remove(id)?.cancel()
+        val demand = MutableStateFlow(INITIAL_DEMAND).also { searchDemand[id] = it }
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
-            s.run(q).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            s.run(q, demand).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
     fun selectSearchTab(id: Long) { _currentSearch.value = id }
 
+    /**
+     * The search tab [id] should have at least [count] results: the sources that have further pages
+     * fetch them (Int.MAX_VALUE: everything, up to the per-search cap).
+     */
+    fun wantResults(id: Long, count: Int) { searchDemand[id]?.update { maxOf(it, count) } }
+
     fun closeSearchTab(id: Long) {
         searchJobs.remove(id)?.cancel()
+        searchDemand.remove(id)
         val tabs = _searchTabs.value
         val i = tabs.indexOfFirst { it.id == id }
         _searchTabs.value = tabs.filterNot { it.id == id }
@@ -708,6 +740,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelSearch() { searchJobs[_currentSearch.value]?.cancel() }
+
+    // ---- Sites read through Cardigann definitions, and the app's verification page ----
+
+    val siteCatalog get() = engines.sites
+    val siteAccesses = fr.lillite.partage.search.SiteAccess.sites
+    private val _verify = MutableStateFlow<String?>(null)
+    /** Address shown in the verification page (Cloudflare, captcha, sign-in), or null. */
+    val verify: StateFlow<String?> = _verify.asStateFlow()
+
+    fun openVerification(url: String) { _verify.value = url }
+    fun closeVerification() { _verify.value = null }
+
+    /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
+    fun verificationDone(url: String, cookies: String?, userAgent: String) {
+        _verify.value = null
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
+        if (cookies.isNullOrBlank()) { _message.value = "Aucun cookie reçu de $host : la vérification n'est peut-être pas finie"; return }
+        fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
+        _message.value = "Accès enregistré pour $host"
+        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode) }
+    }
+
+    fun forgetSiteAccess(host: String) = fr.lillite.partage.search.SiteAccess.forget(host)
+
+    fun setSiteEnabled(id: String, on: Boolean) {
+        engines.sites.setEnabled(id, on)
+        if (on) app.io.launch {
+            if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false))
+                _message.value = "Définition de $id indisponible pour l'instant : nouvel essai à la prochaine mise à jour"
+        }
+    }
+
+    /** The site whose settings are open (API key, passkey, sort…), from the list or a search chip. */
+    private val _siteSettings = MutableStateFlow<String?>(null)
+    val siteSettings: StateFlow<String?> = _siteSettings.asStateFlow()
+
+    fun openSiteSettings(id: String) {
+        _siteSettings.value = id
+        if (engines.sites.definition(id) == null) app.io.launch { engines.sites.fetchNow(id) }
+    }
+    fun closeSiteSettings() { _siteSettings.value = null }
+
+    /** A key (sealed) or an ordinary setting; blank goes back to the definition's default. */
+    fun setSiteSetting(id: String, key: String, value: String?, secret: Boolean) {
+        if (secret) engines.sites.setSecret(id, key, value) else engines.sites.setConfig(id, key, value?.takeIf { it.isNotEmpty() })
+    }
+
+    fun refreshSites() {
+        _message.value = "Mise à jour des sites…"
+        app.io.launch {
+            _message.value = runCatching { engines.sites.refresh() }.fold({ "Sites à jour : $it définitions" }, { "Mise à jour impossible : ${it.message}" })
+        }
+    }
 
     /** Files often downloaded with this one (ED-23), asked to the eD2k servers, in a new tab. */
     fun relatedSearch(md4: String) =
@@ -1076,5 +1161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val MAX_SEARCH_TABS = 8
+        /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
+        const val INITIAL_DEMAND = 60
     }
 }

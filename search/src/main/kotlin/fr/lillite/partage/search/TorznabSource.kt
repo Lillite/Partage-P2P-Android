@@ -6,6 +6,9 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.NumberedPager
+import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -16,25 +19,27 @@ import org.jsoup.parser.Parser
 
 /**
  * Any Torznab endpoint: Jackett and Prowlarr expose hundreds of public and private
- * sites this way, each with its own login handled on the indexer side.
+ * sites this way, each with its own login handled on the indexer side. Pages of 100 through
+ * `offset`, as far as the indexer goes (many sites behind Jackett have a single page).
  */
 class TorznabSource(
     override val name: String,
     private val apiUrl: String,
     private val apiKey: String,
     private val client: OkHttpClient = Http.client,
-) : SearchSource {
+) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+    override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
         val url = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("t", "search")
             .addQueryParameter("q", query.text)
             .addQueryParameter("apikey", apiKey)
             .apply { categoryIds(query.category)?.let { addQueryParameter("cat", it) } }
-            .addQueryParameter("limit", "200")
+            .addQueryParameter("limit", PAGE.toString())
+            .apply { if (page > 0) addQueryParameter("offset", (page * PAGE).toString()) }
             .build()
-        parse(Http.get(client, url.toString())).forEach { emit(it) }
+        parse(Http.get(client, url.toString()))
     }
 
     fun parse(xml: String): List<SearchHit> {
@@ -67,6 +72,8 @@ class TorznabSource(
     }
 
     companion object {
+        const val PAGE = 100
+
         /** Standard Newznab/Torznab top-level categories. */
         fun categoryIds(c: Category): String? = when (c) {
             Category.ALL -> null

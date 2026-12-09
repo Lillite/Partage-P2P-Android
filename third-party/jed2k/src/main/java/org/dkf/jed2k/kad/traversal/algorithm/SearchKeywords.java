@@ -18,14 +18,21 @@ import org.dkf.jed2k.protocol.tag.Tag;
 public class SearchKeywords extends Direct {
 
     private final org.dkf.jed2k.protocol.Serializable expression;
+    /** Files the storing nodes skip before answering (0x7FFF at most, the 0x8000 bit flags the expression). */
+    private final int startPosition;
 
     public SearchKeywords(final NodeImpl ni, final KadId t, final Listener listener) {
         this(ni, t, null, listener);
     }
 
     public SearchKeywords(final NodeImpl ni, final KadId t, final org.dkf.jed2k.protocol.Serializable expression, final Listener listener) {
+        this(ni, t, expression, 0, listener);
+    }
+
+    public SearchKeywords(final NodeImpl ni, final KadId t, final org.dkf.jed2k.protocol.Serializable expression, final int startPosition, final Listener listener) {
         super(ni, t, listener);
         this.expression = expression;
+        this.startPosition = Math.max(0, Math.min(startPosition, 0x7FFF));
     }
 
     @Override
@@ -38,6 +45,7 @@ public class SearchKeywords extends Direct {
         Kad2SearchKeysReq ssk = new Kad2SearchKeysReq();
         ssk.setTarget(target);
         ssk.setExpression(expression);
+        ssk.setStartPos(new org.dkf.jed2k.protocol.UInt16(startPosition));
         return nodeImpl.invoke(ssk, o.getEndpoint(), o);
     }
 

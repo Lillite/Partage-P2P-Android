@@ -5,7 +5,11 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -15,8 +19,15 @@ import kotlin.math.ln
 
 sealed interface SourceState {
     data object Running : SourceState
-    data class Done(val hits: Int) : SourceState
-    data class Failed(val message: String) : SourceState
+    /** Fetching a further page; [hits] were given so far. */
+    data class Fetching(val hits: Int) : SourceState
+    /**
+     * [more]: the source can give further pages, fetched when the screen gets near the end of the
+     * list. [note]: why it stopped early (a later page timed out or failed).
+     */
+    data class Done(val hits: Int, val more: Boolean = false, val note: String? = null) : SourceState
+    /** [verifyUrl]: the site wants a check done by hand (Cloudflare, captcha, login) at this address. */
+    data class Failed(val message: String, val verifyUrl: String? = null, val settingsFor: String? = null) : SourceState
     data object TimedOut : SourceState
 }
 
@@ -44,18 +55,34 @@ data class SearchSnapshot(
     val query: SearchQuery,
     val hits: List<MergedHit>,
     val sources: Map<String, SourceState>,
+    /** The per-search safety cap was reached: further pages are not fetched. */
+    val capped: Boolean = false,
 ) {
-    val finished: Boolean get() = sources.values.none { it == SourceState.Running }
+    val finished: Boolean get() = sources.values.none { it == SourceState.Running || it is SourceState.Fetching }
+    /** Some source still has pages that were not fetched yet. */
+    val hasMore: Boolean get() = !capped && sources.values.any { it is SourceState.Done && it.more }
 }
 
 /**
  * Sends one query to every source at once and merges the answers as they come.
  * A slow or failing source never blocks the others.
+ *
+ * With a [demand][run] (how many results the screen wants available), sources that have further
+ * pages ([PagedSearchSource]) are asked for the next one whenever the list falls short of it, until
+ * every source is exhausted or [maxHits] is reached: the list grows as the user moves through it,
+ * instead of everything being loaded at once. Results that arrive for a later demand go after
+ * those already shown, so the pages already seen do not reshuffle.
  */
 class UnifiedSearch(
     private val sources: List<SearchSource>,
     private val timeoutMillis: Long = 45_000,
-    private val maxHits: Int = 2_000,
+    /**
+     * Safety cap per search (merged results). About 1 KB each, links included: 15 000 is around
+     * 15 MB per tab, eight tabs fit comfortably even on a small phone.
+     */
+    private val maxHits: Int = MAX_HITS,
+    /** Longest wait for one later page of one source. */
+    private val pageTimeoutMillis: Long = 45_000,
     /** Snapshots are sent at most this often: the screen redraws a few times a second, not once per hit. */
     private val publishEveryMillis: Long = 300,
     /** What the app knows about a file (shared, downloaded, known fake); the fake heuristics are always on. */
@@ -65,14 +92,21 @@ class UnifiedSearch(
     /** Results marked fake or suspect are dropped instead of shown in red. */
     private val hideFakes: Boolean = false,
 ) {
-    fun run(query: SearchQuery): Flow<SearchSnapshot> = callbackFlow {
+    /**
+     * Runs [query]. Without [demand], each source gives its first page and the flow completes. With
+     * one, the flow stays open while some source has more pages, and fetches them as [demand] rises.
+     */
+    fun run(query: SearchQuery, demand: StateFlow<Int>? = null): Flow<SearchSnapshot> = callbackFlow {
         val lock = Mutex()
         val merger = Merger(query, maxHits, inspector, hideFakes)
         val blocked = blockedWords.map { normalize(it) }.filter { it.isNotEmpty() }
         val states = sources.associate { it.name to (SourceState.Running as SourceState) }.toMutableMap()
+        /** Merged results so far, for the sources waiting on the demand. */
+        val have = MutableStateFlow(0)
+        var epochDemand = demand?.value ?: 0
 
         var dirty = false
-        suspend fun publish() { dirty = false; send(SearchSnapshot(query, merger.sorted(), states.toMap())) }
+        suspend fun publish() { dirty = false; send(SearchSnapshot(query, merger.sorted(), states.toMap(), capped = merger.full)) }
 
         publish()
         if (sources.isEmpty()) close()
@@ -87,33 +121,72 @@ class UnifiedSearch(
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
-            val end: SourceState = try {
-                withTimeout(timeoutMillis) {
-                    // catalogues that only take words get the text without operators
-                    val q = if (query.advanced && source.network == NetworkId.BITTORRENT) query.copy(text = query.plainText) else query
-                    source.search(q).collect { hit ->
-                        if (!matchesFilters(hit, query)) return@collect
-                        if (blocked.isNotEmpty()) {
-                            val n = normalize(hit.title)
-                            if (blocked.any { n.contains(it) }) return@collect
-                        }
-                        count++
-                        lock.withLock { if (merger.add(hit)) dirty = true }
-                    }
+            // catalogues that only take words get the text without operators
+            val q = if (query.advanced && source.network == NetworkId.BITTORRENT) query.copy(text = query.plainText) else query
+            val pager = if (demand != null) (source as? PagedSearchSource)?.pager(q) else null
+            var more = false
+            val accept: suspend (SearchHit) -> Unit = accept@{ hit ->
+                if (!matchesFilters(hit, query)) return@accept
+                if (blocked.isNotEmpty()) {
+                    val n = normalize(hit.title)
+                    if (blocked.any { n.contains(it) }) return@accept
                 }
-                SourceState.Done(count)
+                count++
+                lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
+            }
+            val first: SourceState = try {
+                withTimeout(timeoutMillis) {
+                    if (pager != null) more = pager.next(accept)
+                    else source.search(q).collect { accept(it) }
+                }
+                SourceState.Done(count, more)
             } catch (_: TimeoutCancellationException) {
                 SourceState.TimedOut
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NeedsVerification) {
+                SourceState.Failed(e.message ?: "Vérification nécessaire", e.url)
+            } catch (e: NeedsSettings) {
+                SourceState.Failed(e.message ?: "Réglages nécessaires", settingsFor = e.site)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
             }
             val ms = System.currentTimeMillis() - t0
-            when (end) {
-                is SourceState.Failed -> Journal.w("Recherche", "${source.name} : échec en $ms ms · ${end.message}")
+            when (first) {
+                is SourceState.Failed -> Journal.w("Recherche", "${source.name} : échec en $ms ms · ${first.message}")
                 SourceState.TimedOut -> Journal.w("Recherche", "${source.name} : délai dépassé ($count résultats reçus)")
                 else -> Journal.i("Recherche", "${source.name} : $count résultats en $ms ms")
+            }
+            var end = first
+            lock.withLock { states[source.name] = end; publish() }
+            // Further pages, one at a time, whenever the list is shorter than what the screen wants.
+            var page = 1
+            while (more && pager != null && demand != null) {
+                combine(demand, have) { d, h -> d > h || merger.full }.first { it }
+                if (lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
+                lock.withLock {
+                    // one new « wave » per rise of the demand: its results go after those already shown
+                    val d = demand.value
+                    if (d > epochDemand) { epochDemand = d; merger.epoch++ }
+                    states[source.name] = SourceState.Fetching(count)
+                    publish()
+                }
+                page++
+                end = try {
+                    more = withTimeout(pageTimeoutMillis) { pager.next(accept) }
+                    SourceState.Done(count, more)
+                } catch (_: TimeoutCancellationException) {
+                    more = false
+                    SourceState.Done(count, note = "page $page : délai dépassé")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    more = false
+                    SourceState.Done(count, note = "page $page : " + (e.message ?: e.javaClass.simpleName))
+                }
+                if (end is SourceState.Done && end.note != null) Journal.w("Recherche", "${source.name} : ${end.note}")
+                else Journal.d("Recherche", "${source.name} : page $page, $count résultats")
+                lock.withLock { states[source.name] = end; publish() }
             }
             lock.withLock {
                 states[source.name] = end
@@ -125,7 +198,12 @@ class UnifiedSearch(
     }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // merging and sorting never run on the screen's thread
 
     companion object {
+        /** Merged results kept per search at most. */
+        const val MAX_HITS = 15_000
+
         fun matchesFilters(hit: SearchHit, q: SearchQuery): Boolean {
+            // Names of child abuse material (bitmagnet's list): never shown, whatever the source.
+            if (Classifier.classify(hit.title).banned) return false
             if (q.minSize != null && hit.size in 1 until q.minSize) return false
             if (q.maxSize != null && hit.size > q.maxSize) return false
             if (q.extension != null && !hit.title.endsWith("." + q.extension.trimStart('.'), ignoreCase = true)) return false
@@ -139,7 +217,8 @@ class UnifiedSearch(
             }
             if (q.advanced && !q.expr.matches(normalize(hit.title))) return false
             if (q.category != Category.ALL) {
-                val c = categoryOf(hit.title)
+                // The file's extension first; otherwise what the release name says (type of content).
+                val c = categoryOf(hit.title) ?: Classifier.classify(hit.title).kind.category.takeIf { it != Category.ALL }
                 if (c != null && c != q.category) return false
             }
             return true
@@ -170,6 +249,12 @@ internal class Merger(
     private val hideFakes: Boolean = false,
 ) {
     private val groups = LinkedHashMap<String, MutableList<SearchHit>>()
+    /** Wave in which each group first appeared: later waves are listed after earlier ones. */
+    private val waves = HashMap<String, Int>()
+    /** Current wave, raised each time the screen asks for more. */
+    var epoch = 0
+    val size: Int get() = groups.size
+    val full: Boolean get() = groups.size >= maxHits
     /** Merged result per group, rebuilt only when the group changed. */
     private val merged = HashMap<String, MergedHit>()
     private val relevanceCache = HashMap<String, Double>()
@@ -181,6 +266,7 @@ internal class Merger(
         if (list == null) {
             if (groups.size >= maxHits) return false
             groups[key] = mutableListOf(hit)
+            if (epoch > 0) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
         } else return false
@@ -190,7 +276,7 @@ internal class Merger(
 
     fun sorted(): List<MergedHit> = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
         .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
-        .sortedByDescending { it.score }
+        .sortedWith(compareBy<MergedHit> { waves[it.key] ?: 0 }.thenByDescending { it.score })
 
     private fun rel(title: String) = relevanceCache.getOrPut(title) { relevance(title) }
 

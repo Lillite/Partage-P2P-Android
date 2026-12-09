@@ -1,0 +1,17 @@
+package fr.lillite.partage.search.trackers
+
+/**
+ * Every tracker that Prowlarr codes by hand rather than describes in a file, ported here. Not
+ * listed, on purpose: Newznab and NZBIndex (Usenet, another network), and the generic Torznab, RSS
+ * and TorrentPotato readers (the app has its own, under « Ajouter une source »), and Headphones VIP
+ * (Usenet). Knaben, Torrents-CSV and SubsPlease are already built in.
+ */
+object NativeTrackers {
+    val ALL: List<NativeTracker> = Gazelle.ALL + Avistaz.ALL + Unit3d.ALL + listOf(
+        PassThePopcorn, BroadcasTheNet, HDBits, BeyondHD, MTeamTp, Nebulance, GazelleGames, AnimeBytes, MyAnonamouse, RetroFlix,
+        TorrentSyndikat, SceneHD, IPTorrents, TorrentDay, SpeedCD, BakaBT, PreToMe, XSpeeds, Libble, Uniotaku, NorBits, ImmortalSeed,
+        RevolutionTT, TorrentBytes, BitHDTV, Shazbat, PixelHD, Anidub, Anidex,
+    )
+    private val byId = ALL.associateBy { it.id }
+    fun get(id: String): NativeTracker? = byId[id]
+}

@@ -1,6 +1,8 @@
 package fr.lillite.partage.core
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
@@ -104,5 +106,73 @@ class UnifiedSearchTest {
         assertTrue(UnifiedSearch.matchesFilters(hit("A", "Le voyage 1080p", 1), q))
         assertTrue(!UnifiedSearch.matchesFilters(hit("A", "Le voyage CAM", 1), q))
         assertTrue(!SearchQuery("ed2k://|file|a (b).mkv|1|0123456789abcdef0123456789abcdef|/").advanced)
+    }
+
+    /** A site with 5 pages of 10: pages come only as the demand rises, then the source says it is done. */
+    @Test fun pagesAreFetchedOnDemandUntilExhausted() = kotlinx.coroutines.runBlocking {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val paged = object : PagedSearchSource {
+            override val name = "P"
+            override val network = NetworkId.BITTORRENT
+            override fun pager(query: SearchQuery) = NumberedPager { page ->
+                asked.incrementAndGet()
+                if (page >= 5) emptyList() else (0 until 10).map { i ->
+                    val n = page * 10 + i
+                    SearchHit("debian $n", 1000, "magnet:?xt=urn:btih:" + "%040x".format(n), NetworkId.BITTORRENT, "P", ContentId.BtInfoHash("%040x".format(n)), 100 - n)
+                }
+            }
+        }
+        val demand = kotlinx.coroutines.flow.MutableStateFlow(5)
+        val seen = java.util.concurrent.CopyOnWriteArrayList<SearchSnapshot>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { UnifiedSearch(listOf(paged)).run(SearchQuery("debian"), demand).collect { seen += it } }
+        // first page only while the demand is met
+        withTimeout(5_000) { while (seen.lastOrNull()?.sources?.get("P") != SourceState.Done(10, more = true)) delay(20) }
+        delay(300)
+        assertEquals(1, asked.get())
+        val firstTitles = seen.last().hits.map { it.title }
+        // the screen moves on: one more page
+        demand.value = 15
+        withTimeout(5_000) { while (seen.last().hits.size < 20 || !seen.last().finished) delay(20) }
+        assertEquals(2, asked.get())
+        // earlier results keep their place
+        assertEquals(firstTitles, seen.last().hits.take(10).map { it.title })
+        assertTrue(seen.last().hasMore)
+        // « load everything »: until the source is empty, then the flow completes
+        demand.value = Int.MAX_VALUE
+        withTimeout(5_000) { job.join() }
+        assertEquals(50, seen.last().hits.size)
+        assertTrue(!seen.last().hasMore)
+        assertEquals(6, asked.get())
+    }
+
+    @Test fun pagingStopsAtTheCap() = kotlinx.coroutines.runBlocking {
+        val endless = object : PagedSearchSource {
+            override val name = "E"
+            override val network = NetworkId.BITTORRENT
+            override fun pager(query: SearchQuery) = NumberedPager { page ->
+                (0 until 100).map { i ->
+                    val n = page * 100 + i
+                    SearchHit("debian $n", 1000, "magnet:?xt=urn:btih:" + "%040x".format(n), NetworkId.BITTORRENT, "E", ContentId.BtInfoHash("%040x".format(n)), 1)
+                }
+            }
+        }
+        val last = withTimeout(10_000) {
+            UnifiedSearch(listOf(endless), maxHits = 450).run(SearchQuery("debian"), kotlinx.coroutines.flow.MutableStateFlow(Int.MAX_VALUE)).toList().last()
+        }
+        assertEquals(450, last.hits.size)
+        assertTrue(last.capped)
+        assertTrue(!last.hasMore)
+    }
+
+    /** Without a demand (saved searches), a paged source gives its first page and the search ends. */
+    @Test fun noDemandMeansFirstPageOnly() = runTest {
+        val paged = object : PagedSearchSource {
+            override val name = "P"
+            override val network = NetworkId.BITTORRENT
+            override fun pager(query: SearchQuery) = NumberedPager { page -> listOf(hit("P", "debian $page", 1, ContentId.BtInfoHash("%040x".format(page)))) }
+        }
+        val last = UnifiedSearch(listOf(paged)).run(SearchQuery("debian")).last()
+        assertEquals(1, last.hits.size)
+        assertEquals(SourceState.Done(1), last.sources["P"])
     }
 }

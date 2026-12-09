@@ -1,0 +1,66 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.SharedIndex
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.nio.file.Files
+
+/** Two of our clients: one serves its DHT index, the other searches it over the eD2k link. */
+class IndexExchangeTest {
+    private val lo = InetAddress.getByName("127.0.0.1")
+    private val root: File = Files.createTempDirectory("index").toFile()
+    private val engines = mutableListOf<Ed2kEngine>()
+
+    @After fun tearDown() { engines.forEach { runCatching { it.close() } }; root.deleteRecursively() }
+
+    private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }
+
+    private fun engine(name: String, port: Int): Ed2kEngine {
+        val dir = File(root, name).apply { mkdirs() }
+        val e = Ed2kEngine(
+            dataDir = File(dir, "data"), downloadDir = File(dir, "dl"),
+            serverList = ServerList(File(dir, "data/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+            linksConfig = { LinksConfig(ipv6 = false, natTraversal = false) },
+        )
+        engines += e
+        return e
+    }
+
+    @Test fun searchesAnotherUsersIndex() = runBlocking {
+        val portB = freeTcp()
+        val b = engine("b", portB)
+        val a = engine("a", freeTcp())
+        val entries = listOf(
+            SharedIndex.Entry("aa".repeat(20), "Ubuntu 24.04 desktop", 6_000_000_000, 1),
+            SharedIndex.Entry("bb".repeat(20), "Debian 13 netinst", 700_000_000, 1),
+        )
+        var asked = 0
+        b.indexExchange.serve = { req -> asked++; SharedIndex.serve(req) { t, l, o -> entries.filter { it.name.contains(t, true) }.drop(o).take(l) } }
+        b.start(); a.start()
+        val bytes = withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50))) }
+        val answer = SharedIndex.decodeAnswer(bytes)!!
+        assertEquals(listOf("Ubuntu 24.04 desktop"), answer.entries.map { it.name })
+        assertEquals(1, asked)
+        // Not shared any more: refused, never answered.
+        b.indexExchange.serve = null
+        val refused = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, SharedIndex.encodeRequest(SharedIndex.Request("debian", 0, 50))) } }
+        assertTrue(refused.toString(), refused.exceptionOrNull()?.message?.contains("non partagé") == true)
+    }
+
+    @Test fun profileCarriesTheIndexSize() {
+        val m = DirectoryMe(org.dkf.jed2k.protocol.Hash.random(true), "203.0.113.9", 4662, 10, false)
+        val parsed = Directory.parse(listOf(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x", sharedIndex = 10_000), m)))
+        assertEquals(10_000, parsed.single().indexEntries)
+        val none = Directory.parse(listOf(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x"), m)))
+        assertEquals(0, none.single().indexEntries)
+    }
+}

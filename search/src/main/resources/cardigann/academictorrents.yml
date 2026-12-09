@@ -1,0 +1,30 @@
+# Written for Partage P2P (GPL-3.0). Academic Torrents: datasets, courses and papers. Each result
+# links to /details/<info-hash>, which is all we need for a magnet. Behind a browser check: the
+# user passes it once in the app's page.
+id: academictorrents
+name: Academic Torrents
+description: "Données, cours et articles universitaires"
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - https://academictorrents.com/
+search:
+  paths:
+    - path: browse.php
+  inputs:
+    search: "{{ .Keywords }}"
+  rows:
+    selector: "a[href*=\"/details/\"]"
+  fields:
+    title:
+      selector: ":root"
+    infohash:
+      selector: ":root"
+      attribute: href
+      filters:
+        - name: regexp
+          args: "([0-9a-fA-F]{40})"
+    details:
+      selector: ":root"
+      attribute: href
