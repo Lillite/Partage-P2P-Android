@@ -77,6 +77,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
+        // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
+        KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
         when (val p = page) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
@@ -103,6 +105,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
             }
+        }
         }
     }
 }
