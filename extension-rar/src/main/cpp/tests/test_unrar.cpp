@@ -132,73 +132,62 @@ static void storedRar5() {
     CHECK(r.result == OK && r.files >= 1, "RAR5 stocké : extrait");
 }
 
-static void encryptedData() {
+// libarchive's test archives (test_read_format_rar_encryption.c): in solid archives and in those with
+// encrypted names, a.txt, b.txt, c.txt and d.txt are all encrypted with « password ». Otherwise a.txt
+// and c.txt are in clear, b.txt uses « password » and d.txt « password2 ».
+static void allEncrypted(const char* file, bool namesEncrypted, bool rar5) {
+    std::string what = std::string(file) + " : ";
     {
         TestSink s;
-        CHECK(run("rar_encryption_data.rar", nullptr, s).result == NEEDS_PASSWORD, "données chiffrées sans mot de passe : demandé");
+        CHECK(run(file, nullptr, s).result == NEEDS_PASSWORD, (what + "sans mot de passe, il est demandé").c_str());
+        if (namesEncrypted) CHECK(s.entries.empty(), (what + "noms chiffrés : rien n'est annoncé sans mot de passe").c_str());
     }
     {
         TestSink s;
-        Summary r = run("rar_encryption_data.rar", "password", s);
-        CHECK(r.result == OK && r.files > 0, "données chiffrées, bon mot de passe : extrait");
+        Summary r = run(file, "password", s);
+        CHECK(r.result == OK && r.files == 4, (what + "bon mot de passe : les 4 fichiers").c_str());
+        const Recorded* a = s.find("a.txt");
+        CHECK(a != nullptr && a->data == "This is from a.txt", (what + "contenu de a.txt").c_str());
     }
     {
         TestSink s;
-        int code = run("rar_encryption_data.rar", "mauvais", s).result;
-        CHECK(code == BAD_PASSWORD || code == BAD_DATA_OR_PASSWORD, "données chiffrées, mauvais mot de passe : refusé");
-        for (auto& e : s.entries) CHECK(e.code != OK || !(e.entry.flags & FLAG_ENCRYPTED), "aucun fichier chiffré accepté avec un mauvais mot de passe");
-    }
-}
-
-static void encryptedHeaders() {
-    {
-        TestSink s;
-        CHECK(run("rar_encryption_header.rar", nullptr, s).result == NEEDS_PASSWORD, "noms chiffrés (RAR4) sans mot de passe : demandé");
-        CHECK(s.entries.empty(), "noms chiffrés : rien n'est annoncé sans mot de passe");
-    }
-    {
-        TestSink s;
-        CHECK(run("rar_encryption_header.rar", "password", s).result == OK, "noms chiffrés (RAR4), bon mot de passe : extrait");
-    }
-    {
-        TestSink s;
-        int code = run("rar_encryption_header.rar", "mauvais", s).result;
-        CHECK(code != OK, "noms chiffrés (RAR4), mauvais mot de passe : refusé");
-    }
-    {
-        TestSink s;
-        CHECK(run("rar5_encrypted_filenames.rar", nullptr, s).result == NEEDS_PASSWORD, "noms chiffrés (RAR5) sans mot de passe : demandé");
-    }
-    {
-        TestSink s;
-        CHECK(run("rar5_encrypted_filenames.rar", "password", s).result == OK, "noms chiffrés (RAR5), bon mot de passe : extrait");
-    }
-    {
-        TestSink s;
-        CHECK(run("rar5_encrypted_filenames.rar", "mauvais", s).result == BAD_PASSWORD, "noms chiffrés (RAR5), mauvais mot de passe : dit tel quel");
+        int code = run(file, "mauvais", s).result;
+        if (rar5) CHECK(code == BAD_PASSWORD, (what + "mauvais mot de passe : dit tel quel (RAR5 le vérifie)").c_str());
+        else CHECK(code == BAD_PASSWORD || code == BAD_DATA_OR_PASSWORD, (what + "mauvais mot de passe : refusé").c_str());
+        for (auto& e : s.entries) CHECK(e.code != OK, (what + "aucun fichier accepté avec un mauvais mot de passe").c_str());
     }
 }
 
-static void encryptedRar5() {
+static void partlyEncrypted(const char* file, bool rar5) {
+    std::string what = std::string(file) + " : ";
     {
         TestSink s;
-        CHECK(run("rar5_encrypted.rar", nullptr, s).result == NEEDS_PASSWORD, "RAR5 chiffré sans mot de passe : demandé");
+        Summary r = run(file, nullptr, s);
+        CHECK(r.result == NEEDS_PASSWORD, (what + "mot de passe demandé au premier fichier chiffré").c_str());
+        const Recorded* a = s.find("a.txt");
+        CHECK(a != nullptr && a->code == OK && a->data == "This is from a.txt", (what + "le fichier en clair d'avant est extrait").c_str());
     }
     {
         TestSink s;
-        CHECK(run("rar5_encrypted.rar", "password", s).result == OK, "RAR5 chiffré, bon mot de passe : extrait");
-    }
-    {
-        TestSink s;
-        CHECK(run("rar5_encrypted.rar", "mauvais", s).result == BAD_PASSWORD, "RAR5 chiffré, mauvais mot de passe : dit tel quel");
+        Summary r = run(file, "password", s);
+        const Recorded* b = s.find("b.txt");
+        CHECK(b != nullptr && b->code == OK && b->data == "This is from b.txt", (what + "b.txt avec son mot de passe").c_str());
+        const Recorded* d = s.find("d.txt");
+        CHECK(d != nullptr && d->code != OK, (what + "d.txt a un autre mot de passe : refusé").c_str());
+        if (rar5) CHECK(r.result == BAD_PASSWORD, (what + "dit tel quel").c_str());
+        else CHECK(r.result == BAD_PASSWORD || r.result == BAD_DATA_OR_PASSWORD, (what + "refusé").c_str());
     }
 }
 
-static void partlyEncrypted() {
-    TestSink s;
-    Summary r = run("rar_encryption_partially.rar", nullptr, s);
-    CHECK(r.result == NEEDS_PASSWORD, "archive en partie chiffrée : mot de passe demandé au premier fichier chiffré");
-    CHECK(!s.entries.empty() && s.entries.front().code == OK, "archive en partie chiffrée : les fichiers en clair avant sont extraits");
+static void encrypted() {
+    allEncrypted("rar4_encrypted_filenames.rar", true, false);
+    allEncrypted("rar4_solid_encrypted.rar", false, false);
+    allEncrypted("rar4_solid_encrypted_filenames.rar", true, false);
+    allEncrypted("rar5_encrypted_filenames.rar", true, true);
+    allEncrypted("rar5_solid_encrypted.rar", false, true);
+    allEncrypted("rar5_solid_encrypted_filenames.rar", true, true);
+    partlyEncrypted("rar4_encrypted.rar", false);
+    partlyEncrypted("rar5_encrypted.rar", true);
 }
 
 static void volumes() {
@@ -290,10 +279,7 @@ int main(int argc, char** argv) {
     std::printf("UnRAR %s (interface DLL %d)\n", unrarVersion(), unrarDllVersion());
     plainRar4();
     storedRar5();
-    encryptedData();
-    encryptedHeaders();
-    encryptedRar5();
-    partlyEncrypted();
+    encrypted();
     volumes();
     links();
     limits();
