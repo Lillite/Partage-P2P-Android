@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package fr.lillite.partage.ui
 
 import android.annotation.SuppressLint
@@ -252,6 +254,20 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                             )
+                            if (name in required) {
+                                // How to get it: plain steps, and the site's own pages (never a made-up address).
+                                val guide = remember(id, name) { fr.lillite.partage.search.KeyGuides.forField(def, name, label) }
+                                val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                                Column(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 6.dp)) {
+                                    Text("Comment trouver « $label » :", style = MaterialTheme.typography.labelMedium)
+                                    guide.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", style = MaterialTheme.typography.bodySmall) }
+                                    androidx.compose.foundation.layout.FlowRow {
+                                        guide.links.forEach { (text, url) ->
+                                            TextButton({ runCatching { uri.openUri(url) } }) { Text(text, maxLines = 1) }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         else -> Unit // multi-select and the rest: the definition's defaults
                     }
