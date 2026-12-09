@@ -39,6 +39,11 @@ jobs:
           amuled --version || true
           # aMule refuses 127/8 as a source or server: private addresses for the interop tests
           for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
+      # Le plafond des tampons de socket du système (rmem_max) borne ce que libtorrent obtient
+      # pour son socket UDP ; on le met à 4 Mo, comme sur les téléphones qui le relèvent, pour
+      # que la mesure uTP de PerformanceTest teste notre correctif et non la machine de CI.
+      - name: Tampons de socket du système
+        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
       - name: Diagnostic d'un plantage natif (hs_err)

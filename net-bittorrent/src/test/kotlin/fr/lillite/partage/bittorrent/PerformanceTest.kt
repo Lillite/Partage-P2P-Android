@@ -13,8 +13,9 @@ import kotlin.random.Random
  * Measured throughput between two real sessions on this machine (NF-02 of the specification:
  * 300 Mbit/s at least), with the multi-threaded pread disk back-end and the single-threaded one.
  * The numbers are printed for the CI log; the floor is the specification's target.
- * TCP only: libtorrent's uTP stays near 130 Mbit/s for a single connection on loopback
- * (measured 9 Dec. 2026), which says nothing about real swarms with many peers.
+ * uTP is measured on its own: without our libtorrent patch (native/patches/libtorrent/0001)
+ * the UDP socket's small default receive buffer dropped packets and uTP fell to a median of
+ * 89 Mbit/s; with it, 800 Mbit/s (9 Dec. 2026).
  */
 class PerformanceTest {
     private fun options(port: Int, disk: DiskIo) = BtSettings.preset(BtProfile.MAX_SPEED).copy(
@@ -57,6 +58,41 @@ class PerformanceTest {
         val posix = measure(DiskIo.POSIX)
         println("pread / mono-fil : transfert x${"%.2f".format(pread.first / posix.first)}, vérification x${"%.2f".format(pread.second / posix.second)}")
         assertTrue("Débit ${pread.first} Mbit/s sous les 300 Mbit/s visés", pread.first >= 300)
+    }
+
+    /** uTP only: TCP switched off on both sides, 96 MB, one connection. */
+    private fun measureUtp(): Double = measureUtpWith(emptyMap())
+
+    private fun measureUtpWith(raw: Map<String, String>): Double = runBlocking {
+        val root = Files.createTempDirectory("perfutp").toFile()
+        val seedDir = File(root, "seed/dl").apply { mkdirs() }
+        val total = 96L * 1024 * 1024
+        File(seedDir, "f.bin").outputStream().use { o -> val r = Random(1); repeat(96) { o.write(r.nextBytes(1024 * 1024)) } }
+        val torrent = TorrentBuilder().path(File(seedDir, "f.bin")).generate().entry().bencode()
+        fun utpOnly(port: Int) = options(port, DiskIo.PREAD).copy(
+            utpOutgoing = true, utpIncoming = true,
+            rawOverrides = mapOf("enable_outgoing_tcp" to "false", "enable_incoming_tcp" to "false") + raw,
+        )
+        val seedPort = TestPorts.free(); val leechPort = TestPorts.free()
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDir, utpOnly(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), utpOnly(leechPort))
+        try {
+            seeder.start(); leecher.start()
+            val id = seeder.addTorrentBytes(torrent)
+            waitFor(120) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
+            val t = System.nanoTime()
+            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedPort")!!)
+            waitFor(600) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
+            total * 8 / 1e6 / ((System.nanoTime() - t) / 1e9)
+        } finally {
+            seeder.close(); leecher.close(); root.deleteRecursively()
+        }
+    }
+
+    @Test fun utpIsNotHeldBackByTheUdpBuffer() {
+        val runs = (1..3).map { measureUtp() }.sorted()
+        println("Performance (uTP) : ${runs.joinToString { "%.0f".format(it) }} Mbit/s")
+        assertTrue("uTP à ${runs[1]} Mbit/s (médiane), sous les 300 Mbit/s visés", runs[1] >= 300)
     }
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {

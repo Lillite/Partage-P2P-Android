@@ -28,7 +28,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: native/out
-          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/i2pd/**', 'third-party/libtorrent4j/swig/**') }}
+          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'third-party/libtorrent4j/swig/**') }}
       - name: Compiler libtorrent et les liaisons
         if: steps.cache.outputs.cache-hit != 'true'
         run: native/build-native.sh ${{ matrix.cible }}
