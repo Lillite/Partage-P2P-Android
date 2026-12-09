@@ -410,6 +410,21 @@ data class UserSettings(
     val onboardingDone: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
+    // ---- Lot N (notifications et Android) ----
+    /** One notification per running download, with progress, Pause and Open (CF-32). */
+    val transferNotifications: Boolean = true,
+    /** Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). */
+    val liveUpdates: Boolean = true,
+    /** Quiet hours (CF-70): notifications silent between [quietFrom] and [quietTo] (minutes of the day), a summary after. */
+    val quietHours: Boolean = false,
+    val quietFrom: Int = 23 * 60,
+    val quietTo: Int = 7 * 60,
+    /** Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. */
+    val autoUpdateCheck: Boolean = true,
+    /** Offer test versions (pre-releases) too: every published version is one until v1.0.0. */
+    val preReleases: Boolean = true,
+    /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
+    val autoDownloadUpdate: Boolean = true,
 )
 
 /** Bottom tabs, by stable id (CF-57). */

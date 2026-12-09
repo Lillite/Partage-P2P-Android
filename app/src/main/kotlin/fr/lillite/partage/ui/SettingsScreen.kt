@@ -374,6 +374,8 @@ private fun AppSettings(vm: MainViewModel) {
     var batteryDialog by remember { mutableStateOf(false) }
     var startDialog by remember { mutableStateOf(false) }
     var orderDialog by remember { mutableStateOf(false) }
+    var quietDialog by remember { mutableStateOf(false) }
+    if (quietDialog) QuietHoursDialog(s.quietHours, s.quietFrom, s.quietTo, { on, f, t -> vm.update { it.copy(quietHours = on, quietFrom = f, quietTo = t) } }) { quietDialog = false }
     val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
     val levels = listOf(0, 10, 15, 20, 30, 50)
     LazyColumn(Modifier.fillMaxSize()) {
@@ -393,6 +395,14 @@ private fun AppSettings(vm: MainViewModel) {
             Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
+            Heading("Notifications")
+            Toggle("Une notification par téléchargement", "Progression, boutons Pause et Ouvrir pour chaque téléchargement en cours", s.transferNotifications) { v -> vm.update { it.copy(transferNotifications = v) } }
+            Toggle("Progression en direct", "Android 16 et plus : la progression reste visible dans la barre d'état et sur l'écran verrouillé", s.liveUpdates) { v -> vm.update { it.copy(liveUpdates = v) } }
+            Toggle("Écran verrouillé discret", "Ni noms de fichiers ni textes de messages tant que le téléphone est verrouillé", s.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
+            Entry(
+                "Heures calmes : " + if (s.quietHours) "de ${hm(s.quietFrom)} à ${hm(s.quietTo)}" else "désactivées",
+                "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
+            ) { quietDialog = true }
             HorizontalDivider()
             HorizontalDivider()
             Toggle("Interface web", "Pilote les torrents depuis un ordinateur du même réseau (HTTP, à réserver à un réseau de confiance)", s.webUi) { v ->
@@ -589,6 +599,43 @@ private fun JournalScreen(vm: MainViewModel) {
             )
         }
     }
+}
+
+@Composable
+private fun Heading(text: String) {
+    HorizontalDivider()
+    Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+private fun hm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+
+/** Quiet hours (CF-70): on or off, and from when to when, by half hours. */
+@Composable
+private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, Int, Int) -> Unit, close: () -> Unit) {
+    var enabled by remember { mutableStateOf(on) }
+    var f by remember { mutableStateOf(from) }
+    var t by remember { mutableStateOf(to) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Heures calmes") },
+        text = {
+            Column {
+                Toggle("Activer", "Pendant ces heures, les notifications arrivent sans bruit", enabled) { enabled = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Début : ${hm(f)}", Modifier.weight(1f))
+                    TextButton({ f = (f + 1410) % 1440 }) { Text("−30 min") }
+                    TextButton({ f = (f + 30) % 1440 }) { Text("+30 min") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Fin : ${hm(t)}", Modifier.weight(1f))
+                    TextButton({ t = (t + 1410) % 1440 }) { Text("−30 min") }
+                    TextButton({ t = (t + 30) % 1440 }) { Text("+30 min") }
+                }
+            }
+        },
+        confirmButton = { TextButton({ save(enabled, f, t); close() }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }
 
 /** Moves the bottom tabs up and down (CF-57). */

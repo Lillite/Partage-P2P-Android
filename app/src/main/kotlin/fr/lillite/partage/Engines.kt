@@ -777,6 +777,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
             .setContentIntent(pi).setAutoCancel(true)
         if (shortcut != null) b.setShortcutId(shortcut)
+        QuietHours.apply(context, prefs.settings.value, b, "message(s)")
         nm.notify(id, b.build())
     }
 
@@ -787,11 +788,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = android.app.PendingIntent.getActivity(context, 4300, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(7000 + (key.hashCode() and 0x3FF), androidx.core.app.NotificationCompat.Builder(context, "amis")
+        nm.notify(7000 + (key.hashCode() and 0x3FF), QuietHours.apply(context, prefs.settings.value, androidx.core.app.NotificationCompat.Builder(context, "amis")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(title).setContentText(text)
             .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(pi).setAutoCancel(true).build())
+            .setContentIntent(pi).setAutoCancel(true), "ami(s) connecté(s)").build())
     }
 
     /** Once a day, when asked: how many messages the filters held (CF-17). */
@@ -833,11 +834,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val open = android.content.Intent(context, MainActivity::class.java).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = android.app.PendingIntent.getActivity(context, 4200, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
             val id = when (e) { is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> 6000 + (e.name.hashCode() and 0x3FF); else -> 5900 + e.javaClass.simpleName.length }
-            nm.notify(id, androidx.core.app.NotificationCompat.Builder(context, "emule")
+            val b = androidx.core.app.NotificationCompat.Builder(context, "emule")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(title).setContentText(text)
                 .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(pi).setAutoCancel(true).build())
+                .setContentIntent(pi).setAutoCancel(true)
+            // CF-71: in discreet mode the lock screen does not show the file name.
+            if (prefs.settings.value.privateLockScreen) b.setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(androidx.core.app.NotificationCompat.Builder(context, "emule").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).build())
+            QuietHours.apply(context, prefs.settings.value, b, "événement(s) eMule")
+            nm.notify(id, b.build())
         }
     }
 

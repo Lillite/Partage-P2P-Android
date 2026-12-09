@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
         // A message notification: its conversation opens, not the home screen.
         intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
+        // « Ouvrir » on a download's notification: its network's tab (CF-32).
+        intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
