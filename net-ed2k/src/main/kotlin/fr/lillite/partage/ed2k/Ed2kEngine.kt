@@ -647,6 +647,7 @@ class Ed2kEngine(
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
+        uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback

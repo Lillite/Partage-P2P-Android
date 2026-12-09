@@ -472,6 +472,15 @@ public abstract class Connection implements Dispatcher {
         }
     }
 
+    /** Sending state, for the log when an upload stalls. */
+    public String ioState() {
+        int ops = key != null && key.isValid() ? key.interestOps() : -1;
+        return "attente " + pendingOutgoingBytes() + " o, " + outgoingOrder.size() + " paquets, intérêt " + ops
+            + (writeInProgress ? ", écriture en cours" : "") + (rawOut != null ? ", poignée de main" : "")
+            + (readingPaused ? ", lecture suspendue" : "") + (obfuscation != null || firstByteUndecided ? ", chiffrement non décidé" : "")
+            + (disconnecting ? ", fermée" : "");
+    }
+
     /** Bytes waiting to be sent: packets not yet packed, plus the unsent part of the buffer. */
     int pendingOutgoingBytes() {
         int n = bufferOutgoing.position() == 0 && bufferOutgoing.limit() == bufferOutgoing.capacity() ? 0 : bufferOutgoing.remaining();

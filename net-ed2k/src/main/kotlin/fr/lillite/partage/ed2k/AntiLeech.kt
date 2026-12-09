@@ -59,6 +59,13 @@ class AntiLeech(
         return false
     }
 
+    /**
+     * [user] (hex hash) got an upload slot: its earlier asks were answered, so they no longer
+     * count against it. A client whose slot is cut (by its own fault, a crash, a stalled
+     * connection) comes back at once, which is no sign of a leecher.
+     */
+    fun served(user: String) { synchronized(asks) { asks.remove(user.lowercase()) } }
+
     /** Why [c] is a leecher, or null. */
     fun verdict(c: PeerConnection): String? {
         val cfg = config

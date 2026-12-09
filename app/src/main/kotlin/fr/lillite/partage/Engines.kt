@@ -446,7 +446,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf("Réglages › eMule › VPN pour le délier"))
         // Paused on purpose (mobile data, quota, heat): not a failure, nothing to report.
         errs[id]?.startsWith("En pause") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name en pause",
-            listOf(errs[id]!!.removePrefix("En pause : ").replaceFirstChar { it.uppercase() }))
+            listOf(errs[id]!!.removePrefix("En pause : ").sentence()))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
             listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
@@ -844,7 +844,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2kServers.blocked = { s -> patterns.any { it.matches(s.name) || it.matches(s.host) || it.matches(s.id) } }
     }
 
-    init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.replaceFirstChar { it.uppercase() } } }
+    init { ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() } }
 
     /** Why eMule is paused, for the eMule tab; null when it may run. */
     @Volatile var ed2kPauseReason: String? = null
@@ -961,3 +961,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 }
+
+/** First letter up, except brand names written lower-case on purpose (eMule). */
+private fun String.sentence(): String = if (startsWith("eMule")) this else replaceFirstChar { it.uppercase() }

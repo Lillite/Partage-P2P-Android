@@ -343,6 +343,8 @@ class Ed2kUploads(
 
     /** True when the client asking for a slot is a leecher (it is then banned and dropped). */
     @Volatile var leechCheck: (PeerConnection) -> Boolean = { false }
+    /** Told when a client gets a slot (its user hash, hex): its earlier asks were answered. */
+    @Volatile var onGranted: (String) -> Unit = {}
 
     override fun onStartUpload(c: PeerConnection, hash: Hash?) {
         val s = sessionOf(c) ?: return
@@ -481,6 +483,7 @@ class Ed2kUploads(
         if (slot.conn === c) {
             slot.conn = null
             slots.remove(u)
+            Journal.debug(TAG) { "${slot.name} s'est déconnecté pendant son slot (${slot.sent} o envoyés, ${slot.ranges.size} plages en cours ; ${c.ioState()})" }
             // Cut before it could ask, or in the middle of its requests: it keeps its turn, back
             // in the queue with its waiting time. Gone with nothing left to ask (download over,
             // or it no longer wants the file): it leaves; it asks again if it needs more. Requeued
@@ -511,9 +514,12 @@ class Ed2kUploads(
                     slot.reachAt = now
                 }
             }
+            if ((slot.ranges.isNotEmpty() || (slot.conn?.pendingBytes() ?: 0) > 0) && idle >= 10_000 && idle % 10_000 < elapsed)
+                Journal.debug(TAG) { "Envoi à ${slot.name} à l'arrêt depuis ${idle / 1000} s : " + (slot.conn?.ioState() ?: "pas de connexion") + " · " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } }
             val unanswered = !slot.acceptSent && now - maxOf(slot.granted, slot.reachAt) > GRANT_TIMEOUT
             val stale = idle > IDLE_TIMEOUT
             if (over || unanswered || stale) {
+                Journal.debug(TAG) { "Fin du slot de ${slot.name} : " + when { over -> "session finie"; unanswered -> "pas de réponse"; else -> "inactif ${idle / 1000} s" } + ", ${slot.sent} o envoyés" }
                 slots.remove(slot.user)
                 if (over) slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
                 endSlot(slot, requeue = over || unanswered)
@@ -639,6 +645,7 @@ class Ed2kUploads(
             s.connectForUpload(Endpoint().assign(w.point), key)
         }
         Journal.debug(TAG) { "Slot d'envoi pour ${w.name} (${f.name})" }
+        onGranted(w.user)
         return true
     }
 
