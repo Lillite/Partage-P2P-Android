@@ -1,0 +1,262 @@
+package fr.lillite.partage.search.cardigann
+
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.search.Http
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The sites the app can search through Cardigann definitions. The list and the definitions are
+ * downloaded from Prowlarr's public index (Jackett's as a second source) and kept in [dir]; nothing
+ * is shipped in the app. Refreshed once a week, or when the user asks.
+ */
+class CardigannCatalog(private val dir: File, private val client: OkHttpClient = Http.client) {
+    @Serializable
+    data class Site(
+        val id: String,
+        val name: String,
+        val description: String = "",
+        val type: String = "public",
+        val language: String = "",
+        val links: List<String> = emptyList(),
+        val login: Boolean = false,
+    ) {
+        val needsAccount get() = type != "public" || login
+    }
+
+    @Serializable
+    data class State(
+        val sites: List<Site> = emptyList(),
+        /** Null = the default choice ([DEFAULT_ON]). */
+        val enabled: Set<String>? = null,
+        /** Mirror chosen per site. */
+        val mirrors: Map<String, String> = emptyMap(),
+        /** Settings changed by the user, per site (sort order, category…). */
+        val config: Map<String, Map<String, String>> = emptyMap(),
+        val updatedAt: Long = 0,
+    )
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+    private val stateFile = File(dir, "catalogue.json")
+    private val defsDir = File(dir, "definitions")
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<State> = _state.asStateFlow()
+    private val parsed = ConcurrentHashMap<String, Pair<Long, CardigannDefinition>>()
+
+    fun enabledIds(s: State = _state.value): Set<String> = s.enabled ?: DEFAULT_ON
+
+    /** Sites shown to the user: the downloaded list and ours, without the known traps. */
+    fun sites(): List<Site> {
+        val list = _state.value.sites.filter { it.id !in BLOCKED }
+        val known = list.map { it.id }.toSet()
+        return (list + BUILTIN.filter { it !in known }.mapNotNull { builtin(it) }.map { siteOf(it) }).sortedBy { it.name.lowercase() }
+    }
+
+    fun isStale(now: Long = System.currentTimeMillis()) = now - _state.value.updatedAt > WEEK_MS
+
+    fun setEnabled(id: String, on: Boolean) = update { s ->
+        val set = enabledIds(s).toMutableSet()
+        if (on) set += id else set -= id
+        s.copy(enabled = set)
+    }
+
+    fun setMirror(id: String, link: String?) = update { s ->
+        s.copy(mirrors = if (link == null) s.mirrors - id else s.mirrors + (id to link))
+    }
+
+    fun setConfig(id: String, key: String, value: String?) = update { s ->
+        val cur = s.config[id].orEmpty()
+        val next = if (value == null) cur - key else cur + (key to value)
+        s.copy(config = s.config + (id to next))
+    }
+
+    /**
+     * Downloads the list of sites and the definitions of the chosen ones. Keeps what it had when
+     * the network fails. Returns the number of definitions now available.
+     */
+    suspend fun refresh(): Int {
+        val list = runCatching { fetchList() }
+            .onFailure { Journal.w(TAG, "Liste des sites indisponible : ${it.message}") }.getOrNull()
+        if (list != null && list.isNotEmpty()) {
+            val known = list.map { it.id }.toSet()
+            val extra = JACKETT_EXTRA.filter { it !in known }.mapNotNull { id ->
+                runCatching { siteOf(CardigannDefinition.parse(fetchDefinition(id))) }.getOrNull()
+                    ?: _state.value.sites.firstOrNull { it.id == id }
+            }
+            update { it.copy(sites = (list + extra).sortedBy { s -> s.name.lowercase() }) }
+        }
+        var ok = 0
+        for (id in enabledIds()) {
+            if (id in BLOCKED || id in BUILTIN) continue
+            val text = runCatching { fetchDefinition(id) }
+                .onFailure { Journal.w(TAG, "Définition $id indisponible : ${it.message}") }.getOrNull()
+            if (text != null && runCatching { CardigannDefinition.parse(text) }.isSuccess) {
+                defsDir.mkdirs()
+                val f = File(defsDir, "$id.yml")
+                val tmp = File(defsDir, "$id.yml.tmp")
+                tmp.writeText(text)
+                tmp.renameTo(f)
+                parsed.remove(id)
+                ok++
+            } else if (File(defsDir, "$id.yml").exists()) ok++
+        }
+        // A site seen for the first time (no list yet) gets a minimal entry from its definition.
+        if (_state.value.sites.isEmpty()) update { s ->
+            s.copy(sites = enabledIds(s).mapNotNull { definition(it) }.map { siteOf(it) }.sortedBy { it.name.lowercase() })
+        }
+        update { it.copy(updatedAt = System.currentTimeMillis()) }
+        return ok
+    }
+
+    /** Downloads one definition now (the user just switched the site on). */
+    suspend fun fetchNow(id: String): Boolean {
+        if (id in BUILTIN) return true
+        val text = runCatching { fetchDefinition(id) }.getOrNull() ?: return false
+        if (runCatching { CardigannDefinition.parse(text) }.isFailure) return false
+        defsDir.mkdirs()
+        File(defsDir, "$id.yml").writeText(text)
+        parsed.remove(id)
+        return true
+    }
+
+    fun definition(id: String): CardigannDefinition? {
+        val f = File(defsDir, "$id.yml")
+        if (!f.exists()) return builtin(id)
+        val stamp = f.lastModified()
+        parsed[id]?.let { if (it.first == stamp) return it.second }
+        val d = runCatching { CardigannDefinition.parse(f.readText()) }
+            .onFailure { Journal.w(TAG, "Définition $id illisible : ${it.message}") }.getOrNull() ?: return null
+        parsed[id] = stamp to d
+        return d
+    }
+
+    /** One search source per chosen site whose definition is here. */
+    fun sources(): List<CardigannSource> {
+        val s = _state.value
+        return enabledIds(s).filter { it !in BLOCKED }.sorted().mapNotNull { id ->
+            val d = definition(id) ?: return@mapNotNull null
+            runCatching { CardigannSource(d, s.config[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
+        }
+    }
+
+    // ---- network ----
+
+    private suspend fun fetchList(): List<Site> {
+        val text = Http.get(client, "$PROWLARR/$VERSION")
+        val arr = json.parseToJsonElement(text) as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+            val id = s("id") ?: s("file") ?: return@mapNotNull null
+            Site(
+                id = id,
+                name = s("name") ?: id,
+                description = s("description").orEmpty(),
+                type = s("type") ?: "public",
+                language = s("language").orEmpty(),
+                links = (o["links"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+                login = o["login"].let { it != null && it !is JsonNull },
+            )
+        }
+    }
+
+    /** Prowlarr's index, then GitHub (current and previous format), then Jackett. */
+    private suspend fun fetchDefinition(id: String): String {
+        require(ID.matches(id)) { "Identifiant invalide" }
+        val urls = listOf(
+            "$PROWLARR/$VERSION/$id",
+            "$RAW_PROWLARR/v$VERSION/$id.yml",
+            "$RAW_PROWLARR/v${VERSION - 1}/$id.yml",
+            "$RAW_JACKETT/$id.yml",
+        )
+        var last: Exception? = null
+        for (u in urls) {
+            try {
+                val t = Http.get(client, u)
+                if (t.contains("search:") && t.contains("id:")) return t
+            } catch (e: Exception) { last = e }
+        }
+        throw last ?: IllegalStateException("Définition introuvable")
+    }
+
+    private fun builtin(id: String): CardigannDefinition? {
+        if (id !in BUILTIN) return null
+        parsed[id]?.let { return it.second }
+        val text = CardigannCatalog::class.java.getResourceAsStream("/cardigann/$id.yml")?.use { String(it.readBytes(), Charsets.UTF_8) } ?: return null
+        val d = runCatching { CardigannDefinition.parse(text) }.getOrNull() ?: return null
+        parsed[id] = 0L to d
+        return d
+    }
+
+    private fun siteOf(d: CardigannDefinition) = Site(d.id, d.name, d.description, d.type, d.language, d.links, d.login != null)
+
+    private fun update(f: (State) -> State) {
+        synchronized(this) {
+            val next = f(_state.value)
+            _state.value = next
+            runCatching {
+                dir.mkdirs()
+                val tmp = File(dir, "catalogue.json.tmp")
+                tmp.writeText(json.encodeToString(State.serializer(), next))
+                tmp.renameTo(stateFile)
+            }.onFailure { Journal.w(TAG, "Catalogue non enregistré : ${it.message}") }
+        }
+    }
+
+    private fun load(): State = runCatching { json.decodeFromString(State.serializer(), stateFile.readText()) }.getOrDefault(State())
+
+    companion object {
+        private const val TAG = "Cardigann"
+        private const val WEEK_MS = 7L * 24 * 3600 * 1000
+        const val VERSION = 12
+        private const val PROWLARR = "https://indexers.prowlarr.com/master"
+        private const val RAW_PROWLARR = "https://raw.githubusercontent.com/Prowlarr/Indexers/master/definitions"
+        private const val RAW_JACKETT = "https://raw.githubusercontent.com/Jackett/Jackett/master/src/Jackett.Common/Definitions"
+        private val ID = Regex("[a-z0-9][a-z0-9._-]{0,80}")
+
+        /**
+         * Sites searched by default: every public site of Prowlarr's list (checked on 9 Dec. 2026)
+         * that is general, not adult-only, not a clone, and not already a built-in source (The
+         * Pirate Bay, YTS, Internet Archive, LimeTorrents, Torrent Downloads, Knaben, Torrents-CSV).
+         * Adult, software-crack and I2P sites are in the list, switched off.
+         */
+        val DEFAULT_ON = setOf(
+            "1337x", "52bt", "acgrip", "anibt", "anisource", "bangumi-moe", "bigfangroup", "btetree", "btdirectory",
+            "byrutor", "catorrent", "damagnet", "dmhy", "ebookbay", "extratorrent-st", "eztv", "filemood", "linuxtracker",
+            "magnetcat", "magnetdownload", "megapeer", "mikan", "nekobt", "newstudio", "nipponsei", "noname-club", "nyaasi",
+            "pandacd", "pctorrent", "rutor", "shanaproject", "tokyotosho", "torrentby", "torrentbyte", "torrentdownload",
+            "torrentkitty", "torrentproject2", "torrentsome", "torrenttip", "uindex", "world-torrent", "zamundalife",
+            "mactorrentsdownload", "mixtapetorrent", "blueroms",
+            // Jackett only
+            "therarbg", "anirena", "rutracker-ru",
+            // ours
+            "subsplease", "audiobookbay", "academictorrents", "fitgirl", "dodi",
+        )
+
+        /**
+         * Definitions written for this app (in the app's resources), for sites that Prowlarr and
+         * Jackett handle in C# code rather than in a definition.
+         */
+        val BUILTIN = setOf("subsplease", "audiobookbay", "rutracker-org", "academictorrents", "fitgirl", "dodi")
+
+        /** Public sites that only Jackett describes: added to Prowlarr's list. */
+        val JACKETT_EXTRA = listOf("therarbg", "anirena", "rutracker-ru", "uztracker")
+
+        /** Clones of closed sites that redirect to scams or malware (see the search sources document). */
+        val BLOCKED = setOf(
+            "torrent9", "torrent9clone", "cpasbien", "cpasbienclone", "oxtorrent", "oxtorrent-co", "kickasstorrents-to",
+            "kickasstorrents-ws", "torrentgalaxyclone", "rarbg", "rarbgclone", "torrentz2eu", "torrentz2nz", "zooqle", "ettv",
+        )
+    }
+}

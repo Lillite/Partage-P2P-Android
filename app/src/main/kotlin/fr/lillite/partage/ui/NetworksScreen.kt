@@ -106,7 +106,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
             vm.update { it.copy(disabledSources = if (v) it.disabledSources - publics.toSet() else it.disabledSources + publics) }
         }
         Text(
-            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty) trouvent aussi ce qu'aucun site ne publie. " +
+            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty, FileMood, DaMagNet…) trouvent aussi ce qu'aucun site ne publie. " +
                 "Les sites sans interface officielle sont lus comme des pages : si l'un change, il peut échouer sans gêner les autres.",
             style = MaterialTheme.typography.bodySmall,
         )

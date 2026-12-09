@@ -1,0 +1,50 @@
+# Written for Partage P2P (GPL-3.0). AudioBook Bay lists books on WordPress-like pages; the
+# info-hash is on each book's page, read when the user downloads it.
+id: audiobookbay
+name: AudioBook Bay
+description: "Livres audio"
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - https://audiobookbay.lu/
+caps:
+  categorymappings:
+    - {id: 1, cat: Audio/Audiobook, desc: "Audiobooks"}
+search:
+  paths:
+    - path: /
+    - path: page/2/
+  inputs:
+    s: "{{ .Keywords }}"
+    tt: 1
+  keywordsfilters:
+    - name: re_replace
+      args: ["[\\W]+", " "]
+    - name: tolower
+    - name: trim
+  rows:
+    selector: "div.post:has(div.postTitle)"
+  fields:
+    title:
+      selector: div.postTitle
+    details:
+      selector: div.postTitle h2 a
+      attribute: href
+    download:
+      selector: div.postTitle h2 a
+      attribute: href
+    size:
+      selector: div.postContent
+      optional: true
+      filters:
+        - name: regexp
+          args: "(?i)File Size:\\s*([0-9.,]+\\s*[KMGT]?B)"
+    category:
+      text: 1
+download:
+  infohash:
+    hash:
+      selector: "td:contains(\"Info Hash:\") ~ td"
+    title:
+      selector: div.postTitle h1

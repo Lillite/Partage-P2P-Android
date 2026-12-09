@@ -137,7 +137,7 @@ class MagnetPageSource(
         fun btdigg() = MagnetPageSource("BTDigg (DHT)", "https://btdig.com/search?q={q}&p={p}&order=0", pages = 3, firstPage = 0)
 
         /** Bitsearch (formerly SolidTorrents): DHT and trackers, with seeders. */
-        fun bitsearch() = MagnetPageSource("Bitsearch (DHT)", "https://bitsearch.to/search?q={q}&page={p}&sort=seeders", pages = 3)
+        fun bitsearch() = MagnetPageSource("Bitsearch (DHT)", "https://bitsearch.eu/search?q={q}&page={p}&sort=seeders", pages = 3)
 
         // TorrentGalaxy closed in 2025 (its names now serve a crypto promotion) and TorrentKitty
         // answers 403 to anything but a browser that runs its JavaScript challenge: neither is offered.

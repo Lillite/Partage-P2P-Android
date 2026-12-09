@@ -584,6 +584,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.internetArchive) list += InternetArchiveSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
                     "rss" -> RssSearchSource(it.name, it.url)
@@ -668,6 +669,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Runs the saved searches that are due; returns how many new results were found. */
     suspend fun checkSavedSearches(force: Boolean = false): Int =
         savedSearches.check(force, prefs.settings.value.savedSearchHours) { q, emule, bt -> search(q, emule, bt, "all") }
+
+    /**
+     * Sites searched through Cardigann definitions (Prowlarr, Jackett, ours), and the accesses the
+     * user opened in the app's page (cookies sealed with a Keystore key; kept in memory only when
+     * the Keystore is unavailable).
+     */
+    val sites = fr.lillite.partage.search.cardigann.CardigannCatalog(File(context.filesDir, "cardigann"))
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            // The Keystore and the file: not on the main thread, which builds this object.
+            runCatching { KeystoreSealer("partage-acces-sites") }.getOrNull()?.let { k ->
+                fr.lillite.partage.search.SiteAccess.init(File(context.filesDir, "acces-sites.bin"), k::seal, k::open)
+            }
+            if (sites.isStale()) runCatching { sites.refresh() }.onFailure { Journal.w("Cardigann", "Mise à jour des sites : ${it.message}") }
+        }
+    }
 
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))

@@ -17,6 +17,7 @@ dependencies {
     api(project(":core"))
     api(libs.okhttp)
     implementation(libs.jsoup)
+    implementation(libs.snakeyaml)
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

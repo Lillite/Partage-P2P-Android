@@ -14,6 +14,12 @@ interface SearchSource {
 }
 
 /**
+ * A site wants a person in front of it (Cloudflare check, captcha, login): the app opens [url] in
+ * its own page, the user passes the check once, and the cookies are reused by the searches.
+ */
+class NeedsVerification(val url: String, message: String) : java.io.IOException(message)
+
+/**
  * Walks through a source's results one page at a time. A pager belongs to one search; it keeps
  * only its position (page number, offset, cursor), never the results it already gave.
  */

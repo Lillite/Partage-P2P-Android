@@ -180,7 +180,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         val s = current?.snapshot
         if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            SourcesLine(s.sources)
+            SourcesLine(s.sources, vm::openVerification)
             // Pages of 20: the list stays light even with thousands of results.
             var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
             val pages = maxOf(1, (s.hits.size + PAGE - 1) / PAGE)
@@ -312,7 +312,7 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
 }
 
 @Composable
-private fun SourcesLine(sources: Map<String, SourceState>) {
+private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         sources.forEach { (name, st) ->
             val label = when (st) {
@@ -323,10 +323,12 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
                     st.note != null -> " (${st.note})"
                     else -> ""
                 }
-                is SourceState.Failed -> "$name : échec"
+                is SourceState.Failed -> if (st.verifyUrl != null) "$name : à vérifier ›" else "$name : échec"
                 SourceState.TimedOut -> "$name : délai dépassé"
             }
-            AssistChip(onClick = {}, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+            // A site behind a check or a sign-in: touching it opens the app's page for that site.
+            val url = (st as? SourceState.Failed)?.verifyUrl
+            AssistChip(onClick = { url?.let(verify) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
         }
     }
 }
@@ -463,12 +465,18 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
     var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
     var fakes by remember { mutableStateOf(vm.fakeList()) }
     var showFakes by rememberSaveable { mutableStateOf(false) }
+    var showSites by rememberSaveable { mutableStateOf(false) }
+    if (showSites) SitesDialog(vm) { showSites = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Réglages de la recherche") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sites de recherche (Prowlarr, Jackett…)", Modifier.weight(1f))
+                    TextButton({ showSites = true }) { Text("Choisir") }
+                }
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
                 Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

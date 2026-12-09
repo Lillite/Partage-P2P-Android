@@ -26,7 +26,8 @@ sealed interface SourceState {
      * list. [note]: why it stopped early (a later page timed out or failed).
      */
     data class Done(val hits: Int, val more: Boolean = false, val note: String? = null) : SourceState
-    data class Failed(val message: String) : SourceState
+    /** [verifyUrl]: the site wants a check done by hand (Cloudflare, captcha, login) at this address. */
+    data class Failed(val message: String, val verifyUrl: String? = null) : SourceState
     data object TimedOut : SourceState
 }
 
@@ -143,6 +144,8 @@ class UnifiedSearch(
                 SourceState.TimedOut
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NeedsVerification) {
+                SourceState.Failed(e.message ?: "Vérification nécessaire", e.url)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
             }

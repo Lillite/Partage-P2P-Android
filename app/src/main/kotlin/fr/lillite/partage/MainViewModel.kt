@@ -474,6 +474,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
     fun openAddLink(link: String, label: String? = null) {
+        // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
+        if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
+            _message.value = "Lecture de la page du site…"
+            viewModelScope.launch {
+                runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
+                    .onSuccess { r ->
+                        _message.value = null
+                        when (r) {
+                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label)
+                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes)
+                        }
+                    }
+                    .onFailure { e ->
+                        if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
+                        else _message.value = "Échec : " + (e.message ?: "lien illisible")
+                    }
+            }
+            return
+        }
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
         if (parsed is fr.lillite.partage.core.ParsedLink.Ed2kSearch) {
             _goSearch.value++
@@ -642,6 +661,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelSearch() { searchJobs[_currentSearch.value]?.cancel() }
+
+    // ---- Sites read through Cardigann definitions, and the app's verification page ----
+
+    val siteCatalog get() = engines.sites
+    val siteAccesses = fr.lillite.partage.search.SiteAccess.sites
+    private val _verify = MutableStateFlow<String?>(null)
+    /** Address shown in the verification page (Cloudflare, captcha, sign-in), or null. */
+    val verify: StateFlow<String?> = _verify.asStateFlow()
+
+    fun openVerification(url: String) { _verify.value = url }
+    fun closeVerification() { _verify.value = null }
+
+    /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
+    fun verificationDone(url: String, cookies: String?, userAgent: String) {
+        _verify.value = null
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
+        if (cookies.isNullOrBlank()) { _message.value = "Aucun cookie reçu de $host : la vérification n'est peut-être pas finie"; return }
+        fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
+        _message.value = "Accès enregistré pour $host"
+        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode) }
+    }
+
+    fun forgetSiteAccess(host: String) = fr.lillite.partage.search.SiteAccess.forget(host)
+
+    fun setSiteEnabled(id: String, on: Boolean) {
+        engines.sites.setEnabled(id, on)
+        if (on) app.io.launch {
+            if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false))
+                _message.value = "Définition de $id indisponible pour l'instant : nouvel essai à la prochaine mise à jour"
+        }
+    }
+
+    fun refreshSites() {
+        _message.value = "Mise à jour des sites…"
+        app.io.launch {
+            _message.value = runCatching { engines.sites.refresh() }.fold({ "Sites à jour : $it définitions" }, { "Mise à jour impossible : ${it.message}" })
+        }
+    }
 
     /** Files often downloaded with this one (ED-23), asked to the eD2k servers, in a new tab. */
     fun relatedSearch(md4: String) =

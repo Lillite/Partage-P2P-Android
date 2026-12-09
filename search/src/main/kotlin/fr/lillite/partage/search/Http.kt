@@ -16,8 +16,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object Http {
-    /** Shared client: HTTPS by default, no cookies, short timeouts, bounded bodies. */
+    /**
+     * Shared client: HTTPS by default, short timeouts, bounded bodies. No cookies, except for the
+     * sites the user opened in the app's page ([SiteAccess]).
+     */
     val client: OkHttpClient = OkHttpClient.Builder()
+        .cookieJar(SiteAccess.cookieJar)
+        .addInterceptor(SiteAccess.interceptor)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
@@ -39,7 +44,36 @@ object Http {
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
             .post(json.toRequestBody("application/json".toMediaType())).build())
 
-    private suspend fun execute(client: OkHttpClient, request: Request): String {
+    /**
+     * Any request: GET with [query] arguments or POST with them as a form, extra [headers], and a
+     * page read in [charset] (sites in windows-1251 and others). Returns the body and the final address.
+     */
+    suspend fun fetch(
+        client: OkHttpClient,
+        url: String,
+        method: String = "GET",
+        form: List<Pair<String, String>> = emptyList(),
+        headers: Map<String, String> = emptyMap(),
+        charset: java.nio.charset.Charset = Charsets.UTF_8,
+        userAgent: String = BROWSER_UA,
+    ): Pair<String, String> {
+        val b = Request.Builder().header("User-Agent", userAgent).header("Accept-Language", "fr,en;q=0.8")
+        headers.forEach { (k, v) -> b.header(k, v) }
+        if (method.equals("POST", true)) {
+            val body = okhttp3.FormBody.Builder(charset).apply { form.forEach { (k, v) -> add(k, v) } }.build()
+            b.url(url).post(body)
+        } else b.url(url)
+        var finalUrl = url
+        val text = execute(client, b.build(), charset) { finalUrl = it }
+        return text to finalUrl
+    }
+
+    private suspend fun execute(
+        client: OkHttpClient,
+        request: Request,
+        charset: java.nio.charset.Charset = Charsets.UTF_8,
+        onFinalUrl: (String) -> Unit = {},
+    ): String {
         val t0 = System.currentTimeMillis()
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine<Response> { cont ->
@@ -56,7 +90,8 @@ object Http {
             val body = r.body.source()
             body.request(MAX_BODY + 1)
             if (body.buffer.size > MAX_BODY) throw IOException("Réponse trop volumineuse")
-            body.buffer.readUtf8()
+            onFinalUrl(r.request.url.toString())
+            body.buffer.readString(charset)
         } }
     }
 }
