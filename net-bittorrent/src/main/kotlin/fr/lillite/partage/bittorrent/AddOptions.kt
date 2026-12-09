@@ -29,6 +29,10 @@ data class AddOptions(
     val superSeeding: Boolean = false,
     val category: String = "",
     val tags: Set<String> = emptySet(),
+    /** Where the torrent was found, kept in the history (search, DHT, site, RSS, link, file…). */
+    val origin: TorrentOrigin = TorrentOrigin.UNKNOWN,
+    /** Search source, site, feed… */
+    val originDetail: String = "",
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)

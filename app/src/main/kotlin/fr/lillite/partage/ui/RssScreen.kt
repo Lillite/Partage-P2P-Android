@@ -84,7 +84,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
             }
             if (open == f.url) {
                 vm.rss.items[f.url].orEmpty().take(100).forEach { i ->
-                    Column(Modifier.fillMaxWidth().clickable { (i.magnet ?: i.torrentUrl)?.let { vm.openAddLink(it, i.title) } }.padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { (i.magnet ?: i.torrentUrl)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS) } }.padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
                         Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         Text(listOfNotNull(i.size.takeIf { it > 0 }?.let { Format.size(it) }, i.seeders.takeIf { it > 0 }?.let { "$it sources" }, i.published).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                     }

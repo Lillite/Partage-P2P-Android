@@ -98,6 +98,8 @@ class TorrentEngine(
     private val _status = MutableStateFlow(EngineStatus(false, "BitTorrent arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
     val meta = MetaStore(File(dataDir, "meta.json"))
+    /** Every torrent ever added, kept after removal, with a copy of its .torrent (Idriss, 9 Dec.). */
+    val history = TorrentHistory(File(dataDir, "historique-bt.json"), File(dataDir, "historique"))
     private val _torrents = MutableStateFlow<List<BtTorrent>>(emptyList())
     /** Detailed list for the BitTorrent screens. */
     val torrents: StateFlow<List<BtTorrent>> = _torrents.asStateFlow()
@@ -170,6 +172,7 @@ class TorrentEngine(
                     val h = alert.handle()
                     if (!h.isValid) return
                     val id = idOf(h)
+                    if (id !in fetching) history.recordFinished(id)
                     // One check per completion: the finished alert comes again when that check ends.
                     if (settings.recheckOnCompletion && id !in fetching && rechecked.add(id)) {
                         Journal.i(TAG, "Téléchargement terminé, revérification de $id")
@@ -188,7 +191,10 @@ class TorrentEngine(
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) {
                         keepPrivateTrackersOnly(h)
-                        if (idOf(h) !in fetching) applyFirstLast(h)
+                        if (idOf(h) !in fetching) {
+                            applyFirstLast(h)
+                            rememberMetadata(h)
+                        }
                     }
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
@@ -596,7 +602,7 @@ class TorrentEngine(
             val bytes = TorrentCreator.create(req, cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
-                addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true))
+                addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED))
             }
             bytes
         }
@@ -635,8 +641,8 @@ class TorrentEngine(
     override suspend fun add(link: ParsedLink): String = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         when (link) {
-            is ParsedLink.Magnet -> addMagnet(link.raw).id
-            is ParsedLink.TorrentUrl -> addTorrentBytes(fetchTorrent(link.url))
+            is ParsedLink.Magnet -> addMagnet(link.raw, AddOptions(origin = TorrentOrigin.LINK)).id
+            is ParsedLink.TorrentUrl -> addTorrentBytes(fetchTorrent(link.url), AddOptions(origin = TorrentOrigin.LINK, originDetail = PrivateTrackers.hostOf(link.url).orEmpty()))
             else -> error("Lien non pris en charge par BitTorrent")
         }
     }
@@ -647,7 +653,7 @@ class TorrentEngine(
 
     suspend fun addTorrentBytesEx(data: ByteArray, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
-        addParams(loadTorrent(data), opts).also {
+        addParams(loadTorrent(data), opts, data).also {
             Journal.i(TAG, "Fichier .torrent ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
             if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data)
         }
@@ -862,10 +868,61 @@ class TorrentEngine(
         return atp
     }
 
-    private fun addParams(atp: add_torrent_params, opts: AddOptions = AddOptions()): AddResult =
-        addParamsRaw(atp, opts).also { r ->
+    private fun addParams(atp: add_torrent_params, opts: AddOptions = AddOptions(), torrentBytes: ByteArray? = null): AddResult {
+        // taken before the add: the history keeps the torrent's own trackers, not the ones we add
+        val entry = runCatching { historyEntry(atp.info_hashes.get_best().to_hex(), atp, opts) }.getOrNull()
+        return addParamsRaw(atp, opts).also { r ->
             if (!r.duplicate) meta.update(r.id) { it.copy(category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis()) }
+            runCatching { history.recordAdd(entry?.copy(id = r.id) ?: historyEntry(r.id, atp, opts), torrentBytes) }
+                .onFailure { Journal.w(TAG, "Historique : ajout de ${r.id} non noté : ${it.message}") }
         }
+    }
+
+    /** What the history keeps of a torrent being added: its own trackers and web seeds, as given. */
+    private fun historyEntry(id: String, atp: add_torrent_params, opts: AddOptions, at: Long = 0): BtHistoryEntry {
+        val ti = atp.ti_ptr()
+        val hashes = atp.info_hashes
+        val seeds = atp.url_seeds
+        return BtHistoryEntry(
+            id = id,
+            v1Hash = if (hashes.has_v1()) hashes.getV1().to_hex() else null,
+            v2Hash = if (hashes.has_v2()) hashes.getV2().to_hex() else null,
+            name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty(),
+            size = ti?.total_size() ?: 0,
+            files = ti?.num_files() ?: 0,
+            trackers = trackerUrls(atp),
+            webSeeds = (0 until seeds.size).map { seeds.get(it) },
+            isPrivate = isPrivate(atp),
+            origin = opts.origin,
+            originDetail = opts.originDetail,
+            savePath = atp.save_path.orEmpty(),
+            addedAt = at,
+            lastAddedAt = at,
+            metadataAt = if (ti != null) (at.takeIf { it > 0 } ?: System.currentTimeMillis()) else 0,
+        )
+    }
+
+    /** A magnet's file list arrived: the history gets its name, size and a copy of the .torrent. */
+    private fun rememberMetadata(h: TorrentHandle) {
+        runCatching {
+            val id = idOf(h)
+            val ti = h.torrentFile() ?: return
+            // the .torrent itself is kept from the resume data, written right after this alert
+            history.recordMetadata(id, ti.name(), ti.totalSize(), ti.numFiles(), isPrivate(h), null)
+            if (isPrivate(h)) history.markPrivate(id)
+        }.onFailure { Journal.w(TAG, "Historique : liste des fichiers non notée : ${it.message}") }
+    }
+
+    /**
+     * Adds a torrent of the history again: from its kept .torrent when there is one (works even
+     * if nobody has its metadata any more), otherwise from its full magnet (on this phone only).
+     */
+    suspend fun addFromHistory(id: String): AddResult = withContext(Dispatchers.IO) {
+        val e = history[id] ?: error("Absent de l'historique")
+        val opts = AddOptions(savePath = e.savePath.ifBlank { null }?.takeIf { File(it).isDirectory }, origin = TorrentOrigin.HISTORY)
+        val bytes = history.torrentFile(e.id)
+        if (bytes != null) addTorrentBytesEx(bytes, opts) else addMagnet(TorrentHistory.fullMagnet(e), opts)
+    }
 
     fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
     fun setTags(id: String, tags: Set<String>) = meta.update(id) { it.copy(tags = tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.toSet()) }
@@ -1120,11 +1177,17 @@ class TorrentEngine(
         val ec = error_code()
         val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
         if (ec.value() != 0) return null
+        torrentFileOfOrThrow(atp)
+    }.onFailure { lastExportError = it.message }.getOrNull()
+
+    private fun torrentFileOfOrThrow(atp: add_torrent_params): ByteArray =
         runCatching { Vectors.byte_vector2bytes(libtorrent.write_torrent_file_buf_ex(atp)) }.getOrElse {
             // v2 piece layers may be missing until the torrent was fully checked once.
             Vectors.byte_vector2bytes(libtorrent.write_torrent_file(atp, libtorrent.getAllow_missing_piece_layer()).bencode())
         }
-    }.onFailure { lastExportError = it.message }.getOrNull()
+
+    /** The .torrent of a torrent whose file list is known, or null. */
+    private fun torrentFileOf(atp: add_torrent_params): ByteArray? = runCatching { torrentFileOfOrThrow(atp) }.getOrNull()
 
     @Volatile var lastExportError: String? = null
         private set
@@ -1139,6 +1202,7 @@ class TorrentEngine(
     private fun removeLocked(id: String, deleteFiles: Boolean) {
         val h = handle(id) ?: return
         Journal.i(TAG, "Suppression de $id" + if (deleteFiles) " avec les fichiers" else "")
+        if (id !in fetching) runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
         if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
         File(resumeDir, "$id.resume").delete()
         File(torrentsDir, "$id.torrent").delete()
@@ -1438,6 +1502,11 @@ class TorrentEngine(
             val tmp = File(resumeDir, "$id.tmp")
             tmp.writeBytes(bytes)
             tmp.renameTo(File(resumeDir, "$id.resume"))
+            // the history keeps its own copy of the .torrent, once its file list is known
+            if (history[id]?.hasTorrentFile == false) {
+                val atp = alert.params().swig()
+                if (atp.ti_ptr() != null) torrentFileOf(atp)?.let { history.keepTorrentFile(id, it) }
+            }
         }
     }
 
@@ -1712,6 +1781,7 @@ class TorrentEngine(
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
                 if (isPrivate(atp)) resumePrivate(atp)
+                backfillHistory(atp)
                 if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
@@ -1724,6 +1794,16 @@ class TorrentEngine(
         }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
+    }
+
+    /** A torrent added before the history existed gets its line, dated from its own add. */
+    private fun backfillHistory(atp: add_torrent_params) {
+        runCatching {
+            val id = atp.info_hashes.get_best().to_hex()
+            if (history[id] != null) return
+            val at = meta[id].addedAt.takeIf { it > 0 } ?: 1L
+            history.recordAdd(historyEntry(id, atp, AddOptions(), at))
+        }
     }
 
     /** Fetches a .torrent over HTTP(S) with strict limits: no redirects to other schemes, 10 MiB max. */
