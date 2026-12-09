@@ -82,7 +82,13 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
         try {
             val raw = Socket()
             raw.connect(InetSocketAddress(c.server, c.port), 20_000)
-            val s = if (c.tls) (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, c.server, c.port, true) else raw
+            val s = if (c.tls) {
+                // A bare SSLSocket does not check the server name: ask for the HTTPS rule, then shake hands now.
+                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, c.server, c.port, true) as javax.net.ssl.SSLSocket
+                ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                ssl.startHandshake()
+                ssl
+            } else raw
             s.soTimeout = 300_000
             socket = s; out = s.getOutputStream()
             send("NICK $firstNick")

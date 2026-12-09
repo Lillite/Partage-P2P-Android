@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.os.Environment
 import android.app.ActivityManager
@@ -933,7 +934,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun mediaInfoOf(f: fr.lillite.partage.ed2k.KnownFile): fr.lillite.partage.ed2k.MediaInfo? {
         val r = android.media.MediaMetadataRetriever()
         return try {
-            if (f.path.startsWith("content://")) r.setDataSource(context, android.net.Uri.parse(f.path)) else r.setDataSource(f.path)
+            if (f.path.startsWith("content://")) r.setDataSource(context, f.path.toUri()) else r.setDataSource(f.path)
             fun key(k: Int) = runCatching { r.extractMetadata(k) }.getOrNull()?.trim().orEmpty()
             val mime = key(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
             fr.lillite.partage.ed2k.MediaInfo(
