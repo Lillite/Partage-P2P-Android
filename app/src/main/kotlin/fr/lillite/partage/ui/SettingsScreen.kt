@@ -400,7 +400,21 @@ private fun AppSettings(vm: MainViewModel) {
                 )
             }
             HorizontalDivider()
-            Entry("Dossier par défaut", vm.defaultSavePath()) {}
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                FolderField(
+                    vm, "Téléchargements BitTorrent", s.btFolder, { v -> vm.update { it.copy(btFolder = v) } },
+                    emptyLabel = "Téléphone › Download (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                )
+                FolderField(
+                    vm, "Téléchargements eMule", s.emuleFolder, { v -> vm.update { it.copy(emuleFolder = v) } },
+                    emptyLabel = "Téléphone › Download › eMule (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                )
+                Text(
+                    "Les nouveaux téléchargements vont dans ces dossiers ; ceux déjà commencés restent où ils sont. " +
+                        "eMule partage tout ce que contient son dossier : il a donc son propre sous-dossier, pour ne pas partager le reste de Download.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text("Pour partager ou enregistrer n'importe où sur le téléphone :", style = MaterialTheme.typography.bodySmall)
                 AllFilesAccessButton()

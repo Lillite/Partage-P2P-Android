@@ -87,8 +87,8 @@ fun CreateTorrentScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Fichier ou dossier à partager", style = MaterialTheme.typography.titleSmall)
-        Text(source ?: "Aucun choisi", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        Row { OutlinedButton({ browsing = true }) { Text("Choisir…") } }
+        Text(source?.let(::displayPath) ?: "Aucun choisi", style = MaterialTheme.typography.bodyMedium)
+        Row { OutlinedButton({ browsing = true }) { Text("Parcourir…") } }
         AllFilesAccessButton()
 
         Text("Version", style = MaterialTheme.typography.titleSmall)
@@ -145,7 +145,11 @@ fun CreateTorrentScreen(vm: MainViewModel) {
             }
         }
     }
-    if (browsing) FolderPicker(vm, pickFiles = true, close = { browsing = false }) { source = it.absolutePath; browsing = false }
+    if (browsing) {
+        FolderBrowserDialog(vm, "Fichier ou dossier à partager", source ?: vm.defaultSavePath(), close = { browsing = false }, pickFiles = true) {
+            source = it.absolutePath; browsing = false
+        }
+    }
     if (pieceMenu) AlertDialog(
         onDismissRequest = { pieceMenu = false },
         title = { Text("Taille des pièces") },
@@ -167,40 +171,6 @@ private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         Checkbox(value, onChange)
         Text(label)
     }
-}
-
-/** A plain file browser over real paths: libtorrent reads files by path, not through content:// addresses. */
-@Composable
-fun FolderPicker(vm: MainViewModel, pickFiles: Boolean, close: () -> Unit, pick: (File) -> Unit) {
-    val roots = buildList {
-        add(File(vm.defaultSavePath()).parentFile ?: File(vm.defaultSavePath()))
-        if (hasAllFilesAccess()) add(Environment.getExternalStorageDirectory())
-    }
-    var dir by remember { mutableStateOf<File?>(null) }
-    val entries = dir?.listFiles()?.filter { !it.name.startsWith(".") && (pickFiles || it.isDirectory) }
-        ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() })) ?: emptyList()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(dir?.path ?: "Emplacements") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                if (dir == null) {
-                    items(roots) { r -> Text(r.path, Modifier.fillMaxWidth().clickable { dir = r }.padding(10.dp)) }
-                } else {
-                    item { Text("⬆ Dossier parent", Modifier.fillMaxWidth().clickable { dir = dir?.parentFile?.takeIf { it.canRead() } }.padding(10.dp)) }
-                    items(entries, key = { it.path }) { f ->
-                        Row(Modifier.fillMaxWidth().clickable { if (f.isDirectory) dir = f else pick(f) }.padding(10.dp)) {
-                            Text((if (f.isDirectory) "📁 " else "📄 ") + f.name, Modifier.weight(1f))
-                            if (!f.isDirectory) Text(Format.size(f.length()), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (entries.isEmpty()) item { Text("Dossier vide ou illisible.", Modifier.padding(10.dp)) }
-                }
-            }
-        },
-        confirmButton = { dir?.let { d -> TextButton({ pick(d) }) { Text("Choisir ce dossier") } } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
-    )
 }
 
 // ---- IP filter ----

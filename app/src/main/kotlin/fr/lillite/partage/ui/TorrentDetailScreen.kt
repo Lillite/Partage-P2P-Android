@@ -170,13 +170,12 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
             )
         }
         "move" -> {
-            var path by remember { mutableStateOf(t?.savePath.orEmpty()) }
-            AlertDialog(
-                onDismissRequest = { dialog = null },
-                title = { Text("Déplacer les fichiers") },
-                text = { OutlinedTextField(path, { path = it }, label = { Text("Nouveau dossier") }) },
-                confirmButton = { TextButton({ val p = path.trim(); vm.background { vm.bt.move(id, p) }; dialog = null }, enabled = path.isNotBlank()) { Text("Déplacer") } },
-                dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
+            FolderBrowserDialog(
+                vm = vm,
+                title = "Déplacer les fichiers vers…",
+                start = t?.savePath,
+                close = { dialog = null },
+                pick = { f -> val p = f.absolutePath; vm.background { vm.bt.move(id, p) }; dialog = null },
             )
         }
     }

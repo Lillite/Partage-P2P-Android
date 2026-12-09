@@ -153,7 +153,7 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
                     OutlinedTextField(r.episodeFilter, { r = r.copy(episodeFilter = it) }, label = { Text("Épisodes (ex. 1x05-;2x01-2x08)") })
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.smartEpisodes, { r = r.copy(smartEpisodes = it) }); Text("Chaque épisode une seule fois") }
                     OutlinedTextField(r.category, { r = r.copy(category = it) }, label = { Text("Catégorie") }, singleLine = true)
-                    OutlinedTextField(r.savePath, { r = r.copy(savePath = it) }, label = { Text("Dossier (vide = par défaut)") }, singleLine = true)
+                    FolderField(vm, "Dossier", r.savePath, { r = r.copy(savePath = it) }, emptyLabel = "Dossier par défaut", defaultPath = vm.defaultSavePath())
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.startPaused, { r = r.copy(startPaused = it) }); Text("Ajouter en pause") }
                     Text("Flux surveillés (aucun coché = tous)", style = MaterialTheme.typography.labelLarge)
                     vm.rss.feeds.forEach { f ->

@@ -350,7 +350,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kImportPart(met: android.net.Uri, part: android.net.Uri, opts: fr.lillite.partage.ed2k.AddOptions) {
         ensureRunning()
         app.io.launch {
-            val tmp = java.io.File(java.io.File(engines.downloadRoot, "eMule"), ".import-${System.currentTimeMillis()}.part")
+            val tmp = java.io.File(engines.ed2k.downloadDir, ".import-${System.currentTimeMillis()}.part")
             _message.value = runCatching {
                 val metBytes = app.contentResolver.openInputStream(met)!!.use { it.readUpTo(1 shl 20) }
                 tmp.parentFile?.mkdirs()
@@ -655,6 +655,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startAnyway() { engines.holdOverridden = true }
     val bt get() = engines.torrent
     fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
+
+    /** Default folders of new downloads, once storage access may have changed. */
+    fun refreshFolders() { app.io.launch { runCatching { engines.refreshFolders() } } }
     fun copyMessage(text: String) { _message.value = text }
 
     private val _message = MutableStateFlow<String?>(null)

@@ -513,10 +513,9 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
             )
         }
         "rename" -> TextDialog("Renommer", "Nouveau nom", d?.name.orEmpty(), { vm.ed2kRename(id, it); dialog = null }) { dialog = null }
-        "folder" -> TextDialog(
-            "Dossier de destination", "Sous-dossier de Téléchargements/eMule (vide : celui de la catégorie)", "",
-            { vm.ed2kFolder(id, it.ifBlank { null }); dialog = null },
-        ) { dialog = null }
+        "folder" -> SubFolderDialog(
+            vm, "Dossier de destination (dans le dossier eMule)", "", vm.engines.ed2k.downloadDir, close = { dialog = null },
+        ) { vm.ed2kFolder(id, it.ifBlank { null }); dialog = null }
         "category" -> CategoryPicker(categories, d?.category, { c -> vm.ed2kSetCategory(listOf(id), c); dialog = null }) { dialog = null }
     }
 }
@@ -1133,7 +1132,7 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nom") }, singleLine = true)
-                OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text("Dossier (vide : le nom)") }, singleLine = true)
+                SubFolderField(vm, "Dossier", folder, { folder = it }, vm.engines.ed2k.downloadDir, emptyLabel = "Un dossier au nom de la catégorie")
                 OutlinedTextField(exts, { exts = it }, Modifier.fillMaxWidth(), label = { Text("Extensions (mkv, mp4…)") }, singleLine = true)
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots du nom") }, singleLine = true)
                 Text("Couleur", Modifier.padding(top = 8.dp))

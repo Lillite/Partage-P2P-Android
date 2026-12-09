@@ -359,6 +359,16 @@ data class UserSettings(
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */
     val disabledSources: Set<String> = emptySet(),
+    /** Where BitTorrent downloads go by default; empty: the phone's public Download folder. */
+    val btFolder: String = "",
+    /**
+     * Where eMule downloads go; empty: Download/eMule. eMule shares everything in its folder, so it
+     * gets its own sub-folder: the rest of Download is not shared.
+     */
+    val emuleFolder: String = "",
+    /** Folders the browser shows first (absolute paths). */
+    val favoriteFolders: List<String> = emptyList(),
+    val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
     // ---- Search (eMule step 7) ----

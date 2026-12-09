@@ -35,19 +35,55 @@ import java.io.File
 class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Downloads land in the app's folder on shared storage (visible over USB and in file managers). */
+    /**
+     * The app's own folder on shared storage (Android/data/…): where downloads went before
+     * December 2026, and the fallback when the chosen folder cannot be written to.
+     */
     val downloadRoot: File =
         (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir, "telechargements")).apply { mkdirs() }
+
+    /** BitTorrent: the folder chosen in the settings, by default the phone's Download folder. */
+    fun btFolder(): File = usable(prefs.settings.value.btFolder, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BitTorrent")
+
+    /**
+     * eMule: the folder chosen in the settings, by default Download/eMule. eMule shares every file
+     * of its folder: the whole of Download would share the user's other files too.
+     */
+    fun emuleFolder(): File = usable(
+        prefs.settings.value.emuleFolder,
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "eMule"), "eMule",
+    )
+
+    private fun usable(chosen: String, default: File, fallbackName: String): File {
+        val d = chosen.takeIf { it.isNotBlank() }?.let(::File) ?: default
+        if (writable(d)) return d
+        fr.lillite.partage.core.Journal.w("Dossiers", "Écriture impossible dans ${d.path} : dossier de l'application utilisé")
+        return File(downloadRoot, fallbackName).apply { mkdirs() }
+    }
+
+    private fun writable(dir: File): Boolean = runCatching {
+        dir.mkdirs()
+        val probe = File(dir, ".partage-p2p-${System.nanoTime()}")
+        probe.createNewFile().also { probe.delete() }
+    }.getOrDefault(false)
+
+    /** After a folder setting changed or a storage permission was granted: new downloads go there. */
+    fun refreshFolders() {
+        val bt = btFolder()
+        if (torrent.downloadDir.absolutePath != bt.absolutePath) torrent.downloadDir = bt
+        val em = emuleFolder()
+        if (ed2k.downloadDir.absolutePath != em.absolutePath) ed2k.downloadDir = em
+    }
 
     /** The eMule server list, kept in server.met; the app's own list fills it on first start. */
     val ed2kServers = fr.lillite.partage.ed2k.ServerList(File(context.filesDir, "ed2k/server.met"), ::bundledServers)
         .also { l -> scope.launch(Dispatchers.IO) { l.ensureLoaded() } }
 
-    val btDownloadDir = File(downloadRoot, "BitTorrent")
+    val btDownloadDir: File get() = torrent.downloadDir
 
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
-        downloadDir = btDownloadDir,
+        downloadDir = btFolder(),
         settings = torrentSettings(Link.WIFI),
     ).also { t ->
         // the system can also free cached data of other apps for a download
@@ -117,7 +153,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
-        downloadDir = File(downloadRoot, "eMule"),
+        downloadDir = emuleFolder(),
         serverList = ed2kServers,
         serverPolicy = ::serverPolicy,
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
@@ -1074,6 +1110,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }
+
+    @Volatile private var lastFolders = prefs.settings.value.btFolder to prefs.settings.value.emuleFolder
+
+    init {
+        // downloads in progress from before the move to Download keep being resumed and shared
+        File(downloadRoot, "eMule").takeIf { it.isDirectory }?.let { ed2k.rememberFolder(it) }
+        scope.launch {
+            prefs.settings.collect { s -> if (s.btFolder != lastFolders.first || s.emuleFolder != lastFolders.second) {
+                lastFolders = s.btFolder to s.emuleFolder
+                kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { refreshFolders() } }
+            } }
+        }
+    }
 
     /** Length, bitrate and tags of a shared media file, published on Kad with its keywords (as eMule does). */
     private fun mediaInfoOf(f: fr.lillite.partage.ed2k.KnownFile): fr.lillite.partage.ed2k.MediaInfo? {

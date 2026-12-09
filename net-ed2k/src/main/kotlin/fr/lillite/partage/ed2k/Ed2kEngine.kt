@@ -126,7 +126,7 @@ data class Ed2kOptions(
  */
 class Ed2kEngine(
     private val dataDir: File,
-    private val downloadDir: File,
+    downloadDir: File,
     /** The user's server list (server.met), shared with the eMule tab. */
     val serverList: ServerList,
     /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
@@ -175,6 +175,36 @@ class Ed2kEngine(
     /** NF-09: seals the RSA key on disk (Android Keystore in the app); null keeps eMule's plain cryptkey.dat. */
     sealer: SecretSealer? = null,
 ) : TransferEngine {
+    /**
+     * Folder of new downloads (the user can change it). Downloads in progress stay where they are
+     * and move here when they finish; earlier folders are remembered, so their files keep being
+     * resumed and shared.
+     */
+    @Volatile var downloadDir: File = downloadDir
+        set(v) {
+            val old = field
+            field = v
+            runCatching { v.mkdirs() }
+            if (old.absolutePath != v.absolutePath) rememberFolder(old)
+            scope.launch(Dispatchers.IO) { runCatching { shared.rescan() } }
+        }
+    private val foldersFile = File(dataDir, "dossiers-precedents.txt")
+
+    /** Adds a folder that may still hold downloads of ours (an earlier download folder). */
+    @Synchronized
+    fun rememberFolder(f: File) {
+        val known = previousFolders().map { it.absolutePath }
+        if (f.absolutePath in known || f.absolutePath == downloadDir.absolutePath) return
+        runCatching { dataDir.mkdirs(); foldersFile.writeText((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
+    }
+
+    private fun previousFolders(): List<File> =
+        runCatching { foldersFile.readLines().filter { it.isNotBlank() }.map(::File) }.getOrDefault(emptyList())
+
+    /** The current download folder first, then the earlier ones that still exist. */
+    fun downloadFolders(): List<File> =
+        (listOf(downloadDir) + previousFolders().filter { it.isDirectory }).distinctBy { it.absolutePath }
+
     override val network = NetworkId.ED2K
     private val identityStore = IdentityStore(dataDir, sealer)
 
@@ -1611,7 +1641,7 @@ class Ed2kEngine(
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
     private fun shareSources(): List<ShareSource> {
         val skip = activePaths
-        val own = ShareScan.files(listOf(downloadDir), recursive = true, exclude = shareExclude(), skip = skip)
+        val own = ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip)
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
         return (own + extra).distinctBy { it.path }
     }
@@ -2214,7 +2244,7 @@ class Ed2kEngine(
                 }
                 // The serialized form keeps the path only; reattach the file handler.
                 val target = File(atp.filepath.asString())
-                require(target.canonicalPath.startsWith(downloadDir.canonicalPath + File.separator)) { "Chemin hors du dossier" }
+                require(downloadFolders().any { target.canonicalPath.startsWith(it.canonicalPath + File.separator) }) { "Chemin hors du dossier" }
                 atp.setExternalFileHandler(DesktopFileHandler(target))
                 val h = s.addTransfer(atp)
                 restoreMeta(f.name.removeSuffix(".atp"), h)

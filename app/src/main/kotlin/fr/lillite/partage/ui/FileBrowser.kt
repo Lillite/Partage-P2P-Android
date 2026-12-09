@@ -1,0 +1,424 @@
+package fr.lillite.partage.ui
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SdCard
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.core.Format
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** A place shown on the browser's home: phone storage, memory cards, Download. */
+data class StoragePlace(val label: String, val dir: File, val removable: Boolean = false)
+
+/** Folders of shared storage, as real paths: libtorrent and eMule read and write files by path. */
+object Folders {
+    /** The phone's public Download folder (the default destination). */
+    fun downloads(): File = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+
+    fun places(context: Context): List<StoragePlace> = buildList {
+        add(StoragePlace("Téléchargements (Download)", downloads()))
+        add(StoragePlace("Mémoire du téléphone", Environment.getExternalStorageDirectory()))
+        if (Build.VERSION.SDK_INT >= 30) {
+            runCatching {
+                context.getSystemService(StorageManager::class.java).storageVolumes
+                    .filter { !it.isPrimary && it.state == Environment.MEDIA_MOUNTED }
+                    .forEach { v -> v.directory?.let { add(StoragePlace(v.getDescription(context), it, removable = true)) } }
+            }
+        }
+        add(StoragePlace("Vidéos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)))
+        add(StoragePlace("Musique", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)))
+        add(StoragePlace("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)))
+    }.distinctBy { it.dir.absolutePath }
+
+    /** The storage root [f] belongs to (where "parent folder" stops). */
+    fun rootOf(context: Context, f: File): File? {
+        val p = f.absolutePath
+        return places(context).map { it.dir }.filter { p == it.absolutePath || p.startsWith(it.absolutePath + "/") }
+            .minByOrNull { it.absolutePath.length }
+            ?.let { r -> if (r == downloads() || r.parentFile == Environment.getExternalStorageDirectory()) Environment.getExternalStorageDirectory() else r }
+    }
+
+    /** Whether files can really be created in [dir] (Android may list a folder it does not let us write to). */
+    fun writable(dir: File): Boolean = runCatching {
+        dir.mkdirs()
+        val probe = File(dir, ".partage-p2p-${System.nanoTime()}")
+        probe.createNewFile().also { probe.delete() }
+    }.getOrDefault(false)
+
+    /** A folder name Android accepts. */
+    fun validName(name: String): Boolean {
+        val n = name.trim()
+        return n.isNotEmpty() && n != "." && n != ".." && n.length <= 255 && n.none { it in "/\\:*?\"<>|" || it.code < 32 }
+    }
+}
+
+/**
+ * Field that shows a folder and opens the browser to change it; [path] empty means [emptyLabel]
+ * (the default folder) when given. Typing a path stays possible inside the browser.
+ */
+@Composable
+fun FolderField(
+    vm: MainViewModel,
+    label: String,
+    path: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    emptyLabel: String? = null,
+    defaultPath: String? = null,
+) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedCard(modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = true }) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (path.isBlank()) emptyLabel ?: "Aucun dossier choisi" else displayPath(path),
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (path.isNotBlank() && emptyLabel != null) TextButton({ onChange("") }) { Text("Par défaut") }
+            TextButton({ open = true }) { Text("Changer") }
+        }
+    }
+    if (open) {
+        FolderBrowserDialog(
+            vm = vm,
+            title = label,
+            start = path.ifBlank { defaultPath.orEmpty() },
+            close = { open = false },
+            pick = { onChange(it.absolutePath); open = false },
+        )
+    }
+}
+
+/**
+ * Field for a sub-folder of [root] (eMule categories, for example), kept as a relative path;
+ * empty means [emptyLabel].
+ */
+@Composable
+fun SubFolderField(vm: MainViewModel, label: String, folder: String, onChange: (String) -> Unit, root: File, emptyLabel: String) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = true }) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (folder.isBlank()) emptyLabel else root.name + " › " + folder.trim('/').replace("/", " › "),
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (folder.isNotBlank()) TextButton({ onChange("") }) { Text("Retirer") }
+            TextButton({ open = true }) { Text("Changer") }
+        }
+    }
+    if (open) {
+        SubFolderDialog(vm, label, folder, root, close = { open = false }) { onChange(it); open = false }
+    }
+}
+
+/** Browser confined to [root]; gives back the chosen folder relative to it ("" for [root] itself). */
+@Composable
+fun SubFolderDialog(vm: MainViewModel, title: String, folder: String, root: File, close: () -> Unit, pick: (String) -> Unit) {
+    FolderBrowserDialog(vm, title, File(root, folder).absolutePath, close = close, within = root) { f ->
+        pick(f.absolutePath.removePrefix(root.absolutePath).trim('/'))
+    }
+}
+
+internal fun inside(f: File, root: File): Boolean =
+    f.absolutePath == root.absolutePath || f.absolutePath.startsWith(root.absolutePath + "/")
+
+/** "/storage/emulated/0/Download/Films" → "Téléphone › Download › Films". */
+fun displayPath(path: String): String {
+    val primary = Environment.getExternalStorageDirectory().absolutePath
+    return when {
+        path == primary -> "Téléphone"
+        path.startsWith("$primary/") -> "Téléphone › " + path.removePrefix("$primary/").replace("/", " › ")
+        else -> path
+    }
+}
+
+/**
+ * Full-screen file browser: storage places, favourites and recent folders, path bar, new folder,
+ * typed path as a last resort. [pickFiles]: files are listed and a tap on one picks it (folders
+ * can still be chosen with the button). [needWrite]: the chosen folder must accept new files.
+ */
+@Composable
+fun FolderBrowserDialog(
+    vm: MainViewModel,
+    title: String,
+    start: String?,
+    close: () -> Unit,
+    pickFiles: Boolean = false,
+    needWrite: Boolean = !pickFiles,
+    /** Browsing stays inside this folder (sub-folders of the eMule folder, for example). */
+    within: File? = null,
+    pick: (File) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val prefs by vm.settings.collectAsState()
+    val places = remember { Folders.places(ctx) }
+    var dir by remember {
+        mutableStateOf(
+            start?.takeIf { it.isNotBlank() }?.let { s -> generateSequence(File(s)) { it.parentFile }.firstOrNull { it.isDirectory } }
+                ?.takeIf { within == null || inside(it, within) }
+                ?: within?.also { runCatching { it.mkdirs() } },
+        )
+    }
+    fun rootOf(f: File): File? = within ?: Folders.rootOf(ctx, f)
+    var refresh by remember { mutableIntStateOf(0) }
+    var entries by remember { mutableStateOf<List<File>?>(null) }
+    var newFolder by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(dir, refresh, pickFiles) {
+        val d = dir
+        entries = null
+        entries = if (d == null) emptyList() else withContext(Dispatchers.IO) {
+            d.listFiles()?.filter { !it.name.startsWith(".") && (pickFiles || it.isDirectory) }
+                ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() })) ?: emptyList()
+        }
+    }
+
+    fun choose(f: File) {
+        if (within != null && !inside(f, within)) {
+            error = "Choisis un dossier à l'intérieur de « ${within.name} »."
+            return
+        }
+        if (needWrite && f.isDirectory && !Folders.writable(f)) {
+            error = "Android ne laisse pas l'application écrire dans ce dossier." +
+                if (hasAllFilesAccess()) " Choisis-en un autre." else " Autorise l'accès à tous les fichiers, ou choisis un autre dossier."
+            return
+        }
+        vm.update { s -> s.copy(recentFolders = (listOf(f.absolutePath) + s.recentFolders.filter { it != f.absolutePath }).take(8)) }
+        pick(f)
+    }
+
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(close) { Icon(Icons.Default.Close, "Annuler") }
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    dir?.let { d -> Button({ choose(d) }, Modifier.padding(end = 8.dp)) { Text("Choisir ce dossier") } }
+                }
+                // path bar: each part opens that folder
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (within == null) TextButton({ dir = null }) { Text("Emplacements") }
+                    dir?.let { d ->
+                        val root = rootOf(d)
+                        val chain = generateSequence(d) { f -> f.parentFile?.takeIf { root != null && f.absolutePath != root.absolutePath } }.toList().reversed()
+                        chain.forEachIndexed { i, f ->
+                            if (within == null || i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+                            TextButton({ dir = f }) {
+                                Text(if (f.absolutePath == Environment.getExternalStorageDirectory().absolutePath) "Téléphone" else f.name.ifEmpty { f.absolutePath })
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val d = dir
+                    if (d != null) {
+                        val root = rootOf(d)
+                        val atTop = root == null || d.absolutePath == root.absolutePath
+                        if (!(atTop && within != null)) TextButton({
+                            dir = if (atTop) null else d.parentFile
+                        }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(Modifier.width(4.dp)); Text("Parent") }
+                        TextButton({ newFolder = true }) { Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(4.dp)); Text("Nouveau dossier") }
+                        val fav = d.absolutePath in prefs.favoriteFolders
+                        IconButton({
+                            vm.update { s -> s.copy(favoriteFolders = if (fav) s.favoriteFolders - d.absolutePath else s.favoriteFolders + d.absolutePath) }
+                        }) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Retirer des favoris" else "Ajouter aux favoris") }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (within == null) TextButton({ typing = true }) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(4.dp)); Text("Saisir") }
+                }
+                if (!hasAllFilesAccess()) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            "Accès limité : Android ne montre ici que les dossiers et les fichiers de l'application. " +
+                                "Pour tout voir et écrire partout, autorise l'accès à tous les fichiers.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        AllFilesAccessButton()
+                    }
+                }
+                error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider()
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (dir == null) {
+                        items(places, key = { "p" + it.dir.absolutePath }) { p ->
+                            PlaceRow(if (p.removable) Icons.Default.SdCard else if (p.dir == Folders.downloads()) Icons.Default.Download else Icons.Default.PhoneAndroid, p.label, displayPath(p.dir.absolutePath)) { error = null; dir = p.dir }
+                        }
+                        val favs = prefs.favoriteFolders.filter { File(it).isDirectory }
+                        if (favs.isNotEmpty()) {
+                            item { Section("Favoris") }
+                            items(favs, key = { "f$it" }) { f -> PlaceRow(Icons.Default.Star, File(f).name, displayPath(f)) { error = null; dir = File(f) } }
+                        }
+                        val recents = prefs.recentFolders.filter { File(it).isDirectory && it !in favs }
+                        if (recents.isNotEmpty()) {
+                            item { Section("Récents") }
+                            items(recents, key = { "r$it" }) { f -> PlaceRow(Icons.Default.History, File(f).name, displayPath(f)) { error = null; dir = File(f) } }
+                        }
+                    } else {
+                        val list = entries
+                        when {
+                            list == null -> item { Text("Lecture du dossier…", Modifier.padding(16.dp)) }
+                            list.isEmpty() -> item {
+                                Text(
+                                    if (pickFiles) "Dossier vide." else "Aucun sous-dossier. Tu peux choisir ce dossier ou en créer un nouveau.",
+                                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            else -> items(list, key = { it.absolutePath }) { f ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { error = null; if (f.isDirectory) dir = f else choose(f) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        if (f.isDirectory) Icons.Default.Folder else Icons.Default.Description, null,
+                                        tint = if (f.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(f.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (!f.isDirectory) Text(Format.size(f.length()), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (newFolder) {
+        var name by remember { mutableStateOf("") }
+        var fail by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { newFolder = false },
+            title = { Text("Nouveau dossier") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it; fail = null }, label = { Text("Nom du dossier") }, singleLine = true, isError = fail != null)
+                    fail?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val d = dir ?: return@TextButton
+                    val f = File(d, name.trim())
+                    when {
+                        f.isDirectory -> { dir = f; newFolder = false }
+                        f.exists() -> fail = "Un fichier porte déjà ce nom."
+                        f.mkdirs() -> { dir = f; newFolder = false }
+                        else -> fail = "Android refuse de créer ce dossier ici." + if (hasAllFilesAccess()) "" else " Autorise l'accès à tous les fichiers."
+                    }
+                    refresh++
+                }, enabled = Folders.validName(name)) { Text("Créer et ouvrir") }
+            },
+            dismissButton = { TextButton({ newFolder = false }) { Text("Annuler") } },
+        )
+    }
+
+    if (typing) {
+        var text by remember { mutableStateOf(dir?.absolutePath ?: Folders.downloads().absolutePath) }
+        AlertDialog(
+            onDismissRequest = { typing = false },
+            title = { Text("Saisir un chemin") },
+            text = { OutlinedTextField(text, { text = it }, label = { Text("Chemin complet") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace)) },
+            confirmButton = {
+                TextButton({
+                    val f = File(text.trim())
+                    typing = false
+                    when {
+                        f.isDirectory -> { error = null; dir = f }
+                        pickFiles && f.isFile -> choose(f)
+                        f.mkdirs() -> { error = null; dir = f }
+                        else -> error = "Ce dossier n'existe pas et ne peut pas être créé."
+                    }
+                }, enabled = text.trim().startsWith("/")) { Text("Ouvrir") }
+            },
+            dismissButton = { TextButton({ typing = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+@Composable
+private fun Section(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun PlaceRow(icon: ImageVector, label: String, detail: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
