@@ -15,6 +15,11 @@ public class IdChange extends SoftSerializable implements Dispatchable {
     public int clientId = 0;
     public int tcpFlags = 0;
     public int auxPort  = 0;
+    /** Bytes 12-15: our address as the server sees it; 16-19 its obfuscation port. */
+    public int reportedIp = 0;
+    public int obfuscationPort = 0;
+    /** Bytes 20-23 (Lugdunum's NAT callback, only when our login set 0x1000): our TCP port as seen. */
+    public int seenTcpPort = 0;
 
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
@@ -43,7 +48,19 @@ public class IdChange extends SoftSerializable implements Dispatchable {
 
             if (limit >= sizeof(auxPort)) {
                 auxPort = src.getInt();
+                limit -= sizeof(auxPort);
             }
+            if (limit >= 8) {
+                reportedIp = src.getInt();
+                obfuscationPort = src.getInt();
+                limit -= 8;
+            }
+            if (limit >= 4) {
+                seenTcpPort = src.getInt();
+                limit -= 4;
+            }
+            // longer answers from newer servers: fields are appended, the rest is skipped
+            if (limit > 0) src.position(src.position() + Math.min(limit, src.remaining()));
 
             return src;
         } catch(BufferUnderflowException e) {

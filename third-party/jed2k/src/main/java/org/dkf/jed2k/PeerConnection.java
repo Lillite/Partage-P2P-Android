@@ -334,6 +334,11 @@ public class PeerConnection extends Connection {
             return ((value >> CAPTHA_OFFSET) & 0x01) == 1;
         }
 
+        /** Kad version of the client (eMule: bits 0 to 3), 0 when it runs no Kad. */
+        public int kadVersion() {
+            return value & 0x0F;
+        }
+
         public boolean supportSourceExt2() {
             return ((value >> SRC_EXT_OFFSET) & 0x01) == 1;
         }
@@ -403,6 +408,8 @@ public class PeerConnection extends Connection {
         public boolean supportsObfuscation() { return misc2.supportsCrypt(); }
         /** Chat captchas (eMule 0.49+): it can receive and answer one. */
         public boolean supportsCaptcha() { return misc2.supportCaptcha(); }
+        /** Kad version announced in the Hello (CT_EMULE_MISCOPTIONS2), 0 without Kad. */
+        public int kadVersion() { return misc2.kadVersion(); }
         /** Secure identification support announced by the client (bit 1 = v1, bit 2 = v2). */
         public int secureIdent() { return misc1.supportSecIdent; }
         /** Reads ratings and comments (OP_FILEDESC). */

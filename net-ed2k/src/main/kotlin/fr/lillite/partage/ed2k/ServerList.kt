@@ -65,7 +65,9 @@ class ServerList(
         // Saved entries keep their own origin in memory only; what came from the app stays marked so.
         val app = bundled()
         val appIds = app.map { it.id }.toSet()
+        // Saved servers that the exclusion list now refuses go, unless the user chose them.
         val base = saved?.map { if (it.id in appIds) it.copy(origin = ServerOrigin.BUNDLED) else it }
+            ?.filter { it.origin == ServerOrigin.USER || it.static || it.forced || ServerTrust.excluded(it) == null }
         _servers.value = sorted(base ?: app)
         // New servers of an app update are added to an existing list.
         if (base != null) merge(app, ServerOrigin.BUNDLED)
@@ -94,13 +96,16 @@ class ServerList(
         var added = 0
         _servers.update { list ->
             val byId = LinkedHashMap<String, ServerEntry>().apply { list.forEach { put(it.id, it) } }
-            for (e in entries) {
+            for (raw in entries) {
+                val e = withValidIpv6(raw)
                 if (!acceptable(e, origin)) continue
                 val old = byId[e.id]
                 if (old == null) {
                     byId[e.id] = e.copy(origin = origin, static = e.static && origin == ServerOrigin.USER)
                     added++
                 } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT) {
+                    // A main list vouches for a server learnt elsewhere: it leaves quarantine.
+                    val trustedNow = old.origin in ServerTrust.QUARANTINED && origin !in ServerTrust.QUARANTINED
                     // A directory knows the name and figures better than an old file; never the user's choices.
                     byId[e.id] = old.copy(
                         name = if (old.origin == ServerOrigin.USER) old.name else e.name.ifEmpty { old.name },
@@ -110,6 +115,8 @@ class ServerList(
                         maxUsers = maxOf(old.maxUsers, e.maxUsers),
                         version = e.version.ifEmpty { old.version },
                         udpFlags = if (e.udpFlags != 0L) e.udpFlags else old.udpFlags,
+                        ipv6 = old.ipv6.ifEmpty { e.ipv6 },
+                        origin = if (trustedNow) origin else old.origin,
                     )
                 }
             }
@@ -141,7 +148,28 @@ class ServerList(
             udpFlags = s.udpFlags, lowIdUsers = s.lowIdUsers,
             udpObfuscationPort = s.udpObfuscationPort, tcpObfuscationPort = s.tcpObfuscationPort,
             udpKey = s.udpKey, pingMs = s.pingMs, lastSeen = now(), fails = 0,
+            // Two answers within a minute are one: the quarantine wants the server to last.
+            answers = if (now() - it.lastSeen >= 60) (it.answers + 1).coerceAtMost(100) else it.answers,
         )
+    }
+
+    /** Why the server is not used yet (quarantine or exclusion), or null when it is. */
+    fun quarantine(e: ServerEntry): String? = ServerTrust.quarantine(e, _servers.value)
+
+    /** The user uses a server despite the quarantine (or stops forcing it). */
+    fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
+
+    /**
+     * The server told its own IPv6 (CT_MOD_SVR_IP_V6): kept beside its IPv4 in one entry, and an
+     * IPv6-only entry of the same server on the same port is absorbed (eMule Qt §4.3). A hostname
+     * entry keeps resolving through DNS.
+     */
+    fun setIpv6(id: String, v6: String) = edit { list ->
+        val e = list.firstOrNull { it.id == id } ?: return@edit list
+        if (e.ipv6Only || !e.host.all { c -> c.isDigit() || c == '.' } || e.ipv6 == v6) return@edit list
+        if (e.ipv6.isNotEmpty() && e.ipv6 != v6) return@edit list // already paired with another address
+        list.filterNot { it.ipv6Only && it.host == v6 && it.port == e.port && it.origin != ServerOrigin.USER && !it.static }
+            .map { if (it.id == id) it.copy(ipv6 = v6) else it }
     }
 
     fun onDescription(id: String, name: String?, description: String?, version: String?) = change(id) {
@@ -175,9 +203,13 @@ class ServerList(
      * Order in which servers are tried: priority, then those that answered, fewest
      * failures, then the busiest (more sources), then the closest.
      */
-    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.filterNot { ipFiltered(it) }.sortedWith(
+    fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.let { all ->
+        all.filter { !ipFiltered(it) && ServerTrust.quarantine(it, all) == null }
+    }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }
             .thenBy { if (it.static) 0 else 1 }
+            // an IPv6 session always gives a low ID (the high ID is the IPv4): IPv4 first
+            .thenBy { if (it.ipv6Only) 1 else 0 }
             .thenBy { it.fails }
             .thenBy { if (it.lastSeen > 0) 0 else 1 }
             .thenByDescending { it.users }
@@ -186,22 +218,27 @@ class ServerList(
 
     fun get(id: String) = _servers.value.firstOrNull { it.id == id }
 
-    /** Downloads a server.met (1 MiB at most) and merges it. Returns the number added. */
+    /**
+     * Downloads a list (1 MiB at most) in any format [ServerSources] reads (server.met, .gz,
+     * servers.json, text) and merges it. Returns the number added.
+     */
     fun updateFrom(url: String): Int {
-        val bytes = download(url)
-        val list = ServerMet.read(bytes, ServerOrigin.DIRECTORY)
-        if (list.isEmpty()) throw TagFormatException("aucun serveur dans ce fichier")
-        return merge(list, ServerOrigin.DIRECTORY)
+        val origin = if (ServerTrust.isMainList(url)) ServerOrigin.DIRECTORY else ServerOrigin.SECONDARY
+        return merge(ServerSources.read(download(url), origin), origin)
     }
 
-    /** Reads a server.met picked by the user. */
-    fun import(bytes: ByteArray): Int = merge(ServerMet.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
+    /** Reads a list picked by the user: server.met, server.met.gz, servers.json or text. */
+    fun import(bytes: ByteArray): Int = merge(ServerSources.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
 
     fun export(): ByteArray { ensureLoaded(); return ServerMet.write(_servers.value) }
 
     private fun acceptable(e: ServerEntry, origin: ServerOrigin): Boolean {
         if (e.port !in 1..65535 || e.host.isBlank() || e.host.length > 253) return false
         if (blocked(e)) return false
+        if (origin != ServerOrigin.USER) ServerTrust.excluded(e)?.let { why ->
+            Journal.i(TAG, "Serveur ${e.name} (${e.id}) écarté : $why")
+            return false
+        }
         if (e.host.all { it.isDigit() || it == '.' }) {
             val a = runCatching { InetAddress.getByName(e.host) as? Inet4Address }.getOrNull() ?: return false
             // Local, reserved or multicast addresses are never real public servers (and could
@@ -211,10 +248,23 @@ class ServerList(
             val b0 = a.address[0].toInt() and 0xFF
             val b1 = a.address[1].toInt() and 0xFF
             if (b0 == 0 || b0 >= 240 || (b0 == 100 && b1 in 64..127)) return false
+        } else if (':' in e.host) {
+            // an IPv6 server (eMule Qt's extension): global unicast only, as for IPv6 sources
+            val a = runCatching { InetAddress.getByName(e.host) as? java.net.Inet6Address }.getOrNull() ?: return false
+            if (origin == ServerOrigin.USER) return !a.isAnyLocalAddress && !a.isMulticastAddress
+            return Ipv6Rules.isGlobalUnicast(a)
         } else if (!e.host.matches(HOST_NAME)) {
             return false
         }
         return true
+    }
+
+    /** The IPv6 beside an IPv4 entry, kept only when it is a global unicast literal. */
+    private fun withValidIpv6(e: ServerEntry): ServerEntry {
+        if (e.ipv6.isEmpty()) return e
+        val ok = !e.ipv6Only && runCatching { InetAddress.getByName(e.ipv6) as? java.net.Inet6Address }.getOrNull()
+            ?.let { Ipv6Rules.isGlobalUnicast(it) } == true && ':' in e.ipv6
+        return if (ok) e else e.copy(ipv6 = "")
     }
 
     private fun change(id: String, f: (ServerEntry) -> ServerEntry) = edit { list -> list.map { if (it.id == id) f(it) else it } }
@@ -232,13 +282,39 @@ class ServerList(
         private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
 
         /**
-         * Public server.met directories. Most only offer plain HTTP: a list from there is
-         * only a list of addresses, checked again by UDP before it is trusted.
+         * Public server lists, all read and merged (see the eMule sources report, 9 Dec. 2026):
+         * - eMule Security: hand-checked, updated almost daily, aMule's default (https tried first);
+         * - Shortypower: regenerated automatically, short and selective (aMule's documentation);
+         * - Telemacore: every server probed by UDP every 6 h, open source; its JSON also gives
+         *   users, files and version, and leaves out the servers it found dead;
+         * - gruk.org: frozen since 4 Sept. 2026, kept as a fallback;
+         * - emuling.gitlab.io: anonymous, a secondary list whose servers wait in quarantine.
+         * A list is only a list of addresses: each server is checked again by UDP.
          */
         val DEFAULT_URLS = listOf(
             "http://upd.emule-security.org/server.met",
+            "https://shortypower.org/server.met",
+            "https://telemacore.github.io/ed2k-server-list/servers.json",
             "http://www.gruk.org/server.met",
+            // Anonymous, unknown pace: its servers wait in quarantine (ServerTrust).
+            "https://emuling.gitlab.io/server.met",
         )
+
+        /**
+         * Lists that were defaults in earlier versions or that a new version adds: a saved list
+         * of addresses gets the new ones once (never again after the user removes them).
+         */
+        fun withNewDefaults(saved: List<String>, offered: List<String>): List<String> {
+            val add = DEFAULT_URLS.filter { it !in offered && it !in saved }
+            if (add.isEmpty()) return saved
+            // Each new address goes right after the default that precedes it, so the order stays.
+            val out = saved.toMutableList()
+            for (u in add) {
+                val before = DEFAULT_URLS.subList(0, DEFAULT_URLS.indexOf(u)).lastOrNull { it in out }
+                out.add(if (before == null) 0 else out.indexOf(before) + 1, u)
+            }
+            return out
+        }
 
         fun prioRank(p: ServerPriority) = when (p) { ServerPriority.HIGH -> 0; ServerPriority.NORMAL -> 1; ServerPriority.LOW -> 2 }
 

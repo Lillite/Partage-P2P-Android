@@ -179,7 +179,8 @@ public final class SourceExchange {
             if (port == 0) continue;
             try {
                 if (Utils.isLowId(id)) {
-                    if (session.requestCallback(new Endpoint(serverIp, serverPort), id, hash)) added++;
+                    final Endpoint server = new Endpoint(serverIp, serverPort);
+                    if (session.requestCallback(server, id, hash) || session.requestLowToLow(server, id, hash)) added++;
                     continue;
                 }
                 Endpoint ep = new Endpoint(ed2kIp, port);
