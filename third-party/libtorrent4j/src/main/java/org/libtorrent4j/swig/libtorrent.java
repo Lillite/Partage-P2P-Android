@@ -493,8 +493,12 @@ public class libtorrent {
     return libtorrent_jni.make_magnet_uri_from_torrent_handle(torrent_handle.getCPtr(handle), handle);
   }
 
-  public static void set_i2p_datagrams_ex(int query_port, String host, int query_forward, int reply_forward, String id) {
-    libtorrent_jni.set_i2p_datagrams_ex(query_port, host, query_forward, reply_forward, id);
+  public static void set_i2p_datagrams_ex(int query_port, String host, int query_forward, int reply_forward, String id, int tracker_port, int tracker_forward) {
+    libtorrent_jni.set_i2p_datagrams_ex(query_port, host, query_forward, reply_forward, id, tracker_port, tracker_forward);
+  }
+
+  public static int i2p_tracker_datagram_state_ex() {
+    return libtorrent_jni.i2p_tracker_datagram_state_ex();
   }
 
   public static int i2p_datagram_state_ex() {
@@ -511,6 +515,10 @@ public class libtorrent {
 
   public static void add_i2p_dht_peer_ex(torrent_handle h, byte_vector hash) {
     libtorrent_jni.add_i2p_dht_peer_ex(torrent_handle.getCPtr(h), h, byte_vector.getCPtr(hash), hash);
+  }
+
+  public static void add_i2p_tracker_peer_ex(torrent_handle h, byte_vector hash) {
+    libtorrent_jni.add_i2p_tracker_peer_ex(torrent_handle.getCPtr(h), h, byte_vector.getCPtr(hash), hash);
   }
 
 }

@@ -50,6 +50,13 @@ class I2pDhtSamTest {
         @Volatile var queryForward = 0
         @Volatile var replyForward = 0
         @Volatile var ourQueryPort = 0
+        @Volatile var trackerForward = 0
+        @Volatile var ourTrackerPort = 0
+        val trackerSubsessions: MutableList<String> = Collections.synchronizedList(ArrayList())
+        /** A UDP tracker at this name answers with these peers (destination hashes). */
+        val trackerName = "tracker.example.i2p"
+        @Volatile var trackerPeers: List<ByteArray> = emptyList()
+        val trackerAnnounces: MutableList<ByteArray> = Collections.synchronizedList(ArrayList())
         val sock = DatagramSocket()
 
         fun byName(name: String): Remote? =
@@ -97,10 +104,11 @@ class I2pDhtSamTest {
                     commands += "UDP " + head.joinToString(" ")
                     // "3.3 <id><q|r> <dest> FROM_PORT=n TO_PORT=n"
                     val sub = head[1].last()
-                    val target = byName(head[2]) ?: continue
+                    val target = (if (head[2] == trackerName) remotes.values.firstOrNull() else byName(head[2])) ?: continue
                     val to = head.first { it.startsWith("TO_PORT=") }.substringAfter('=').toInt()
                     val from = head.first { it.startsWith("FROM_PORT=") }.substringAfter('=').toInt()
                     val payload = b.copyOfRange(nl + 1, b.size)
+                    if (head[2] == trackerName) { tracker(sub, from, to, payload); continue }
                     if (sub == 'q' && to == target.dht.queryPort) target.dht.onRepliable(ourDest, from, payload)
                     if (sub == 'r' && to == target.dht.queryPort + 1) target.dht.onRaw(payload)
                 }
@@ -125,8 +133,14 @@ class I2pDhtSamTest {
                     l.startsWith("SESSION CREATE") -> say("SESSION STATUS RESULT=OK DESTINATION=privkey")
                     l.startsWith("SESSION ADD") -> {
                         val kv = l.split(' ').mapNotNull { it.split('=', limit = 2).takeIf { p -> p.size == 2 }?.let { p -> p[0] to p[1] } }.toMap()
+                        val sid = kv["ID"].orEmpty()
                         if (kv["STYLE"] == "DATAGRAM") { queryForward = kv["PORT"]!!.toInt(); ourQueryPort = kv["LISTEN_PORT"]!!.toInt() }
-                        if (kv["STYLE"] == "RAW") replyForward = kv["PORT"]!!.toInt()
+                        if (kv["STYLE"] == "RAW" && sid.endsWith("r")) replyForward = kv["PORT"]!!.toInt()
+                        // the stream subsession's ID is random hex: tell them apart by style
+                        if (kv["STYLE"] == "DATAGRAM2" || kv["STYLE"] == "DATAGRAM3" || (kv["STYLE"] == "RAW" && sid.endsWith("t"))) {
+                            trackerSubsessions += "${kv["STYLE"]} $sid"
+                            trackerForward = kv["PORT"]!!.toInt(); ourTrackerPort = kv["LISTEN_PORT"]!!.toInt()
+                        }
                         say("SESSION STATUS RESULT=OK")
                     }
                     l.startsWith("NAMING LOOKUP") -> {
@@ -138,6 +152,33 @@ class I2pDhtSamTest {
                     l.startsWith("STREAM CONNECT") -> { say("STREAM STATUS RESULT=CANT_REACH_PEER"); return }
                 }
             }
+        }
+
+        /** A UDP tracker as zzzot answers: connect over Datagram2, announce over Datagram3, raw replies. */
+        private fun tracker(sub: Char, from: Int, to: Int, p: ByteArray) {
+            assertEquals(6969, to)
+            assertEquals(ourTrackerPort, from)
+            val bb = java.nio.ByteBuffer.wrap(p)
+            val reply = when (sub) {
+                '2' -> {
+                    assertEquals(16, p.size)
+                    assertEquals(0x41727101980L, bb.long); assertEquals(0, bb.int)
+                    java.nio.ByteBuffer.allocate(18).putInt(0).putInt(bb.int).putLong(0x1234567890L).putShort(600).array()
+                }
+                '3' -> {
+                    assertEquals(98, p.size)
+                    assertEquals(0x1234567890L, bb.long); assertEquals(1, bb.int)
+                    val tid = bb.int
+                    // the port field must be the I2CP from-port
+                    assertEquals(from, java.nio.ByteBuffer.wrap(p, 96, 2).short.toInt() and 0xFFFF)
+                    trackerAnnounces += p
+                    val peers = trackerPeers
+                    java.nio.ByteBuffer.allocate(20 + 32 * (peers.size + 1)).putInt(1).putInt(tid).putInt(1800).putInt(3).putInt(7)
+                        .apply { peers.forEach { put(it) }; put(ByteArray(32)) }.array()
+                }
+                else -> throw AssertionError("tracker : sous-session $sub")
+            }
+            sock.send(DatagramPacket(reply, reply.size, InetAddress.getLoopbackAddress(), trackerForward))
         }
 
         override fun close() { runCatching { tcp.close() }; runCatching { udp.close() }; runCatching { sock.close() } }
@@ -251,6 +292,52 @@ class I2pDhtSamTest {
                 assertTrue(udp.isNotEmpty())
                 assertTrue(udp.toString(), udp.all { "FROM_PORT=${sam.ourQueryPort} " in it })
                 runCatching { accept.close() }
+            } finally {
+                engine.close()
+                root.deleteRecursively()
+            }
+        }
+    }
+
+    /** P-5: a udp://name.i2p tracker, announced to by our client (libtorrent cannot), with the DHT off. */
+    @Test fun torrentFindsPeersThroughAnI2pUdpTracker() = runBlocking<Unit> {
+        FakeSam(fakeDest()).use { sam ->
+            val root = Files.createTempDirectory("i2ptracker").toFile()
+            val src = File(root, "src").apply { mkdirs() }
+            val file = File(src, "f.bin").apply { writeBytes(ByteArray(300_000).also(rnd::nextBytes)) }
+            val torrent = TorrentBuilder().path(file).generate().entry().bencode()
+            val engine = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(
+                listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
+                proxyType = ProxyType.I2P, proxyHost = "127.0.0.1", proxyPort = sam.port, i2pDht = false,
+            ))
+            try {
+                val peer = sam.addRemote()
+                sam.trackerPeers = listOf(peer.dht.myHash)
+                engine.start()
+                val id = engine.addTorrentBytes(torrent)
+                assertTrue(engine.addTracker(id, "udp://${sam.trackerName}:6969/announce"))
+
+                runCatching { waitFor("sous-sessions du tracker") { sam.trackerSubsessions.size == 3 } }
+                    .onFailure { throw AssertionError("sous-sessions du tracker : " + synchronized(sam.commands) { sam.commands.toList() }) }
+                assertEquals(listOf("DATAGRAM2", "DATAGRAM3", "RAW"), sam.trackerSubsessions.map { it.substringBefore(' ') })
+                assertTrue(sam.ourTrackerPort != sam.ourQueryPort && sam.ourTrackerPort != sam.ourQueryPort + 1)
+
+                // started, then libtorrent looks the peer up to connect to it
+                waitFor("annonce au tracker", 60_000) { sam.trackerAnnounces.isNotEmpty() }
+                val a = java.nio.ByteBuffer.wrap(sam.trackerAnnounces.first())
+                // the v1 info hash (20 bytes), also for a hybrid torrent
+                val ih = engine.detail(id)!!.v1Hash!!.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                assertTrue(ih.contentEquals(sam.trackerAnnounces.first().copyOfRange(16, 36)))
+                assertEquals(2, a.getInt(80)) // started
+                waitFor("recherche du pair par libtorrent", 60_000) {
+                    synchronized(sam.commands) { sam.commands.toList() }.any { it.startsWith("NAMING LOOKUP NAME=${I2pAddr.b32(peer.dht.myHash)}") }
+                }
+                // the tracker list shows our client's result, not libtorrent's refusal
+                val row = engine.detail(id)!!.trackers.single { it.url.contains(sam.trackerName) }
+                assertTrue(row.toString(), row.working && row.fails == 0 && "1 pair" in row.message)
+                assertTrue(row.toString(), (row.nextAnnounceIn ?: 0) in 1700..1800)
+                // the DHT stayed off: no DHT datagram was sent
+                assertTrue(synchronized(sam.commands) { sam.commands.toList() }.filter { it.startsWith("UDP ") }.all { "FROM_PORT=${sam.ourTrackerPort} " in it })
             } finally {
                 engine.close()
                 root.deleteRecursively()

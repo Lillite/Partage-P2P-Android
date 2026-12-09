@@ -115,6 +115,12 @@ cd "$WORK"
 if [ ! -d "i2pd-$I2PD" ]; then
   git clone -q --depth 1 --branch "$I2PD" https://github.com/PurpleI2P/i2pd "i2pd-$I2PD"
 fi
+# Our fixes to i2pd (native/patches/i2pd, explained in native/README.md); applied once.
+for p in "$here"/patches/i2pd/*.patch; do
+  [ -e "$p" ] || continue
+  git -C "i2pd-$I2PD" apply --reverse --check "$p" 2>/dev/null && continue
+  git -C "i2pd-$I2PD" apply "$p"
+done
 boost_libs=$WORK/boost-libs-$target
 if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
   (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \

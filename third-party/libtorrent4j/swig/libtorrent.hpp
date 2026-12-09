@@ -363,7 +363,7 @@ std::string make_magnet_uri_from_torrent_handle(lt::torrent_handle const& handle
 // I2P datagram subsessions next to the stream session (patch 0004), for the
 // application's I2P DHT and UDP trackers. See lt::i2p_datagram_config.
 void set_i2p_datagrams_ex(int query_port, std::string const& host, int query_forward
-    , int reply_forward, std::string const& id)
+    , int reply_forward, std::string const& id, int tracker_port, int tracker_forward)
 {
     lt::i2p_datagram_config c;
     c.query_port = query_port;
@@ -371,7 +371,14 @@ void set_i2p_datagrams_ex(int query_port, std::string const& host, int query_for
     c.query_forward = query_forward;
     c.reply_forward = reply_forward;
     c.id = id;
+    c.tracker_port = tracker_port;
+    c.tracker_forward = tracker_forward;
     lt::set_i2p_datagrams(c);
+}
+
+int i2p_tracker_datagram_state_ex()
+{
+    return lt::i2p_tracker_datagram_state();
 }
 
 int i2p_datagram_state_ex()
@@ -397,6 +404,14 @@ void add_i2p_dht_peer_ex(lt::torrent_handle const& h, std::vector<std::int8_t> c
     lt::sha256_hash d;
     std::copy(hash.begin(), hash.end(), reinterpret_cast<std::int8_t*>(d.data()));
     lt::add_i2p_dht_peer(h, d);
+}
+
+void add_i2p_tracker_peer_ex(lt::torrent_handle const& h, std::vector<std::int8_t> const& hash)
+{
+    if (hash.size() != 32) return;
+    lt::sha256_hash d;
+    std::copy(hash.begin(), hash.end(), reinterpret_cast<std::int8_t*>(d.data()));
+    lt::add_i2p_tracker_peer(h, d);
 }
 
 #if defined(__ANDROID__) || defined(ANDROID)

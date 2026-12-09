@@ -5,6 +5,8 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
+import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
+import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TransferEngine
@@ -52,9 +54,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class TorrentEngine(
     private val dataDir: File,
-    private val downloadDir: File,
+    downloadDir: File,
     settings: BtSettings = BtSettings(),
 ) : TransferEngine {
+    /** Default folder of new torrents; torrents already added keep theirs. */
+    @Volatile var downloadDir: File = downloadDir
+
     override val network = NetworkId.BITTORRENT
 
     private val session = SessionManager(false)
@@ -968,7 +973,16 @@ class TorrentEngine(
             )
         }.sortedByDescending { it.downRate + it.upRate }
         val now = System.currentTimeMillis() / 1000
+        val udpI2p = i2pDht.trackers.status(id)
         val trackers = runCatching { h.trackers() }.getOrDefault(emptyList()).map { t ->
+            // libtorrent cannot reach udp://name.i2p trackers: our client announces to them
+            udpI2p[t.url()]?.let { u ->
+                return@map TrackerRow(
+                    url = t.url(), tier = t.tier(), working = u.working, updating = u.updating,
+                    message = u.message.ifBlank { if (u.working) "I2P : ${u.peers} pair(s), ${u.seeders} source(s) complète(s), ${u.leechers} en téléchargement" else "" },
+                    fails = u.fails, nextAnnounceIn = u.nextAnnounceIn,
+                )
+            }
             // Only the slots of the hash versions this torrent has: an unused slot reads as
             // "due since forever" and would hide the real wait.
             val ihs = t.endpoints().flatMap { e ->
@@ -1463,16 +1477,50 @@ class TorrentEngine(
 
     private fun syncI2pDht() {
         val sam = samBridge()
-        if (sam != null && settings.i2pDht) i2pDht.prepare(sam.first, sam.second) else i2pDht.stop()
+        // the UDP trackers over I2P need the same datagram sessions: prepared with I2P even
+        // when the DHT is turned off
+        i2pDht.dhtEnabled = settings.i2pDht
+        if (sam != null) i2pDht.prepare(sam.first, sam.second) else i2pDht.stop()
     }
 
     val i2pDhtStatus: I2pDhtService.Status get() = i2pDht.status()
 
     internal val i2pDht = I2pDhtService(scope, dataDir, object : I2pDhtService.Host {
-        override fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String) =
-            libtorrent.set_i2p_datagrams_ex(queryPort, forwardHost, queryForward, replyForward, id)
+        override fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String, trackerPort: Int, trackerForward: Int) =
+            libtorrent.set_i2p_datagrams_ex(queryPort, forwardHost, queryForward, replyForward, id, trackerPort, trackerForward)
 
         override fun state(): Int = libtorrent.i2p_datagram_state_ex()
+        override fun trackerState(): Int = libtorrent.i2p_tracker_datagram_state_ex()
+
+        override fun udpTrackerTorrents(): List<I2pUdpTrackers.Torrent> = synchronized(sessionLock) {
+            if (!session.isRunning) return emptyList()
+            buildList {
+                forEachHandle { h ->
+                    val urls = h.trackers().map { it.url() }
+                    if (urls.none { I2pUdpTracker.parseUrl(it) != null }) return@forEachHandle
+                    val hashes = h.swig().info_hashes()
+                    if (!hashes.has_v1()) return@forEachHandle // the protocol carries 20-byte info hashes
+                    val st = h.status()
+                    if (st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+                    add(I2pUdpTrackers.Torrent(
+                        id = idOf(h), infoHash = Vectors.byte_vector2bytes(hashes.getV1().to_bytes()), urls = urls,
+                        downloaded = st.allTimeDownload(), uploaded = st.allTimeUpload(),
+                        left = (st.totalWanted() - st.totalWantedDone()).coerceAtLeast(0), seeding = st.isSeeding,
+                    ))
+                }
+            }
+        }
+
+        override fun peerId(): ByteArray {
+            val fp = synchronized(sessionLock) { runCatching { session.settings().peerFingerprint }.getOrNull() } ?: ByteArray(0)
+            val id = ByteArray(20).also { java.security.SecureRandom().nextBytes(it) }
+            fp.copyInto(id, 0, 0, minOf(fp.size, 8))
+            return id
+        }
+
+        override fun addTrackerPeer(id: String, destinationHash: ByteArray) {
+            synchronized(sessionLock) { handle(id)?.let { libtorrent.add_i2p_tracker_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+        }
         override fun localDestination(): String = libtorrent.i2p_local_destination_ex()
         override fun popNodes(): ByteArray = Vectors.byte_vector2bytes(libtorrent.pop_i2p_dht_nodes_ex())
 

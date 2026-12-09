@@ -26,23 +26,36 @@ class SamUdpLink(
     private val samUdpPort: Int,
     private val id: String,
     private val queryPort: Int,
-) : DatagramLink, AutoCloseable {
+    private val trackerPort: Int = 0,
+) : DatagramLink, I2pUdpTracker.Link, AutoCloseable {
     private val out = DatagramSocket()
     val queryIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
     val replyIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+    /** UDP trackers: their raw replies (and any signed datagram sent to our tracker port). */
+    val trackerIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
 
     override fun sendRepliable(dest: String, toPort: Int, payload: ByteArray) = send("q", dest, toPort, payload)
     override fun sendRaw(dest: String, toPort: Int, payload: ByteArray) = send("r", dest, toPort, payload)
 
-    private fun send(sub: String, dest: String, toPort: Int, payload: ByteArray) {
-        // FROM_PORT is required: i2psnark reads the querier's port from it
-        val head = "3.3 $id$sub $dest FROM_PORT=$queryPort TO_PORT=$toPort\n".toByteArray(Charsets.US_ASCII)
+    /** Datagram2 (2) or Datagram3 (3) from the tracker port. */
+    override fun send(datagram: Int, dest: String, toPort: Int, payload: ByteArray) =
+        send("$datagram", dest, toPort, payload, trackerPort)
+
+    private fun send(sub: String, dest: String, toPort: Int, payload: ByteArray, fromPort: Int = queryPort) {
+        // FROM_PORT is required: i2psnark reads the querier's port from it, UDP trackers
+        // compare it with the port field of the announce
+        val head = "3.3 $id$sub $dest FROM_PORT=$fromPort TO_PORT=$toPort\n".toByteArray(Charsets.US_ASCII)
         val b = head + payload
         out.send(DatagramPacket(b, b.size, samHost, samUdpPort))
     }
 
     /** Reads both ports until closed. */
-    fun receive(scope: CoroutineScope, onSigned: (String, Int?, ByteArray) -> Unit, onRaw: (ByteArray) -> Unit): List<Job> = listOf(
+    fun receive(
+        scope: CoroutineScope,
+        onSigned: (String, Int?, ByteArray) -> Unit,
+        onRaw: (ByteArray) -> Unit,
+        onTrackerRaw: (ByteArray) -> Unit = {},
+    ): List<Job> = listOf(
         scope.launch(Dispatchers.IO) {
             val buf = ByteArray(65_536)
             while (isActive && !queryIn.isClosed) {
@@ -59,10 +72,20 @@ class SamUdpLink(
                 runCatching { onRaw(buf.copyOf(p.length)) }
             }
         },
+        scope.launch(Dispatchers.IO) {
+            val buf = ByteArray(65_536)
+            while (isActive && !trackerIn.isClosed) {
+                val p = DatagramPacket(buf, buf.size)
+                runCatching { trackerIn.receive(p) }.onFailure { if (trackerIn.isClosed) return@launch else return@onFailure }.getOrNull() ?: continue
+                // tracker replies start with the action (0..3, big endian); a signed datagram
+                // starts with the sender's base64 destination
+                if (p.length >= 8 && buf[0] == 0.toByte()) runCatching { onTrackerRaw(buf.copyOf(p.length)) }
+            }
+        },
     )
 
     override fun close() {
-        runCatching { out.close() }; runCatching { queryIn.close() }; runCatching { replyIn.close() }
+        runCatching { out.close() }; runCatching { queryIn.close() }; runCatching { replyIn.close() }; runCatching { trackerIn.close() }
     }
 
     companion object {
@@ -90,9 +113,16 @@ class I2pDhtService(
 ) {
     interface Host {
         /** Sets the subsessions libtorrent opens with its next I2P session. */
-        fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String)
+        fun configure(queryPort: Int, forwardHost: String, queryForward: Int, replyForward: Int, id: String, trackerPort: Int, trackerForward: Int)
         /** 1 subsessions open, -1 refused by the router, 0 not yet. */
         fun state(): Int
+        /** Same for the UDP tracker subsessions (Datagram2, Datagram3, raw). */
+        fun trackerState(): Int
+        /** Torrents with udp://name.i2p trackers (private ones too: they are their own trackers). */
+        fun udpTrackerTorrents(): List<I2pUdpTrackers.Torrent>
+        /** Our peer ID: the client fingerprint and random bytes, 20 bytes. */
+        fun peerId(): ByteArray
+        fun addTrackerPeer(id: String, destinationHash: ByteArray)
         fun localDestination(): String
         /** 34 bytes per node: destination hash, query port. */
         fun popNodes(): ByteArray
@@ -105,6 +135,11 @@ class I2pDhtService(
 
     @Volatile var dht: I2pDht? = null
         private set
+    /** The DHT can be turned off on its own; the UDP trackers keep working. */
+    @Volatile var dhtEnabled = true
+    val trackers = I2pUdpTrackers(scope)
+    @Volatile private var tracker: I2pUdpTracker? = null
+    private val peerId: ByteArray by lazy { host.peerId() }
     private var link: SamUdpLink? = null
     private var jobs: List<Job> = emptyList()
     private val lastRun = ConcurrentHashMap<String, Long>()
@@ -129,12 +164,17 @@ class I2pDhtService(
         val port = portFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in 10_000..60_000 }
             ?: (10_000..60_000).random().also { runCatching { stateDir.mkdirs(); portFile.writeText("$it") } }
         val id = "ppdht" + (1..6).map { "0123456789abcdef".random() }.joinToString("")
-        val l = runCatching { SamUdpLink(addr, samPort - 1, id, port) }.getOrElse {
+        // UDP trackers: their own port, never the DHT's (the spec forbids it)
+        val trackerPort = port + 2
+        val l = runCatching { SamUdpLink(addr, samPort - 1, id, port, trackerPort) }.getOrElse {
             Journal.e(TAG, "DHT I2P : ports locaux impossibles", it); return
         }
         link = l
-        host.configure(port, "127.0.0.1", l.queryIn.localPort, l.replyIn.localPort, id)
-        jobs = l.receive(scope, { d, p, data -> dht?.onRepliable(d, p, data) }, { data -> dht?.onRaw(data) }) + scope.launch { loop(l, port) }
+        host.configure(port, "127.0.0.1", l.queryIn.localPort, l.replyIn.localPort, id, trackerPort, l.trackerIn.localPort)
+        val t = I2pUdpTracker(l, trackerPort)
+        tracker = t
+        jobs = l.receive(scope, { d, p, data -> dht?.onRepliable(d, p, data) }, { data -> dht?.onRaw(data) }, { data -> t.onRaw(data) }) +
+            scope.launch { loop(l, port) }
     }
 
     @Synchronized
@@ -143,14 +183,15 @@ class I2pDhtService(
         jobs.forEach { it.cancel() }
         jobs = emptyList()
         link?.close(); link = null
-        host.configure(0, "", 0, 0, "")
+        host.configure(0, "", 0, 0, "", 0, 0)
         dht = null
+        tracker = null
     }
 
     fun status(): Status {
         val d = dht
         val s = when {
-            link == null -> "coupée"
+            link == null || !dhtEnabled -> "coupée"
             refused -> "refusée par le routeur (SAM 3.3 requis)"
             d == null -> "en attente de la session I2P"
             !d.stats().bootstrapped -> "en recherche de nœuds"
@@ -164,9 +205,13 @@ class I2pDhtService(
         while (scope.isActive) {
             delay(5_000)
             n++
+            val ts = runCatching { host.trackerState() }.getOrDefault(0)
+            runCatching {
+                trackers.tick(tracker?.takeIf { ts == 1 }, host.udpTrackerTorrents(), peerId) { id, h -> host.addTrackerPeer(id, h) }
+            }.onFailure { Journal.e(TAG, "Trackers UDP I2P", it) }
             val st = runCatching { host.state() }.getOrDefault(0)
             refused = st == -1
-            if (st != 1) { if (dht != null) { save(); dht = null }; continue }
+            if (st != 1 || !dhtEnabled) { if (dht != null) { save(); dht = null }; continue }
             val dest = runCatching { host.localDestination() }.getOrDefault("")
             if (dest.isEmpty()) continue
             var d = dht

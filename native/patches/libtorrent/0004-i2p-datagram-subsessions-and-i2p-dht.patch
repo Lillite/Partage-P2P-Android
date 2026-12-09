@@ -32,10 +32,10 @@ index 6ace3362c..530979c5b 100644
  	;
 diff --git a/include/libtorrent/extensions/i2p_dht.hpp b/include/libtorrent/extensions/i2p_dht.hpp
 new file mode 100644
-index 000000000..17f2f28b1
+index 000000000..8f96833f7
 --- /dev/null
 +++ b/include/libtorrent/extensions/i2p_dht.hpp
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,53 @@
 +/*
 +
 +Copyright (c) 2026, Partage P2P
@@ -80,6 +80,9 @@ index 000000000..17f2f28b1
 +	// a peer found by the application's I2P DHT, given by the 32-byte hash of
 +	// its destination.
 +	TORRENT_EXPORT void add_i2p_dht_peer(torrent_handle const& h, sha256_hash const& destination);
++
++	// adds a peer received from an I2P UDP tracker (one 32 byte destination hash)
++	TORRENT_EXPORT void add_i2p_tracker_peer(torrent_handle const& h, sha256_hash const& destination);
 +}
 +
 +#endif
@@ -87,10 +90,10 @@ index 000000000..17f2f28b1
 +
 +#endif
 diff --git a/include/libtorrent/i2p_stream.hpp b/include/libtorrent/i2p_stream.hpp
-index c62a390fb..6056d0d82 100644
+index c62a390fb..a2fac8d86 100644
 --- a/include/libtorrent/i2p_stream.hpp
 +++ b/include/libtorrent/i2p_stream.hpp
-@@ -79,6 +79,38 @@ namespace libtorrent {
+@@ -79,6 +79,51 @@ namespace libtorrent {
  	{ return i2p_category(); }
  #endif
  
@@ -102,6 +105,9 @@ index c62a390fb..6056d0d82 100644
 +// on query_port + 1), and sends through the SAM UDP port with the subsession
 +// IDs id + "q" and id + "r". Set before the I2P session opens; query_port 0
 +// turns it off. Routers older than SAM 3.3 keep the plain stream session.
++// With tracker_port, three more subsessions serve UDP trackers on I2P: requests
++// in Datagram2 (id + "2") and Datagram3 (id + "3") from tracker_port, raw
++// replies to tracker_port forwarded to host:tracker_forward.
 +struct i2p_datagram_config
 +{
 +	int query_port = 0;
@@ -109,6 +115,8 @@ index c62a390fb..6056d0d82 100644
 +	int query_forward = 0;
 +	int reply_forward = 0;
 +	std::string id;
++	int tracker_port = 0;
++	int tracker_forward = 0;
 +};
 +
 +TORRENT_EXPORT void set_i2p_datagrams(i2p_datagram_config const& c);
@@ -118,18 +126,26 @@ index c62a390fb..6056d0d82 100644
 +// (older than SAM 3.3), 0 otherwise.
 +TORRENT_EXPORT int i2p_datagram_state();
 +
++// the same for the UDP tracker subsessions
++TORRENT_EXPORT int i2p_tracker_datagram_state();
++
 +// our base64 destination once the I2P session is up, else empty.
 +TORRENT_EXPORT std::string i2p_local_destination();
 +
 +namespace aux {
 +	TORRENT_EXTRA_EXPORT void set_i2p_datagram_state(int s);
++	TORRENT_EXTRA_EXPORT void set_i2p_tracker_datagram_state(int s);
 +	TORRENT_EXTRA_EXPORT void set_i2p_local_destination(std::string const& d);
++	// the datagram states belong to the session that opened last: a session of
++	// another (closing) libtorrent session must not reset them when it drops
++	TORRENT_EXTRA_EXPORT void claim_i2p_datagrams(void const* owner);
++	TORRENT_EXTRA_EXPORT void release_i2p_datagrams(void const* owner);
 +}
 +
  struct i2p_session_options
  {
  	int m_inbound_quantity = 3;
-@@ -216,12 +248,17 @@ private:
+@@ -216,12 +261,17 @@ private:
  		COMPLETE_ASYNC("i2p_stream::connected");
  		if (handle_error(e, h)) return;
  
@@ -149,7 +165,7 @@ index c62a390fb..6056d0d82 100644
  			[this](error_code const& ec, std::size_t, Handler hn) {
  				start_read_line(ec, std::move(hn));
  			}, std::move(h)));
-@@ -359,12 +396,13 @@ private:
+@@ -359,12 +409,13 @@ private:
  				else
  					result = i2p_error::num_errors; // unknown error
  			}
@@ -167,34 +183,41 @@ index c62a390fb..6056d0d82 100644
  			else if ("VALUE"_sv == name)
  			{
  				m_name_lookup = value;
-@@ -377,6 +415,14 @@ private:
+@@ -377,6 +428,19 @@ private:
  		}
  
  		error_code ec(result, i2p_category());
 +		if (ec && m_state == read_session_create_response && m_add_step > 1)
 +		{
-+			// the stream subsession is up, only the datagrams are refused:
++			// the stream subsession is up, only datagrams are refused:
 +			// BitTorrent over I2P goes on without them
-+			aux::set_i2p_datagram_state(-1);
-+			m_add_step = 3;
++			if (m_add_step <= 3)
++			{
++				aux::set_i2p_datagram_state(-1);
++				if (m_dg.tracker_port > 0) aux::set_i2p_tracker_datagram_state(-1);
++			}
++			else aux::set_i2p_tracker_datagram_state(-1);
++			m_add_step = 6;
 +			ec.clear();
 +		}
  		if (ec)
  		{
  			std::forward<Handler>(h)(ec);
-@@ -412,8 +458,18 @@ private:
+@@ -412,8 +476,20 @@ private:
  					std::forward<Handler>(h)(ec);
  			}
  			break;
 -		case read_connect_response:
  		case read_session_create_response:
-+			if (m_master && m_add_step < 3)
++			if (m_master && m_add_step == 3 && i2p_datagram_state() == 0)
++				aux::set_i2p_datagram_state(1);
++			if (m_master && m_add_step == 6 && i2p_tracker_datagram_state() == 0)
++				aux::set_i2p_tracker_datagram_state(1);
++			if (m_master && (m_add_step < 3 || (m_add_step < 6 && m_dg.tracker_port > 0)))
 +			{
 +				send_session_add(std::move(h));
 +				break;
 +			}
-+			if (m_master && m_add_step == 3 && i2p_datagram_state() == 0)
-+				aux::set_i2p_datagram_state(1);
 +			std::vector<char>().swap(m_buffer);
 +			std::forward<Handler>(h)(ec);
 +			break;
@@ -202,14 +225,18 @@ index c62a390fb..6056d0d82 100644
  		case read_name_lookup_response:
  			std::vector<char>().swap(m_buffer);
  			std::forward<Handler>(h)(ec);
-@@ -484,12 +540,21 @@ private:
+@@ -484,12 +560,25 @@ private:
  	{
  		TORRENT_ASSERT(m_magic == 0x1337);
  		m_state = read_session_create_response;
 +		m_dg = i2p_datagrams();
 +		m_master = m_dg.query_port > 0 && m_dg.query_port < 65535 && m_sam_version >= 33
 +			&& !m_dg.host.empty() && !m_dg.id.empty();
-+		if (m_dg.query_port > 0 && !m_master) aux::set_i2p_datagram_state(-1);
++		if (m_dg.query_port > 0 && !m_master)
++		{
++			aux::set_i2p_datagram_state(-1);
++			if (m_dg.tracker_port > 0) aux::set_i2p_tracker_datagram_state(-1);
++		}
 +		m_add_step = 0;
 +		// with datagrams, a MASTER session holds the destination and the stream
 +		// subsession keeps the usual ID, so STREAM CONNECT/ACCEPT are unchanged
@@ -226,7 +253,7 @@ index c62a390fb..6056d0d82 100644
  				m_session_options.m_inbound_quantity,
  				m_session_options.m_outbound_quantity,
  				m_session_options.m_inbound_length,
-@@ -510,6 +575,49 @@ private:
+@@ -510,6 +599,64 @@ private:
  				std::move(h)));
  	}
  
@@ -245,9 +272,24 @@ index c62a390fb..6056d0d82 100644
 +				ok = format_command("SESSION ADD STYLE=DATAGRAM ID=%sq FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
 +					, m_dg.id.c_str(), m_dg.query_port, m_dg.query_port, m_dg.host.c_str(), m_dg.query_forward);
 +				break;
-+			default:
++			case 2:
 +				ok = format_command("SESSION ADD STYLE=RAW ID=%sr FROM_PORT=%d LISTEN_PORT=%d PROTOCOL=18 LISTEN_PROTOCOL=18 HOST=%s PORT=%d\n"
 +					, m_dg.id.c_str(), m_dg.query_port, m_dg.query_port + 1, m_dg.host.c_str(), m_dg.reply_forward);
++				break;
++			// UDP trackers: signed requests, raw replies. Signed datagrams arriving on
++			// the tracker port are forwarded too (never to the control socket) and
++			// dropped by the application.
++			case 3:
++				ok = format_command("SESSION ADD STYLE=DATAGRAM2 ID=%s2 FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
++				break;
++			case 4:
++				ok = format_command("SESSION ADD STYLE=DATAGRAM3 ID=%s3 FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
++				break;
++			default:
++				ok = format_command("SESSION ADD STYLE=RAW ID=%st FROM_PORT=%d LISTEN_PORT=%d PROTOCOL=18 LISTEN_PROTOCOL=18 HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
 +				break;
 +		}
 +		if (!ok)
@@ -276,7 +318,15 @@ index c62a390fb..6056d0d82 100644
  	// send and receive buffer
  	aux::vector<char> m_buffer;
  	char const* m_id = nullptr;
-@@ -727,7 +835,10 @@ private:
+@@ -571,6 +718,7 @@ public:
+ 		}
+ 
+ 		m_state = sam_connecting;
++		aux::claim_i2p_datagrams(this);
+ 
+ 		char tmp[20];
+ 		aux::random_bytes(tmp);
+@@ -727,7 +875,10 @@ private:
  			drop_session(e);
  		}
  		else
@@ -289,10 +339,10 @@ index c62a390fb..6056d0d82 100644
  	}
 diff --git a/src/i2p_dht.cpp b/src/i2p_dht.cpp
 new file mode 100644
-index 000000000..d4d123d15
+index 000000000..2ebde73c7
 --- /dev/null
 +++ b/src/i2p_dht.cpp
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,203 @@
 +/*
 +
 +Copyright (c) 2026, Partage P2P
@@ -480,12 +530,24 @@ index 000000000..d4d123d15
 +			t->do_connect_boost();
 +		});
 +	}
++
++	void add_i2p_tracker_peer(torrent_handle const& h, sha256_hash const& destination)
++	{
++		std::shared_ptr<aux::torrent> t = h.native_handle();
++		if (!t) return;
++		// peers from the torrent's own tracker: allowed on private torrents too
++		post(t->session().get_context(), [t, destination]
++		{
++			t->add_i2p_peer(destination, peer_info::tracker, pex_flags_t{});
++			t->do_connect_boost();
++		});
++	}
 +}
 +
 +#endif
 +#endif
 diff --git a/src/i2p_stream.cpp b/src/i2p_stream.cpp
-index b8b9a5efa..50ffbe13e 100644
+index b8b9a5efa..c89fd5b15 100644
 --- a/src/i2p_stream.cpp
 +++ b/src/i2p_stream.cpp
 @@ -12,6 +12,8 @@ see LICENSE file.
@@ -497,7 +559,7 @@ index b8b9a5efa..50ffbe13e 100644
  #if TORRENT_USE_I2P
  
  #include "libtorrent/i2p_stream.hpp"
-@@ -65,6 +67,51 @@ namespace libtorrent {
+@@ -65,6 +67,84 @@ namespace libtorrent {
  		}
  	}
  
@@ -505,7 +567,9 @@ index b8b9a5efa..50ffbe13e 100644
 +		std::mutex g_dg_mutex;
 +		i2p_datagram_config g_dg;
 +		int g_dg_state = 0;
++		int g_tracker_state = 0;
 +		std::string g_local_dest;
++		void const* g_owner = nullptr;
 +	}
 +
 +	void set_i2p_datagrams(i2p_datagram_config const& c)
@@ -526,6 +590,12 @@ index b8b9a5efa..50ffbe13e 100644
 +		return g_dg_state;
 +	}
 +
++	int i2p_tracker_datagram_state()
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		return g_tracker_state;
++	}
++
 +	std::string i2p_local_destination()
 +	{
 +		std::lock_guard<std::mutex> l(g_dg_mutex);
@@ -539,22 +609,46 @@ index b8b9a5efa..50ffbe13e 100644
 +			g_dg_state = s;
 +		}
 +
++		void set_i2p_tracker_datagram_state(int const s)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_tracker_state = s;
++		}
++
 +		void set_i2p_local_destination(std::string const& d)
 +		{
 +			std::lock_guard<std::mutex> l(g_dg_mutex);
 +			g_local_dest = d;
++		}
++
++		void claim_i2p_datagrams(void const* owner)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_owner = owner;
++			g_dg_state = 0;
++			g_tracker_state = 0;
++			g_local_dest.clear();
++		}
++
++		void release_i2p_datagrams(void const* owner)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			if (g_owner != owner) return;
++			g_owner = nullptr;
++			g_dg_state = 0;
++			g_tracker_state = 0;
++			g_local_dest.clear();
 +		}
 +	}
 +
  	i2p_connection::i2p_connection(io_context& ios)
  		: m_port(0)
  		, m_state(sam_idle)
-@@ -89,6 +136,8 @@ namespace libtorrent {
+@@ -89,6 +169,7 @@ namespace libtorrent {
  		}
  		m_sam_socket.reset();
  		m_state = sam_idle;
-+		aux::set_i2p_datagram_state(0);
-+		aux::set_i2p_local_destination({});
++		aux::release_i2p_datagrams(this);
  		abort_name_lookups(ec);
  	}
  

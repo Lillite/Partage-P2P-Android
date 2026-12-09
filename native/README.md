@@ -28,10 +28,20 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   renvoyées vers des ports locaux de l'appli ; ajoute l'extension « i2p_dht » d'i2psnark (les
   pairs I2P s'échangent les ports de leur DHT) et `add_i2p_dht_peer`. La DHT I2P elle-même est
   en Kotlin (`net-bittorrent/.../i2p/I2pDht.kt`). Routeur plus ancien : session de flux simple,
-  comme avant (I2pDhtSamTest, I2psnarkInteropTest).
+  comme avant (I2pDhtSamTest, I2psnarkInteropTest). Le même correctif ouvre trois sous-sessions
+  de plus pour les trackers UDP sur I2P (Datagram2 pour la connexion, Datagram3 pour l'annonce,
+  réponses brutes, sur un port à part) et `add_i2p_tracker_peer` ; libtorrent refuse toujours
+  lui-même les adresses udp://nom.i2p, c'est `I2pUdpTracker.kt` qui leur annonce
+  (I2pUdpTrackerTest, I2pDhtSamTest.torrentFindsPeersThroughAnI2pUdpTracker).
   Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
+  Correctif `patches/i2pd/0001-sam-subsession-datagram-version.patch` : dans une session MASTER,
+  i2pd 3.0 envoie tous les datagrammes au format de la première sous-session créée (Datagram1) ;
+  il envoie désormais chaque datagramme au format de la sous-session qui l'émet (Datagram2,
+  Datagram3), ce qu'exigent les trackers UDP sur I2P. Non testable hors du réseau I2P (pas de
+  tunnels sans réseau) : vérifié par relecture du code d'i2pd ; à proposer à i2pd avec l'accord
+  d'Idriss.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.
