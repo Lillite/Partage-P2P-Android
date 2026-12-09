@@ -1,20 +1,39 @@
-# NF-11 : vérification automatique des mises à jour (bibliothèques Gradle et actions de la CI).
-# Dependabot ouvre une PR par mise à jour ; la CI la compile et la teste comme les autres.
+# NF-11 : vérification automatique des mises à jour (bibliothèques Gradle, wrapper Gradle,
+# plugins et actions de la CI). Dependabot ouvre une PR par groupe ; la CI la compile et la teste.
+# Les mises à jour correctives et mineures sans risque sont fusionnées seules une fois la CI
+# verte (.github/workflows/dependabot-auto.yml) ; les majeures attendent une validation.
 version: 2
 updates:
   - package-ecosystem: gradle
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Paris
+    # Attendre quelques jours après la sortie d'une version : les versions retirées ou
+    # corrigées en urgence le lendemain ne nous atteignent pas.
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
     open-pull-requests-limit: 10
     groups:
       androidx:
-        patterns: ["androidx.*"]
+        patterns: ["androidx.*", "com.google.android.material*"]
       kotlin:
         patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*", "com.google.devtools.ksp*"]
+      outils-android:
+        patterns: ["com.android.tools*", "com.android.application", "com.android.library"]
+      libtorrent:
+        patterns: ["org.libtorrent4j*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
       day: monday
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        update-types: [minor, patch]
