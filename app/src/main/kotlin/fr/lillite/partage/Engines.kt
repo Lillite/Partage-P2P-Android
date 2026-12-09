@@ -280,6 +280,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 showShared = e.showShared.coerceIn(0, 2), messages = e.messages, spamFilter = e.spamFilter,
                 spamWords = e.spamWords, friendsOnly = e.messagesFriendsOnly, captcha = e.chatCaptcha,
                 directoryOpen = e.directoryEnabled && e.directoryOpenList, directoryMember = e.directoryEnabled,
+                readReceipts = e.readReceipts, learning = e.spamLearning, traps = e.spamTraps, spamDays = e.spamDays.coerceIn(0, 3650),
+                sharedSpamList = e.sharedSpamList, away = e.away, awayText = e.awayText, autoAttachments = e.autoAttachments,
+                probeFriends = e.probeFriends,
             ),
             whitelist = e.ipWhitelist, staticBlock = e.ipStaticBlock,
             directory = fr.lillite.partage.ed2k.DirectoryConfig(
@@ -287,6 +290,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
                 country = java.util.Locale.getDefault().country,
                 sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
+                bio = e.directoryBio, interests = e.directoryInterests, rooms = e.directoryRooms,
+                reports = if (e.sharedSpamList) e.spamReports else emptyList(),
             ),
         )
     }
@@ -724,22 +729,91 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
     }
 
-    /** A message from another eMule client (ED-67): one notification per conversation. */
-    private fun notifyMessage(c: fr.lillite.partage.ed2k.Conversation, text: String) = runCatching {
+    /**
+     * A message (ED-67, CF-5): one notification per conversation, shown as a conversation by
+     * Android, with "Répondre" (answer without opening the app) and "Marquer comme lu"; a tap
+     * opens that conversation. The app icon's badge counts the unread messages (CF-6).
+     */
+    fun notifyMessage(c: fr.lillite.partage.ed2k.Conversation, text: String) = runCatching {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("messages", "Messages eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
-        val open = android.content.Intent(context, MainActivity::class.java).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pi = android.app.PendingIntent.getActivity(context, 4100, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(5000 + (c.key.hashCode() and 0x3FF), androidx.core.app.NotificationCompat.Builder(context, "messages")
+        nm.createNotificationChannel(android.app.NotificationChannel("messages", "Messages eMule", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val id = MessageActions.notificationId(c.key)
+        val me = androidx.core.app.Person.Builder().setName("Moi").build()
+        val them = androidx.core.app.Person.Builder().setName(c.name).setKey(c.key).build()
+        val style = androidx.core.app.NotificationCompat.MessagingStyle(me).setConversationTitle(if (c.room) c.name else null).setGroupConversation(c.room)
+        c.messages.takeLast(8).forEach { m ->
+            val who = if (!m.incoming) null else if (c.room) androidx.core.app.Person.Builder().setName(m.from.ifBlank { "?" }).build() else them
+            val body = m.text.ifEmpty { m.attachments.joinToString { "Pièce jointe : " + it.name } }
+            style.addMessage(if (prefs.settings.value.privateLockScreen) "Nouveau message" else body, m.time, who)
+        }
+        if (c.messages.isEmpty()) style.addMessage(text, System.currentTimeMillis(), them)
+        val open = android.content.Intent(context, MainActivity::class.java)
+            .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MessageActions.EXTRA_CHAT, c.key)
+        val pi = android.app.PendingIntent.getActivity(context, id, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val reply = androidx.core.app.RemoteInput.Builder(MessageActions.KEY_REPLY).setLabel("Répondre").build()
+        val replyPi = android.app.PendingIntent.getBroadcast(
+            context, id, MessageActions.intent(context, MessageActions.ACTION_REPLY, c.key),
+            android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val readPi = android.app.PendingIntent.getBroadcast(
+            context, id + 1, MessageActions.intent(context, MessageActions.ACTION_READ, c.key),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val shortcut = MessageActions.pushShortcut(context, c)
+        val unread = ed2k.community.conversations.value.sumOf { it.unread }
+        val b = androidx.core.app.NotificationCompat.Builder(context, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Message de ${c.name}")
+            .setContentTitle(c.name)
             .setContentText(text)
+            .setStyle(style)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
+            .setNumber(unread)
+            .setVisibility(if (prefs.settings.value.privateLockScreen) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
+                .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
+            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
+                .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
+            .setContentIntent(pi).setAutoCancel(true)
+        if (shortcut != null) b.setShortcutId(shortcut)
+        nm.notify(id, b.build())
+    }
+
+    /** A friend came online (CF-21) or shares new files (CF-22). */
+    private fun notifyFriend(title: String, text: String, key: String) = runCatching {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("amis", "Amis eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.content.Intent(context, MainActivity::class.java)
+            .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = android.app.PendingIntent.getActivity(context, 4300, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(7000 + (key.hashCode() and 0x3FF), androidx.core.app.NotificationCompat.Builder(context, "amis")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title).setContentText(text)
             .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 
+    /** Once a day, when asked: how many messages the filters held (CF-17). */
+    private fun spamDigest() {
+        val s = prefs.settings.value.emule
+        if (!s.spamDigest) return
+        val sp = context.getSharedPreferences("messagerie", android.content.Context.MODE_PRIVATE)
+        val last = sp.getLong("resume-spam", 0)
+        val now = System.currentTimeMillis()
+        if (now - last < 24 * 3600_000L) return
+        val n = ed2k.community.spam.value.count { it.time > last && it.reason != fr.lillite.partage.ed2k.Community.REASON_CAPTCHA_WAIT }
+        sp.edit().putLong("resume-spam", now).apply()
+        if (last == 0L || n == 0) return
+        notifyFriend("Dossier Spam", "$n message(s) retenu(s) depuis hier. Ouvre eMule › Clients › Spam pour les voir.", "spam")
+    }
+
     init {
         ed2k.community.onMessage = { c, t -> notifyMessage(c, t) }
+        ed2k.community.onFriendOnline = { f -> notifyFriend("${f.shown} est en ligne", "Ton ami vient de se connecter : tu peux lui écrire.", f.key) }
+        ed2k.community.onFriendFiles = { f, l ->
+            notifyFriend("${f.shown} partage ${l.size} nouveau(x) fichier(s)", l.take(8).joinToString("\n") { it.name }, "fichiers" + f.key)
+        }
+        scope.launch { while (true) { runCatching { spamDigest() }; kotlinx.coroutines.delay(3600_000L) } }
         scope.launch { ed2k.events.collect { notifyEvent(it) } }
     }
 

@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
     /** magnet:, ed2k: links and .torrent files opened from other apps. */
     private fun handle(intent: Intent?) {
         intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
+        // A message notification: its conversation opens, not the home screen.
+        intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
@@ -102,6 +105,8 @@ class MainActivity : ComponentActivity() {
                         is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${it.host}:${it.port}"
                         is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> "Liste de serveurs eD2k"
                         is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> "Contacts Kad (nodes.dat)"
+                        // a friend's QR code read by the phone's camera (CF-24)
+                        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> "Ajouter l'ami ${it.name} (${it.host}:${it.port})"
                         else -> null
                     }
                 } ?: return
@@ -109,6 +114,28 @@ class MainActivity : ComponentActivity() {
             }
             // A cloud provider (Drive…) downloads the file while it is read: never on the main thread.
             "content" -> vm.openAddUri(uri)
+        }
+    }
+
+    /** Files or text shared from another app (CF-26): files go to a friend, links to the add screen. */
+    @Suppress("DEPRECATION")
+    private fun shared(intent: Intent) {
+        val uris = buildList {
+            if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
+            } else {
+                intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { add(it) }
+            }
+        }
+        if (uris.isNotEmpty()) { vm.proposeShare(uris); return }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
+        val link = Regex("(magnet:\\?\\S+|ed2k://\\S+)", RegexOption.IGNORE_CASE).find(text)?.value
+        when {
+            link == null -> vm.copyMessage("Aucun lien magnet ou ed2k dans le texte partagé")
+            link.startsWith("magnet:", ignoreCase = true) -> vm.openAddLink(link)
+            else -> vm.propose(MainViewModel.Pending.Link(link, fr.lillite.partage.core.Links.parse(link).let {
+                (it as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k"
+            }))
         }
     }
 }
@@ -151,13 +178,39 @@ private fun Root(vm: MainViewModel) {
     verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
     val siteSettings by vm.siteSettings.collectAsState()
     siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
+    val openChat by vm.openChat.collectAsState()
+    openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
+    val shareTo by vm.shareToFriend.collectAsState()
+    if (shareTo.isNotEmpty()) fr.lillite.partage.ui.ShareToFriendDialog(vm, shareTo)
+    val webLink by vm.webLink.collectAsState()
+    webLink?.let { w ->
+        val ctx = LocalContext.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::closeWebLink,
+            title = { Text("Ouvrir ce lien ?") },
+            text = { Text("Site réel : " + w.host + "\n\n" + w.url) },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    vm.closeWebLink()
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(w.url))) }
+                }) { Text("Ouvrir") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text("Annuler") } },
+        )
+    }
+    val conversations by vm.conversations.collectAsState()
+    val unread = conversations.sumOf { it.unread }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("eMule") })
+                NavigationBarItem(tab == 2, { tab = 2 }, {
+                    androidx.compose.material3.BadgedBox(badge = {
+                        if (unread > 0) androidx.compose.material3.Badge { Text(if (unread > 99) "99+" else unread.toString()) }
+                    }) { Icon(Icons.Default.Hub, null) }
+                }, label = { Text("eMule") })
                 NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
             }
         },

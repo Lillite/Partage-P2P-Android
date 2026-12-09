@@ -48,6 +48,13 @@
                 <data android:scheme="content" />
                 <data android:mimeType="application/x-bittorrent" />
             </intent-filter>
+            <!-- "Envoyer à un ami" from any app's Share menu (CF-26): one or several files. -->
+            <intent-filter android:label="Envoyer à un ami (eMule)">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <service
@@ -90,6 +97,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- "Répondre" and "Marquer comme lu" in a message notification (only our own notifications). -->
+        <receiver
+            android:name=".MessageActions"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

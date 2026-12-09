@@ -194,6 +194,37 @@ data class EmuleSettings(
     val directoryOpenList: Boolean = false,
     val spamFilter: Boolean = true,
     val spamWords: List<String> = emptyList(),
+    // ---- Instant messaging (lot M) ----
+    /** Tell other Partage P2P users when we read their messages. */
+    val readReceipts: Boolean = true,
+    /** The spam filter learns from "spam" / "not spam". */
+    val spamLearning: Boolean = true,
+    /** Disguised letters, short links, waves of one text… */
+    val spamTraps: Boolean = true,
+    /** Days a held message stays in the Spam folder, 0: kept until deleted. */
+    val spamDays: Int = 30,
+    /** Spammers reported by several directory members are held at once (shares our reports too). */
+    val sharedSpamList: Boolean = false,
+    /** One notification a day that sums up the held messages (none by default). */
+    val spamDigest: Boolean = false,
+    /** Automatic answer while away (off by default: it writes to people). */
+    val away: Boolean = false,
+    val awayText: String = "Je ne suis pas disponible pour le moment, je te réponds dès que possible.",
+    /** Attachments from friends and trusted senders download on their own. */
+    val autoAttachments: Boolean = true,
+    /** Friends are tried every 10 min to know who is online. */
+    val probeFriends: Boolean = true,
+    /** Quick answers shown above the message field. */
+    val quickReplies: List<String> = listOf("D'accord", "Merci !", "Je regarde ça", "Plus tard"),
+    /** Short introduction and interests in the directory profile. */
+    val directoryBio: String = "",
+    val directoryInterests: List<String> = emptyList(),
+    /** Discussion rooms joined (directory members only). */
+    val directoryRooms: List<String> = emptyList(),
+    /** Directory members hidden by the user (user hashes). */
+    val directoryHidden: List<String> = emptyList(),
+    /** Spammers the user reported (user hashes), shared only with [sharedSpamList]. */
+    val spamReports: List<String> = emptyList(),
     // ---- Notifications (step 8) ----
     val notifyFinished: Boolean = true,
     val notifyHighIdLost: Boolean = true,
@@ -316,6 +347,8 @@ data class UserSettings(
     val theme: String = "system",
     /** Material You colours from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = true,
+    /** Lock screen: messages and file names hidden in notifications (CF-71). */
+    val privateLockScreen: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */

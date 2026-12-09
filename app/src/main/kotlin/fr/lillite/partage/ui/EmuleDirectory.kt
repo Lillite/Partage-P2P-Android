@@ -42,6 +42,8 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
     var editing by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf<DirectoryEntry?>(null) }
+    var sort by rememberSaveable { mutableStateOf(0) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -65,10 +67,32 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
             TextButton({ vm.directoryRefresh() }, enabled = !st.searching) { Text(if (st.searching) "Recherche…" else "Actualiser") }
             TextButton({ picked = vm.directoryRandom() ?: run { vm.copyMessage("Actualise d'abord la liste"); null } }, enabled = members.isNotEmpty()) { Text("Au hasard") }
         }
-        if (members.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Pseudo ou pays") }, singleLine = true)
+        if (members.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Pseudo, pays, intérêt ou présentation") }, singleLine = true)
+        if (members.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ sort = (sort + 1) % SORTS.size }) { Text("Tri : " + SORTS[sort]) }
+            if (e.directoryHidden.isNotEmpty()) TextButton({ showHidden = !showHidden }) {
+                Text(if (showHidden) "Cacher les masqués" else "Masqués (${e.directoryHidden.size})")
+            }
+        }
     }
     val q = filter.trim().lowercase()
-    val shown = members.filter { q.isEmpty() || it.pseudo.lowercase().contains(q) || (it.country ?: "").lowercase() == q }
+    val hidden = e.directoryHidden.toSet()
+    // CF-28 to CF-30: search in the profile too, sorted as asked, hidden members left out unless asked
+    val shown = members
+        .filter { q.isEmpty() || it.pseudo.lowercase().contains(q) || (it.country ?: "").lowercase() == q || it.bio.lowercase().contains(q) || it.interests.any { i -> i.contains(q) } }
+        .filter { showHidden || it.userHash !in hidden }
+        .let { l ->
+            when (sort) {
+                1 -> l.sortedBy { it.pseudo.lowercase() }
+                2 -> l.sortedByDescending { it.fileCount ?: -1 }
+                3 -> l.sortedBy { it.country ?: "zz" }
+                4 -> {
+                    val mine = e.directoryInterests.toSet()
+                    l.sortedByDescending { it.interests.count { i -> i in mine } }
+                }
+                else -> l
+            }
+        }
     shown.take(SHOWN).forEach { m -> MemberRow(vm, m) { picked = m } }
     if (shown.size > SHOWN) Text("… et ${shown.size - SHOWN} autres : affine la recherche.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
     if (members.isEmpty() && st.lastSearch > 0) Text("Personne trouvé à la dernière recherche.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
@@ -79,6 +103,7 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
 }
 
 private const val SHOWN = 200
+private val SORTS = listOf("trouvés", "pseudo", "fichiers", "pays", "intérêts communs")
 
 @Composable
 private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
@@ -92,6 +117,8 @@ private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
             ).joinToString(" · ").ifEmpty { "fiche discrète" },
             style = MaterialTheme.typography.bodySmall,
         )
+        if (m.bio.isNotBlank()) Text(m.bio, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (m.interests.isNotEmpty()) Text(m.interests.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     HorizontalDivider()
 }
@@ -109,9 +136,20 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
                     if (m.openList) "Sa liste de fichiers est ouverte aux membres" else "Sa liste n'est ouverte qu'à ses amis",
                     if (m.firewalled) "Derrière un pare-feu : un message ou une demande peut ne pas lui arriver" else null,
                 ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (m.bio.isNotBlank()) Text(m.bio, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                if (m.interests.isNotEmpty()) Text("Intérêts : " + m.interests.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                if (m.rooms.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Salons : " + m.rooms.joinToString(", "), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ close(); vm.joinRoom(m.rooms.first()) }) { Text("Rejoindre") }
+                }
                 TextButton(onChat) { Text("Envoyer un message") }
                 TextButton({ vm.askShared(m.host, m.port, m.pseudo) }) { Text("Voir ses fichiers") }
                 TextButton({ vm.addFriend(m.pseudo, m.host, m.port); vm.copyMessage("${m.pseudo} ajouté à tes amis") }) { Text("Ajouter en ami") }
+                val hiddenNow = m.userHash in vm.settings.collectAsState().value.emule.directoryHidden
+                Row {
+                    TextButton({ if (hiddenNow) vm.unhideMember(m.userHash) else vm.hideMember(m.userHash); close() }) { Text(if (hiddenNow) "Ne plus masquer" else "Masquer") }
+                    TextButton({ vm.reportMember(m.userHash); close() }) { Text("Signaler un spammeur") }
+                }
             }
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
@@ -129,12 +167,16 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
     var country by rememberSaveable { mutableStateOf(e.directoryShowCountry) }
     var open by rememberSaveable { mutableStateOf(e.directoryOpenList) }
     var index by rememberSaveable { mutableStateOf(e.directoryShareIndex) }
+    var bio by rememberSaveable { mutableStateOf(e.directoryBio) }
+    var interests by rememberSaveable { mutableStateOf(e.directoryInterests.joinToString(", ")) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Ma fiche d'annuaire") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(pseudo, { pseudo = it.take(fr.lillite.partage.ed2k.Directory.MAX_PSEUDO) }, Modifier.fillMaxWidth(), label = { Text("Pseudo") }, singleLine = true)
+                OutlinedTextField(bio, { bio = it.take(fr.lillite.partage.ed2k.Directory.MAX_BIO) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Présentation (facultatif)") })
+                OutlinedTextField(interests, { interests = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Intérêts, séparés par des virgules") }, singleLine = true)
                 Text("Choisis ce que ta fiche montre :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 Toggle("Nombre de fichiers partagés", files) { files = it }
                 Toggle("Pays", country) { country = it }
@@ -159,6 +201,8 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                     it.copy(
                         directoryEnabled = true, directoryPseudo = pseudo.trim(), directoryShowFiles = files,
                         directoryShowCountry = country, directoryOpenList = open, directoryShareIndex = index,
+                        directoryBio = fr.lillite.partage.ed2k.Directory.cleanText(bio, fr.lillite.partage.ed2k.Directory.MAX_BIO),
+                        directoryInterests = fr.lillite.partage.ed2k.Directory.words(interests.split(','), fr.lillite.partage.ed2k.Directory.MAX_INTERESTS),
                     )
                 }
                 close()

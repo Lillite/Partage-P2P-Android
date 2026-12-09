@@ -1101,6 +1101,111 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSpam() = background { engines.ed2k.community.clearSpam() }
     fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)
 
+    // ---- Instant messaging (lot M) ----
+
+    private val _openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The conversation shown full screen ("" = the list of conversations), null: none. */
+    val openChat: kotlinx.coroutines.flow.StateFlow<String?> = _openChat
+    fun openChat(key: String?) { _openChat.value = key }
+
+    private val _shareToFriend = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
+    /** Files shared to the app from another one, waiting for the user to pick who gets them (CF-26). */
+    val shareToFriend: kotlinx.coroutines.flow.StateFlow<List<android.net.Uri>> = _shareToFriend
+    fun proposeShare(uris: List<android.net.Uri>) { _shareToFriend.value = uris }
+    fun cancelShare() { _shareToFriend.value = emptyList() }
+
+    /** A web link tapped in a message: its real address is shown and confirmed before the browser opens. */
+    data class WebLink(val url: String, val host: String)
+    private val _webLink = kotlinx.coroutines.flow.MutableStateFlow<WebLink?>(null)
+    val webLink: kotlinx.coroutines.flow.StateFlow<WebLink?> = _webLink
+    fun confirmWebLink(url: String, host: String) { _webLink.value = WebLink(url, host) }
+    fun closeWebLink() { _webLink.value = null }
+
+    val blocked get() = engines.ed2k.community.blocked
+    val trustedList get() = engines.ed2k.community.trustedList
+    val spamStats get() = engines.ed2k.community.spamStats
+    fun learnedCounts(): Pair<Int, Int> = engines.ed2k.community.learnedCounts()
+    fun resetLearning() = background { engines.ed2k.community.resetLearning(); _message.value = "Le filtre appris repart de zéro" }
+    fun block(key: String) = background { engines.ed2k.community.block(key) }
+    fun unblock(key: String) = background { engines.ed2k.community.unblock(key) }
+    fun setTrusted(key: String, on: Boolean) = background { engines.ed2k.community.setTrusted(key, on) }
+    fun markSpam(key: String) = background { engines.ed2k.community.markSpam(key); _message.value = "Mis dans le dossier Spam, expéditeur bloqué" }
+    fun resend(key: String, id: Long) = background { engines.ed2k.community.resend(key, id) }
+    fun searchMessages(q: String) = engines.ed2k.community.searchMessages(q)
+    fun exportConversation(key: String): String = engines.ed2k.community.export(key)
+    fun editFriend(key: String, f: (fr.lillite.partage.ed2k.Friend) -> fr.lillite.partage.ed2k.Friend) = background { engines.ed2k.community.editFriend(key, f) }
+    fun sendToRoom(room: String, text: String) = background { engines.ed2k.community.sendToRoom(room, text) }
+
+    /** Copies the picked files into the attachments folder, then sends them with [text]. */
+    fun sendWithFiles(host: String, port: Int, name: String, text: String, uris: List<android.net.Uri>, room: String? = null) {
+        app.io.launch {
+            runCatching {
+                val dir = engines.ed2k.attachmentDir.apply { mkdirs() }
+                val files = uris.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { u -> copyIn(u, dir) }
+                engines.ed2k.sendWithFiles(host, port, name, text, files, room)
+            }.onFailure { _message.value = "Envoi impossible : " + (it.message ?: "erreur") }
+        }
+    }
+
+    private fun copyIn(u: android.net.Uri, dir: java.io.File): java.io.File {
+        val cr = app.contentResolver
+        val name = cr.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?: u.lastPathSegment?.substringAfterLast('/') ?: "fichier"
+        val safe = fr.lillite.partage.core.chat.ChatCodec.safeName(name)
+        var f = java.io.File(dir, safe)
+        var n = 1
+        while (f.exists()) { f = java.io.File(dir, safe.substringBeforeLast('.') + " ($n)" + (safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" })); n++ }
+        cr.openInputStream(u)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        return f
+    }
+
+    /** Fetches an attachment from its sender (it starts as a source). */
+    fun downloadAttachment(c: fr.lillite.partage.ed2k.Conversation, a: fr.lillite.partage.core.chat.Attachment) {
+        app.io.launch {
+            runCatching { engines.ed2k.downloadAttachment(c.host, c.port, a) }
+                .onSuccess { _message.value = "${a.name} : téléchargement lancé (onglet eMule)" }
+                .onFailure { _message.value = "Pièce jointe : " + (it.message ?: "erreur") }
+        }
+    }
+
+    /** Opens an attachment that is on the phone: one we sent, or one fully downloaded. */
+    fun openAttachment(a: fr.lillite.partage.core.chat.Attachment) {
+        app.io.launch {
+            val sent = engines.ed2k.shared.get(a.hash.lowercase())?.source?.path?.let { java.io.File(it) }?.takeIf { it.isFile }
+            val got = engines.ed2k.downloads.value.firstOrNull { it.id.equals(a.hash, true) && it.finished }?.let { d -> runCatching { engines.ed2k.previewFile(d.id) }.getOrNull() }
+            val f = sent ?: got
+            if (f == null) _message.value = "${a.name} n'est pas encore sur le téléphone : appuie sur « Télécharger »"
+            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+        }
+    }
+
+    /** Where an attachment stands here: on the phone, being downloaded (percent), or not yet. */
+    fun attachmentProgress(a: fr.lillite.partage.core.chat.Attachment): Int? {
+        if (engines.ed2k.shared.get(a.hash.lowercase()) != null) return 100
+        val d = engines.ed2k.downloads.value.firstOrNull { it.id.equals(a.hash, true) } ?: return null
+        return if (d.finished) 100 else if (d.size > 0) (d.done * 100 / d.size).toInt() else 0
+    }
+
+    /** A shared file seen and served by friends only (CF-25). */
+    fun isFriendsOnly(md4: String): Boolean = engines.ed2k.community.privateFiles.allowed(md4)?.contains(fr.lillite.partage.ed2k.PrivateFiles.FRIENDS) == true
+    fun setFriendsOnly(md4: String, on: Boolean) = background { engines.ed2k.setFriendsOnly(md4, on) }
+
+    /** Directory: hide a member, report a spammer (blocked here; shared when the user allows it). */
+    fun hideMember(userHash: String) = updateEmule { it.copy(directoryHidden = (it.directoryHidden + userHash).distinct()) }
+    fun unhideMember(userHash: String) = updateEmule { it.copy(directoryHidden = it.directoryHidden - userHash) }
+    fun reportMember(userHash: String) {
+        updateEmule { it.copy(directoryHidden = (it.directoryHidden + userHash).distinct(), spamReports = (it.spamReports + userHash).distinct().takeLast(fr.lillite.partage.ed2k.Directory.MAX_REPORTS)) }
+        block(userHash)
+        _message.value = "Membre masqué et bloqué" + if (settings.value.emule.sharedSpamList) " ; ton signalement est partagé" else ""
+    }
+    fun joinRoom(name: String) {
+        val r = fr.lillite.partage.ed2k.Directory.word(name)
+        if (r.length < 2) { _message.value = "Nom de salon trop court"; return }
+        updateEmule { it.copy(directoryRooms = (it.directoryRooms + r).distinct().take(fr.lillite.partage.ed2k.Directory.MAX_ROOMS)) }
+        openChat(engines.ed2k.community.roomKey(r))
+    }
+    fun leaveRoom(name: String) = updateEmule { it.copy(directoryRooms = it.directoryRooms - fr.lillite.partage.ed2k.Directory.word(name)) }
+
     /** Reads an eMule collection (binary or text) from a file the user picked (ED-63). */
     suspend fun readCollection(uri: android.net.Uri): fr.lillite.partage.ed2k.Ed2kCollection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
