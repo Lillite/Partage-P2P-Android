@@ -598,10 +598,10 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     var sources by remember(d.id) { mutableStateOf<List<fr.lillite.partage.ed2k.SourceInfo>>(emptyList()) }
     var sx by remember { mutableStateOf<fr.lillite.partage.ed2k.SxStats?>(null) }
     var adding by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(d.id) {
+    WhileVisible(d.id) {
         while (true) {
-            sources = vm.ed2kSources(d.id)
-            sx = vm.ed2kSxStats()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.ed2kSources(d.id) to vm.ed2kSxStats() }
+                .let { (a, b) -> sources = a; sx = b }
             kotlinx.coroutines.delay(2_000)
         }
     }

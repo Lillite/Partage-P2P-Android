@@ -487,7 +487,7 @@ private fun JournalScreen(vm: MainViewModel) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var lines by remember { mutableStateOf(fr.lillite.partage.core.Journal.recent().asReversed()) }
     var busy by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) { kotlinx.coroutines.delay(2000); lines = fr.lillite.partage.core.Journal.recent().asReversed() }
     }
     LazyColumn(Modifier.fillMaxSize()) {

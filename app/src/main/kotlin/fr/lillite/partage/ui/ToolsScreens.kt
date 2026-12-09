@@ -213,7 +213,7 @@ fun IpFilterScreen(vm: MainViewModel) {
     var paste by rememberSaveable { mutableStateOf("") }
     var size by remember { mutableIntStateOf(0) }
     var bans by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { vm.bt.ipFilterSize() to vm.bt.bannedPeers() }.getOrNull()

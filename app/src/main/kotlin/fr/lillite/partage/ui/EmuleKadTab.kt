@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun EmuleKadTab(vm: MainViewModel, state: Ed2kState) {
     val details by vm.kadDetails.collectAsState()
-    LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) {
             vm.refreshKad()
             delay(2_000)

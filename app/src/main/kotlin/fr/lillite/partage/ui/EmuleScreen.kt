@@ -158,7 +158,7 @@ private val LOG_CATEGORIES = listOf("Tout" to "", "Serveurs" to "eMule serveur",
 @Composable
 private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); tick++ } }
+    WhileVisible { while (true) { kotlinx.coroutines.delay(5_000); tick++ } }
     val snap = remember(tick) { runCatching { vm.ed2kStats() }.getOrNull() }
     var period by rememberSaveable { mutableStateOf(Period.HOUR) }
     var metric by rememberSaveable { mutableStateOf(Metric.RATES) }

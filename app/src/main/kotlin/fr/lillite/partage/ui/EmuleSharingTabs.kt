@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 private fun ticker(ms: Long): Int {
     var t by remember { mutableIntStateOf(0) }
-    LaunchedEffect(ms) { while (true) { delay(ms); t++ } }
+    WhileVisible(ms) { while (true) { delay(ms); t++ } }
     return t
 }
 
