@@ -14,7 +14,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.time.ZoneOffset
 
 private const val NOW = 1_796_000_000_000L // December 2026
@@ -167,7 +166,7 @@ class SeriesTest {
 
 class DownloadLogTest {
     @Test fun deletedSinceWhenNotHereAnyMore() {
-        val f = File.createTempFile("log", ".tsv").apply { delete(); deleteOnExit() }
+        val f = java.nio.file.Files.createTempFile("log", ".tsv").toFile().apply { delete(); deleteOnExit() }
         val id = ContentId.BtInfoHash("b".repeat(40))
         val log = DownloadLog(f)
         log.record(id, "Film")
