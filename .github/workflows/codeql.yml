@@ -1,0 +1,74 @@
+# Analyse de sécurité CodeQL : à chaque PR vers main, à chaque fusion et chaque lundi.
+# Les alertes apparaissent dans l'onglet Security > Code scanning et en commentaires sur les PR.
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyse:
+    name: Analyse (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Kotlin et Java : CodeQL doit voir la compilation, d'où la construction manuelle.
+          - language: java-kotlin
+            build-mode: manual
+          # Les fichiers de CI eux-mêmes (injections dans les workflows, droits trop larges).
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.build-mode == 'manual'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.build-mode == 'manual'
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - if: matrix.build-mode == 'manual'
+        # CodeQL 2.27 ne lit pas encore Kotlin 2.5 (« supports versions below 2.4.30 ») :
+        # pour l'analyse seulement, on compile avec le dernier Kotlin 2.4. L'APK, lui, reste en 2.5.
+        # À retirer quand CodeQL acceptera Kotlin 2.5.
+        name: Kotlin 2.4 pour l'analyse
+        # Kotlin 2.4 exige aussi de voir les annotations JSpecify de Jsoup (2.5 s'en passe) :
+        # un script d'init les ajoute en compileOnly, toujours pour l'analyse seulement.
+        run: |
+          sed -i 's/^kotlin = ".*"/kotlin = "2.4.21"/' gradle/libs.versions.toml && grep '^kotlin =' gradle/libs.versions.toml
+          cat > "$RUNNER_TEMP/jspecify.gradle.kts" <<'GRADLE'
+          allprojects {
+              plugins.withId("org.jetbrains.kotlin.jvm") {
+                  dependencies.add("compileOnly", "org.jspecify:jspecify:1.0.0")
+              }
+          }
+          GRADLE
+      - if: matrix.build-mode == 'manual'
+        name: Compilation observée par CodeQL
+        # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
+        run: ./gradlew --init-script "$RUNNER_TEMP/jspecify.gradle.kts" --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

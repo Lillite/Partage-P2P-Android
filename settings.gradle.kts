@@ -1,6 +1,9 @@
 pluginManagement {
     repositories {
         google()
+        // Miroir officiel de Maven Central chez Google : Maven Central renvoie souvent 429
+        // (trop de requêtes) aux jobs de CI. Maven Central reste en secours.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -10,6 +13,9 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Miroir officiel de Maven Central chez Google : Maven Central renvoie souvent 429
+        // (trop de requêtes) aux jobs de CI. Maven Central reste en secours.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
         mavenCentral()
     }
 }
