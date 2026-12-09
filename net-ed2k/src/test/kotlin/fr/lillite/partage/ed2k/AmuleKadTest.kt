@@ -139,7 +139,7 @@ class AmuleKadTest {
 
     private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
 
-    private fun engine(name: String, address: String): Ed2kEngine {
+    private fun engine(name: String, address: String, security: SecurityConfig = SecurityConfig()): Ed2kEngine {
         val dir = File(root, name).apply { mkdirs() }
         val e = Ed2kEngine(
             dataDir = File(dir, "data"),
@@ -148,6 +148,7 @@ class AmuleKadTest {
             bundledNodes = { null },
             options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = true, portMapping = false, kadLan = true),
             bindAddress = { InetAddress.getByName(address) },
+            security = { security },
         )
         engines += e
         return e
@@ -160,6 +161,33 @@ class AmuleKadTest {
             Thread.sleep(500)
         }
         throw AssertionError("$what : délai dépassé. ${detail()}")
+    }
+
+    /**
+     * The Partage P2P directory: A signs up (country shown, file count hidden), aMule stores the
+     * profile under the directory keyword with the tags it does not know, and B lists A.
+     */
+    @Test fun directoryProfileThroughAmule() = runBlocking {
+        val (amuleKad, _) = startAmule()
+        Thread.sleep(3_000)
+        val profile = DirectoryConfig(enabled = true, pseudo = "Lecteur du soir", showFileCount = false, showCountry = true, country = "FR", openList = true)
+        val a = engine("a", NODE_A, SecurityConfig(directory = profile))
+        val b = engine("b", NODE_B)
+        a.kadPublisher.minContacts = 1
+        b.start()
+        a.start()
+        assertTrue(b.kadBootstrap(AMULE, amuleKad))
+        Thread.sleep(2_000)
+        assertTrue(a.kadBootstrap(AMULE, amuleKad))
+        waitFor("adresse de A vue par Kad", 90_000, { amuleLog() }) { a.kadExternalAddress == NODE_A }
+        waitFor("fiche de A publiée", 120_000, { a.directory.state.value.toString() + "\n" + amuleLog() }) { a.directory.state.value.storedOn >= 1 }
+        val found = b.directoryRefresh()
+        val me = found.singleOrNull { it.pseudo == "Lecteur du soir" }
+        assertTrue("B trouve A dans l'annuaire : $found", me != null)
+        assertEquals(NODE_A, me!!.host)
+        assertEquals("FR", me.country)
+        assertEquals(null, me.fileCount)
+        assertTrue(me.openList)
     }
 
     /**

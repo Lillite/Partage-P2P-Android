@@ -75,6 +75,8 @@ class TorrentEngine(
     val lowSpace: StateFlow<Boolean> = _lowSpace.asStateFlow()
     private val lastBoost = ConcurrentHashMap<String, Long>()
     private val boosted = ConcurrentHashMap.newKeySet<String>()
+    /** Public trackers added by [boostIfStarving] to a magnet whose file list was still unknown. */
+    private val fallbackAdded = ConcurrentHashMap<String, List<String>>()
     @Volatile private var fallback: List<String> = Trackers.builtIn
     @Volatile private var webTorrentTrackers: List<String> = Trackers.builtInWebTorrent
     @Volatile var settings: BtSettings = settings
@@ -171,6 +173,7 @@ class TorrentEngine(
                 }
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
+                    if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) keepPrivateTrackersOnly(h)
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -949,7 +952,7 @@ class TorrentEngine(
         File(resumeDir, "$id.resume").delete()
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
-        errors.remove(id); lastBoost.remove(id); boosted.remove(id)
+        errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
@@ -1112,14 +1115,35 @@ class TorrentEngine(
         val now = System.currentTimeMillis()
         if (now - (lastBoost[id] ?: 0) < settings.boostIntervalMinutes.coerceAtLeast(1) * 60_000L) return
         lastBoost[id] = now
-        val isPrivate = h.torrentFile()?.isPrivate == true
+        val ti = h.torrentFile()
+        val isPrivate = ti?.isPrivate == true
         if (!isPrivate && settings.addFallbackTrackers && boosted.add(id)) {
             val existing = h.trackers().map { it.url() }.toSet()
-            fallback.filter { it !in existing }.forEach { h.addTracker(AnnounceEntry(it)) }
+            val added = fallback.filter { it !in existing }
+            added.forEach { h.addTracker(AnnounceEntry(it)) }
+            // A magnet does not say yet whether the torrent is private: remembered, to be taken back.
+            if (ti == null && added.isNotEmpty()) fallbackAdded[id] = added
         }
+        // DHT and local discovery: libtorrent itself skips private torrents.
         h.forceDHTAnnounce()
         h.forceLSDAnnounce()
-        h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+        // Private trackers warn or ban clients that announce before the interval they set:
+        // for them the announce is asked again, but at the moment the tracker allows.
+        if (isPrivate) h.forceReannounce() else h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+    }
+
+    /**
+     * The file list of a magnet has arrived. If the torrent turns out to be private, the public
+     * trackers added while it was starving are removed: a private torrent only talks to its own
+     * tracker (libtorrent already turns off DHT, PEX and local discovery for it).
+     */
+    private fun keepPrivateTrackersOnly(h: TorrentHandle) {
+        val id = idOf(h)
+        val added = fallbackAdded.remove(id) ?: return
+        if (h.torrentFile()?.isPrivate != true) return
+        val drop = added.toSet()
+        h.replaceTrackers(h.trackers().filter { it.url() !in drop })
+        Journal.i(TAG, "Torrent privé $id : ${drop.size} tracker(s) public(s) de secours retiré(s)")
     }
 
     private fun writeResume(alert: SaveResumeDataAlert) {

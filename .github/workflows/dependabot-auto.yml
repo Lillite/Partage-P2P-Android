@@ -1,0 +1,41 @@
+# Fusion automatique des PR Dependabot sans risque, une fois toute la CI obligatoire verte.
+# - corrective (x.y.Z) : toujours, sauf libtorrent4j (moteur natif, à tester sur téléphone) ;
+# - mineure (x.Y.z) : sauf plugin Android, Kotlin/KSP et libtorrent4j ;
+# - majeure (X.y.z) : jamais, elle attend la validation d'Idriss.
+# « --auto » ne fusionne qu'après les vérifications exigées par la règle de la branche main ;
+# sans règle, GitHub refuse l'auto-fusion et rien n'est fusionné.
+name: Dependabot auto-fusion
+on: pull_request
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  auto:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'Lillite/Partage-P2P-Android'
+    runs-on: ubuntu-24.04
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a # v2.5.0
+      - name: Choisir
+        id: choix
+        env:
+          TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          ok=false
+          sensible=false
+          case ",$DEPS," in
+            *org.libtorrent4j*) sensible=natif ;;
+            *com.android.tools*|*com.android.application*|*com.android.library*|*org.jetbrains.kotlin*|*com.google.devtools.ksp*) sensible=outil ;;
+          esac
+          case "$TYPE" in
+            version-update:semver-patch) [ "$sensible" != natif ] && ok=true ;;
+            version-update:semver-minor) [ "$sensible" = false ] && ok=true ;;
+          esac
+          echo "type=$TYPE dépendances=$DEPS sensible=$sensible → auto=$ok"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - if: steps.choix.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR"

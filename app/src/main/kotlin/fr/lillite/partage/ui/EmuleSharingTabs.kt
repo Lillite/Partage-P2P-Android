@@ -58,7 +58,7 @@ private fun ticker(ms: Long): Int {
     return t
 }
 
-private enum class ShareSort(val label: String) { NAME("Nom"), SIZE("Taille"), REQUESTS("Demandes"), SENT("Envoyé"), PRIORITY("Priorité") }
+private enum class ShareSort(val label: String) { NAME("Nom"), SIZE("Taille"), REQUESTS("Demandes"), SENT("Envoyé"), PRIORITY("Priorité"), RARE("Les plus rares") }
 
 /** Partagés: every shared file, hashing progress, priorities and ed2k links. */
 @Composable
@@ -81,6 +81,8 @@ fun EmuleSharedTab(vm: MainViewModel) {
             ShareSort.REQUESTS -> l.sortedByDescending { if (session) it.sessionRequests.get() else it.requests.get() }
             ShareSort.SENT -> l.sortedByDescending { if (session) it.sessionTransferred.get() else it.transferred.get() }
             ShareSort.PRIORITY -> l.sortedByDescending { it.known.priority.factor }
+            // Unknown rarity (-1) last: only files already looked up on Kad can be called rare.
+            ShareSort.RARE -> l.sortedBy { if (it.networkSources < 0) Int.MAX_VALUE else it.networkSources }
         }
     }
 
@@ -169,7 +171,7 @@ private fun SharedRow(f: SharedEntry, session: Boolean, onClick: () -> Unit) {
             "${Format.size(k.size)} · priorité ${k.priority.label}" +
                 (if (k.priority == SharePriority.AUTO) " (${autoLabel(f)})" else "") +
                 " · $req demandes · $acc envois · ${Format.size(sent)} envoyés" +
-                if (f.queued > 0) " · ${f.queued} en file" else "",
+                (if (f.queued > 0) " · ${f.queued} en file" else "") + rarityLabel(f),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -211,6 +213,14 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
     )
 }
 
+/** Other copies Kad knows (looked up one file every 3 min, each once a day). */
+private fun rarityLabel(f: SharedEntry) = when (val n = f.networkSources) {
+    -1 -> ""
+    0 -> " · rare : personne d'autre sur Kad"
+    in 1..2 -> " · rare : $n autre(s) source(s) sur Kad"
+    else -> " · $n autres sources sur Kad"
+}
+
 /** What AUTO means right now (eMule's rule: by the number of clients waiting for the file). */
 private fun autoLabel(f: SharedEntry) = when {
     f.queued > 20 -> SharePriority.LOW.label
@@ -250,6 +260,14 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                         Text("Servi avant la file d'attente, pour diffuser un fichier rare", style = MaterialTheme.typography.bodySmall)
                     }
                     androidx.compose.material3.Switch(power, { vm.setPowerShare(k.md4Hex, it) })
+                }
+                val release = k.md4Hex.lowercase() in settings.emule.releaseFiles
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Bonus de sortie", fontWeight = FontWeight.SemiBold)
+                        Text("Tu viens de le publier : ses demandeurs comptent double temps d'attente", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(release, { vm.setReleaseBonus(k.md4Hex, it) })
                 }
                 val spread = remember(k.md4Hex) { vm.spreadOf(k.md4Hex) }
                 Text("Diffusion (cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
@@ -370,7 +388,9 @@ fun EmuleUploadsTab(vm: MainViewModel) {
                 Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${vm.flagOf(u.country)}${u.client} (${u.software}) · ${Format.rate(u.rate)} · ${Format.size(u.sent)} · ${duration((System.currentTimeMillis() - u.since) / 1000)}" +
-                        " · crédits ×${"%.1f".format(u.credit)}",
+                        " · crédits ×${"%.1f".format(u.credit)}" +
+                        (u.remainingSec?.let { " · fin de session dans ${duration(it)}" } ?: "") +
+                        (u.reason?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -389,7 +409,8 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${vm.flagOf(w.country)}${w.client} (${w.software}) · attend depuis ${duration(w.waitingSec)} · score ${Format.count(w.score)}" + if (w.lowId) " · ID basse" else "",
+                    "${vm.flagOf(w.country)}${w.client} (${w.software}) · attend depuis ${duration(w.waitingSec)} · score ${Format.count(w.score)}" +
+                        (if (w.lowId) " · ID basse" else "") + (w.note?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

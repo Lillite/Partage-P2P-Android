@@ -4,6 +4,17 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Numéro d'exécution de la CI (GITHUB_RUN_NUMBER) : il ne fait que monter, donc chaque APK
+// publié a un versionCode plus grand que le précédent et Android accepte la mise à jour.
+// Attention : renommer ou recréer le workflow build.yml remettrait ce compteur à 1.
+val ciBuild: Int? = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+
+// Clé de signature fixe de l'appli, fournie par la CI depuis les secrets GitHub
+// (voir .github/workflows/cle-signature.yml). Sans elle (compilation locale, PR d'un fork),
+// Gradle signe avec la clé de débogage de la machine, différente partout : ces APK-là
+// ne s'installent pas par-dessus ceux des Releases.
+val keystorePath: String? = providers.environmentVariable("PARTAGE_KEYSTORE").orNull?.takeIf { file(it).isFile }
+
 android {
     namespace = "fr.lillite.partage"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -12,16 +23,31 @@ android {
         applicationId = "fr.lillite.partage"
         minSdk = 26
         targetSdk = 37
-        versionCode = 100
+        versionCode = ciBuild?.let { 1000 + it } ?: 100
         versionName = "1.0.0-alpha1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     // Certificates of the built-in I2P router, from native/build-native.sh
     sourceSets.getByName("main").assets.srcDir(rootProject.file("native/out/i2pd-assets"))
+    signingConfigs {
+        if (keystorePath != null) {
+            create("partage") {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("PARTAGE_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("PARTAGE_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("PARTAGE_KEYSTORE_PASSWORD").get()
+            }
+        }
+    }
 
     buildTypes {
+        debug {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("partage")
+            ciBuild?.let { versionNameSuffix = "+build.$it" }
+        }
         release {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("partage")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

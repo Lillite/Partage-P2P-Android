@@ -1,0 +1,198 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.dkf.jed2k.kad.DhtTracker
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.kad.KadId
+import org.dkf.jed2k.protocol.kad.KadSearchEntry
+import org.dkf.jed2k.protocol.tag.Tag
+import java.net.InetAddress
+
+/**
+ * What our directory profile shows. Signing up is voluntary (off by default), and each field
+ * is the user's choice: by default only the nickname and the number of shared files.
+ */
+data class DirectoryConfig(
+    val enabled: Boolean = false,
+    val pseudo: String = "",
+    val showFileCount: Boolean = true,
+    val showCountry: Boolean = false,
+    /** Members may list our shared files without being our friends. */
+    val openList: Boolean = false,
+    /** Two-letter country code, given by the app (only sent when [showCountry]). */
+    val country: String = "",
+)
+
+/** One Partage P2P user found in the directory. */
+data class DirectoryEntry(
+    val userHash: String,
+    val pseudo: String,
+    val host: String,
+    val port: Int,
+    val fileCount: Int?,
+    val country: String?,
+    val openList: Boolean,
+    /** Behind a firewall (low ID): a message or a list request may not reach it. */
+    val firewalled: Boolean,
+)
+
+data class DirectoryState(
+    val publishedAt: Long = 0,
+    /** Kad nodes that stored our profile at the last publication. */
+    val storedOn: Int = 0,
+    val searching: Boolean = false,
+    val lastSearch: Long = 0,
+    val note: String? = null,
+)
+
+/** What the engine knows about us when it publishes. */
+data class DirectoryMe(val userHash: Hash, val host: String, val port: Int, val files: Int, val firewalled: Boolean)
+
+/**
+ * The Partage P2P directory: users who sign up publish a small profile on Kad under one
+ * keyword of the application; anyone can then list the members, write to them, browse the
+ * files they open, or pick one at random. There is no server: Kad nodes (eMule's and aMule's
+ * too, which keep tags they do not know) store each profile for 24 h, so we publish again
+ * every [REPUBLISH]. Leaving stops publishing; the profile then disappears within a day.
+ *
+ * Only Partage P2P users are listed: entries without our version tag are ignored, and we
+ * never write to eMule clients who did not sign up.
+ */
+class Directory(
+    private val tracker: () -> DhtTracker?,
+    private val me: () -> DirectoryMe?,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    @Volatile var config = DirectoryConfig()
+        set(v) {
+            val changed = v != field
+            field = v
+            if (changed) next = 0
+        }
+    @Volatile var minContacts = KadPublisher.MIN_CONTACTS
+    @Volatile private var next = 0L
+    @Volatile private var running = false
+    private val _members = MutableStateFlow<List<DirectoryEntry>>(emptyList())
+    val members: StateFlow<List<DirectoryEntry>> = _members.asStateFlow()
+    private val _state = MutableStateFlow(DirectoryState())
+    val state: StateFlow<DirectoryState> = _state.asStateFlow()
+
+    /** Called every second or so by the engine: publishes our profile when it is due. */
+    fun tick() {
+        val c = config
+        if (!c.enabled || running) return
+        val time = now()
+        if (time < next) return
+        val t = tracker() ?: return
+        if (runCatching { t.routingTableSize.left }.getOrDefault(0) < minContacts) return
+        val m = me() ?: run { _state.value = _state.value.copy(note = "Adresse publique pas encore connue"); return }
+        val entry = runCatching { entryOf(c, m) }.getOrElse {
+            Journal.w(TAG, "Fiche d'annuaire invalide : ${it.message}"); next = time + RETRY; return
+        }
+        running = true
+        next = time + RUNNING_GUARD
+        try {
+            t.publishKeyword(KEYWORD, listOf(entry)) { _, stored, asked ->
+                running = false
+                val at = now()
+                next = at + if (stored > 0) REPUBLISH else RETRY
+                _state.value = _state.value.copy(
+                    publishedAt = if (stored > 0) at else _state.value.publishedAt, storedOn = stored,
+                    note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
+                )
+                Journal.i(TAG, "Fiche d'annuaire stockée sur $stored/$asked nœud(s) Kad")
+            }
+        } catch (e: Exception) {
+            running = false
+            next = time + RETRY
+            Journal.w(TAG, "Publication de la fiche impossible : ${e.message}")
+        }
+    }
+
+    /** Our address changed: the profile goes out again at the next tick. */
+    fun republishSoon() { next = 0 }
+
+    /** Lists the members: [ask] runs the Kad keyword search and returns its answers. */
+    suspend fun refresh(ask: suspend (String) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
+        _state.value = _state.value.copy(searching = true)
+        try {
+            val found = parse(ask(KEYWORD)).filter { it.userHash != self }
+            // keep members seen earlier this session that this round did not reach
+            val merged = (found + _members.value).distinctBy { it.userHash }.take(MAX_MEMBERS)
+            _members.value = merged
+            return merged
+        } finally {
+            _state.value = _state.value.copy(searching = false, lastSearch = now())
+        }
+    }
+
+    fun random(): DirectoryEntry? = _members.value.randomOrNull()
+
+    companion object {
+        /** The Kad keyword the profiles are stored under (one word: Kad indexes words). */
+        const val KEYWORD = "partagep2pannuaire"
+        const val TAG_VERSION = "PPdv"
+        const val TAG_ADDRESS = "PPda"
+        const val TAG_FILES = "PPdn"
+        const val TAG_COUNTRY = "PPdc"
+        const val TAG_OPEN = "PPdl"
+        const val TAG_FIREWALLED = "PPdf"
+        const val VERSION = 1
+        const val MAX_PSEUDO = 40
+        const val MAX_MEMBERS = 5000
+        const val REPUBLISH = 4 * 3600_000L
+        private const val RETRY = 30 * 60_000L
+        private const val RUNNING_GUARD = 5 * 60_000L
+        private const val TAG = "eMule annuaire"
+
+        fun entryOf(c: DirectoryConfig, m: DirectoryMe): KadSearchEntry {
+            val e = KadSearchEntry(KadId(m.userHash))
+            e.info.add(Tag.tag(Tag.TAG_FILENAME, null, cleanPseudo(c.pseudo).ifEmpty { "Partage P2P" }))
+            // Kad nodes want a size: 1, since a profile is not a file.
+            e.info.add(Tag.varInt(Tag.TAG_FILESIZE, 1))
+            e.info.add(Tag.tag(0.toByte(), TAG_VERSION, VERSION))
+            e.info.add(Tag.tag(0.toByte(), TAG_ADDRESS, "${m.host}:${m.port}"))
+            if (c.showFileCount) e.info.add(Tag.tag(0.toByte(), TAG_FILES, m.files))
+            if (c.showCountry && c.country.length == 2) e.info.add(Tag.tag(0.toByte(), TAG_COUNTRY, c.country.uppercase()))
+            if (c.openList) e.info.add(Tag.tag(0.toByte(), TAG_OPEN, 1))
+            if (m.firewalled) e.info.add(Tag.tag(0.toByte(), TAG_FIREWALLED, 1))
+            return e
+        }
+
+        fun cleanPseudo(s: String): String = s.filter { !it.isISOControl() }.trim().take(MAX_PSEUDO)
+
+        /** Profiles among Kad answers; anything else (a file that happens to use the word) is dropped. */
+        fun parse(list: List<KadSearchEntry>): List<DirectoryEntry> = list.mapNotNull { e ->
+            runCatching {
+                var pseudo = ""; var version = 0; var address = ""; var files: Int? = null
+                var country: String? = null; var open = false; var firewalled = false
+                for (t in e.info) when {
+                    t.id == Tag.TAG_FILENAME -> pseudo = KadNote.fixUtf8(t.asStringValue() ?: "")
+                    t.name() == TAG_VERSION -> version = t.asIntValue()
+                    t.name() == TAG_ADDRESS -> address = t.asStringValue() ?: ""
+                    t.name() == TAG_FILES -> files = t.asIntValue().coerceAtLeast(0)
+                    t.name() == TAG_COUNTRY -> country = (t.asStringValue() ?: "").uppercase().takeIf { it.length == 2 && it.all(Char::isLetter) }
+                    t.name() == TAG_OPEN -> open = t.asIntValue() != 0
+                    t.name() == TAG_FIREWALLED -> firewalled = t.asIntValue() != 0
+                }
+                if (version < 1) return@runCatching null
+                val host = address.substringBeforeLast(':')
+                val port = address.substringAfterLast(':', "").toIntOrNull() ?: return@runCatching null
+                if (port !in 1..65535 || !isIpv4(host)) return@runCatching null
+                DirectoryEntry(
+                    userHash = e.kid.toString().lowercase(), pseudo = cleanPseudo(pseudo).ifEmpty { "Partage P2P" },
+                    host = host, port = port, fileCount = files, country = country, openList = open, firewalled = firewalled,
+                )
+            }.getOrNull()
+        }.distinctBy { it.userHash }
+
+        private fun isIpv4(s: String): Boolean {
+            val p = s.split('.')
+            return p.size == 4 && p.all { it.toIntOrNull()?.let { n -> n in 0..255 && it == n.toString() } == true } &&
+                runCatching { !InetAddress.getByName(s).isAnyLocalAddress }.getOrDefault(false)
+        }
+    }
+}

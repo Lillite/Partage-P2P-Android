@@ -43,10 +43,19 @@ data class ScheduleRule(
     val connections: Int? = null,
     /** Stops eMule's downloads and uploads for the whole range (the night, the office…). */
     val pause: Boolean = false,
+    /** One-time event (ScarAngel): only on this date (the days are then ignored); null = every week. */
+    val date: java.time.LocalDate? = null,
 ) {
     fun matches(t: LocalDateTime): Boolean {
         if (!enabled) return false
         val m = t.hour * 60 + t.minute
+        if (date != null) {
+            return when {
+                startMinute == endMinute -> t.toLocalDate() == date
+                startMinute < endMinute -> t.toLocalDate() == date && m >= startMinute && m < endMinute
+                else -> (t.toLocalDate() == date && m >= startMinute) || (t.toLocalDate() == date.plusDays(1) && m < endMinute)
+            }
+        }
         val day = t.dayOfWeek.value - 1 // Monday = 0
         val prev = (day + 6) % 7
         fun on(d: Int) = days and (1 shl d) != 0
@@ -61,7 +70,7 @@ data class ScheduleRule(
     fun describe(): String {
         fun hm(v: Int) = "%02d:%02d".format(v / 60 % 24, v % 60)
         val names = listOf("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
-        val d = when (days and 0x7F) {
+        val d = if (date != null) "le " + date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) else when (days and 0x7F) {
             0x7F -> "tous les jours"
             0x1F -> "en semaine"
             0x60 -> "le week-end"
@@ -87,7 +96,7 @@ object Schedule {
     /** Rules as text lines, one per rule (saved with the settings). */
     fun encode(r: ScheduleRule): String = listOf(
         r.name.replace('|', '/'), if (r.enabled) "1" else "0", r.days, r.startMinute, r.endMinute,
-        r.upKiB ?: "", r.downKiB ?: "", r.slots ?: "", r.connections ?: "", if (r.pause) "1" else "0",
+        r.upKiB ?: "", r.downKiB ?: "", r.slots ?: "", r.connections ?: "", if (r.pause) "1" else "0", r.date?.toString() ?: "",
     ).joinToString("|")
 
     fun decode(line: String): ScheduleRule? {
@@ -98,6 +107,7 @@ object Schedule {
                 name = f[0], enabled = f[1] == "1", days = f[2].toInt(), startMinute = f[3].toInt(), endMinute = f[4].toInt(),
                 upKiB = f[5].toIntOrNull(), downKiB = f[6].toIntOrNull(), slots = f[7].toIntOrNull(),
                 connections = f[8].toIntOrNull(), pause = f[9] == "1",
+                date = f.getOrNull(10)?.takeIf { it.isNotBlank() }?.let { java.time.LocalDate.parse(it) },
             )
         }.getOrNull()
     }
@@ -123,6 +133,11 @@ data class RateConfig(
     val minUpload: Long = 3 * 1024,
     /** Ceiling when the user set no upload limit (USS / NAFC still need one). */
     val maxUpload: Long = 2 * 1024 * 1024,
+    /**
+     * Enforce Ratio (ScarAngel, StulleMule; off by default): the download is held to this many
+     * times what we really send (0 = off). Fair, but never imposed: the user's choice only.
+     */
+    val enforceRatio: Int = 0,
 )
 
 /** What the rates are now and why, for the screens. */
@@ -136,6 +151,8 @@ data class RateStatus(
     val latencyMs: Long? = null,
     val baselineMs: Long? = null,
     val otherAppsUp: Long = 0,
+    /** Enforce Ratio in force: the download cap it sets, else 0. */
+    val ratioCap: Long = 0,
 )
 
 /**

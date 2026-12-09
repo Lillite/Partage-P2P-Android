@@ -11,3 +11,4 @@ captures/
 # Moteur natif compilé (native/build-native.sh)
 native/work/
 native/out/
+fuzz/.cifuzz-corpus/

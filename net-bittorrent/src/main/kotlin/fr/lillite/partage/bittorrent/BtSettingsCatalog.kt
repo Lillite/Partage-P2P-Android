@@ -188,7 +188,7 @@ object BtSettingsCatalog {
 
         // Security
         choice("encryption", S.SECURITY, "Chiffrement", "Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter.", Encryption.entries.toTypedArray(), listOf("Désactivé", "Préféré", "Obligatoire"), { it.encryption }, { b, v -> b.copy(encryption = v) })
-        bool("anonymousMode", S.SECURITY, "Mode anonyme", "Masque le nom et la version du client.", { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) })
+        bool("anonymousMode", S.SECURITY, "Mode anonyme", "Masque le nom et la version du client. À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom.", { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) })
         choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -> b.copy(proxyType = v) })
         text("proxyHost", S.SECURITY, "Proxy : adresse", "", { it.proxyHost }, { b, v -> b.copy(proxyHost = v.trim()) })
         num("proxyPort", S.SECURITY, "Proxy : port", "", "", 0, 65535, { it.proxyPort }, { b, v -> b.copy(proxyPort = v) })

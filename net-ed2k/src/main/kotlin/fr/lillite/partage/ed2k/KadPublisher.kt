@@ -64,6 +64,8 @@ class KadPublisher(
     private val files: () -> List<KnownFile>,
     private val me: () -> KadMe?,
     private val now: () -> Long = { System.currentTimeMillis() },
+    /** Media details of a file (MD4 hex), published with its keywords as eMule does. */
+    private val media: (String) -> MediaInfo? = { null },
 ) {
     private val stateFile = File(dataDir, "kad-publish.tsv")
     /** "k:<keyword>", "s:<md4>", "n:<md4>" → next publish time (ms). */
@@ -110,6 +112,12 @@ class KadPublisher(
     /** Forget the schedule, e.g. after our address or port changed: everything is published again. */
     fun reset() {
         next.clear()
+        dirty = true
+    }
+
+    /** Our address changed: the source entries (which hold it) go out again; keywords do not. */
+    fun resetSources() {
+        next.keys.removeIf { it.startsWith("s:") }
         dirty = true
     }
 
@@ -183,6 +191,16 @@ class KadPublisher(
         e.info.add(Tag.varInt(Tag.TAG_FILESIZE, f.size))
         e.info.add(Tag.varInt(Tag.TAG_SOURCES, 1))
         kadFileType(f.name).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(Tag.TAG_FILETYPE, null, it)) }
+        media(f.md4Hex)?.let { m ->
+            runCatching {
+                if (m.artist.isNotEmpty()) e.info.add(Tag.tag(Tag.TAG_MEDIA_ARTIST, null, m.artist))
+                if (m.album.isNotEmpty()) e.info.add(Tag.tag(Tag.TAG_MEDIA_ALBUM, null, m.album))
+                if (m.title.isNotEmpty()) e.info.add(Tag.tag(Tag.TAG_MEDIA_TITLE, null, m.title))
+                if (m.lengthSec > 0) e.info.add(Tag.varInt(Tag.TAG_MEDIA_LENGTH, m.lengthSec.toLong()))
+                if (m.bitrateKbps > 0) e.info.add(Tag.varInt(Tag.TAG_MEDIA_BITRATE, m.bitrateKbps.toLong()))
+                if (m.codec.isNotEmpty()) e.info.add(Tag.tag(Tag.TAG_MEDIA_CODEC, null, m.codec))
+            }
+        }
         return e
     }
 
