@@ -52,7 +52,6 @@ import fr.lillite.partage.MainViewModel
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit) {
-    var web by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(url) }
     val agent = remember { arrayOf(fr.lillite.partage.search.Http.BROWSER_UA) }
@@ -69,8 +68,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                     }
                     TextButton(onCancel) { Text("Annuler") }
                     TextButton({
-                        val w = web
-                        val page = w?.url ?: current
+                        val page = current
                         CookieManager.getInstance().flush()
                         onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
                     }) { Text("J'ai fini") }
@@ -83,14 +81,15 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                 AndroidView(
                     modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        val view = WebView(ctx)
+                        // Settings set on the view itself, by explicit calls, so that code analysis follows them.
+                        view.getSettings().setAllowContentAccess(false)
+                        view.getSettings().setAllowFileAccess(false)
+                        view.apply {
                             // Cloudflare's check and captchas are JavaScript: without it nothing can be passed.
                             // The page gets nothing else: no bridge to the app, no files, no content:// links,
                             // no plain HTTP inside HTTPS, and Safe Browsing stays on.
-                            // Explicit setter calls (not Kotlin properties) so that code analysis sees them.
                             val ws = getSettings()
-                            ws.setAllowContentAccess(false)
-                            ws.setAllowFileAccess(false)
                             ws.setJavaScriptEnabled(true)
                             ws.setDomStorageEnabled(true)
                             ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW)
@@ -103,13 +102,13 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                                 // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                                     !(request.url.scheme == "https" || request.url.scheme == "http")
+                                override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
                                 override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
                             }
                             webChromeClient = object : android.webkit.WebChromeClient() {
                                 override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                             }
                             loadUrl(url)
-                            web = this
                         }
                     },
                     onRelease = { it.stopLoading(); it.destroy() },
