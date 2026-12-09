@@ -214,6 +214,39 @@ class PublicTrackersEngineTest {
         }
     }
 
+    /**
+     * A magnet does not say whether its torrent is private: its trackers are harvested and the
+     * public trackers added only once its file list shows it is public.
+     */
+    @Test fun aMagnetWaitsForItsFileListBeforeHarvestAndPublicTrackers() = runBlocking {
+        start()
+        val file = content("magnet-attente")
+        val own = "udp://127.0.0.1:${TestPorts.free()}/announce"
+        val id = engine.addTorrentBytes(torrent(file, own), AddOptions(savePath = file.parentFile!!.absolutePath, skipHashCheck = true))
+        waitFor("en partage") { engine.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
+        val v1 = engine.detail(id)!!.v1Hash!!
+        val peerRoot = File(root, "pair-magnet").apply { mkdirs() }
+        File(peerRoot, "data").mkdirs()
+        File(peerRoot, "data/trackers-catalogue.json").writeText(File(root, "data/trackers-catalogue.json").readText())
+        val peer = TorrentEngine(File(peerRoot, "data"), File(peerRoot, "dl"), base().copy(harvestTrackers = true, boostBelowPeers = 0))
+        try {
+            peer.start()
+            val r = peer.addMagnet("magnet:?xt=urn:btih:$v1&tr=" + java.net.URLEncoder.encode(own, "UTF-8"))
+            waitFor("magnet ajouté") { peer.detail(r.id) != null }
+            Thread.sleep(3_000)
+            assertFalse("récolté avant la liste des fichiers", peer.publicTrackers.harvestedEntries().any { it.url == own })
+            assertFalse("trackers publics avant la liste des fichiers", peer.detail(r.id)!!.trackers.any { it.url == emptyUrl })
+            peer.connectPeer(r.id, "127.0.0.1", engine.listenPort)
+            waitFor("liste des fichiers puis trackers publics") {
+                peer.torrents.value.any { it.totalSize > 0 } && peer.publicTrackers.harvestedEntries().any { it.url == own } &&
+                    peer.torrents.value.any { t -> peer.detail(t.id)?.trackers?.any { it.url == emptyUrl } == true }
+            }
+        } finally {
+            peer.close()
+        }
+        Unit
+    }
+
     @Test fun noTrackerExchangeForAPrivateTorrent() = runBlocking {
         start()
         val own = "udp://127.0.0.1:9/announce"

@@ -97,6 +97,7 @@ extern "C"
 
 	JNIEXPORT void JNICALL Java_fr_lillite_partage_i2p_I2pdNative_setOnline (JNIEnv *, jclass, jboolean online)
 	{
+		std::lock_guard<std::mutex> l(g_Lock);
 		if (g_Running) i2p::transport::transports.SetOnline (online);
 	}
 
@@ -104,8 +105,12 @@ extern "C"
 	JNIEXPORT jboolean JNICALL Java_fr_lillite_partage_i2p_I2pdNative_status (JNIEnv * env, jclass, jlongArray jout)
 	{
 		const int size = 14;
-		if (!g_Running || !jout || env->GetArrayLength (jout) < size) return JNI_FALSE;
+		if (!jout || env->GetArrayLength (jout) < size) return JNI_FALSE;
 		jlong s[size] = {};
+		// not while the router starts or stops (its objects are being made or freed); a caller
+		// never waits for a stop: no answer this time
+		std::unique_lock<std::mutex> l(g_Lock, std::try_to_lock);
+		if (!l.owns_lock () || !g_Running) return JNI_FALSE;
 		try
 		{
 			s[0] = i2p::context.GetStatus ();

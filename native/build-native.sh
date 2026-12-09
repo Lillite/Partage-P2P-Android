@@ -17,14 +17,30 @@ JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK" "$OUT"
 cd "$WORK"
 
-fetch() { # url file
+fetch() { # url file sum-key: the archive must match its sha256 in versions.properties
   [ -f "$2" ] || curl -fsSL --retry 5 --retry-delay 5 -o "$2.part" "$1" && { [ -f "$2" ] || mv "$2.part" "$2"; }
+  local want got
+  want=$(prop "$3")
+  got=$(sha256sum "$2" | cut -d' ' -f1)
+  if [ -z "$want" ]; then
+    echo "AVERTISSEMENT : pas de somme $3 dans versions.properties ; somme obtenue : $got" >&2
+  elif [ "$want" != "$got" ]; then
+    echo "Somme sha256 fausse pour $2 : attendu $want, obtenu $got" >&2
+    rm -f "$2"; exit 1
+  fi
+}
+# a git tag must point at the commit recorded in versions.properties (a tag can be moved)
+check_commit() { # dir commit-key
+  local want got
+  want=$(prop "$2"); got=$(git -C "$1" rev-parse HEAD)
+  [ -z "$want" ] || [ "$want" = "$got" ] || { echo "Commit inattendu pour $1 : attendu $want, obtenu $got" >&2; exit 1; }
 }
 
 # libtorrent (with libdatachannel for WebTorrent, and try_signal)
 if [ ! -d "libtorrent-$LT" ]; then
   git clone -q --depth 1 --branch "v$LT" --recurse-submodules --shallow-submodules \
     https://github.com/arvidn/libtorrent "libtorrent-$LT"
+  check_commit "libtorrent-$LT" libtorrent.commit
 fi
 # Our fixes to libtorrent (native/patches/libtorrent), each one backed by a test; applied once.
 for p in "$here"/patches/libtorrent/*.patch; do
@@ -34,13 +50,13 @@ for p in "$here"/patches/libtorrent/*.patch; do
 done
 # Boost
 if [ ! -d "boost-$BOOST" ]; then
-  fetch "https://github.com/boostorg/boost/releases/download/boost-$BOOST/boost-$BOOST-b2-nodocs.tar.xz" "boost-$BOOST.tar.xz"
+  fetch "https://github.com/boostorg/boost/releases/download/boost-$BOOST/boost-$BOOST-b2-nodocs.tar.xz" "boost-$BOOST.tar.xz" boost.sha256
   tar xJf "boost-$BOOST.tar.xz"
 fi
 [ -x "boost-$BOOST/b2" ] || (cd "boost-$BOOST" && ./bootstrap.sh >/dev/null)
 # OpenSSL sources
 if [ ! -d "openssl-$OSSL" ]; then
-  fetch "https://github.com/openssl/openssl/releases/download/openssl-$OSSL/openssl-$OSSL.tar.gz" "openssl-$OSSL.tar.gz"
+  fetch "https://github.com/openssl/openssl/releases/download/openssl-$OSSL/openssl-$OSSL.tar.gz" "openssl-$OSSL.tar.gz" openssl.sha256
   tar xzf "openssl-$OSSL.tar.gz"
 fi
 
@@ -48,7 +64,7 @@ API=26
 case "$target" in
   android-*)
     if [ ! -d "android-ndk-$NDK" ]; then
-      fetch "https://dl.google.com/android/repository/android-ndk-$NDK-linux.zip" "android-ndk-$NDK.zip"
+      fetch "https://dl.google.com/android/repository/android-ndk-$NDK-linux.zip" "android-ndk-$NDK.zip" ndk.sha256
       unzip -qq "android-ndk-$NDK.zip"
     fi
     export ANDROID_TOOLCHAIN=$WORK/android-ndk-$NDK/toolchains/llvm/prebuilt/linux-x86_64
@@ -114,6 +130,7 @@ I2PD=$(prop i2pd)
 cd "$WORK"
 if [ ! -d "i2pd-$I2PD" ]; then
   git clone -q --depth 1 --branch "$I2PD" https://github.com/PurpleI2P/i2pd "i2pd-$I2PD"
+  check_commit "i2pd-$I2PD" i2pd.commit
 fi
 # Our fixes to i2pd (native/patches/i2pd, explained in native/README.md); applied once.
 for p in "$here"/patches/i2pd/*.patch; do

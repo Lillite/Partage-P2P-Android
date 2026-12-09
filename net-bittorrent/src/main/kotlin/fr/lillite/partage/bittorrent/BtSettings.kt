@@ -336,6 +336,20 @@ data class BtSettings(
     val effectiveHashingThreads: Int
         get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
 
+    /**
+     * How the app's own requests (tracker lists, catalogue, tests of harvested trackers, FTP web
+     * seeds) leave the phone when a proxy is set for BitTorrent: through it, never beside it.
+     * [java.net.Proxy.NO_PROXY] without a clearnet proxy; null when Java cannot use the proxy set
+     * (a user name: no per-connection login) and the request must not be made at all.
+     */
+    fun sideProxy(): java.net.Proxy? {
+        if (proxyType == ProxyType.NONE || proxyType == ProxyType.I2P) return java.net.Proxy.NO_PROXY
+        if (proxyHost.isBlank() || proxyPort !in 1..65535) return java.net.Proxy.NO_PROXY
+        if (proxyUser.isNotBlank()) return null
+        val at = java.net.InetSocketAddress.createUnresolved(proxyHost.trim(), proxyPort)
+        return java.net.Proxy(if (proxyType == ProxyType.HTTP) java.net.Proxy.Type.HTTP else java.net.Proxy.Type.SOCKS, at)
+    }
+
     fun toSettingsPack(): SettingsPack {
         val p = SettingsPack()
         fun b(k: bool_types, v: Boolean) = p.setBoolean(k.swigValue(), v)

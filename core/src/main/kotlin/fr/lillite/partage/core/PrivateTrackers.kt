@@ -33,9 +33,18 @@ object PrivateTrackers {
     /** A path part that is a personal key: long, with digits (a word such as « announce » is not). */
     private val KEY_SEGMENT = Regex("(?=.*\\d)[A-Za-z0-9_-]{24,}")
 
-    /** Host of a tracker address (http, https, udp, wss…), lower case, or null. */
-    fun hostOf(url: String): String? = runCatching { URI(url.trim()).host }.getOrNull()
-        ?.lowercase()?.trimEnd('.')?.removePrefix("www.")?.removeSurrounding("[", "]")?.takeIf { it.isNotEmpty() }
+    /** scheme://[user@]host… : the host, for the addresses java.net.URI rejects (« _ », accents, spaces). */
+    private val HOST = Regex("^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?(\\[[^\\]]+]|[^:/?#\\s]+)")
+
+    /**
+     * Host of a tracker address (http, https, udp, wss…), lower case, or null. java.net.URI gives
+     * no host for « tracker_1.site.org » or an IDN written as is: read by hand then.
+     */
+    fun hostOf(url: String): String? {
+        val t = url.trim()
+        val h = runCatching { URI(t).host }.getOrNull() ?: HOST.find(t)?.groupValues?.get(1)
+        return h?.lowercase()?.trimEnd('.')?.removePrefix("www.")?.removeSurrounding("[", "]")?.takeIf { it.isNotEmpty() }
+    }
 
     /** The host is a known private tracker, or a sub-domain of one. */
     fun isKnownPrivateHost(host: String): Boolean {
@@ -50,18 +59,23 @@ object PrivateTrackers {
 
     /** The address carries a personal key (passkey in the query or in the path). */
     fun hasPersonalKey(url: String): Boolean {
-        val u = runCatching { URI(url.trim()) }.getOrNull() ?: return false
-        val query = u.rawQuery.orEmpty()
+        val t = url.trim()
+        val u = runCatching { URI(t) }.getOrNull()
+        // an address java.net.URI rejects is cut by hand: path before « ? », query after
+        val rest = t.substringAfter("://", t).substringBefore('#')
+        val query = u?.rawQuery ?: rest.substringAfter('?', "")
+        val path = u?.rawPath ?: rest.substringBefore('?').substringAfter('/', "")
         if (query.split('&').any { p ->
                 val k = p.substringBefore('=').lowercase()
                 k in KEY_PARAMS && KEY_VALUE.matches(p.substringAfter('=', ""))
             }) return true
-        return u.rawPath.orEmpty().split('/').any { KEY_SEGMENT.matches(it) }
+        return path.split('/').any { KEY_SEGMENT.matches(it) }
     }
 
     /** This tracker belongs to a private site. */
     fun isPrivateTracker(url: String): Boolean {
-        val host = hostOf(url) ?: return false
+        // without a host the address is not a tracker anyone can reach; its key still counts
+        val host = hostOf(url) ?: return hasPersonalKey(url)
         return isKnownPrivateHost(host) || hasPersonalKey(url)
     }
 

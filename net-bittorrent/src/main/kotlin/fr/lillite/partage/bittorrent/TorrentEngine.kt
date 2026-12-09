@@ -82,6 +82,14 @@ class TorrentEngine(
     private val rechecked = ConcurrentHashMap.newKeySet<String>()
     /** Downloads held in upload mode because their disk is almost full (they keep seeding). */
     private val heldForSpace = ConcurrentHashMap.newKeySet<String>()
+    // Upload mode is kept in the resume data: the held list is kept too, so that a torrent held
+    // when the app stopped is released once space comes back after a restart.
+    private val heldFile = File(dataDir, "suspendus-espace.txt").also { f ->
+        runCatching { if (f.isFile) f.readLines().filter { it.isNotBlank() }.forEach { heldForSpace += it.trim() } }
+    }
+    private fun saveHeld() {
+        runCatching { heldFile.writeText(heldForSpace.joinToString("\n")) }.onFailure { Journal.w(TAG, "Liste des téléchargements suspendus non enregistrée", it) }
+    }
     private val _lowSpace = MutableStateFlow(false)
     /** True while downloads are held because free space is under the threshold. */
     val lowSpace: StateFlow<Boolean> = _lowSpace.asStateFlow()
@@ -90,7 +98,7 @@ class TorrentEngine(
     /** Public trackers added to a magnet whose file list was still unknown (taken back if it turns out private). */
     private val fallbackAdded = ConcurrentHashMap<String, List<String>>()
     /** Every working public tracker (catalogue checked each day by our robot), for public torrents only. */
-    internal val publicTrackers = PublicTrackers(dataDir)
+    internal val publicTrackers = PublicTrackers(dataDir) { settings.sideProxy() }
     /** The user's own list ([BtSettings.fallbackTrackersUrl]), added like the catalogue. */
     @Volatile private var personalTrackers: List<String> = emptyList()
     /** Torrents being restored at start: their public trackers are added by [trackerLoop], spread out. */
@@ -179,7 +187,7 @@ class TorrentEngine(
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         if (h.torrentFile() != null) applyFirstLast(h)
-                        // a restored torrent gets them from trackerLoop, one every 2 s
+                        // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -347,7 +355,10 @@ class TorrentEngine(
     fun networkChanged() = synchronized(sessionLock) {
         if (!session.isRunning) return@synchronized
         networkChanges++
+        // the automatic upload limit measured on the old network is lifted at once, not left as it was
+        val hadLimit = autoUploadApplied != 0
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
+        if (hadLimit) session.applySettings(effectivePack())
         session.reopenNetworkSockets()
         var n = 0
         forEachHandle { h ->
@@ -487,9 +498,15 @@ class TorrentEngine(
         if (pingNodes.isEmpty() || now - pingNodesAt > 5 * 60_000) {
             pingNodesAt = now
             pingNodes = runCatching {
-                val st = session.swig().session_state(org.libtorrent4j.swig.session_handle.save_dht_state).getDht_state()
+                // dht_state and its vectors point into the session_params: each node is copied
+                // (an owned udp_endpoint) while that object is still reachable
+                val params = session.swig().session_state(org.libtorrent4j.swig.session_handle.save_dht_state)
+                val st = params.getDht_state()
                 val v4 = st.getNodes(); val v6 = st.getNodes6()
-                (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(v4.get(it)) } + (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(v6.get(it)) }
+                val copied = (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v4.get(it))) } +
+                    (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v6.get(it))) }
+                java.lang.ref.Reference.reachabilityFence(params)
+                copied
             }.getOrDefault(emptyList())
         }
         pingSent.entries.removeIf { now - it.value > 20_000 }
@@ -954,7 +971,10 @@ class TorrentEngine(
             .and_(TorrentFlags.PAUSED.inv())
         if (!settings.pex) flags = flags.or_(TorrentFlags.DISABLE_PEX)
         // Private torrent (flag, or a known private tracker even without it): its tracker only.
-        if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS) else harvest(trackerUrls(atp))
+        // A magnet's trackers are harvested once its file list shows it is not private.
+        if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS)
+        else if (atp.ti_ptr() == null) trackerUrls(atp).takeIf { it.isNotEmpty() }?.let { pendingHarvest[atp.info_hashes.get_best().to_hex()] = it }
+        else harvest(trackerUrls(atp))
         // A paused auto-managed torrent would be restarted by the queue: paused means out of the queue.
         if (opts.startPaused) flags = flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
         if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
@@ -989,11 +1009,13 @@ class TorrentEngine(
     }
 
     private val topOfQueue = ConcurrentHashMap.newKeySet<String>()
+    /** Trackers of magnets waiting for their file list (private or not), by id. */
+    private val pendingHarvest = ConcurrentHashMap<String, List<String>>()
 
     /** A torrent added twice keeps one copy; the new trackers and web seeds are added to it. */
     private fun mergeTrackers(h: TorrentHandle, atp: add_torrent_params) {
         if (isPrivate(h)) return
-        harvest(trackerUrls(atp))
+        if (h.torrentFile() != null) harvest(trackerUrls(atp))
         val known = h.trackers().map { it.url() }.toSet()
         val trackers = atp.trackers
         for (i in 0 until trackers.size) {
@@ -1247,6 +1269,8 @@ class TorrentEngine(
         meta.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
+        if (heldForSpace.remove(id)) saveHeld()
+        pendingHarvest.remove(id)
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
@@ -1281,7 +1305,8 @@ class TorrentEngine(
                     if (n % 600 == 300) saveSessionState()
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
-                    if (n % 5 == 2) runCatching { ftpSeeds.step() }
+                    // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
+                    if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                 }
@@ -1441,7 +1466,7 @@ class TorrentEngine(
             // every tracker resting for this torrent comes back, and any public tracker it misses is added
             val back = publicTrackers.rest.wakeAll(id)
             if (back.isNotEmpty()) { putBack(h, back); Journal.d(TAG, "$id manque de pairs : ${back.size} tracker(s) au repos rappelé(s)") }
-            if (boosted.add(id) || ti == null) addPublicTrackers(h)
+            if (boosted.add(id) || ti == null) addPublicTrackers(h, starving = true)
         }
         // DHT and local discovery: libtorrent itself skips private torrents.
         h.forceDHTAnnounce()
@@ -1464,16 +1489,34 @@ class TorrentEngine(
      */
     private fun keepPrivateTrackersOnly(h: TorrentHandle) {
         val id = idOf(h)
-        if (!isPrivate(h)) { fallbackAdded.remove(id); return }
+        val ids = idsBeforeMetadata(h)
+        if (!isPrivate(h)) {
+            ids.forEach { fallbackAdded.remove(it) }
+            // public: the trackers of its magnet are harvested, the public ones added now
+            ids.mapNotNull { pendingHarvest.remove(it) }.forEach { harvest(it) }
+            if (id !in fetching && id !in restoring) addPublicTrackers(h)
+            return
+        }
+        ids.forEach { pendingHarvest.remove(it) }
         markPrivate(h)
         stripOurTrackers(h)
+    }
+
+    /**
+     * The ids a torrent may have been known by: a magnet of a hybrid torrent is added under its v1
+     * hash, and once its file list is in, libtorrent's id is its truncated v2 hash.
+     */
+    private fun idsBeforeMetadata(h: TorrentHandle): Set<String> {
+        val hashes = h.swig().info_hashes()
+        return setOfNotNull(idOf(h), if (hashes.has_v1()) hashes.getV1().to_hex() else null)
     }
 
     /** Takes off a torrent that turned out private every tracker the app added to it. */
     private fun stripOurTrackers(h: TorrentHandle) {
         val id = idOf(h)
-        val drop = fallbackAdded.remove(id).orEmpty().toSet() + publicTrackers.addedTo(id)
-        publicTrackers.forget(id)
+        val ids = idsBeforeMetadata(h)
+        val drop = ids.flatMap { fallbackAdded.remove(it).orEmpty() + publicTrackers.addedTo(it) }.toSet()
+        ids.forEach { publicTrackers.forget(it) }
         if (drop.isEmpty()) return
         val present = h.trackers().map { it.url() }.filter { it in drop }
         present.forEach { h.removeTracker(it) }
@@ -1578,10 +1621,12 @@ class TorrentEngine(
             val short = settings.checkFreeSpace && freeAt(h.savePath()) < min
             if (short && downloading && id !in heldForSpace) {
                 heldForSpace += id
+                saveHeld()
                 h.setFlags(TorrentFlags.UPLOAD_MODE)
                 Journal.w(TAG, "Espace libre sous ${settings.minFreeSpaceMiB} Mio : téléchargement de $id suspendu (le partage continue)")
             } else if (!short && id in heldForSpace) {
                 heldForSpace -= id
+                saveHeld()
                 h.unsetFlags(TorrentFlags.UPLOAD_MODE)
                 Journal.i(TAG, "Espace libre retrouvé : téléchargement de $id repris")
             }
@@ -1601,7 +1646,7 @@ class TorrentEngine(
         while (scope.isActive) {
             if (settings.addFallbackTrackers && settings.fallbackTrackersUrl.isNotBlank()) {
                 personalTrackers = runCatching {
-                    Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl, emptyList(), minimum = 1)
+                    Trackers.load(File(dataDir, "trackers.txt"), settings.fallbackTrackersUrl, emptyList(), minimum = 1, proxy = settings.sideProxy())
                 }.getOrDefault(personalTrackers)
             }
             if (settings.addFallbackTrackers || settings.addWebTorrentTrackers) runCatching { publicTrackers.refresh() }
@@ -1677,9 +1722,12 @@ class TorrentEngine(
      * never a tracker resting for this torrent. Recorded, so that only these are ever rested or
      * taken back.
      */
-    private fun addPublicTrackers(h: TorrentHandle): Int {
+    private fun addPublicTrackers(h: TorrentHandle, starving: Boolean = false): Int {
         if (!settings.addFallbackTrackers && !(settings.webtorrent && settings.addWebTorrentTrackers)) return 0
         if (isPrivate(h)) return 0
+        // A magnet does not say yet whether its torrent is private: the public trackers wait for
+        // its file list, unless it finds too few peers to get it (taken back if it is private).
+        if (h.torrentFile() == null && !starving) return 0
         val id = idOf(h)
         val existing = h.trackers()
         val urls = existing.map { it.url() }
@@ -1970,7 +2018,10 @@ class TorrentEngine(
                     if (st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
                     // without mixed mode only torrents of the I2P network
                     if (!settings.i2pMixed && h.trackers().none { ".i2p" in it.url() }) return@forEachHandle
-                    val ih = h.swig().info_hashes().get_best().to_bytes()
+                    // the I2P DHT (i2psnark) knows v1 hashes only; get_best() of a hybrid is its
+                    // truncated v2 hash, which nobody there announces
+                    val hashes = h.swig().info_hashes()
+                    val ih = (if (hashes.has_v1()) hashes.getV1() else hashes.get_best()).to_bytes()
                     add(Triple(idOf(h), Vectors.byte_vector2bytes(ih), st.isSeeding))
                 }
             }

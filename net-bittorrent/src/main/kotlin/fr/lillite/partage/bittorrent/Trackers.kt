@@ -58,11 +58,12 @@ object Trackers {
     }
 
     /** Refreshes [cache] at most once a day; returns the best list available. */
-    fun load(cache: File, url: String = LIST_URL, builtInList: List<String> = builtIn, minimum: Int = 5): List<String> {
+    fun load(cache: File, url: String = LIST_URL, builtInList: List<String> = builtIn, minimum: Int = 5, proxy: java.net.Proxy? = java.net.Proxy.NO_PROXY): List<String> {
         val fresh = cache.isFile && System.currentTimeMillis() - cache.lastModified() < 24 * 3600_000L
-        if (!fresh) runCatching {
+        // proxy null: the BitTorrent proxy cannot carry it, nothing is downloaded (the cache is used)
+        if (!fresh && proxy != null) runCatching {
             require(url.startsWith("https://")) { "HTTPS obligatoire" }
-            val c = URI(url).toURL().openConnection() as HttpURLConnection
+            val c = URI(url).toURL().openConnection(proxy) as HttpURLConnection
             c.connectTimeout = 10_000
             c.readTimeout = 10_000
             c.instanceFollowRedirects = false
