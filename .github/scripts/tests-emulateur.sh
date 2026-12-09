@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Lancé par tests-android.yml une fois l'émulateur démarré.
+set -uo pipefail
+mkdir -p emulateur
+pkg=fr.lillite.partage
+
+# Mode avion : les tests ne doivent jamais joindre les vrais réseaux P2P.
+adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || adb shell settings put global airplane_mode_on 1
+adb shell svc wifi disable >/dev/null 2>&1 || true
+adb shell svc data disable >/dev/null 2>&1 || true
+
+# Journal système complet, pour comprendre un échec.
+adb logcat -c || true
+adb logcat -v threadtime > emulateur/logcat.txt 2>&1 &
+logcat=$!
+
+status=0
+./gradlew :app:connectedDebugAndroidTest || status=$?
+
+# Singe : 3 000 gestes au hasard (touches, glissements, retour…) dans l'appli seule.
+# La graine change à chaque exécution et s'affiche : un plantage se rejoue avec la même graine.
+./gradlew :app:installDebug || status=$?
+for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK; do
+  adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
+done
+echo "Singe : graine ${SEED}"
+adb shell monkey -p "$pkg" -s "$SEED" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
+  --ignore-security-exceptions -v 3000 > emulateur/singe.txt 2>&1 || true
+if grep -qE '// (CRASH|NOT RESPONDING)|Monkey aborted' emulateur/singe.txt; then
+  echo "::error::Le singe a fait planter ou geler l'appli (graine ${SEED}). Détails : artefact, fichier singe.txt."
+  grep -A40 -E '// (CRASH|NOT RESPONDING)' emulateur/singe.txt | head -80
+  status=1
+else
+  tail -3 emulateur/singe.txt
+fi
+
+kill "$logcat" 2>/dev/null || true
+exit "$status"

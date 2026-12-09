@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Profil de démarrage (Baseline Profile) produit par le module :baselineprofile.
+    alias(libs.plugins.baselineprofile)
 }
 
 // Numéro d'exécution de la CI (GITHUB_RUN_NUMBER) : il ne fait que monter, donc chaque APK
@@ -22,6 +24,10 @@ android {
     defaultConfig {
         applicationId = "fr.lillite.partage"
         minSdk = 26
+        // Tests sur Android (workflow tests-android.yml) : lanceur qui surveille aussi les fuites de mémoire.
+        testInstrumentationRunner = "fr.lillite.partage.PartageTestRunner"
+        // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
         versionName = "1.0.0-alpha1"
@@ -45,7 +51,9 @@ android {
             ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
         release {
-            if (keystorePath != null) signingConfig = signingConfigs.getByName("partage")
+            // Sans la clé (mesures de performances en CI, compilation locale) : clé de débogage,
+            // pour que la version optimisée puisse quand même s'installer sur l'émulateur.
+            signingConfig = signingConfigs.getByName(if (keystorePath != null) "partage" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -67,6 +75,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
+        animationsDisabled = true
+    }
     // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI (lint.yml), sans bloquer la compilation.
     lint {
         sarifReport = true
@@ -104,5 +116,18 @@ dependencies {
     // QR codes of ed2k links (Détails › Liens)
     implementation(libs.zxing.core)
 
+    // Installe le profil de démarrage au premier lancement, même hors Play Store (APK installé à la main).
+    implementation(libs.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
+
     testImplementation(libs.junit)
+
+    // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuites de mémoire.
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.leakcanary.instrumentation)
+    androidTestUtil(libs.androidx.test.orchestrator)
 }

@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
@@ -150,7 +151,7 @@ private fun Root(vm: MainViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(Modifier.testTag("navigation")) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Search, null) }, label = { Text("Recherche") })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Download, null) }, label = { Text("Torrents") })
                 NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Hub, null) }, label = { Text("eMule") })

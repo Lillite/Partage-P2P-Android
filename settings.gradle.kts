@@ -21,6 +21,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PartageP2P"
+// Mesure des performances et profil de démarrage (tests sur Android, jamais dans l'APK).
+include(":baselineprofile")
 
 include(
     ":app",

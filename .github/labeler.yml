@@ -1,0 +1,17 @@
+# Étiquettes posées automatiquement sur chaque PR selon les fichiers touchés (workflow etiquettes.yml).
+# Elles rangent le journal des changements des releases (.github/release.yml).
+bittorrent:
+  - changed-files:
+      - any-glob-to-any-file: ['net-bittorrent/**', 'third-party/libtorrent4j/**', 'native/**']
+emule:
+  - changed-files:
+      - any-glob-to-any-file: ['net-ed2k/**', 'third-party/jed2k/**', 'app/src/main/kotlin/fr/lillite/partage/ui/Emule*']
+recherche:
+  - changed-files:
+      - any-glob-to-any-file: ['search/**']
+interface:
+  - changed-files:
+      - any-glob-to-any-file: ['app/src/main/**']
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**', 'config/**', 'gradle/**', 'baselineprofile/**', 'fuzz/**']

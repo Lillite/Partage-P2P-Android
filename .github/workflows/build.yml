@@ -63,6 +63,18 @@ jobs:
           name: apk-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+      # Information seulement : jamais bloquant (continue-on-error), ne retire rien.
+      - name: Taille de l'APK comparée à la dernière version publiée
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          new=$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -1)
+          mkdir -p "$RUNNER_TEMP/ref"
+          # Dernière version publiée, pré-versions comprises.
+          last=$(gh release list -R "$GITHUB_REPOSITORY" -L 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
+          [ -n "$last" ] && gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
+          python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" >> "$GITHUB_STEP_SUMMARY"
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
   # une version à chaque étiquette v* (par ex. v1.0.0).
@@ -72,12 +84,71 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # Attestations : preuve signée (Sigstore) que chaque APK sort de cette CI, depuis ce commit.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: apk-debug
           path: apk
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
+      # SBOM : la liste complète des bibliothèques dans l'APK (nom, version, licence, empreinte),
+      # au format CycloneDX. Plugin chargé par un script d'init : rien ne change dans la compilation.
+      # Ni le SBOM ni les attestations ne doivent empêcher la publication de l'APK.
+      - name: Liste des composants (SBOM)
+        continue-on-error: true
+        run: |
+          cat > "$RUNNER_TEMP/sbom.init.gradle.kts" <<'GRADLE'
+          import org.cyclonedx.gradle.CyclonedxDirectTask
+          import org.cyclonedx.gradle.CyclonedxPlugin
+          initscript {
+              repositories { gradlePluginPortal() }
+              dependencies { classpath("org.cyclonedx.bom:org.cyclonedx.bom.gradle.plugin:3.6.1") }
+          }
+          rootProject {
+              apply<CyclonedxPlugin>()
+              project(":app") {
+                  tasks.withType<CyclonedxDirectTask>().configureEach {
+                      includeConfigs = listOf("debugRuntimeClasspath")
+                      failOnUnresolvedDependencies = true
+                  }
+              }
+          }
+          GRADLE
+          ./gradlew --init-script "$RUNNER_TEMP/sbom.init.gradle.kts" :app:cyclonedxDirectBom
+          cp app/build/reports/cyclonedx-direct/bom.json sbom.cdx.json
+          echo "Composants dans le SBOM : $(python3 -c 'import json;print(len(json.load(open("sbom.cdx.json")).get("components",[])))')"
+      - name: Préparer les fichiers
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="${GITHUB_REF_NAME}"; else tag="v${version}-build.${GITHUB_RUN_NUMBER}"; fi
+          mkdir -p dist
+          for f in apk/*.apk; do
+            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
+            cp "$f" "dist/PartageP2P-${tag}${suffix:+-$suffix}.apk"
+          done
+          [ -f sbom.cdx.json ] && cp sbom.cdx.json "dist/PartageP2P-${tag}-sbom.cdx.json"
+          ls -la dist
+      - name: Attestation d'origine des APK
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.apk
+      - name: Attestation du SBOM
+        if: hashFiles('sbom.cdx.json') != ''
+        continue-on-error: true
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/*.apk
+          sbom-path: sbom.cdx.json
       - name: Publier la release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,14 +164,9 @@ jobs:
             flags="--prerelease"
             title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           fi
-          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal one.
-          files=()
-          for f in apk/*.apk; do
-            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
-            out="PartageP2P-${tag}${suffix:+-$suffix}.apk"
-            cp "$f" "$out"
-            files+=("$out")
-          done
+          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal
+          # one, renamed by « Préparer les fichiers », plus the SBOM.
+          files=(dist/*.apk)
           ls -la "${files[@]}"
           # Empreinte du certificat de signature : elle doit rester la même d'une version à l'autre.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
@@ -118,10 +184,14 @@ jobs:
           ${signature}
           Empreinte SHA-256 du certificat : \`${cert}\`
 
-          Changements : voir les pull requests fusionnées dans ce commit.
+          Preuve d'origine : chaque APK a une attestation signée (onglet Actions › Attestations du dépôt) ;
+          vérification : \`gh attestation verify FICHIER.apk -R ${GITHUB_REPOSITORY}\`.
+          Liste des composants (SBOM, CycloneDX) : fichier \`-sbom.cdx.json\` ci-dessous.
           NOTES
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
+            gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" "${files[@]}" $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            # --generate-notes ajoute le journal des changements (PR fusionnées depuis la version
+            # précédente, classées par .github/release.yml) sous nos notes.
+            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --generate-notes
           fi

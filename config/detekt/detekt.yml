@@ -1,0 +1,32 @@
+# Réglages de Detekt, par-dessus sa configuration par défaut (buildUponDefaultConfig).
+# Les défauts déjà présents dans le code sont dans baseline.xml : seuls les nouveaux comptent.
+
+complexity:
+  LongParameterList:
+    # Les écrans Compose reçoivent naturellement beaucoup de paramètres.
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    ignoreAnnotated: ['Composable']
+
+naming:
+  FunctionNaming:
+    # Les écrans Compose commencent par une majuscule (convention Android).
+    ignoreAnnotated: ['Composable']
+
+style:
+  MagicNumber:
+    # Les protocoles eD2k, Kad et BitTorrent sont faits de constantes numériques : trop de bruit.
+    active: false
+  MaxLineLength:
+    maxLineLength: 160
+  ReturnCount:
+    max: 4
+
+ktlint:
+  # Règles de style ktlint exécutées par detekt.
+  FunctionNaming:
+    ignoreWhenAnnotatedWith: ['Composable']
+  MaximumLineLength:
+    active: false

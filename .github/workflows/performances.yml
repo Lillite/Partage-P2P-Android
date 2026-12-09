@@ -1,0 +1,82 @@
+# Mesure des performances sur un émulateur Android, avec la version optimisée de l'appli (R8) :
+# 1. produit le profil de démarrage (Baseline Profile) en parcourant l'appli ;
+# 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
+# 3. compare aux mesures de la dernière version de main et prévient (sans jamais bloquer)
+#    si quelque chose se dégrade de plus de 25 %.
+# Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
+# Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
+name: Performances
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '7 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: performances-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mesures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compiler la version optimisée et les mesures
+        run: ./gradlew :app:assembleNonMinifiedRelease :app:assembleBenchmarkRelease :baselineprofile:assemble
+      - name: Mesures précédentes (dernière version de main)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mesures-main
+          key: mesures-main-${{ github.run_id }}
+          restore-keys: mesures-main-
+      - name: Profil de démarrage et mesures sur l'émulateur
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/performances-emulateur.sh
+      - name: Comparer avec main
+        if: always() && hashFiles('mesures/*.json') != ''
+        run: python3 .github/scripts/comparer-mesures.py mesures mesures-main >> "$GITHUB_STEP_SUMMARY"
+      - name: Garder ces mesures comme référence
+        if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
+        run: rm -rf mesures-main && cp -r mesures mesures-main
+      - if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mesures-main
+          key: mesures-main-${{ github.run_id }}
+      - name: Résultats
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performances
+          path: |
+            mesures/
+            app/src/release/generated/baselineProfiles/
+            baselineprofile/build/outputs/
+          retention-days: 30
+          if-no-files-found: ignore

@@ -1,0 +1,19 @@
+# Pose les étiquettes (BitTorrent, eMule, Recherche…) sur chaque PR selon les fichiers touchés,
+# pour ranger le journal des changements des releases. Règles : .github/labeler.yml.
+name: Étiquettes des PR
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  etiquettes:
+    # Les PR venues d'un fork n'ont pas le droit d'écrire : on les ignore.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
