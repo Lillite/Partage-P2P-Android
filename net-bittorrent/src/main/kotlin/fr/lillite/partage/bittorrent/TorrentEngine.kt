@@ -245,7 +245,7 @@ class TorrentEngine(
         while (awaitingResume.isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
         val missing = awaitingResume.size
         saveStats()
-        runCatching { stateFile.writeBytes(session.saveState()) }
+        saveSessionState()
         session.removeListener(listener)
         session.stop()
         closing = false
@@ -281,6 +281,26 @@ class TorrentEngine(
     /** Pauses every torrent at once without touching their own states (quick settings tile, widget). */
     /** Closes and reopens the listen sockets (after a network permission is granted, for instance). */
     fun reopenNetwork() { synchronized(sessionLock) { if (session.isRunning) { Journal.i(TAG, "Réouverture des sockets réseau"); session.reopenNetworkSockets() } } }
+
+    @Volatile var networkChanges = 0
+        private set
+
+    /**
+     * The phone changed network (Wi-Fi ↔ mobile data, another Wi-Fi, a VPN): new sockets on the new
+     * addresses and a fresh announce everywhere, so peers and trackers learn the new address now.
+     * libtorrent cannot see it by itself on Android 11 and later: apps may not listen to netlink.
+     */
+    fun networkChanged() = synchronized(sessionLock) {
+        if (!session.isRunning) return@synchronized
+        networkChanges++
+        session.reopenNetworkSockets()
+        var n = 0
+        forEachHandle { h ->
+            if (idOf(h) in fetching || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+            h.forceReannounce(); h.forceDHTAnnounce(); h.forceLSDAnnounce(); n++
+        }
+        Journal.i(TAG, "Réseau changé : sockets rouvertes, $n torrents réannoncés")
+    }
 
     fun pauseAll() = synchronized(sessionLock) { if (session.isRunning) session.pause() }
     fun resumeAll() = synchronized(sessionLock) { if (session.isRunning) session.resume() }
@@ -961,6 +981,7 @@ class TorrentEngine(
                     if (n % 60 == 59) saveStats()
                     if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
                     if (n % 30 == 5) runCatching { checkFreeSpace() }
+                    if (n % 600 == 300) saveSessionState()
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                 }
             }
@@ -1199,6 +1220,32 @@ class TorrentEngine(
     /** True when [bytes] would leave less than the free-space threshold (always false when the check is off). */
     fun wouldOverfill(bytes: Long, savePath: String? = null): Boolean =
         settings.checkFreeSpace && freeSpace(savePath) - bytes < settings.minFreeSpaceMiB.toLong() * 1024 * 1024
+
+    /**
+     * Session state (DHT nodes and their ids, settings) written atomically, also while running:
+     * after a crash or a kill by Android, the next start finds its DHT nodes at once.
+     */
+    private fun saveSessionState() {
+        runCatching {
+            val bytes = session.saveState() ?: return
+            val tmp = File(stateFile.path + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
+        }.onFailure { Journal.w(TAG, "État de session non enregistré", it) }
+    }
+
+    /** Test hooks: save now, and end the session the way a crash would (no resume data, no state). */
+    internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    internal fun rawState(id: String): String? = synchronized(sessionLock) { handle(id)?.status()?.state()?.name }
+    internal fun saveStateNow() = synchronized(sessionLock) { saveSessionState() }
+    internal fun abandonLikeACrash() = synchronized(sessionLock) {
+        ticker?.cancel(); ticker = null
+        synchronized(alertLock) { closing = true }
+        session.removeListener(listener)
+        session.stop()
+        closing = false
+        _status.value = EngineStatus(false, "BitTorrent arrêté")
+    }
 
     private fun saveAllResume() {
         forEachHandle { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }

@@ -515,6 +515,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyEd2kLink()
     }
 
+    private var networkJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The default network or its addresses changed. Several callbacks come in a burst during a
+     * switch: wait until it settles (2 s), then BitTorrent reopens its sockets and announces again.
+     */
+    fun onNetworkChanged() {
+        networkJob?.cancel()
+        networkJob = scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_000)
+            if (started && torrent.status.value.running) runCatching { torrent.networkChanged() }
+        }
+    }
+
     /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
     private fun applyEd2kLink() {
         if (!started) return

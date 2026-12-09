@@ -75,6 +75,18 @@ class PartageApp : Application() {
                 }
             }
 
+            private var lastAddresses: String? = null
+
+            /** A new network or new addresses on it (another Wi-Fi, a VPN, a new IPv6 prefix). */
+            override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                val addresses = "$network " + lp.linkAddresses.map { it.address.hostAddress }.sorted().joinToString(",")
+                if (lastAddresses != null && lastAddresses != addresses) {
+                    Journal.i("Connexion", "Adresses changées : BitTorrent rouvre ses connexions")
+                    engines.onNetworkChanged()
+                }
+                lastAddresses = addresses
+            }
+
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
