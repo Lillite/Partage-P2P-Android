@@ -60,6 +60,7 @@ android {
         release {
             if (keystorePath != null) signingConfig = signingConfigs.getByName("partage")
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

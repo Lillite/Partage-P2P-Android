@@ -118,9 +118,9 @@ class RarExtension(private val context: Context) : Extractor.External {
     }
 
     /** Makes the file for one entry (or not) and tells the extension. */
-    private fun answer(to: Messenger, data: Bundle, sink: Extractor.ExternalSink, cancelled: () -> Boolean) {
-        val name = data.getString(RarContract.KEY_NAME).orEmpty()
-        val flags = data.getInt(RarContract.KEY_FLAGS)
+    private fun answer(to: Messenger, entry: Bundle, sink: Extractor.ExternalSink, cancelled: () -> Boolean) {
+        val name = entry.getString(RarContract.KEY_NAME).orEmpty()
+        val flags = entry.getInt(RarContract.KEY_FLAGS)
         val reply = Message.obtain(null, RarContract.MSG_TARGET)
         var pfd: ParcelFileDescriptor? = null
         try {
@@ -136,7 +136,7 @@ class RarExtension(private val context: Context) : Extractor.External {
             to.send(reply)
         } catch (e: Exception) {
             // Out of space, too many files…: stop the extension, then let the error reach Extractor.
-            runCatching { to.send(Message.obtain(null, RarContract.MSG_TARGET).apply { data = Bundle().apply { putBoolean(RarContract.KEY_ABORT, true) } }) }
+            runCatching { to.send(Message.obtain(null, RarContract.MSG_TARGET).also { it.data = Bundle().apply { putBoolean(RarContract.KEY_ABORT, true) } }) }
             throw e
         } finally {
             pfd?.let { runCatching { it.close() } }
