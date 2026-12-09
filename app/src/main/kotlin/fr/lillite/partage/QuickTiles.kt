@@ -66,6 +66,8 @@ class ClipboardTile : TileService() {
         qsTile?.apply { state = Tile.STATE_INACTIVE; label = "Ajouter le lien copié"; updateTile() }
     }
 
+    // The Intent form is the only one before Android 14; the PendingIntent one is used from 14 on.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val i = Intent(this, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(MainActivity.EXTRA_CLIPBOARD, true)

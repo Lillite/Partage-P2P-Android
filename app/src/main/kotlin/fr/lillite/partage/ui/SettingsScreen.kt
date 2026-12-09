@@ -619,8 +619,8 @@ private fun hm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 @Composable
 private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, Int, Int) -> Unit, close: () -> Unit) {
     var enabled by remember { mutableStateOf(on) }
-    var f by remember { mutableStateOf(from) }
-    var t by remember { mutableStateOf(to) }
+    var f by remember { androidx.compose.runtime.mutableIntStateOf(from) }
+    var t by remember { androidx.compose.runtime.mutableIntStateOf(to) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Heures calmes") },

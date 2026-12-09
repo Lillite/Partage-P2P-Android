@@ -77,8 +77,11 @@ fun KeepAliveScreen(vm: MainViewModel) {
         }
         if (st.optimized) Button({
             // Asks Android directly; some phones refuse, then their list of apps opens.
+            // Allowed for a P2P app that keeps transfers running (not distributed on Play); the user confirms in Android's dialog.
+            @android.annotation.SuppressLint("BatteryLife")
+            val ask = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${ctx.packageName}".toUri())
             runCatching {
-                ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${ctx.packageName}".toUri()))
+                ctx.startActivity(ask)
             }.onFailure { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
             fr.lillite.partage.core.Journal.action("assistant anti-arrêt : batterie")
         }) { Text("Ne plus optimiser la batterie de l'appli") }

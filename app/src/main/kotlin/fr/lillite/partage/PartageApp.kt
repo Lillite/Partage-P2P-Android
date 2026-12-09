@@ -36,7 +36,9 @@ class PartageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Journal.open(java.io.File(filesDir, "journal"), freeSpace = { filesDir.usableSpace })
+        // UsableSpace: the log only needs the space really free now, not clearable caches.
+        @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
+        Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO

@@ -51,7 +51,9 @@ object ReportContext {
             val pm = app.getSystemService(PowerManager::class.java)
             line("Batterie", "${AppWatch.battery(app)} % · économie ${pm.isPowerSaveMode} · veille profonde ${pm.isDeviceIdleMode}")
         }
-        runCatching { line("Stockage libre", "${app.engines.downloadRoot.usableSpace / 1048576} Mio") }
+        @android.annotation.SuppressLint("UsableSpace") // space downloads can really use, not clearable caches
+        val free = runCatching { app.engines.downloadRoot.usableSpace / 1048576 }.getOrNull()
+        free?.let { line("Stockage libre", "$it Mio") }
         runCatching { line("Réglages modifiés", changedSettings(app).ifEmpty { listOf("aucun") }.joinToString()) }
         Journal.levels().takeIf { it.isNotEmpty() }?.let { m -> line("Journal en détail", m.entries.joinToString { "${it.key.label} ${it.value.first}" }) }
     }

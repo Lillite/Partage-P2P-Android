@@ -227,6 +227,8 @@ object AppWatch {
                 else if (now - kadEmptySince > 10 * 60_000) Journal.anomaly("Kad vide", "emule", "Kad n'a aucun contact depuis ${(now - kadEmptySince) / 60_000} min")
             } else kadEmptySince = 0L
             // JR-41: free space falling fast.
+            // UsableSpace: the space downloads can really use (the download folder is not app cache).
+            @android.annotation.SuppressLint("UsableSpace")
             val free = runCatching { app.engines.downloadRoot.usableSpace }.getOrDefault(-1L)
             if (free >= 0) {
                 if (lastFree >= 0 && now > lastFreeAt) {
