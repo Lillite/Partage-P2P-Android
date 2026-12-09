@@ -78,6 +78,16 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         s.copy(enabled = set)
     }
 
+    /** Several sites at once (« Tout cocher », « Tout décocher »): one change, one write. */
+    fun setEnabledMany(ids: Collection<String>, on: Boolean) = update { s ->
+        val set = enabledIds(s).toMutableSet()
+        if (on) set += ids.filter { it !in BLOCKED } else set -= ids.toSet()
+        s.copy(enabled = set)
+    }
+
+    /** Whether the site can be searched as it is on the phone (its definition is here, or it is coded in the app). */
+    fun hasDefinition(id: String): Boolean = id in BUILTIN || NativeTrackers.get(id) != null || File(defsDir, "$id.yml").exists()
+
     fun setMirror(id: String, link: String?) = update { s ->
         s.copy(mirrors = if (link == null) s.mirrors - id else s.mirrors + (id to link))
     }

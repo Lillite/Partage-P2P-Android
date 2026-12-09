@@ -34,11 +34,12 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,7 +84,6 @@ import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchQuery
-import fr.lillite.partage.core.SourceState
 
 /** How far ahead the sources are asked for more, in results. */
 private const val AHEAD = 20
@@ -174,8 +174,16 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     val currentId by vm.currentSearch.collectAsState()
     val current = tabs.firstOrNull { it.id == currentId }
 
+    // Search history: suggestions under the field while it is being typed in, and the whole list.
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val history by vm.searchHistory.collectAsState()
+    val suggestions = remember(text, worksMode, history) { vm.suggestSearches(text, worksMode) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+
     fun run(newTab: Boolean = false) {
         if (text.isBlank()) return
+        focus.clearFocus()
         if (worksMode) { vm.searchWorks(text); return }
         runCatching { filters.query(text, category) }.onSuccess { vm.search(it, newTab) }
     }
@@ -186,7 +194,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
                 singleLine = true,
                 label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -196,6 +204,25 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             )
             IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
             IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
+        }
+        val pastShown = suggestions.filterNot { it.text.equals(text.trim(), ignoreCase = true) && it.kind == (if (worksMode) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES) }
+        if (focused && pastShown.isNotEmpty()) {
+            androidx.compose.material3.Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                shape = MaterialTheme.shapes.small, tonalElevation = 3.dp, shadowElevation = 2.dp,
+            ) {
+                Column {
+                    pastShown.forEach { p ->
+                        PastSearchRow(p, onPick = {
+                            text = p.text
+                            worksMode = p.kind == fr.lillite.partage.core.SearchKind.WORKS
+                            if (!worksMode) vm.setSearchNetworks(p.emule, p.bittorrent, p.mode)
+                            run()
+                        }, onRemove = { vm.removePastSearch(p) })
+                    }
+                    TextButton({ focus.clearFocus(); showHistory = true }) { Text("Tout l'historique") }
+                }
+            }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(!worksMode, { worksMode = false }, label = { Text("Fichiers") })
@@ -217,6 +244,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton({ showFeed = true }) { Icon(Icons.Default.NewReleases, "Nouveautés en direct") }
+            IconButton({ showHistory = true }) { Icon(Icons.Default.History, "Historique des recherches") }
             IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
             if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
             IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, "Réglages de la recherche") }
@@ -253,7 +281,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             WorksPane(vm, onSettings = { showMediaDbs = true }, onFiles = { worksMode = false })
         } else if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            SourcesLine(s.sources, vm::openVerification, vm::openSiteSettings)
+            // The sites: one button, opening the window where they are ticked (was a row of chips).
+            if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources)
             // One live list: new results go into their place as they arrive, without a touch. The list keeps
             // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
             // seconds. Pages would make rows hop from one page to the next as better results arrive.
@@ -330,6 +359,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             }
             s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm) { chosen = null } }
         } else {
+            // Before any search: the sites can already be chosen.
+            if (settings.searchBittorrent) SearchSitesButton(vm, null)
             Text(
                 "Une recherche interroge en même temps eMule (serveurs, recherche globale, Kad) et BitTorrent (moteurs publics, index DHT, " +
                     "Internet Archive, tes indexeurs). Les résultats identiques sont regroupés et classés par pertinence puis par sources.\n\n" +
@@ -356,6 +387,13 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     if (showSaved) SavedDialog(vm) { showSaved = false }
     if (showOptions) SearchOptionsDialog(vm) { showOptions = false }
     if (showFeed) LiveFeedDialog(vm) { showFeed = false }
+    if (showHistory) SearchHistoryDialog(vm, onPick = { p ->
+        showHistory = false
+        text = p.text
+        worksMode = p.kind == fr.lillite.partage.core.SearchKind.WORKS
+        if (!worksMode) vm.setSearchNetworks(p.emule, p.bittorrent, p.mode)
+        run()
+    }) { showHistory = false }
 }
 
 @Composable
@@ -429,47 +467,6 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
                 "et ses résultats ne sont filtrés que sur ce qu'il donne.",
             style = MaterialTheme.typography.bodySmall,
         )
-    }
-}
-
-@Composable
-private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> Unit, settings: (String) -> Unit = {}) {
-    var why by remember { mutableStateOf<Pair<String, String>?>(null) }
-    why?.let { (n, m) ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = { why = null }, title = { Text(n) }, text = { Text(m) },
-            confirmButton = { androidx.compose.material3.TextButton({ why = null }) { Text("OK") } })
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        sources.forEach { (name, st) ->
-            val label = when (st) {
-                SourceState.Running -> "$name…"
-                is SourceState.Fetching -> "$name : ${st.hits}, suite…"
-                is SourceState.Done -> "$name : ${st.hits}" + when {
-                    st.more -> "+"
-                    st.note != null -> " (${st.note})"
-                    else -> ""
-                }
-                is SourceState.Failed -> when {
-                    st.verifyUrl != null -> "$name : à vérifier ›"
-                    st.settingsFor != null -> "$name : clé à entrer ›"
-                    else -> "$name : échec ›"
-                }
-                SourceState.TimedOut -> "$name : délai dépassé"
-            }
-            // A site behind a check or a sign-in opens the app's page for it; one that needs a key
-            // opens its settings; any other failure shows why.
-            AssistChip(onClick = {
-                if (st is SourceState.Failed) {
-                    val url = st.verifyUrl
-                    val site = st.settingsFor
-                    when {
-                        url != null -> verify(url)
-                        site != null -> settings(site)
-                        else -> why = name to st.message
-                    }
-                }
-            }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
-        }
     }
 }
 
@@ -801,4 +798,74 @@ private fun feedAgo(ms: Long): String = when {
     ms < 60_000 -> "${(ms / 1000).coerceAtLeast(0)} s"
     ms < 3_600_000 -> "${ms / 60_000} min"
     else -> "${ms / 3_600_000} h"
+}
+
+/** One past search: where it was made, a tap runs it again, the cross removes it from the history. */
+@Composable
+private fun PastSearchRow(p: fr.lillite.partage.core.PastSearch, onPick: () -> Unit, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onPick).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(p.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(pastWhere(p), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onRemove) { Icon(Icons.Default.Close, "Retirer de l'historique") }
+    }
+}
+
+private fun pastWhere(p: fr.lillite.partage.core.PastSearch): String =
+    if (p.kind == fr.lillite.partage.core.SearchKind.WORKS) "Œuvres"
+    else listOfNotNull(
+        when { p.emule && p.bittorrent -> "Tout"; p.emule -> "eMule"; else -> "BitTorrent" },
+        if (p.emule) emuleModes.firstOrNull { it.first == p.mode }?.second else null,
+    ).joinToString(" · ")
+
+/** The whole history: search it, run a search again, remove one or all, or stop keeping it. */
+@Composable
+private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.core.PastSearch) -> Unit, close: () -> Unit) {
+    val history by vm.searchHistory.collectAsState()
+    val settings by vm.settings.collectAsState()
+    var filter by rememberSaveable { mutableStateOf("") }
+    var clearing by remember { mutableStateOf(false) }
+    val shown = remember(history, filter) {
+        val n = fr.lillite.partage.core.normalize(filter.trim())
+        history.filter { n.isEmpty() || fr.lillite.partage.core.normalize(it.text).contains(n) }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Historique des recherches (${history.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text("Tout effacer") }
+                    TextButton(close) { Text("Fermer") }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ne pas enregistrer l'historique", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.Switch(settings.searchHistoryOff, { vm.setSearchHistoryOff(it) })
+                }
+                Text(
+                    "Fichiers (eMule, Kad, BitTorrent, sites) et Œuvres. Gardé seulement sur ton téléphone : jamais dans un diagnostic ni un rapport." +
+                        if (settings.searchHistoryOff) " Les nouvelles recherches ne sont plus gardées." else "",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text("Chercher dans l'historique") })
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (shown.isEmpty()) item(key = "vide") {
+                        Text(if (history.isEmpty()) "Aucune recherche gardée." else "Rien ne correspond.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(shown, key = { it.key }) { p ->
+                        PastSearchRow(p, onPick = { onPick(p) }, onRemove = { vm.removePastSearch(p) })
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+    if (clearing) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { clearing = false },
+        title = { Text("Effacer tout l'historique ?") },
+        text = { Text("Les ${history.size} recherches gardées sont effacées du téléphone. Les recherches enregistrées (signets) ne sont pas touchées.") },
+        confirmButton = { TextButton({ vm.clearSearchHistory(); clearing = false }) { Text("Effacer") } },
+        dismissButton = { TextButton({ clearing = false }) { Text("Annuler") } },
+    )
 }

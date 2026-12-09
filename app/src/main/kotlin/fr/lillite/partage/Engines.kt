@@ -870,6 +870,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    /** The searches typed (files and works), on the phone only; off when the user asks. */
+    val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
+
+    init {
+        scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
+    }
+
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
     val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))
 

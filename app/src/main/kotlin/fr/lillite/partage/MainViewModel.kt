@@ -731,6 +731,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mode: String = settings.value.emuleSearchMode,
     ) {
         ensureRunning()
+        fr.lillite.partage.core.PastSearch(q.text, fr.lillite.partage.core.SearchKind.FILES, emule, bittorrent, mode).let { p -> background { engines.searchHistory.add(p) } }
         val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
         val id = reuse?.id ?: nextTabId++
         val tab = SearchTab(id, q, emule, bittorrent, mode)
@@ -758,6 +759,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSearchTab(id: Long) { _currentSearch.value = id }
+
+    // ---- search history ----
+
+    val searchHistory get() = engines.searchHistory.items
+    fun suggestSearches(text: String, works: Boolean) =
+        engines.searchHistory.suggest(text, if (works) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES)
+    fun removePastSearch(s: fr.lillite.partage.core.PastSearch) = background { engines.searchHistory.remove(s) }
+    fun clearSearchHistory() = background { engines.searchHistory.clear() }
+    fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
+
 
     /**
      * The search tab [id] should have at least [count] results: the sources that have further pages
@@ -806,6 +817,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "Définition de $id indisponible pour l'instant : nouvel essai à la prochaine mise à jour"
         }
     }
+
+    /**
+     * Several sites ticked or unticked at once (search › Sites). The definitions that are missing are
+     * fetched one after the other (from GitHub, never from the sites themselves).
+     */
+    fun setSitesEnabled(ids: Collection<String>, on: Boolean) {
+        engines.sites.setEnabledMany(ids, on)
+        if (!on) return
+        val missing = ids.filterNot { engines.sites.hasDefinition(it) }
+        if (missing.isEmpty()) return
+        app.io.launch {
+            var failed = 0
+            for (id in missing) if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false)) failed++
+            if (failed > 0) _message.value = "$failed définition(s) indisponible(s) pour l'instant : nouvel essai à la prochaine mise à jour"
+        }
+    }
+
+    /** The public sources built into the app (APIs, RSS, DHT engines), ticked or unticked by name. */
+    fun setPublicSourcesEnabled(names: Collection<String>, on: Boolean) =
+        update { it.copy(disabledSources = if (on) it.disabledSources - names.toSet() else it.disabledSources + names) }
 
     /** The site whose settings are open (API key, passkey, sort…), from the list or a search chip. */
     private val _siteSettings = MutableStateFlow<String?>(null)
@@ -874,6 +905,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Asks every database the user has on, for [text], and shows the cards as answers come. */
     fun searchWorks(text: String, kind: fr.lillite.partage.core.WorkKind? = null) {
         if (text.isBlank()) return
+        fr.lillite.partage.core.PastSearch(text, fr.lillite.partage.core.SearchKind.WORKS).let { p -> background { engines.searchHistory.add(p) } }
         worksJob?.cancel()
         _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap())
         worksJob = viewModelScope.launch {
