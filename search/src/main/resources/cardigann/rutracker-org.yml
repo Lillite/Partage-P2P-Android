@@ -1,0 +1,46 @@
+# Written for Partage P2P (GPL-3.0). RuTracker.org needs a free account: the user signs in once
+# in the app's page, the search then uses that session. The magnet is on each topic's page.
+id: rutracker-org
+name: RuTracker.org
+description: "Russe, raretés, musique sans perte (compte gratuit)"
+language: ru-RU
+type: semi-private
+encoding: windows-1251
+links:
+  - https://rutracker.org/
+  - https://rutracker.net/
+login:
+  path: forum/login.php
+  method: cookie
+search:
+  paths:
+    - path: forum/tracker.php
+  inputs:
+    nm: "{{ .Keywords }}"
+  keywordsfilters:
+    - name: re_replace
+      args: ["[^a-zA-Zа-яА-ЯёЁ0-9]+", "%"]
+  rows:
+    selector: "table#tor-tbl > tbody > tr:has(a.tLink)"
+  fields:
+    title:
+      selector: td.t-title-col div.t-title a.tLink
+    details:
+      selector: td.t-title-col div.t-title a.tLink
+      attribute: href
+    download:
+      selector: td.t-title-col div.t-title a.tLink
+      attribute: href
+    size:
+      selector: td.tor-size
+      attribute: data-ts_text
+    seeders:
+      selector: "td:nth-child(7)"
+      optional: true
+    leechers:
+      selector: "td:nth-child(8)"
+      optional: true
+download:
+  selectors:
+    - selector: "table.attach a.magnet-link[href^=\"magnet:?\"]"
+      attribute: href

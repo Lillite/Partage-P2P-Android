@@ -258,8 +258,8 @@ class ServerList(
             return try {
                 fetch(url, max)
             } catch (e: Exception) {
-                if (e.message.orEmpty().contains("Cleartext", ignoreCase = true))
-                    throw java.io.IOException("Android refuse le HTTP non chiffré pour ${uri.host} et le site ne répond pas en https : donne une adresse https", e)
+                if (e.message.orEmpty().let { it.contains("Cleartext", ignoreCase = true) || it.contains("non chiffré") })
+                    throw java.io.IOException("HTTP non chiffré refusé pour ${uri.host} et le site ne répond pas en https : donne une adresse https", e)
                 throw e
             }
         }
@@ -269,6 +269,7 @@ class ServerList(
             require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
             var target = uri.toURL()
             repeat(4) {
+                fr.lillite.partage.core.LocalHosts.requireSecure(target.toURI())
                 val c = target.openConnection() as HttpURLConnection
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000

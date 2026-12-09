@@ -62,7 +62,7 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
     }
 
     /** Every term must appear in the name; accents and case are ignored. */
-    fun search(text: String, limit: Int = 500): List<Ed2kIndexEntry> {
+    fun search(text: String, limit: Int = 500, offset: Int = 0): List<Ed2kIndexEntry> {
         val terms = norm(text).split(' ').filter { it.isNotEmpty() }
         if (terms.isEmpty()) return emptyList()
         ensureLoaded()
@@ -70,6 +70,7 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
             .filter { (_, t) -> terms.all { t.contains(it) } }
             .map { it.first }
             .sortedWith(compareByDescending<Ed2kIndexEntry> { it.sources }.thenByDescending { it.seen })
+            .drop(offset)
             .take(limit)
             .toList()
     }
@@ -125,20 +126,24 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
     }
 }
 
-/** The local index as a search source: answers at once, even without network. */
-class Ed2kIndexSource(private val index: Ed2kIndex) : SearchSource {
+/** The local index as a search source: answers at once, even without network; pages of 500. */
+class Ed2kIndexSource(private val index: Ed2kIndex) : fr.lillite.partage.core.PagedSearchSource {
     override val name = "Index eMule local"
     override val network = NetworkId.KAD
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        if (Ed2kEngine.hashTarget(query.text) != null) return@flow
-        index.search(query.plainText).forEach { e ->
-            val name = Links.safeName(e.name)
-            emit(SearchHit(
-                title = name, size = e.size, link = Links.ed2kLink(name, e.size, e.md4), network = NetworkId.KAD,
-                origin = this@Ed2kIndexSource.name, id = ContentId.Ed2kHash(e.md4),
-                sources = e.sources, completeSources = e.complete,
-            ))
+    override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
+        if (Ed2kEngine.hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
+        return fr.lillite.partage.core.NumberedPager { page ->
+            kotlinx.coroutines.withContext(Dispatchers.IO) { index.search(query.plainText, PAGE, page * PAGE) }.map { e ->
+                val name = Links.safeName(e.name)
+                SearchHit(
+                    title = name, size = e.size, link = Links.ed2kLink(name, e.size, e.md4), network = NetworkId.KAD,
+                    origin = this@Ed2kIndexSource.name, id = ContentId.Ed2kHash(e.md4),
+                    sources = e.sources, completeSources = e.complete,
+                )
+            }
         }
-    }.flowOn(Dispatchers.IO)
+    }
+
+    private companion object { const val PAGE = 500 }
 }

@@ -67,7 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.ContentKind
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
@@ -89,8 +91,27 @@ private data class Filters(
     val minMb: String = "", val maxMb: String = "", val ext: String = "",
     val minSources: String = "", val minComplete: String = "",
     val codec: String = "", val minBitrate: String = "", val minMinutes: String = "",
+    /** Read from the release names (classifier): kinds of content, lowest resolution, language. */
+    val kinds: Set<ContentKind> = emptySet(), val minRes: Int = 0, val lang: String = "",
 ) {
-    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() }
+    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() } +
+        (if (kinds.isNotEmpty()) 1 else 0) + (if (minRes > 0) 1 else 0) + (if (lang.isNotEmpty()) 1 else 0)
+
+    val releaseActive get() = kinds.isNotEmpty() || minRes > 0 || lang.isNotEmpty()
+
+    /** Applied to the results on the screen, without searching again. */
+    fun keeps(hit: MergedHit): Boolean {
+        val r = Classifier.classify(hit.title)
+        if (kinds.isNotEmpty() && r.kind !in kinds) return false
+        if (minRes > 0 && (r.resolution ?: 0) < minRes) return false
+        return when (lang) {
+            "" -> true
+            "multi" -> r.multi
+            "vostfr" -> r.frenchTag?.startsWith("VOST") == true || r.frenchTag == "SUBFRENCH"
+            "fr" -> "fr" in r.languages && r.frenchTag?.startsWith("VOST") != true && r.frenchTag != "SUBFRENCH" || r.multi && r.frenchTag != null
+            else -> lang in r.languages
+        }
+    }
 
     fun query(text: String, category: Category) = SearchQuery(
         text.trim(), category,
@@ -192,20 +213,24 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         val s = current?.snapshot
         if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            SourcesLine(s.sources)
+            SourcesLine(s.sources, vm::openVerification, vm::openSiteSettings)
             // Pages of 20: the list stays light even with thousands of results.
             var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
-            val pages = maxOf(1, (s.hits.size + PAGE - 1) / PAGE)
+            val hits = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
+            val pages = maxOf(1, (hits.size + PAGE - 1) / PAGE)
             if (page >= pages) page = pages - 1
-            val shown = s.hits.subList(page * PAGE, minOf(s.hits.size, (page + 1) * PAGE))
+            val shown = hits.subList(page * PAGE, minOf(hits.size, (page + 1) * PAGE))
             val listState = rememberLazyListState()
             LaunchedEffect(page, current.id) { listState.scrollToItem(0) }
+            // Always three pages ahead: the sources fetch their next page as the user moves on (and more
+            // when the screen hides part of the results).
+            LaunchedEffect(page, current.id, hits.size) { vm.wantResults(current.id, s.hits.size - hits.size + (page + 4) * PAGE) }
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 item(key = "entete") {
                     val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
                     Text(
                         if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
-                        else "${s.hits.size} résultats" + if (pages > 1) " · page ${page + 1} sur $pages" else "",
+                        else "${hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (hits.size != s.hits.size) " (sur ${s.hits.size})" else "") + (if (pages > 1) " · page ${page + 1} sur $pages${if (s.hasMore) "+" else ""}" else ""),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -213,11 +238,26 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     HitRow(hit) { chosen = hit.key }
                     HorizontalDivider()
                 }
-                if (pages > 1) item(key = "pages") {
+                if (pages > 1 || s.hasMore) item(key = "pages") {
                     Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ page-- }, enabled = page > 0) { Text("‹ Page précédente") }
-                        Text("${page + 1} / $pages")
-                        TextButton({ page++ }, enabled = page < pages - 1) { Text("Page suivante ›") }
+                        Text("${page + 1} / $pages${if (s.hasMore) "+" else ""}")
+                        TextButton({ page++ }, enabled = page < pages - 1) { Text(if (page >= pages - 1 && !s.finished) "Chargement…" else "Page suivante ›") }
+                    }
+                }
+                item(key = "suite") {
+                    val text = when {
+                        s.capped -> "Limite de ${fr.lillite.partage.core.UnifiedSearch.MAX_HITS} résultats atteinte pour cet onglet (au-delà, l'appli manquerait de mémoire). Ajoute un mot ou un filtre pour voir le reste."
+                        s.hasMore -> "D'autres résultats existent : ils se chargent quand tu avances dans les pages."
+                        s.finished && s.hits.isNotEmpty() -> "Tous les résultats que les sources donnent sont chargés."
+                        else -> null
+                    }
+                    if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(text, style = MaterialTheme.typography.bodySmall)
+                        if (s.hasMore) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text("Tout charger") }
+                            if (page < pages - 1) TextButton({ page = pages - 1 }) { Text("Dernière page »") }
+                        }
                     }
                 }
             }
@@ -258,7 +298,7 @@ private fun SearchTabs(tabs: List<MainViewModel.SearchTab>, current: Long, vm: M
                 onClick = { vm.selectSearchTab(t.id); onSelect(t) },
                 label = {
                     Text(
-                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else ""})" } ?: ""),
+                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else if (it.hasMore) "+" else ""})" } ?: ""),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp),
                     )
                 },
@@ -294,6 +334,22 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
             field(f.minBitrate, "Débit min (kbit/s)") { onChange(f.copy(minBitrate = it)) }
             field(f.minMinutes, "Durée min (min)") { onChange(f.copy(minMinutes = it)) }
         }
+        // Read from the names, applied at once to the results shown.
+        Text("Type", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ContentKind.entries.filter { it != ContentKind.UNKNOWN }.forEach { k ->
+                FilterChip(k in f.kinds, { onChange(f.copy(kinds = if (k in f.kinds) f.kinds - k else f.kinds + k)) }, label = { Text(k.label) })
+            }
+        }
+        Text("Qualité et langue", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(720 to "720p+", 1080 to "1080p+", 2160 to "4K").forEach { (r, label) ->
+                FilterChip(f.minRes == r, { onChange(f.copy(minRes = if (f.minRes == r) 0 else r)) }, label = { Text(label) })
+            }
+            listOf("fr" to "Français", "multi" to "MULTI", "vostfr" to "VOSTFR", "en" to "Anglais", "ja" to "Japonais").forEach { (l, label) ->
+                FilterChip(f.lang == l, { onChange(f.copy(lang = if (f.lang == l) "" else l)) }, label = { Text(label) })
+            }
+        }
         Row {
             TextButton(onApply) { Text("Appliquer") }
             TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text("Effacer les filtres") }
@@ -307,7 +363,7 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
 }
 
 @Composable
-private fun SourcesLine(sources: Map<String, SourceState>) {
+private fun SourcesLine(sources: Map<String, SourceState>, verify: (String) -> Unit, settings: (String) -> Unit = {}) {
     var why by remember { mutableStateOf<Pair<String, String>?>(null) }
     why?.let { (n, m) ->
         androidx.compose.material3.AlertDialog(onDismissRequest = { why = null }, title = { Text(n) }, text = { Text(m) },
@@ -317,11 +373,32 @@ private fun SourcesLine(sources: Map<String, SourceState>) {
         sources.forEach { (name, st) ->
             val label = when (st) {
                 SourceState.Running -> "$name…"
-                is SourceState.Done -> "$name : ${st.hits}"
-                is SourceState.Failed -> "$name : échec"
+                is SourceState.Fetching -> "$name : ${st.hits}, suite…"
+                is SourceState.Done -> "$name : ${st.hits}" + when {
+                    st.more -> "+"
+                    st.note != null -> " (${st.note})"
+                    else -> ""
+                }
+                is SourceState.Failed -> when {
+                    st.verifyUrl != null -> "$name : à vérifier ›"
+                    st.settingsFor != null -> "$name : clé à entrer ›"
+                    else -> "$name : échec ›"
+                }
                 SourceState.TimedOut -> "$name : délai dépassé"
             }
-            AssistChip(onClick = { if (st is SourceState.Failed) why = name to st.message }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+            // A site behind a check or a sign-in opens the app's page for it; one that needs a key
+            // opens its settings; any other failure shows why.
+            AssistChip(onClick = {
+                if (st is SourceState.Failed) {
+                    val url = st.verifyUrl
+                    val site = st.settingsFor
+                    when {
+                        url != null -> verify(url)
+                        site != null -> settings(site)
+                        else -> why = name to st.message
+                    }
+                }
+            }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
         }
     }
 }
@@ -371,9 +448,11 @@ private fun HitRow(hit: MergedHit, onClick: () -> Unit) {
                 Text("★".repeat(it) + "☆".repeat(5 - it), style = MaterialTheme.typography.bodySmall, color = if (it == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(Modifier.padding(top = 2.dp)) {
+        val release = remember(hit.title) { Classifier.classify(hit.title) }
+        FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
             marks.forEach { Badge(it.label, markColor(it)) }
+            release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -458,12 +537,18 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
     var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
     var fakes by remember { mutableStateOf(vm.fakeList()) }
     var showFakes by rememberSaveable { mutableStateOf(false) }
+    var showSites by rememberSaveable { mutableStateOf(false) }
+    if (showSites) SitesDialog(vm) { showSites = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Réglages de la recherche") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sites de recherche (Prowlarr, Jackett…)", Modifier.weight(1f))
+                    TextButton({ showSites = true }) { Text("Choisir") }
+                }
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
                 Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

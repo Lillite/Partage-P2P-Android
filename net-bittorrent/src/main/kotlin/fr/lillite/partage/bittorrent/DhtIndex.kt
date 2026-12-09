@@ -23,6 +23,8 @@ data class DhtEntry(
     /** Up to 20 file paths, so a search also finds what is inside a folder torrent. */
     val paths: List<String> = emptyList(),
     val seen: Long = System.currentTimeMillis(),
+    /** Kind of content read from the name and the files ([fr.lillite.partage.core.ContentKind]). */
+    val kind: String? = null,
 )
 
 /**
@@ -43,6 +45,8 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
     fun add(e: DhtEntry): Boolean {
         val h = e.hash.lowercase()
         if (entries.containsKey(h) || e.name.isBlank()) return false
+        // Names of child abuse material are never kept (bitmagnet's banned words).
+        if (fr.lillite.partage.core.Classifier.classify(e.name).banned || e.paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }) return false
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
         entries[h] = entry to norm(entry.name + " " + entry.paths.joinToString(" "))
         synchronized(this) {
@@ -53,17 +57,36 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
         return true
     }
 
-    /** Every term must appear in the name or a file path; accents and case are ignored. */
-    fun search(text: String, limit: Int = 500): List<DhtEntry> {
+    /**
+     * Every term must appear in the name or a file path; accents and case are ignored. Names
+     * that hold every term as whole words come first, then names that hold them, then torrents
+     * found through their files; newest first within each.
+     */
+    fun search(text: String, limit: Int = 500, offset: Int = 0): List<DhtEntry> {
         val terms = norm(text).split(' ').filter { it.isNotEmpty() }
         if (terms.isEmpty()) return emptyList()
+        val words = terms.map { Regex("(^| )" + Regex.escape(it) + "( |$)") }
         return entries.values.asSequence()
             .filter { (_, t) -> terms.all { t.contains(it) } }
-            .map { it.first }
-            .sortedByDescending { it.seen }
+            .map { (e, _) ->
+                val n = norm(e.name)
+                val rank = when {
+                    words.all { it.containsMatchIn(n) } -> 0
+                    terms.all { n.contains(it) } -> 1
+                    else -> 2
+                }
+                e to rank
+            }
+            .sortedWith(compareBy<Pair<DhtEntry, Int>> { it.second }.thenByDescending { it.first.seen })
+            .drop(offset)
             .take(limit)
+            .map { it.first }
             .toList()
     }
+
+    /** The same search, as answered to another user of the app who asks ([fr.lillite.partage.core.SharedIndex]). */
+    fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
+        search(text, limit, offset).map { fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3)) }
 
     fun clear() = synchronized(this) { entries.clear(); file.delete() }
 
@@ -91,18 +114,20 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
-/** The local DHT index as a search source, merged with the others in the unified search. */
-class DhtIndexSource(private val index: DhtIndex) : SearchSource {
+/** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */
+class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.PagedSearchSource {
     override val name = "Index DHT local"
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-        index.search(query.text).forEach { e ->
-            val id = Links.btih(e.hash) ?: return@forEach
-            emit(SearchHit(
+    override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
+        index.search(query.text, PAGE, page * PAGE).mapNotNull { e ->
+            val id = Links.btih(e.hash) ?: return@mapNotNull null
+            SearchHit(
                 title = e.name, size = e.size, network = NetworkId.BITTORRENT, origin = name, id = id,
                 link = "magnet:?xt=urn:btih:${e.hash}&dn=" + java.net.URLEncoder.encode(e.name, "UTF-8"),
-            ))
+            )
         }
     }
+
+    private companion object { const val PAGE = 500 }
 }

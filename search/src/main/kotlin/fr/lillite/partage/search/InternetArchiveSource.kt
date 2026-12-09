@@ -4,6 +4,9 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.NumberedPager
+import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -17,15 +20,17 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
-/** archive.org publishes a .torrent for every item, with its own servers as web seeds. */
+/** archive.org publishes a .torrent for every item, with its own servers as web seeds. Pages of 100. */
 class InternetArchiveSource(
     private val client: OkHttpClient = Http.client,
     private val baseUrl: String = "https://archive.org",
-) : SearchSource {
+) : PagedSearchSource {
     override val name = "Internet Archive"
     override val network = NetworkId.BITTORRENT
 
-    override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+    override fun pager(query: SearchQuery): SearchPager = NumberedPager { page -> fetch(query, page + 1) }
+
+    private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
         val type = when (query.category) {
             Category.VIDEO -> " AND mediatype:(movies)"
             Category.AUDIO -> " AND mediatype:(audio etree)"
@@ -41,9 +46,10 @@ class InternetArchiveSource(
             .addQueryParameter("fl[]", "item_size")
             .addQueryParameter("fl[]", "downloads")
             .addQueryParameter("rows", "100")
+            .addQueryParameter("page", page.toString())
             .addQueryParameter("output", "json")
             .build()
-        parse(Http.get(client, url.toString())).forEach { emit(it) }
+        return parse(Http.get(client, url.toString()))
     }
 
     fun parse(json: String): List<SearchHit> {
