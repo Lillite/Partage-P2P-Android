@@ -48,8 +48,9 @@ allprojects {
             val minimum = versionsMinimales["${requested.group}:${requested.name}"] ?: return@eachDependency
             val demandee = requested.version ?: return@eachDependency
             if (plusAncienne(demandee, minimum)) {
-                // Guava garde sa variante (-jre ou -android) : seul le numéro change.
-                val variante = demandee.substringAfter('-', "").let { if (it.isEmpty()) "" else "-$it" }
+                // Guava garde sa variante (-jre ou -android) : seul le numéro change. Sans variante
+                // demandée (lint d'AGP), -jre : Guava n'est publié qu'avec un suffixe.
+                val variante = "-" + demandee.substringAfter('-', "").ifEmpty { "jre" }
                 useVersion(if (requested.name == "guava") "$minimum$variante" else minimum)
                 because("version corrigée d'une faille signalée par Dependabot (outil de compilation)")
             }
