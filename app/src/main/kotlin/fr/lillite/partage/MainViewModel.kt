@@ -57,6 +57,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Adds a server typed by the user (address and port, or an ed2k://|server| link). */
     fun addServer(text: String) {
         val t = text.trim()
+        // Several servers pasted at once (links from a web page, or one "address:port" per line).
+        val many = runCatching { fr.lillite.partage.ed2k.ServerSources.readText(t, fr.lillite.partage.ed2k.ServerOrigin.USER) }.getOrDefault(emptyList())
+        if (many.size > 1) {
+            background {
+                val n = many.count { engines.ed2kServers.add(it) }
+                engines.ed2kServers.save()
+                _message.value = "$n serveur(s) ajouté(s) sur ${many.size}"
+            }
+            return
+        }
         val raw = if (t.startsWith("ed2k://", true)) t else {
             val host = t.substringBeforeLast(':').trim(); val port = t.substringAfterLast(':', "").trim()
             "ed2k://|server|$host|$port|/"
@@ -490,6 +500,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ))
                     }
                     engines.applySettings()
+                }
+                if (report.listUrls.isNotEmpty()) {
+                    // Addresses of the PC's addresses.dat join the list (http only towards the
+                    // eMule list sites, as anywhere else in the app).
+                    val ok = report.listUrls.filter { u -> u.startsWith("https://", true) || fr.lillite.partage.core.LocalHosts.allowedUrl(u) || runCatching { fr.lillite.partage.core.LocalHosts.isHttpListSite(java.net.URI(u).host) }.getOrDefault(false) }
+                    app.prefs.update { u -> u.copy(emule = u.emule.copy(listUrls = (u.emule.listUrls + ok).distinct())) }
                 }
                 report.lines.joinToString("\n")
             }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }

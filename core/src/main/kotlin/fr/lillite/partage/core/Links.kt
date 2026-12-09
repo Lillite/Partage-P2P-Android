@@ -41,7 +41,7 @@ object Links {
     fun parse(input: String): ParsedLink? {
         val s = input.trim()
         return when {
-            s.startsWith("magnet:?", ignoreCase = true) -> parseMagnet(s)
+            s.startsWith("magnet:?", ignoreCase = true) -> parseMagnet(s) ?: parseEd2kMagnet(s)
             s.startsWith("ed2k://", ignoreCase = true) -> parseEd2k(s)
             (s.startsWith("https://", true) || s.startsWith("http://", true)) -> ParsedLink.TorrentUrl(s)
             else -> null
@@ -75,6 +75,30 @@ object Links {
             webSeeds = params.filter { it.first == "ws" }.map { it.second }.filter { it.startsWith("http") }.distinct(),
             raw = s,
         )
+    }
+
+    /**
+     * A magnet that only names an eD2k file: xt=urn:ed2k:MD4 (or urn:ed2khash:), xl= size and
+     * dn= name are all needed, as in eMule; xt=urn:aich: gives the AICH root. A magnet that
+     * also carries a BitTorrent hash is read by [parseMagnet] first.
+     */
+    fun parseEd2kMagnet(s: String): ParsedLink.Ed2kFile? {
+        val params = s.substringAfter('?').split('&').mapNotNull {
+            val k = it.substringBefore('=', "")
+            if (k.isEmpty()) null else k.lowercase() to decode(it.substringAfter('='))
+        }
+        val xts = params.filter { it.first.startsWith("xt") }.map { it.second }
+        val hex = xts.firstNotNullOfOrNull { v ->
+            when {
+                v.startsWith("urn:ed2k:", true) -> v.substring(9)
+                v.startsWith("urn:ed2khash:", true) -> v.substring(13)
+                else -> null
+            }?.lowercase()?.takeIf { ContentId.HEX32.matches(it) }
+        } ?: return null
+        val size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val name = params.firstOrNull { it.first == "dn" }?.second?.takeIf { it.isNotBlank() } ?: return null
+        val aich = xts.firstOrNull { it.startsWith("urn:aich:", true) }?.substring(9)?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
+        return ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, emptyList(), aich)
     }
 
     /** Accepts 40 hex or 32 base32 characters; returns the canonical hex form. */
@@ -114,7 +138,7 @@ object Links {
                 val rest = parts.drop(4)
                 val sources = rest.filter { it.startsWith("sources,", true) }
                     .flatMap { it.substringAfter(',').split(',') }
-                    .mapNotNull { hostPort(it) }
+                    .mapNotNull { sourceOf(it) }
                 val aich = rest.firstOrNull { it.startsWith("h=", true) }?.substring(2)
                     ?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
                 val partHashes = rest.firstOrNull { it.startsWith("p=", true) }?.substring(2)
@@ -189,10 +213,15 @@ object Links {
     private fun isTrackerUrl(u: String) =
         u.startsWith("udp://") || u.startsWith("http://") || u.startsWith("https://") || u.startsWith("wss://")
 
-    private fun hostPort(s: String): Pair<String, Int>? {
-        val host = s.substringBeforeLast(':', "")
-        val port = s.substringAfterLast(':').toIntOrNull() ?: return null
-        return if (host.isNotEmpty() && port in 1..65535) host to port else null
+    /**
+     * One source of a "sources," list: "host:port", or eMule's longer "ip:port:crypt:userhash"
+     * (obfuscation flags and user hash, kept by eMule for encrypted links): host and port only.
+     */
+    private fun sourceOf(s: String): Pair<String, Int>? {
+        val p = s.trim().split(':')
+        if (p.size < 2) return null
+        val port = p[1].toIntOrNull() ?: return null
+        return if (p[0].isNotEmpty() && port in 1..65535) p[0] to port else null
     }
 
     private fun decode(s: String): String = try {

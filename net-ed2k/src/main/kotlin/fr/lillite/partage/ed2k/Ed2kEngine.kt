@@ -1807,6 +1807,22 @@ class Ed2kEngine(
         }
         byName["server.met"]?.let { b -> step("server.met") { "${serverList.import(b)} serveur(s) ajouté(s)" } }
         byName["nodes.dat"]?.let { b -> step("nodes.dat") { "${kadImportNodes(b)} contact(s) Kad" } }
+        byName["staticservers.dat"]?.let { b ->
+            step("staticservers.dat") {
+                val l = ConfigImport.staticServers(String(b, Charsets.UTF_8))
+                l.forEach { e -> if (!serverList.add(e)) serverList.setStatic(e.id, true) }
+                "${l.size} serveur(s) statique(s)"
+            }
+        }
+        val listUrls = byName["addresses.dat"]?.let { ConfigImport.addresses(String(it, Charsets.UTF_8)) }.orEmpty()
+        if ("addresses.dat" in byName) lines += "addresses.dat : ${listUrls.size} adresse(s) de liste de serveurs"
+        byName["emfriends.met"]?.let { b ->
+            step("emfriends.met") {
+                val f = ConfigImport.friends(b)
+                f.forEach { runCatching { community.addFriend(it.name, it.host, it.port, it.userHash) } }
+                "${f.size} ami(s)"
+            }
+        }
         byName["clients.met"]?.let { b -> step("clients.met") { "${credits.importMerge(Credits.read(b))} client(s) et leurs crédits" }; credits.save() }
         byName["known.met"]?.let { b -> step("known.met") { "statistiques de ${shared.importStats(KnownMet.read(b))} fichier(s) (reprises une fois chaque fichier haché ici)" } }
         (byName["ipfilter.dat"] ?: byName["guarding.p2p"] ?: byName["ipfilter_static.dat"])?.let { b ->
@@ -1838,7 +1854,7 @@ class Ed2kEngine(
             synchronized(this) { stop(); start() }
         }
         Journal.i(TAG, "Import de configuration : " + lines.joinToString(" ; "))
-        return ConfigImportReport(lines, settings, identity)
+        return ConfigImportReport(lines, settings, identity, listUrls)
     }
 
     /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */

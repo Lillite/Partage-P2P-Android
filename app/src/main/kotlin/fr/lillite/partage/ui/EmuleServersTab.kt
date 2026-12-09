@@ -154,8 +154,8 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             title = { Text("Ajouter un serveur") },
             text = {
                 Column {
-                    Text("Adresse:port, ou lien ed2k://|server|…|/ ; un lien ed2k://|serverlist|…|/ ajoute toute une liste.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, placeholder = { Text("176.123.5.89:4725") })
+                    Text("Adresse:port, ou lien ed2k://|server|…|/ ; plusieurs liens ou lignes collés d'un coup sont tous ajoutés ; un lien ed2k://|serverlist|…|/ ajoute toute une liste.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), maxLines = 6, placeholder = { Text("176.123.5.89:4725") })
                 }
             },
             confirmButton = {

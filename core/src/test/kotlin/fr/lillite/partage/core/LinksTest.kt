@@ -76,4 +76,21 @@ class LinksTest {
         assertEquals(true, Links.styled(l, "a<b>.mkv", 1024, Links.LinkStyle.HTML).contains("a&lt;b&gt;.mkv"))
         assertEquals(true, Links.styled(l, "x", 1024, Links.LinkStyle.BBCODE).startsWith("[url=ed2k://"))
     }
+
+    @Test fun ed2kOnlyMagnet() {
+        val l = Links.parse("magnet:?xt=urn:ed2k:0123456789ABCDEF0123456789ABCDEF&xl=1234&dn=Film%20vacances.mkv&xt=urn:aich:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") as ParsedLink.Ed2kFile
+        assertEquals("0123456789abcdef0123456789abcdef", l.hash.hex)
+        assertEquals(1234L, l.size); assertEquals("Film vacances.mkv", l.name)
+        assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", l.aichRoot)
+        assertTrue(Links.parse("magnet:?xt=urn:ed2khash:0123456789abcdef0123456789abcdef&xl=5&dn=a") is ParsedLink.Ed2kFile)
+        // Without size or name eMule cannot start it either.
+        assertNull(Links.parse("magnet:?xt=urn:ed2k:0123456789abcdef0123456789abcdef&dn=a"))
+        // A BitTorrent hash wins: the magnet stays a BitTorrent one.
+        assertTrue(Links.parse("magnet:?xt=urn:btih:C12FE1C06BBA254A9DC9F519B335AA7C1367A88A&xt=urn:ed2k:0123456789abcdef0123456789abcdef&xl=5&dn=a") is ParsedLink.Magnet)
+    }
+
+    @Test fun encryptedLinkSources() {
+        val l = Links.parse("ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|/|sources,1.2.3.4:4662:128:0123456789ABCDEF0123456789ABCDEF,host.example.org:4662|/") as ParsedLink.Ed2kFile
+        assertEquals(listOf("1.2.3.4" to 4662, "host.example.org" to 4662), l.sources)
+    }
 }
