@@ -54,11 +54,21 @@ jobs:
         # pour l'analyse seulement, on compile avec le dernier Kotlin 2.4. L'APK, lui, reste en 2.5.
         # À retirer quand CodeQL acceptera Kotlin 2.5.
         name: Kotlin 2.4 pour l'analyse
-        run: sed -i 's/^kotlin = ".*"/kotlin = "2.4.21"/' gradle/libs.versions.toml && grep '^kotlin =' gradle/libs.versions.toml
+        # Kotlin 2.4 exige aussi de voir les annotations JSpecify de Jsoup (2.5 s'en passe) :
+        # un script d'init les ajoute en compileOnly, toujours pour l'analyse seulement.
+        run: |
+          sed -i 's/^kotlin = ".*"/kotlin = "2.4.21"/' gradle/libs.versions.toml && grep '^kotlin =' gradle/libs.versions.toml
+          cat > "$RUNNER_TEMP/jspecify.gradle.kts" <<'GRADLE'
+          allprojects {
+              plugins.withId("org.jetbrains.kotlin.jvm") {
+                  dependencies.add("compileOnly", "org.jspecify:jspecify:1.0.0")
+              }
+          }
+          GRADLE
       - if: matrix.build-mode == 'manual'
         name: Compilation observée par CodeQL
         # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
-        run: ./gradlew --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
+        run: ./gradlew --init-script "$RUNNER_TEMP/jspecify.gradle.kts" --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
