@@ -52,11 +52,11 @@ object Journal {
                 "dht" in t -> DHT
                 "tracker" in t -> TRACKERS
                 "i2p" in t -> I2P
+                "disque" in t || "stockage" in t -> DISK
+                "réseau" in t || "connexion" in t || "dns" in t || "http" in t || "lancast" in t || "vpn" in t || "upnp" in t -> NETWORK
                 "cardigann" in t || "site" in t || "indexeur" in t -> SITES
                 "recherche" in t || "rss" in t || "faux" in t || "média" in t || "media" in t -> SEARCH
                 "bittorrent" in t || "libtorrent" in t || "torrent" in t || "terminés" in t || "ajout" in t || "transferts" in t -> BITTORRENT
-                "réseau" in t || "connexion" in t || "dns" in t || "http" in t || "lancast" in t || "vpn" in t || "upnp" in t || "port" in t -> NETWORK
-                "disque" in t || "stockage" in t || "fichier" in t -> DISK
                 "batterie" in t || "énergie" in t -> BATTERY
                 "réglage" in t -> SETTINGS
                 "mise à jour" in t || "mises à jour" in t -> UPDATES
@@ -451,12 +451,16 @@ object Journal {
     private val loops = ConcurrentHashMap<String, ArrayDeque<Long>>()
 
     /** Notes one (re)connection of [key]; too many in a short time is an anomaly « boucle de reconnexion ». */
-    fun reconnect(kind: String, key: String, limit: Int = 10, windowMs: Long = 600_000) {
+    fun reconnect(kind: String, key: String, limit: Int = 10, windowMs: Long = 600_000) =
+        tooOften("boucle de reconnexion", "$kind $key", "$kind reconnecté plus de $limit fois en ${windowMs / 60_000} min", limit, windowMs)
+
+    /** Counts one occurrence of [key]; more than [limit] within [windowMs] is the anomaly [anomalyKind]. */
+    fun tooOften(anomalyKind: String, key: String, detail: String, limit: Int, windowMs: Long) {
         val now = System.currentTimeMillis()
-        val q = loops.getOrPut("$kind\u0000$key") { ArrayDeque() }
+        val q = loops.getOrPut("$anomalyKind\u0000$key") { ArrayDeque() }
         val n = synchronized(q) { q.addLast(now); while (q.isNotEmpty() && now - q.first() > windowMs) q.removeFirst(); q.size }
         if (loops.size > 2_000) loops.entries.removeIf { (_, v) -> synchronized(v) { v.isEmpty() || now - v.last() > windowMs } }
-        if (n > limit) anomaly("boucle de reconnexion", "$kind $key", "$kind reconnecté $n fois en ${windowMs / 60_000} min")
+        if (n > limit) anomaly(anomalyKind, key, detail)
     }
 
     // ---- Masking of secrets (before anything is written) ----
