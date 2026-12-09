@@ -74,6 +74,8 @@ class AmuleQueueTest {
             UDPEnable=1
             NewVersionCheck=0
             GeoIPEnabled=0
+            Ed2kServersUrl=
+            KadNodesUrl=
             Autoconnect=0
             Reconnect=0
             ConnectToED2K=0

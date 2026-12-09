@@ -138,6 +138,14 @@ class Ed2kUploads(
         var acceptSent: Boolean = false,
         var rateWindow: Long = 0,
         var rate: Long = 0,
+        /** Low ID without a server: a direct try first, then the links between Partage apps. */
+        var reachNext: (() -> Boolean)? = null,
+        var reachAt: Long = 0,
+        /** Socket address and UDP details of the client, kept for its return to the queue. */
+        var ip: Int = 0,
+        var udpPort: Int = 0,
+        var udpVersion: Int = 0,
+        var server: Endpoint? = null,
     ) {
         val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
         /** Ranges already sent: eMule asks again for its pending blocks with every request. */
@@ -492,7 +500,15 @@ class Ed2kUploads(
             val idle = now - slot.lastData
             // eMule's rule: a session ends after one part or an hour, but only if someone waits.
             val over = (slot.sent >= SESSION_BYTES || now - slot.granted > SESSION_TIME) && queue.values.any { it.retryAt <= now }
-            val unanswered = !slot.acceptSent && now - slot.granted > GRANT_TIMEOUT
+            // The direct try got no answer: the next way to reach the client, with its own delay.
+            slot.reachNext?.let { next ->
+                if (!slot.acceptSent && slot.conn == null && now >= slot.reachAt) {
+                    slot.reachNext = null
+                    if (!next()) { slots.remove(slot.user); endSlot(slot, requeue = true); queue[slot.user]?.retryAt = now + 5 * 60_000L; continue }
+                    slot.reachAt = now
+                }
+            }
+            val unanswered = !slot.acceptSent && now - maxOf(slot.granted, slot.reachAt) > GRANT_TIMEOUT
             val stale = idle > IDLE_TIMEOUT
             if (over || unanswered || stale) {
                 slots.remove(slot.user)
@@ -591,22 +607,32 @@ class Ed2kUploads(
         val f = served(s, Hash.fromString(w.file.uppercase())) ?: return true // file gone: drop the client
         val conn = w.conn?.takeIf { !it.isClosed }
         val highId = Ed2kState.isHighId(w.point.ip) && w.point.port != 0
+        val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null
         // A low ID can only be reached through the server it is logged on (eMule's callback).
-        val callback = conn == null && !highId && (s.requestUploadCallback(w.server, w.point.ip) ||
-            // a Partage P2P client: IPv6 or NAT traversal (step 9)
-            reachLowId(w.user, if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null))
+        val serverCallback = conn == null && !highId && s.requestUploadCallback(w.server, w.point.ip)
+        // Without one, its real address may still answer (LAN, Kad-only client with an open
+        // port): try it, then the links between Partage P2P apps (IPv6, NAT traversal, step 9).
+        val direct = conn == null && !highId && !serverCallback && w.ip != 0 && w.point.port != 0 && !Ed2kState.isHighId(w.point.ip)
+        val linkTry = { reachLowId(w.user, key) }
+        val linked = conn == null && !highId && !serverCallback && !direct && linkTry()
+        val callback = serverCallback || direct || linked
         if (conn == null && !highId && !callback) return false
-        val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now)
+        val slot = Slot(w.user, conn, f, w.since, w.name, w.software, w.point, now, now,
+            ip = w.ip, udpPort = w.udpPort, udpVersion = w.udpVersion, server = w.server)
         slots[w.user] = slot
         f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
         if (conn != null) {
             conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
+        } else if (direct) {
+            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse sans serveur) : connexion directe tentée" }
+            slot.reachNext = linkTry
+            slot.reachAt = now + DIRECT_TRY_MS
+            s.connectForUpload(Endpoint(w.ip, w.point.port), key)
         } else if (callback) {
             Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé" }
         } else {
             // Call back obfuscated when the client said it supports it (its user hash keys RC4).
-            val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null
             s.connectForUpload(Endpoint().assign(w.point), key)
         }
         Journal.debug(TAG) { "Slot d'envoi pour ${w.name} (${f.name})" }
@@ -620,9 +646,11 @@ class Ed2kUploads(
         val live = slot.conn?.takeIf { !it.isClosed }
         if (requeue && queue.size < config.maxQueue && slot.sent < SESSION_BYTES) {
             // Interrupted: back with its old waiting time. A finished session starts over.
-            queue[slot.user] = Waiting(slot.user, slot.file.hex, slot.waitingSince, now(), slot.point, live, slot.name, slot.software)
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, slot.waitingSince, now(), slot.point, live, slot.name, slot.software,
+                ip = slot.ip, udpPort = slot.udpPort, udpVersion = slot.udpVersion, server = slot.server)
         } else if (requeue) {
-            queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, live, slot.name, slot.software)
+            queue[slot.user] = Waiting(slot.user, slot.file.hex, now(), now(), slot.point, live, slot.name, slot.software,
+                ip = slot.ip, udpPort = slot.udpPort, udpVersion = slot.udpVersion, server = slot.server)
         }
     }
 
@@ -794,6 +822,8 @@ class Ed2kUploads(
         const val SESSION_TIME = 3_600_000L
         const val QUEUE_PURGE = 3_600_000L
         const val GRANT_TIMEOUT = 60_000L
+        /** How long a direct try at a low ID without server may take before the next way. */
+        const val DIRECT_TRY_MS = 10_000L
         const val IDLE_TIMEOUT = 90_000L
         const val MIN_SLOTS = 2
         const val MAX_SLOTS = 40

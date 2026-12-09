@@ -153,8 +153,11 @@ class Ed2kEngine(
     private val linksConfig: () -> LinksConfig = { LinksConfig() },
     /** Reserves [size] bytes for [file] on disk (Android: posix_fallocate); false when impossible. */
     private val reserve: (File, Long) -> Boolean = { f, n -> runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(n) }; true }.getOrDefault(false) },
+    /** NF-09: seals the RSA key on disk (Android Keystore in the app); null keeps eMule's plain cryptkey.dat. */
+    sealer: SecretSealer? = null,
 ) : TransferEngine {
     override val network = NetworkId.ED2K
+    private val identityStore = IdentityStore(dataDir, sealer)
 
     /** Ports and switches; the ports change when a VPN forwards other ones (restartOnPorts). */
     @Volatile private var options: Ed2kOptions = options
@@ -583,7 +586,7 @@ class Ed2kEngine(
         }
         val s = Session(st)
         session = s
-        rsaKey = runCatching { RsaKey.loadOrCreate(File(dataDir, "cryptkey.dat")) }
+        rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
         s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
@@ -1415,7 +1418,7 @@ class Ed2kEngine(
      * cryptkey.dat, base64). Keeping it keeps the credits other clients gave us.
      */
     fun exportIdentity(): String {
-        val key = File(dataDir, "cryptkey.dat").takeIf { it.isFile }?.readText()?.lines()?.joinToString("") { it.trim() }.orEmpty()
+        val key = identityStore.read()?.toString(Charsets.US_ASCII)?.lines()?.joinToString("") { it.trim() }.orEmpty()
         return "# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"
     }
 
@@ -1431,7 +1434,7 @@ class Ed2kEngine(
         if (key != null) {
             val raw = key.chunked(72).joinToString("\n", postfix = "\n").toByteArray()
             RsaKey.fromCryptKeyDat(raw) // refuses a damaged key before anything is replaced
-            File(dataDir, "cryptkey.dat").writeBytes(raw)
+            identityStore.write(raw)
         }
         hashFile.writeText(hash.uppercase())
         cachedHash = null
@@ -1464,7 +1467,7 @@ class Ed2kEngine(
         if (key != null || hash != null) step("Identité") {
             if (key != null) {
                 RsaKey.fromCryptKeyDat(key) // refuses a damaged key before anything is replaced
-                File(dataDir, "cryptkey.dat").writeBytes(key)
+                identityStore.write(key)
             }
             if (hash != null) { hashFile.writeText(hash.uppercase()); cachedHash = null; kadPublisher.reset() }
             identity = true

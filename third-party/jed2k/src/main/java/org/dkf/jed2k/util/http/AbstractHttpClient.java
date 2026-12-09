@@ -81,7 +81,7 @@ public abstract class AbstractHttpClient implements HttpClient {
                 LOG.warn(e2.getMessage());
             }
         } else {
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
         }
     }
 

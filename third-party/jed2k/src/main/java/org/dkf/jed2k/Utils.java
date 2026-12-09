@@ -74,7 +74,7 @@ public final class Utils {
             return InetAddress.getByAddress(raw);
         } catch (UnknownHostException e) {
             // this must't happens since raw data length always 4
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
         }
 
         return null;

@@ -65,7 +65,7 @@ public class UDPConnection {
             channel.receive(bufferIncoming);
         } catch (IOException e) {
             // TODO Auto-generated catch block
-            e.printStackTrace();
+            // logged above or harmless: no stack trace on stderr (logcat noise)
         }
 
         bufferIncoming.flip();

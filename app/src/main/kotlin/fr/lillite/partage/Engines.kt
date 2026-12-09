@@ -118,6 +118,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         },
         latencyProbe = ::pingLatency,
         reserve = ::reserveSpace,
+        sealer = runCatching { KeystoreSealer() }.getOrNull(),
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -837,7 +838,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
                     applyEd2kLink()
                 }
-                kotlinx.coroutines.delay(30_000)
+                // Idle eMule: once a minute is enough (NF-06), it is then only waiting to be allowed again.
+                kotlinx.coroutines.delay(if (ed2k.status.value.running) 30_000 else 60_000)
             }
         }
     }

@@ -394,8 +394,16 @@ public abstract class Connection implements Dispatcher {
         }
     }
 
+    /**
+     * Back to reading after a chunk of file data. Keeps OP_WRITE while a packet waits (a block
+     * request queued meanwhile would otherwise never leave and the link would stall), and keeps
+     * reading off while the download limit holds it.
+     */
     void doRead() {
-        key.interestOps(SelectionKey.OP_READ);
+        if (key == null || !key.isValid()) return;
+        int ops = readingPaused ? 0 : SelectionKey.OP_READ;
+        if (rawOut != null || writeInProgress || (!outgoingOrder.isEmpty() && obfuscation == null && !firstByteUndecided)) ops |= SelectionKey.OP_WRITE;
+        key.interestOps(ops);
     }
 
     /** Bytes received (after decryption); peers count them against the download limit. */
@@ -403,11 +411,16 @@ public abstract class Connection implements Dispatcher {
 
     /** Stops OP_READ events while the download limit is reached (writes go on). */
     protected final void pauseReading() {
+        readingPaused = true;
         if (key != null && key.isValid()) key.interestOps(key.interestOps() & ~SelectionKey.OP_READ);
     }
 
+    /** Reading stopped by the download limit (see [doRead]). */
+    private boolean readingPaused = false;
+
     /** Called by the session when the bucket has bytes again. */
     void resumeReading() {
+        readingPaused = false;
         if (key != null && key.isValid()) key.interestOps(key.interestOps() | SelectionKey.OP_READ);
     }
 

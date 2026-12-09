@@ -339,7 +339,7 @@ public class ServerConnection extends Connection {
                     try {
                         transfer.addPeer(endpoint, PeerInfo.SERVER);
                     } catch(JED2KException e) {
-                        e.printStackTrace();
+                        // logged above or harmless: no stack trace on stderr (logcat noise)
                         break;
                     }
                 }
