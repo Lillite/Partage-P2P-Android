@@ -128,6 +128,7 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
     var files by rememberSaveable { mutableStateOf(e.directoryShowFiles) }
     var country by rememberSaveable { mutableStateOf(e.directoryShowCountry) }
     var open by rememberSaveable { mutableStateOf(e.directoryOpenList) }
+    var index by rememberSaveable { mutableStateOf(e.directoryShareIndex) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Ma fiche d'annuaire") },
@@ -138,6 +139,12 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                 Toggle("Nombre de fichiers partagés", files) { files = it }
                 Toggle("Pays", country) { country = it }
                 Toggle("Liste de mes fichiers consultable par les membres, sans me demander", open) { open = it }
+                Toggle("Partager mon index DHT (recherche BitTorrent des autres membres)", index) { index = it }
+                if (index) Text(
+                    "Les membres peuvent chercher dans les torrents que ton téléphone a repérés sur la DHT (nom, taille, empreinte). " +
+                        "20 recherches par minute et par membre au plus ; rien n'est publié en masse.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text(
                     "Ta fiche contient aussi ton adresse IP et ton port : sans eux, personne ne pourrait te joindre. " +
                         "Ils sont déjà vus par chaque client eMule avec qui tu échanges. " +
@@ -151,7 +158,7 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                 vm.updateEmule {
                     it.copy(
                         directoryEnabled = true, directoryPseudo = pseudo.trim(), directoryShowFiles = files,
-                        directoryShowCountry = country, directoryOpenList = open,
+                        directoryShowCountry = country, directoryOpenList = open, directoryShareIndex = index,
                     )
                 }
                 close()

@@ -394,6 +394,14 @@ class Ed2kEngine(
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
     val directory = Directory({ kad }, ::directoryMe)
+
+    /** Searches between users of the app in their shared DHT indexes (core SharedIndex). */
+    val indexExchange = IndexExchange({ session })
+
+    /** Directory members who share their index and can be reached directly. */
+    fun indexPeers(): List<fr.lillite.partage.core.IndexPeer> =
+        if (session == null) emptyList() else directory.members.value.filter { it.indexEntries > 0 && !it.firewalled }
+            .sortedByDescending { it.indexEntries }.map(indexExchange::peer)
     /** Media details of shared files (length, bitrate…), published with the keywords. */
     val mediaInfo = MediaInfoStore(dataDir)
     /** Set by the app: reads a file's media details (Android's MediaMetadataRetriever). */
@@ -765,7 +773,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         val bind = bindAddress()
         s.bindAddress = bind
