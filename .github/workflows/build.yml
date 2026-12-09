@@ -73,6 +73,18 @@ jobs:
             echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
             echo "PARTAGE_KEY_ALIAS=partage"
           } >> "$GITHUB_ENV"
+      # Catalogue des trackers publics figé dans l'APK (secours hors ligne) : le dernier publié par
+      # le robot catalogue-trackers.yml, sinon celui du dépôt.
+      - name: Catalogue des trackers du jour dans l'APK
+        run: |
+          c="$RUNNER_TEMP/catalogue-app.json"
+          if git fetch -q --depth 1 origin donnees-trackers 2>/dev/null && git show FETCH_HEAD:catalogue-app.json > "$c" \
+            && python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if len(d.get('entries',[]))>=50 else 1)" "$c"; then
+            cp "$c" core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json
+            echo "Catalogue du robot intégré."
+          else
+            echo "Catalogue du dépôt gardé."
+          fi
       - name: APK de débogage
         run: ./gradlew :app:assembleDebug
       - name: Effacer la clé du disque
