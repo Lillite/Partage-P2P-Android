@@ -95,6 +95,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 if (report) BugReportDialog(vm, null) { report = false }
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
+            "keepalive" -> KeepAliveScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
@@ -110,6 +111,7 @@ private fun pageTitle(p: String) = when (p) {
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
+    "keepalive" -> "Garder l'appli active"
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
@@ -163,6 +165,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             Entry("Journal et diagnostic", "Tout ce que fait l'appli, à m'envoyer en un fichier quand quelque chose ne va pas") { open("journal") }
             Entry("Rapports de plantage", "Traces des arrêts de l'appli, à m'envoyer pour corriger") { open("crashes") }
+            Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
             Entry("Santé de l'appli", "Ce qui marche mal sans planter, expliqué simplement, avec quoi faire") { open("health") }
             Entry("Signaler un bug", "Un rapport nettoyé de tout ce qui est personnel, vu avant l'envoi") { open("bug") }
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }

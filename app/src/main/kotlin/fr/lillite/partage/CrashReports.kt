@@ -61,6 +61,10 @@ class CrashReports(private val context: Context) {
     fun record(kind: String, e: Throwable) = runCatching { write(kind, e.stackTraceToString()) }
     fun record(kind: String, text: String) = runCatching { write(kind, text) }
 
+    /** The last run was stopped from outside (CF-76): the description, once, for the advice dialog. */
+    fun externalStop(): String? = prefs.getString("arretExterieur", null)
+    fun externalStopSeen() = prefs.edit { remove("arretExterieur") }
+
     /** A crash happened since the user last answered the « send the report? » banner (JR-34). */
     fun pendingReport(): Boolean = prefs.getBoolean("aSignaler", false)
     fun reportHandled() = prefs.edit { putBoolean("aSignaler", false) }
@@ -97,6 +101,15 @@ class CrashReports(private val context: Context) {
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
         // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
         abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
+        // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
+        infos.maxByOrNull { it.timestamp }?.let { i ->
+            val killed = i.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
+                (i.reason == ApplicationExitInfo.REASON_SIGNALED && i.status == 9) || i.reason == ApplicationExitInfo.REASON_OTHER
+            if (killed) {
+                prefs.edit { putString("arretExterieur", i.description?.takeIf { it.isNotBlank() } ?: "raison ${i.reason}") }
+                fr.lillite.partage.core.Journal.anomaly("arrêt par le téléphone", "appli", "L'appli a été arrêtée de l'extérieur (${i.description ?: i.reason}) : réglages de batterie du téléphone à vérifier")
+            }
+        }
         for (i in infos.sortedBy { it.timestamp }) {
             fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio" +

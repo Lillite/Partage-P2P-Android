@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -50,22 +49,13 @@ class PartageApp : Application() {
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         crashes.context = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
-        watchSettings()
-        watchNetwork()
-    }
-
-    /** Every settings change goes to the log (JR-21): names, and values of numbers and switches only. */
-    private fun watchSettings() {
-        var before = prefs.settings.value
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            prefs.settings.collect { now ->
-                if (now != before) {
-                    val changes = runCatching { fr.lillite.partage.diag.ReportContext.diff(before, now) }.getOrDefault(emptyList())
-                    if (changes.isNotEmpty()) Journal.i("Réglages", "Modifiés : " + changes.joinToString())
-                    before = now
-                }
-            }
+        // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.privateLockScreen }.distinctUntilChanged()) { c, d -> c to d }
+                .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
+                .launchIn(scope)
         }
+        watchNetwork()
     }
 
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */

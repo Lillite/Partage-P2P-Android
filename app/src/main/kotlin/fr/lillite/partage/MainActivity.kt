@@ -56,6 +56,13 @@ class MainActivity : ComponentActivity() {
         vm.refreshLocalNetwork()
     }
 
+    private var clipboardAsked = false
+
+    companion object {
+        /** Set by the « Ajouter le lien copié » tile (CF-73). */
+        const val EXTRA_CLIPBOARD = "presse-papiers"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -86,7 +93,8 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) return
         val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
         val text = runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this) }.getOrNull()
-        vm.checkClipboard(text)
+        vm.checkClipboard(text, clipboardAsked)
+        clipboardAsked = false
     }
 
     /** Asked again from the Networks screen after a refusal. */
@@ -105,6 +113,8 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
+        if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
@@ -140,6 +150,17 @@ class MainActivity : ComponentActivity() {
                 intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
             } else {
                 intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { add(it) }
+            }
+        }
+        // « Télécharger avec Partage P2P » in the share menu (CF-75): a .torrent or a collection is added, not sent to a friend.
+        if (intent.component?.className?.endsWith(".TelechargerPartage") == true && uris.size == 1) {
+            val u = uris.first()
+            val name = runCatching {
+                contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull().orEmpty().lowercase()
+            when {
+                name.endsWith(".emulecollection") -> { vm.openCollection(u); return }
+                name.endsWith(".torrent") || intent.type == "application/x-bittorrent" -> { vm.openAddUri(u); return }
             }
         }
         if (uris.isNotEmpty()) { vm.proposeShare(uris); return }
@@ -232,6 +253,7 @@ private fun Root(vm: MainViewModel) {
     else {
         fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
         fr.lillite.partage.ui.CrashOfferDialog(vm)
+        fr.lillite.partage.ui.ExternalStopDialog(vm)
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
