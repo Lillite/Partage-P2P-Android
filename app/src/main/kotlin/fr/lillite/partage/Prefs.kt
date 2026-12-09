@@ -435,6 +435,8 @@ data class UserSettings(
     val startTab: String = "search",
     /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
     val tabOrder: List<String> = Tabs.ALL,
+    /** 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. */
+    val barVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
@@ -513,20 +515,23 @@ object Tabs {
         HOME -> "Accueil"; SEARCH -> "Recherche"; FEED -> "Flux"; TORRENTS -> "Torrents"; EMULE -> "eMule"
         FILES -> "Mes fichiers"; TRANSFERS -> "Transferts"; else -> "Réglages"
     }
+    /** The saved order, cleaned: unknown ids dropped, new pages appended (they land behind « Plus »). */
+    fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
     /**
-     * The saved order, cleaned: unknown ids dropped, new pages appended. An order saved before
-     * the « Flux » page existed keeps its order, the Flux page taking the place of « Réglages »,
-     * which moves behind « Plus » (cahier BB, barre par défaut). The old default order, never
-     * changed by the user, becomes the new default.
+     * Run once on an order saved before the « Flux » page ([UserSettings.barVersion] 0): the
+     * user's order is kept, the Flux page taking the place of « Réglages », which moves behind
+     * « Plus » (cahier BB, barre par défaut). The old default order, never changed, becomes the
+     * new default.
      */
-    fun order(saved: List<String>): List<String> {
+    fun migrate(saved: List<String>): List<String> {
         val known = saved.filter { it in ALL }.distinct()
-        val migrated = when {
-            known == OLD_DEFAULT -> ALL
-            FEED !in known && SETTINGS in known -> known.map { if (it == SETTINGS) FEED else it } + SETTINGS
-            else -> known
-        }
-        return (migrated + ALL).distinct()
+        return order(
+            when {
+                known == OLD_DEFAULT -> ALL
+                FEED !in known && SETTINGS in known -> known.map { if (it == SETTINGS) FEED else it } + SETTINGS
+                else -> known
+            },
+        )
     }
     /** The pages of the bottom bar, in order. */
     fun bar(saved: List<String>) = order(saved).take(BAR)
@@ -552,6 +557,7 @@ class Prefs(context: Context) {
     private fun load(): UserSettings =
         (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
             .let { it.copy(emule = it.emule.unlimited().withSources()) }
+            .let { if (it.barVersion < 1) it.copy(tabOrder = Tabs.migrate(it.tabOrder), barVersion = 1) else it }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value

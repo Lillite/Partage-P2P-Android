@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -276,6 +277,12 @@ private fun Root(vm: MainViewModel) {
         if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, tab, badge, { tab = it }) { barDialog = true }
         Scaffold(
             modifier = Modifier.weight(1f),
+            // next to the rail, the start inset is already taken by it
+            contentWindowInsets = if (wide) {
+                androidx.compose.material3.ScaffoldDefaults.contentWindowInsets.only(
+                    androidx.compose.foundation.layout.WindowInsetsSides.End + androidx.compose.foundation.layout.WindowInsetsSides.Vertical,
+                )
+            } else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, tab, badge, { tab = it }) { morePages = true }

@@ -11,9 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,6 +50,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,24 +122,28 @@ fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open:
 fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit, close: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = close, sheetState = state) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Autres pages", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             val more = Tabs.more(order)
-            LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.fillMaxWidth().height(if (more.size > 4) 240.dp else 120.dp)) {
-                items(more, key = { it }) { id ->
-                    val selected = id == current
-                    Surface(
-                        Modifier.padding(4.dp).clickable { open(id); close() },
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            PageIcon(id, badge(id))
-                            Spacer(Modifier.height(6.dp))
-                            Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // rows of four tiles: the panel grows with the pages, nothing hidden behind an inner scroll
+            more.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { id ->
+                        val selected = id == current
+                        Surface(
+                            Modifier.weight(1f).padding(4.dp).clickable { open(id); close() },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                PageIcon(id, badge(id))
+                                Spacer(Modifier.height(6.dp))
+                                Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            }
                         }
                     }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             if (more.isEmpty()) Text("Toutes les pages sont dans la barre.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -162,9 +164,13 @@ fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open
  */
 @Composable
 fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
-    var order by remember { mutableStateOf(Tabs.order(current)) }
+    var order by rememberSaveable { mutableStateOf(Tabs.order(current)) }
     val rowHeight = 52.dp
+    val headerHeight = 36.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
+    val headerPx = with(LocalDensity.current) { headerHeight.toPx() }
+    // where a row stands: the « Dans « Plus » » header sits between the bar's rows and the others
+    fun top(index: Int) = index * rowPx + if (index >= Tabs.BAR) headerPx else 0f
     var dragged by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     fun move(from: Int, to: Int) { order = Tabs.move(order, from, to) }
@@ -182,8 +188,11 @@ fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: ()
                 Text("Dans la barre", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 order.forEachIndexed { i, id ->
                     if (i == Tabs.BAR) {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Text("Dans « Plus »", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
+                            HorizontalDivider()
+                            Spacer(Modifier.height(4.dp))
+                            Text("Dans « Plus »", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                     key(id) {
                         val lifted = dragged == id
@@ -204,8 +213,12 @@ fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: ()
                                         change.consume()
                                         offset += delta.y
                                         val at = order.indexOf(id)
-                                        if (offset > rowPx / 2 && at < order.size - 1) { move(at, at + 1); offset -= rowPx }
-                                        else if (offset < -rowPx / 2 && at > 0) { move(at, at - 1); offset += rowPx }
+                                        // the row is laid out at its new place: take off the real jump, header included
+                                        // and swap at half that jump, so the row never flips back and forth
+                                        val down = if (at < order.size - 1) top(at + 1) - top(at) else Float.MAX_VALUE
+                                        val up = if (at > 0) top(at) - top(at - 1) else Float.MAX_VALUE
+                                        if (offset > down / 2) { move(at, at + 1); offset -= down }
+                                        else if (offset < -up / 2) { move(at, at - 1); offset += up }
                                     }
                                 },
                             )

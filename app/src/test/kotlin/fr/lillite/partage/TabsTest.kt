@@ -43,13 +43,17 @@ class TabsTest {
     @Test fun bb4DefaultBarAndRestoringIt() {
         assertEquals(listOf("home", "search", "feed", "torrents", "emule"), Tabs.bar(Tabs.ALL))
         // the old default order, never changed, becomes the new default
-        assertEquals(Tabs.ALL, Tabs.order(listOf("home", "search", "torrents", "emule", "settings")))
+        assertEquals(Tabs.ALL, Tabs.migrate(listOf("home", "search", "torrents", "emule", "settings")))
     }
 
     @Test fun bb4AnOrderSavedBeforeTheFeedIsKeptTheFeedTakingTheSettingsPlace() {
-        val old = listOf("emule", "settings", "search", "home", "torrents")
+        val old = Tabs.migrate(listOf("emule", "settings", "search", "home", "torrents"))
         assertEquals(listOf("emule", "feed", "search", "home", "torrents"), Tabs.bar(old))
         assertEquals(listOf("settings", "files", "transfers"), Tabs.more(old))
+        // once migrated, an order the user saves is shown as saved, even without the Flux page in the bar
+        val mine = listOf("settings", "home", "search", "torrents", "emule")
+        assertEquals(mine, Tabs.bar(mine))
+        assertEquals(listOf("feed", "files", "transfers"), Tabs.more(mine))
     }
 
     @Test fun bb5EveryPageHasItsOwnIdForTheKeptState() {
