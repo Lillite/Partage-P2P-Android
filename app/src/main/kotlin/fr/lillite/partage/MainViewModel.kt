@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
@@ -679,6 +680,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Results each tab wants available: raised as the user moves through the pages, so the next ones load. */
     private val searchDemand = java.util.concurrent.ConcurrentHashMap<Long, MutableStateFlow<Int>>()
     private var nextTabId = 1L
+    /** The search screen is on view (app in front): only then does the shown tab stay live. */
+    private val searchScreenOpen = MutableStateFlow(false)
+    fun setSearchScreenOpen(open: Boolean) { searchScreenOpen.value = open }
 
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
     private val _goSearch = MutableStateFlow(0)
@@ -718,7 +722,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
-            s.run(q, demand).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            // Live while its tab is the one on screen: normal rhythm on Wi-Fi, three times slower on mobile data.
+            val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
+                if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
+            }.stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+            s.run(q, demand, live).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
@@ -827,6 +835,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
+    fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
     fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
 
     // ---- Fake list (ED-22) ----

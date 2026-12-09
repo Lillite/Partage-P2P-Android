@@ -165,6 +165,7 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
     PagedSearchSource, DownloadSource {
     override val name = tracker.name
     override val network = NetworkId.BITTORRENT
+    override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.CAREFUL_MS
     private val config = tracker.defaultConfig().mapValues { it.value?.toString().orEmpty() } + config
     val site: String = (mirror?.takeIf { m -> tracker.links.any { it.trimEnd('/') == m.trimEnd('/') } } ?: tracker.links.first())
         .let { if (it.endsWith("/")) it else "$it/" }

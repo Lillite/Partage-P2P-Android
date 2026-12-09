@@ -116,6 +116,7 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
 
 /** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */
 class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.PagedSearchSource {
+    override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.LOCAL_MS
     override val name = "Index DHT local"
     override val network = NetworkId.BITTORRENT
 

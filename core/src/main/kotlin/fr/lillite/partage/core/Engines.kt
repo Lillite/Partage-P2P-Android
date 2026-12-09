@@ -11,6 +11,24 @@ interface SearchSource {
 
     /** Emits hits as they arrive and completes when this source has nothing more. */
     fun search(query: SearchQuery): Flow<SearchHit>
+
+    /**
+     * How often a live search (screen open) asks this source again for files published since;
+     * null: never. Sites with accounts and heavy network searches ask far less often.
+     */
+    val liveEveryMillis: Long? get() = LiveSearch.PUBLIC_MS
+}
+
+/** Rhythms of the live search: what a site or a network can bear without being bothered. */
+object LiveSearch {
+    /** Public sites: one request per site every 10 minutes per open search (RSS readers do the same). */
+    const val PUBLIC_MS = 10 * 60_000L
+    /** Sites with accounts: every 20 minutes, inside their care budget anyway. */
+    const val CAREFUL_MS = 20 * 60_000L
+    /** Network searches that cost the network something (eD2k global search). */
+    const val HEAVY_MS = 30 * 60_000L
+    /** Our own indexes on the phone: free, every minute. */
+    const val LOCAL_MS = 60_000L
 }
 
 /**

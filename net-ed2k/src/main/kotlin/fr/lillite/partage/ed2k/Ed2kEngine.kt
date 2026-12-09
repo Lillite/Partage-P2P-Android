@@ -574,6 +574,8 @@ class Ed2kEngine(
      * once, not only the connected one. Same hash from several servers: shown once.
      */
     val globalSearch: SearchSource = object : SearchSource {
+        // asks every server by UDP: rare in a live search
+        override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.HEAVY_MS
         override val name = "Tous les serveurs eD2k"
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
@@ -649,6 +651,7 @@ class Ed2kEngine(
      * to make a link: from our own files, the notes, or else nothing is shown.
      */
     val hashSearch: SearchSource = object : SearchSource {
+        override val liveEveryMillis: Long? = null
         override val name = "Empreinte (Kad)"
         override val network = NetworkId.KAD
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {

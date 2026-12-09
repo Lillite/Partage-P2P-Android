@@ -49,6 +49,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +82,23 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SourceState
 
-private const val PAGE = 20
+/** How far ahead the sources are asked for more, in results. */
+private const val AHEAD = 20
+/** The opening burst of a search is not lit as « nouveau ». */
+private const val OPENING_MS = 1_500L
+/** How long a new result stays lit. */
+private const val NEW_MS = 6_000L
+
+/** A row lit for a few seconds when it has just arrived. */
+@Composable
+private fun NewGlow(lit: Boolean, content: @Composable () -> Unit) {
+    val color by androidx.compose.animation.animateColorAsState(
+        if (lit) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = androidx.compose.animation.core.tween(if (lit) 250 else 1_200),
+        label = "nouveau",
+    )
+    Box(Modifier.fillMaxWidth().background(color)) { content() }
+}
 
 private val categories = listOf(
     Category.ALL to "Tout", Category.VIDEO to "Vidéo", Category.AUDIO to "Audio",
@@ -134,6 +155,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showSaved by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
+    // The open search stays live only while this screen is really in front.
+    WhileVisible {
+        vm.setSearchScreenOpen(true)
+        try { kotlinx.coroutines.awaitCancellation() } finally { vm.setSearchScreenOpen(false) }
+    }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var filters by remember { mutableStateOf(Filters()) }
     val settings by vm.settings.collectAsState()
@@ -214,51 +240,77 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         if (current != null && s != null) {
             if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             SourcesLine(s.sources, vm::openVerification, vm::openSiteSettings)
-            // Pages of 20: the list stays light even with thousands of results.
-            var page by rememberSaveable(current.id, s.query) { mutableIntStateOf(0) }
+            // One live list: new results go into their place as they arrive, without a touch. The list keeps
+            // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
+            // seconds. Pages would make rows hop from one page to the next as better results arrive.
             val hits = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
-            val pages = maxOf(1, (hits.size + PAGE - 1) / PAGE)
-            if (page >= pages) page = pages - 1
-            val shown = hits.subList(page * PAGE, minOf(hits.size, (page + 1) * PAGE))
             val listState = rememberLazyListState()
-            LaunchedEffect(page, current.id) { listState.scrollToItem(0) }
-            // Always three pages ahead: the sources fetch their next page as the user moves on (and more
-            // when the screen hides part of the results).
-            LaunchedEffect(page, current.id, hits.size) { vm.wantResults(current.id, s.hits.size - hits.size + (page + 4) * PAGE) }
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                item(key = "entete") {
-                    val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
-                    Text(
-                        if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
-                        else "${hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (hits.size != s.hits.size) " (sur ${s.hits.size})" else "") + (if (pages > 1) " · page ${page + 1} sur $pages${if (s.hasMore) "+" else ""}" else ""),
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
-                    )
+            LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
+            // When each result first showed; the first burst (the opening second) is not lit.
+            val firstSeen = remember(current.id, s.query) { HashMap<String, Long>() }
+            val startedAt = remember(current.id, s.query) { longArrayOf(0L) }
+            val now = System.currentTimeMillis()
+            if (hits.isNotEmpty() && startedAt[0] == 0L) startedAt[0] = now
+            for (h in hits) firstSeen.getOrPut(h.key) { if (now - startedAt[0] < OPENING_MS) 0L else now }
+            var clock by remember { mutableLongStateOf(now) }
+            WhileVisible(current.id, s.query) { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
+            fun isNew(key: String) = (firstSeen[key] ?: 0L).let { it > 0 && clock - it < NEW_MS }
+            // Always three screens ahead: the sources fetch their next page as the user scrolls on.
+            LaunchedEffect(current.id, s.query) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+                    vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
                 }
-                items(shown, key = { it.key }) { hit ->
-                    HitRow(hit) { chosen = hit.key }
-                    HorizontalDivider()
-                }
-                if (pages > 1 || s.hasMore) item(key = "pages") {
-                    Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ page-- }, enabled = page > 0) { Text("‹ Page précédente") }
-                        Text("${page + 1} / $pages${if (s.hasMore) "+" else ""}")
-                        TextButton({ page++ }, enabled = page < pages - 1) { Text(if (page >= pages - 1 && !s.finished) "Chargement…" else "Page suivante ›") }
+            }
+            LaunchedEffect(current.id, hits.size) {
+                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
+            }
+            val above = remember(hits, clock, listState.firstVisibleItemIndex) {
+                // rows above the one being read (index 0 is the header line)
+                hits.take((listState.firstVisibleItemIndex - 1).coerceAtLeast(0)).count { isNew(it.key) }
+            }
+            val scope = rememberCoroutineScope()
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    item(key = "entete") {
+                        val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
+                        Text(
+                            if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
+                            else "${hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (hits.size != s.hits.size) " (sur ${s.hits.size})" else "") +
+                                (if (!s.finished) " · la liste se complète en direct" else if (settings.liveSearch) " · en direct : les nouveaux fichiers arrivent seuls" else ""),
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
+                        )
                     }
-                }
-                item(key = "suite") {
-                    val text = when {
-                        s.capped -> "Limite de ${fr.lillite.partage.core.UnifiedSearch.MAX_HITS} résultats atteinte pour cet onglet (au-delà, l'appli manquerait de mémoire). Ajoute un mot ou un filtre pour voir le reste."
-                        s.hasMore -> "D'autres résultats existent : ils se chargent quand tu avances dans les pages."
-                        s.finished && s.hits.isNotEmpty() -> "Tous les résultats que les sources donnent sont chargés."
-                        else -> null
+                    items(hits, key = { it.key }) { hit ->
+                        NewGlow(isNew(hit.key)) { HitRow(hit, fresh = isNew(hit.key)) { chosen = hit.key } }
+                        HorizontalDivider()
                     }
-                    if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Text(text, style = MaterialTheme.typography.bodySmall)
-                        if (s.hasMore) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text("Tout charger") }
-                            if (page < pages - 1) TextButton({ page = pages - 1 }) { Text("Dernière page »") }
+                    item(key = "suite") {
+                        val text = when {
+                            s.capped -> "Limite de ${fr.lillite.partage.core.UnifiedSearch.MAX_HITS} résultats atteinte pour cet onglet (au-delà, l'appli manquerait de mémoire). Ajoute un mot ou un filtre pour voir le reste."
+                            s.hasMore -> "D'autres résultats existent : ils arrivent tout seuls quand tu descends."
+                            !s.finished -> "Recherche en cours…"
+                            s.hits.isNotEmpty() -> "Tous les résultats que les sources donnent sont chargés."
+                            else -> null
+                        }
+                        if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Text(text, style = MaterialTheme.typography.bodySmall)
+                            if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text("Tout charger") }
                         }
                     }
+                }
+                // New results that went in above the row being read: said, not forced on screen.
+                if (above > 0) androidx.compose.material3.Surface(
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shadowElevation = 3.dp,
+                ) {
+                    Text(
+                        "▲ $above nouveau${if (above > 1) "x" else ""} plus haut",
+                        Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
             s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm) { chosen = null } }
@@ -426,7 +478,7 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun HitRow(hit: MergedHit, onClick: () -> Unit) {
+private fun HitRow(hit: MergedHit, fresh: Boolean = false, onClick: () -> Unit) {
     val marks = hit.check.marks
     val bad = HitMark.FAKE in marks || HitMark.SUSPECT in marks
     val titleColor = when {
@@ -451,6 +503,7 @@ private fun HitRow(hit: MergedHit, onClick: () -> Unit) {
         val release = remember(hit.title) { Classifier.classify(hit.title) }
         FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
+            if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -556,6 +609,16 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     Switch(settings.hideFakes, { vm.setHideFakes(it) })
                 }
                 Text("Sinon ils restent affichés en rouge, en fin de liste, avec la raison dans le détail.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Recherche en direct", Modifier.weight(1f))
+                    Switch(settings.liveSearch, { vm.setLiveSearch(it) })
+                }
+                Text(
+                    "Tant que l'écran de recherche est ouvert, les sources sont réinterrogées pour montrer les fichiers publiés depuis : " +
+                        "toutes les 10 min pour un site public, 20 min pour un site à compte, 30 min pour la recherche globale eD2k, chaque minute pour les index du téléphone. " +
+                        "Trois fois moins souvent en données mobiles. Rien quand l'écran est fermé.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 OutlinedTextField(
                     hours, { hours = it.filter { c -> c.isDigit() }.take(3) }, Modifier.fillMaxWidth().padding(top = 8.dp),
                     label = { Text("Vérifier les recherches enregistrées toutes les (heures)") }, singleLine = true,

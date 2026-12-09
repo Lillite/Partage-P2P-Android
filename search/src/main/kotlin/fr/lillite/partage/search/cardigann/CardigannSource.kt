@@ -70,6 +70,7 @@ class CardigannSource(
      * answer (429, 503), and recent answers reused instead of asked again.
      */
     val careful: Boolean = def.type != "public"
+    override val liveEveryMillis = if (careful) fr.lillite.partage.core.LiveSearch.CAREFUL_MS else fr.lillite.partage.core.LiveSearch.PUBLIC_MS
 
     override fun pager(query: SearchQuery): SearchPager =
         NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
