@@ -1,0 +1,58 @@
+# Analyse de sécurité CodeQL : à chaque PR vers main, à chaque fusion et chaque lundi.
+# Les alertes apparaissent dans l'onglet Security > Code scanning et en commentaires sur les PR.
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyse:
+    name: Analyse (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Kotlin et Java : CodeQL doit voir la compilation, d'où la construction manuelle.
+          - language: java-kotlin
+            build-mode: manual
+          # Les fichiers de CI eux-mêmes (injections dans les workflows, droits trop larges).
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@v6
+      - if: matrix.build-mode == 'manual'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.build-mode == 'manual'
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - if: matrix.build-mode == 'manual'
+        name: Compilation observée par CodeQL
+        # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
+        run: ./gradlew --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
