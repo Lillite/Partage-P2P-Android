@@ -1414,6 +1414,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installRarExtension() { viewModelScope.launch { app.updater.installExtension() } }
     fun openRarExtensionAbout() { runCatching { app.startActivity(engines.files.rar.aboutIntent()) } }
 
+    /** The update window (shown by itself in the app): closed with « Plus tard » until the app is opened again. */
+    private val _updateWindowClosed = MutableStateFlow(false)
+    val updateWindowClosed: StateFlow<Boolean> = _updateWindowClosed
+    /** True once the user pressed « Télécharger et installer » in the window: its failures are then shown there. */
+    private val _updateFromWindow = MutableStateFlow(false)
+    val updateFromWindow: StateFlow<Boolean> = _updateFromWindow
+    fun checkUpdateOnOpen() { viewModelScope.launch { app.updater.checkOnOpen() } }
+    fun updateLater() { _updateWindowClosed.value = true }
+    fun ignoreUpdate(tag: String) { app.updater.ignore(tag); _updateWindowClosed.value = true }
+    fun downloadAndInstallUpdate(r: fr.lillite.partage.update.Updater.Release, a: fr.lillite.partage.update.Updater.Asset) {
+        _updateFromWindow.value = true
+        viewModelScope.launch { app.updater.downloadAndInstall(r, a) }
+    }
+
     fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
 
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)

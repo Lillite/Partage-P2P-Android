@@ -40,3 +40,6 @@
 - Empreintes d'un fichier (eD2k, SHA-1, SHA-256, BitTorrent), comparaison et recherche de sources.
 - Avertissement avant d'ouvrir un programme ou un fichier déguisé ; contrôle VirusTotal par empreinte, avec ta clé gratuite (coupé par défaut).
 - Place occupée : ce qui pèse, restes inutilisés à nettoyer.
+
+# Mise à jour en un geste
+- Quand une nouvelle version sort, une fenêtre s'ouvre dans l'appli : « Télécharger et installer » suffit, sans passer par les réglages. « Plus tard » ou « Ignorer cette version » restent possibles.

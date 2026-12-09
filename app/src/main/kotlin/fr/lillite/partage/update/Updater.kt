@@ -117,6 +117,31 @@ class Updater(private val app: PartageApp) {
         result
     }
 
+    // ---- The window that opens by itself in the app when a new version is out ----
+
+    /** True when the window may offer [tag]: the user did not choose « Ignorer cette version » for it. */
+    fun offered(tag: String): Boolean = prefs.getString("versionIgnoree", null) != tag
+
+    /** « Ignorer cette version »: the window stays closed for [tag]; the next version opens it again. */
+    fun ignore(tag: String) = prefs.edit { putString("versionIgnoree", tag) }
+
+    /**
+     * On opening the app: the daily check when it is due, or again when a version was already
+     * announced (the app may have been closed since; its window needs the release to show it).
+     * Never more than the daily request otherwise.
+     */
+    suspend fun checkOnOpen() {
+        if (!enabled || !app.prefs.settings.value.autoUpdateCheck) return
+        if (_state.value !is State.Idle) return
+        if (due() || prefs.getString("annoncee", null) != null) check(auto = true)
+    }
+
+    /** « Télécharger et installer »: downloads and checks the APK, then installs it when Android allows it. */
+    suspend fun downloadAndInstall(r: Release, a: Asset) {
+        val ready = download(r, a)
+        if (ready is State.Ready && canInstall()) withContext(Dispatchers.IO) { install(ready.file) }
+    }
+
     /** True when the daily check is due. */
     fun due(): Boolean = enabled && app.prefs.settings.value.autoUpdateCheck &&
         System.currentTimeMillis() - prefs.getLong("derniereVerification", 0) > 24 * 3600_000L
