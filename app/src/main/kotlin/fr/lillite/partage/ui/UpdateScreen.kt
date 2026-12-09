@@ -165,13 +165,7 @@ fun UpdateDialog(vm: MainViewModel) {
     // The offered version, kept so that a failure can be retried from the window.
     var offer by remember { androidx.compose.runtime.mutableStateOf<Updater.State.Available?>(null) }
     androidx.compose.runtime.LaunchedEffect(state) { (state as? Updater.State.Available)?.let { offer = it } }
-    if (closed) return
-    val shown = when (val st = state) {
-        is Updater.State.Available -> vm.updater.offered(st.release.tag)
-        is Updater.State.Downloading, is Updater.State.Ready, Updater.State.Installing -> fromWindow || offer?.let { vm.updater.offered(it.release.tag) } == true
-        is Updater.State.Failed -> fromWindow
-        else -> false
-    }
+    val shown = fr.lillite.partage.update.UpdatePolicy.windowShown(state, closed, fromWindow, vm.updater::offered, offer?.release?.tag)
     if (!shown) return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = vm::updateLater,

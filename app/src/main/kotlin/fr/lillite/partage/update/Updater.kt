@@ -51,7 +51,7 @@ class Updater(private val app: PartageApp) {
         val assets: List<Asset> = emptyList(),
     ) {
         /** versionCode of the APKs of this release: 1000 + the CI build number in the tag (see app/build.gradle.kts). */
-        val versionCode: Long? get() = Regex("build\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { 1000 + it }
+        val versionCode: Long? get() = UpdatePolicy.versionCode(tag)
     }
 
     sealed interface State {
@@ -131,15 +131,17 @@ class Updater(private val app: PartageApp) {
      * Never more than the daily request otherwise.
      */
     suspend fun checkOnOpen() {
-        if (!enabled || !app.prefs.settings.value.autoUpdateCheck) return
-        if (_state.value !is State.Idle) return
-        if (due() || prefs.getString("annoncee", null) != null) check(auto = true)
+        val ask = UpdatePolicy.checkOnOpen(
+            enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
+            due = due(), announced = UpdatePolicy.announcedNewer(prefs.getString("annoncee", null), versionCode(installed())),
+        )
+        if (ask) check(auto = true)
     }
 
     /** « Télécharger et installer »: downloads and checks the APK, then installs it when Android allows it. */
     suspend fun downloadAndInstall(r: Release, a: Asset) {
         val ready = download(r, a)
-        if (ready is State.Ready && canInstall()) withContext(Dispatchers.IO) { install(ready.file) }
+        if (UpdatePolicy.installNow(ready, canInstall())) withContext(Dispatchers.IO) { install((ready as State.Ready).file) }
     }
 
     /** True when the daily check is due. */
