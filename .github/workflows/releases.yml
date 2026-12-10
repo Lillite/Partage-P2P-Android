@@ -84,6 +84,8 @@ jobs:
           path: sauvegarde/
           retention-days: 90
       - name: Notes complètes des releases
+        # Même si un renommage a échoué : les notes ne dépendent pas de l'étiquette.
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
@@ -100,6 +102,7 @@ jobs:
             python3 .github/scripts/releases.py toutes --publier $ESSAI $RECENTES
           fi
       - name: Ordre final de la page Releases
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/releases.py ordre
