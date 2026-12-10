@@ -9,6 +9,7 @@ on:
     workflows:
       - Compilation et tests
       - Tests sur Android
+      - Parité de la version optimisée
       - Performances
       - Qualité du code
       - Android Lint
