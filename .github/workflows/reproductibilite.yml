@@ -21,7 +21,8 @@ on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] code de la branche par défaut seulement ; la release est cherchée par son commit dans NOS releases
     workflows: ['Compilation et tests']
     types: [completed]
-    branches: [main]
+    # Pas de filtre de branche : une compilation lancée par une étiquette v* (vraie release) a
+    # l'étiquette pour branche ; le job « release » vérifie l'événement (push) et le dépôt.
   pull_request:
     paths:
       - 'reproductible/**'
@@ -142,15 +143,15 @@ jobs:
   comparer:
     name: Comparaison des deux compilations
     needs: apk
-    if: always() && needs.apk.result != 'skipped'
+    # Seulement si les deux passes ont compilé : un échec de compilation n'est pas un écart.
+    if: needs.apk.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write   # branche de données « tableaux » (jamais depuis une PR)
       issues: write
-    concurrency:
-      group: tableaux
-      cancel-in-progress: false
+    # Pas de groupe de concurrence partagé : GitHub n'en garde qu'un en attente et annulerait
+    # l'autre ; publier-tableaux.sh reprend sur la dernière version en cas de poussée concurrente.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,15 +164,18 @@ jobs:
         id: comparaison
         run: |
           echo '{"mode": "double", "tag": "double compilation"}' > resultat.json
-          if python3 -I .github/scripts/comparer-apk.py --dossiers --json resultat.json sorties/repro-sortie-1 sorties/repro-sortie-2; then
-            echo "identique=oui" >> "$GITHUB_OUTPUT"
-          else
-            echo "identique=non" >> "$GITHUB_OUTPUT"
-          fi
+          code=0
+          python3 -I .github/scripts/comparer-apk.py --dossiers --json resultat.json sorties/repro-sortie-1 sorties/repro-sortie-2 || code=$?
+          case $code in
+            0) echo "identique=oui" >> "$GITHUB_OUTPUT" ;;
+            1) echo "identique=non" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Comparaison impossible (code $code) : rien n'est publié."; exit 1 ;;
+          esac
       - name: Tableau public
         env:
-          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
-          TABLEAUX_LECTURE_SEULE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          # Seul main écrit (planifié ou manuel depuis main) ; PR et autres branches : lecture seule.
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.token || '' }}
+          TABLEAUX_LECTURE_SEULE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && '1' || '0' }}
           EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: .github/scripts/publier-tableaux.sh reproductible --resultat resultat.json --execution "$EXECUTION"
       - name: Diagnostic détaillé (diffoscope) en cas d'écart
@@ -242,7 +246,9 @@ jobs:
       - name: Tableau public
         if: always() && steps.release.outputs.tag != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          # workflow_run tourne toujours sur main ; un lancement manuel n'écrit que depuis main.
+          GH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.token || '' }}
+          TABLEAUX_LECTURE_SEULE: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
           EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -f "$RUNNER_TEMP/resultat.json" ] || { echo "Pas de résultat."; exit 0; }
@@ -258,7 +264,8 @@ jobs:
 
   pages:
     needs: [comparer, release]
-    if: always() && github.event_name != 'pull_request' && (needs.comparer.result == 'success' || needs.release.result == 'success')
+    # Pages rafraîchies aussi quand le résultat est mauvais (le job échoue APRÈS avoir publié).
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.comparer.result == 'success' || needs.comparer.result == 'failure' || needs.release.result == 'success' || needs.release.result == 'failure')
     permissions:
       contents: read
       pages: write

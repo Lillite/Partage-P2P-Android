@@ -227,9 +227,8 @@ jobs:
     permissions:
       contents: write   # branche de données « tableaux » (jamais depuis une PR)
       issues: write     # ticket en cas de régression nocturne
-    concurrency:
-      group: tableaux
-      cancel-in-progress: false
+    # Pas de groupe de concurrence partagé : GitHub n'en garde qu'un en attente et annulerait
+    # l'autre ; publier-tableaux.sh reprend sur la dernière version en cas de poussée concurrente.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,10 +237,34 @@ jobs:
         with:
           pattern: interop-*
           path: resultats
+      # Un job tombé sans aucun résultat (installation, image, JVM) ne doit pas faire disparaître
+      # ses cases : une case « Exécution du test » en échec les remplace, comptée et signalée.
+      - name: Jobs sans résultat
+        env:
+          R_BITTORRENT: ${{ needs.bittorrent.result }}
+          R_AMULE: ${{ needs.amule.result }}
+          R_EMULEAI: ${{ needs.emuleai.result }}
+          R_I2PSNARK: ${{ needs.i2psnark.result }}
+        run: |
+          absent() { # dossier résultat réseau client
+            local d="resultats/interop-$1"
+            [ "$2" = skipped ] && return 0
+            if [ -d "$d" ] && find "$d" \( -name '*.xml' -o -name '*.case.json' \) -print -quit | grep -q .; then return 0; fi
+            mkdir -p "$d"
+            python3 -I -c 'import json,sys; json.dump({"reseau": sys.argv[1], "client": sys.argv[2], "scenario": "execution", "libelle": "Exécution du test", "statut": "echec", "message": "Le job " + sys.argv[3] + " terminé (" + sys.argv[4] + ") sans aucun résultat."}, open(sys.argv[5], "w"), ensure_ascii=False)' \
+              "$3" "$4" "$1" "$2" "$d/execution.case.json"
+            echo "::warning::Aucun résultat pour $1 ($2) : case « Exécution du test » en échec."
+          }
+          absent bittorrent "$R_BITTORRENT" BitTorrent "Clients BitTorrent"
+          absent amule "$R_AMULE" eD2k aMule
+          absent emuleai-latest "$R_EMULEAI" eD2k eMuleAI
+          absent emuleai-reference "$R_EMULEAI" eD2k "eMuleAI (référence)"
+          absent i2psnark "$R_I2PSNARK" I2P i2psnark
       - name: Ajouter cette nuit au tableau
         env:
-          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
-          TABLEAUX_LECTURE_SEULE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          # Seul main écrit (nuit, lancement manuel depuis main) ; PR et autres branches : lecture seule.
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.token || '' }}
+          TABLEAUX_LECTURE_SEULE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && '1' || '0' }}
           EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           versions=()
@@ -260,7 +283,7 @@ jobs:
 
   pages:
     needs: matrice
-    if: github.event_name != 'pull_request' && always() && needs.matrice.result == 'success'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && always() && needs.matrice.result == 'success'
     permissions:
       contents: read
       pages: write

@@ -52,9 +52,11 @@ abstract class ClientExterne(val travail: File, val image: String) : AutoCloseab
     }
 
     protected fun lancerConteneur(nom: String, vararg args: String): String {
+        // Noté avant le lancement : un « docker run » coupé par le délai peut avoir créé le
+        // conteneur quand même, et close() doit le supprimer (rm -f d'un absent est sans effet).
+        conteneurs += nom
         val (code, sortie) = docker("run", "-d", "--name", nom, "--network", "host", *args, delaiS = 300)
         check(code == 0) { "docker run a échoué : ${sortie.takeLast(800)}" }
-        conteneurs += nom
         return nom
     }
 

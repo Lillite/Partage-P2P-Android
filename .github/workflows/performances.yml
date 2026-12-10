@@ -165,9 +165,8 @@ jobs:
     permissions:
       contents: write   # branche de données « tableaux » (jamais depuis une PR)
       actions: read     # numéro de build de ce commit
-    concurrency:
-      group: tableaux
-      cancel-in-progress: false
+    # Pas de groupe de concurrence partagé : GitHub n'en garde qu'un en attente et annulerait
+    # l'autre ; publier-tableaux.sh reprend sur la dernière version en cas de poussée concurrente.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

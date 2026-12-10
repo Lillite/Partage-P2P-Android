@@ -19,12 +19,13 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update --snapshot "$SNAPSHOT" \
  && apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
       git curl ca-certificates unzip xz-utils zip perl make cmake ninja-build python3 python3-pip \
-      build-essential file \
+      build-essential file python3-click \
  && rm -rf /var/lib/apt/lists/*
 
-# Outils de comparaison (vérification par empreinte) : apksigcopier 1.1.1.
+# Outils de comparaison (vérification par empreinte) : apksigcopier 1.1.1 ; sa seule dépendance,
+# click, vient des paquets Ubuntu figés ci-dessus (--no-deps : pip n'installe rien d'autre).
 RUN printf 'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b\n' > /tmp/req.txt \
- && python3 -m pip install --no-cache-dir --break-system-packages --require-hashes -r /tmp/req.txt && rm /tmp/req.txt
+ && python3 -m pip install --no-cache-dir --break-system-packages --require-hashes --no-deps -r /tmp/req.txt && rm /tmp/req.txt
 
 # cmdline-tools d'Android (sdkmanager) : somme vérifiée quand elle est connue, affichée sinon.
 RUN curl -fsSL --retry 5 -o /tmp/outils.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip" \

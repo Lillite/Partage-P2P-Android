@@ -171,9 +171,11 @@ if [ -n "$triple" ]; then
   cmake_args+=(-DCMAKE_TOOLCHAIN_FILE="$WORK/android-ndk-$NDK/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=$API)
   unset CC CXX
 fi
+# Paths rewritten through CFLAGS/CXXFLAGS (added to the toolchain's own flags): passing
+# -DCMAKE_C_FLAGS would replace the NDK defaults (-DANDROID, stack protector, FORTIFY...).
+CFLAGS="${CFLAGS:+$CFLAGS }$PREFIX_MAP" CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$PREFIX_MAP" \
 cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
-  -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" \
-  -DCMAKE_C_FLAGS="$PREFIX_MAP" -DCMAKE_CXX_FLAGS="$PREFIX_MAP" >/dev/null
+  -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
 cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
 i2so=$WORK/i2pd-build-$target/libi2pd4j.so
 "$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"

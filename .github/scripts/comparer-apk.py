@@ -10,6 +10,7 @@ Usage :
   comparer-apk.py A B                     -> code 0 si identiques, 1 sinon, différences listées
   comparer-apk.py --json SORTIE --nom NOM A B   -> écrit aussi {"nom", "identique", "detail"}
   comparer-apk.py --dossiers DA DB --json SORTIE  -> compare tous les fichiers des deux dossiers
+                                                   (code 2 : dossier absent ou vide, ce n'est pas un écart)
   comparer-apk.py --sans-signature SORTIE APK     -> copie de l'APK sans son bloc de signature v2/v3
                                                     (pour « apksigcopier compare --unsigned »)
 Python standard seulement.
@@ -139,8 +140,15 @@ def main(argv=None) -> int:
     a, b = pathlib.Path(args.a), pathlib.Path(args.b)
     paires = []
     if args.dossiers:
+        manquants = [str(d) for d in (a, b) if not d.is_dir()]
+        if manquants:
+            print(f"Dossier absent : {', '.join(manquants)} (compilation en échec ?)", file=sys.stderr)
+            return 2
         noms = sorted({str(f.relative_to(a)) for f in a.rglob("*") if f.is_file()} |
                       {str(f.relative_to(b)) for f in b.rglob("*") if f.is_file()})
+        if not noms:
+            print("Aucun fichier à comparer : rien n'a été compilé.", file=sys.stderr)
+            return 2
         paires = [(n, a / n, b / n) for n in noms]
     else:
         paires = [(args.nom or a.name, a, b)]

@@ -111,6 +111,17 @@ class Interop(unittest.TestCase):
             self.assertIn("Transmission", texte)
             self.assertIn("délai", texte)
 
+    # IO-10, IO-11 : un job tombé sans résultat compte comme un échec et est signalé
+    def test_io11_job_sans_resultat(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = case("aMule", "execution", "echec", message="Le job amule terminé (failure) sans aucun résultat.")
+            c["reseau"] = "eD2k"
+            self.lancer(d, self.preparer(d, [c]))
+            data = pathlib.Path(d) / "data" / "interop"
+            self.assertIn("aMule", (data / "regression.txt").read_text())
+            b = json.loads((data / "badge.json").read_text())
+            self.assertEqual(b["message"], "2/4")  # 3 cases aMule du rapport JUnit + la case en échec
+
     # IO-3 : une case « non applicable » n'est jamais comptée comme réussie
     def test_io3_na_jamais_reussi(self):
         self.assertFalse(T.STATUTS["na"][3])

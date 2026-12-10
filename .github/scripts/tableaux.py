@@ -211,7 +211,10 @@ def interop(args) -> int:
             versions.setdefault(c["client"], c["version"])
     historique = lire_jsonl(donnees / "historique.jsonl")
     precedent = {cle_case(c): c["statut"] for c in (historique[-1]["cases"] if historique else [])}
-    regressions = [c for c in cases if c["statut"] == "echec" and precedent.get(cle_case(c)) in ("reussi", "reussi_relance")]
+    # Régression : case réussie la veille en échec ce soir, ou job entier tombé sans résultat
+    # (case « execution » écrite par interop.yml : ses vraies cases ont disparu).
+    regressions = [c for c in cases if c["statut"] == "echec"
+                   and (precedent.get(cle_case(c)) in ("reussi", "reussi_relance") or c.get("scenario") == "execution")]
     entree = {
         "date": args.date or maintenant(), "commit": args.commit or "", "execution": args.execution or "",
         "versions": versions, "cases": cases,
