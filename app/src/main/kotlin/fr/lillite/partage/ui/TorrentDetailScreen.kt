@@ -99,7 +99,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                     IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                     Text(t?.name ?: "Torrent", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     // LA-17: on which network this torrent finds its peers, when I2P is on
-                    if (t != null && btBadgeShown(vm.settings.value)) Text(btBadge(t, true).label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 4.dp))
+                    if (t != null && btBadgeShown(vm.settings.collectAsState().value)) Text(btBadge(t, true).label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 4.dp))
                     if (t != null) {
                         if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
                             IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }

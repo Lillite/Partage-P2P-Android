@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -198,11 +199,15 @@ fun RemoveFinishedDialog(vm: MainViewModel, ids: List<String>, onClose: () -> Un
  * redrawn every second; a torrent added or removed shows at once.
  */
 @Composable
-fun <T> collectSampled(flow: kotlinx.coroutines.flow.StateFlow<List<T>>, seconds: Int): androidx.compose.runtime.State<List<T>> =
-    androidx.compose.runtime.produceState(flow.value, flow, seconds) {
+fun <T> collectSampled(flow: kotlinx.coroutines.flow.StateFlow<List<T>>, seconds: Int): androidx.compose.runtime.State<List<T>> {
+    val latest = flow.collectAsState()
+    val shown = remember(flow) { mutableStateOf(latest.value) }
+    LaunchedEffect(flow, seconds) {
         var last = 0L
-        flow.collect { v ->
+        androidx.compose.runtime.snapshotFlow { latest.value }.collect { v ->
             val now = System.currentTimeMillis()
-            if (seconds <= 1 || v.size != value.size || now - last >= seconds * 1000L) { value = v; last = now }
+            if (seconds <= 1 || v.size != shown.value.size || now - last >= seconds * 1000L) { shown.value = v; last = now }
         }
     }
+    return shown
+}
