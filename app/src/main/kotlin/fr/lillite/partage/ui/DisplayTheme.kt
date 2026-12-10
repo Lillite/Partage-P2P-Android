@@ -34,9 +34,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import fr.lillite.partage.Display
 import fr.lillite.partage.Display.normalized
 import fr.lillite.partage.DisplaySettings
@@ -89,10 +89,18 @@ fun ColorScheme.amoled(): ColorScheme {
     )
 }
 
+/** AF-19: the chosen font family, null for the phone's own. */
+private fun fontFamilyOf(font: String): FontFamily? = when (font) {
+    "sans" -> FontFamily.SansSerif
+    "serif" -> FontFamily.Serif
+    "mono" -> FontFamily.Monospace
+    else -> null
+}
+
 /** AF-7, AF-19, AF-20: Material's typography with the chosen font, weight and button labels; Material's own at the defaults. */
 fun displayTypography(s: DisplaySettings): Typography {
     val base = Typography()
-    val family = when (s.font) { "sans" -> FontFamily.SansSerif; "serif" -> FontFamily.Serif; "mono" -> FontFamily.Monospace; else -> null }
+    val family = fontFamilyOf(s.font)
     val label = Display.buttonLabelFactor(s)
     if (family == null && !s.bold && label == 1f) return base
     fun TextStyle.styled(factor: Float = 1f) = copy(
@@ -137,8 +145,11 @@ fun DisplayTheme(mode: String, dynamic: Boolean, display: DisplaySettings, conte
             val contrast = Display.contrastLevel(s, if (s.contrast == "system") systemContrast(ctx) else null)
             remember(s, dark, contrast) { accentColorScheme(s, dark, contrast) }
         }
+
         dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+
         dark -> darkColorScheme()
+
         else -> lightColorScheme()
     }
     val scheme = if (dark && s.pureBlack) remember(base) { base.amoled() } else base

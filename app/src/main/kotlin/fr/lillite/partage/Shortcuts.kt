@@ -14,6 +14,7 @@ import fr.lillite.partage.ed2k.Conversation
  */
 object Shortcuts {
     private const val MAX_CHATS = 3
+
     /**
      * AF-25: the « Affichage par défaut » shortcut puts the display settings back to their defaults.
      * Any app may send it to MainActivity (exported): harmless, it only resets the look, never data.

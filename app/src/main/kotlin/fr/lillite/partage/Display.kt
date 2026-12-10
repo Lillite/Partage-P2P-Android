@@ -54,13 +54,19 @@ data class DisplaySettings(
     val bold: Boolean = false,
 )
 
-/** Pure rules of the display settings (cahier AF), without Android or Compose: tested on the JVM. */
+/**
+ * Pure rules of the display settings (cahier AF), without Android or Compose: tested on the JVM.
+ * One small, pure rule per cahier line keeps each one testable on its own, hence many functions.
+ */
+@Suppress("TooManyFunctions")
 object Display {
     val TEXT_RANGE = 70..160
     val UI_RANGE = 70..130
     const val STEP = 5
+
     /** AF-5: the interface keeps at least this width (dp), or its own width when the screen is narrower. */
     const val MIN_WIDTH_DP = 320f
+
     /** AF-22: seconds to confirm a new size before it goes back by itself. */
     const val CONFIRM_SECONDS = 15
 
@@ -230,10 +236,12 @@ object Display {
     /** AF-11: [argb] of the role [role] for an AMOLED screen. */
     fun amoled(role: String, argb: Int): Int = when (role) {
         in BLACK_ROLES -> BLACK
+
         in DARKENED_ROLES -> {
             fun c(shift: Int) = ((argb shr shift and 0xFF) * 0.55f).toInt() shl shift
             (argb and BLACK) or c(16) or c(8) or c(0)
         }
+
         else -> argb
     }
 
