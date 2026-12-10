@@ -389,6 +389,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "Profil automatique : ${choice.profile.label}"
     }
 
+    /** EM-30: the eMule settings « Réglages recommandés » would give now. */
+    fun emuleRecommended(): EmuleSettings = EmuleSettingsCatalog.recommended(app.prefs.settings.value.emule, emuleAutoChoice())
+
+    /** EM-31: what « Réglages recommandés » would change now. */
+    fun emuleRecommendedChanges(): List<EmuleSettingsCatalog.Change> =
+        app.prefs.settings.value.emule.let { EmuleSettingsCatalog.changes(it, EmuleSettingsCatalog.recommended(it, emuleAutoChoice())) }
+
+    /** EM-30, EM-32: applies the recommended eMule settings; « Annuler » puts back the ones from before for 30 s. */
+    fun applyEmuleRecommended() {
+        val before = app.prefs.settings.value.emule
+        val choice = emuleAutoChoice()
+        val n = EmuleSettingsCatalog.changes(before, EmuleSettingsCatalog.recommended(before, choice)).size
+        updateEmule { EmuleSettingsCatalog.recommended(it, choice) }
+        fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés appliqués ($n changement(s))")
+        val text = if (n == 0) "Les réglages eMule étaient déjà ceux recommandés" else "Réglages recommandés appliqués ($n changement(s))"
+        _undo.value = if (n == 0) null else text to {
+            updateEmule { before }
+            fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés annulés")
+            _message.value = "Réglages d'avant remis"
+        }
+        _message.value = text
+    }
+
     /** What the automatic profile picks now, and why (EM-5). */
     fun emuleAutoChoice(): EmuleAuto.Choice = EmuleAutoProfile.choice(app)
 
@@ -1306,7 +1329,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
-    fun messageShown() { _message.value = null }
+    fun messageShown() { _message.value = null; _undo.value = null }
+
+    private val _undo = MutableStateFlow<Pair<String, () -> Unit>?>(null)
+    /** EM-32: the message that offers « Annuler », and what it does. */
+    val undo: StateFlow<Pair<String, () -> Unit>?> = _undo.asStateFlow()
 
     private val _localNetwork = MutableStateFlow(LocalNetwork.granted(app))
     /** False on Android 17+ when the user refused access to the home network. */

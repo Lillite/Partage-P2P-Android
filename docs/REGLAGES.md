@@ -104,217 +104,222 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
-| Réglage | Type | Défaut | Description (commentaire du code) |
-|---|---|---|---|
-| `onMobile` | `Boolean` | `true` | eMule on mobile data (on: everything at full by default, maintainer's rule of 9 Dec. 2026; CGNAT often gives a low ID). |
-| **Connection** | | | |
-| `tcpPort` | `Int` | `0` | TCP port; 0 until the first start picks one at random (10000–60000). |
-| `udpPort` | `Int` | `0` | UDP port (Kad, UDP sources, global search); 0 = TCP + 10. |
-| `portMapping` | `Boolean` | `true` | Open the ports on the home router (UPnP, NAT-PMP, PCP). |
-| `networkMode` | `Int` | `0` | Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. |
-| `maxConnections` | `Int` | `2_000` | — |
-| `newConnectionsPer5s` | `Int` | `100` | — |
-| `halfOpen` | `Int` | `100` | — |
-| `connectTimeout` | `Int` | `30` | Seconds: to open a connection, and of silence before a client is dropped. |
-| `idleTimeout` | `Int` | `40` | — |
-| `servers` | `Boolean` | `true` | Servers at all; off = Kad only. |
-| `autoConnect` | `Boolean` | `true` | — |
-| `favoritesOnly` | `Boolean` | `false` | — |
-| `secondaryWifi` | `Int` | `3` | — |
-| `secondaryMobile` | `Int` | `3` | — |
-| `globalSearch` | `Boolean` | `true` | — |
-| `udpSources` | `Boolean` | `true` | — |
-| `updateListOnStart` | `Boolean` | `true` | — |
-| `listUrls` | `List<String>` | `fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS` | — |
-| `offeredListUrls` | `List<String>` | `emptyList()` | Default list addresses already offered to this install (see [withSources]). |
-| `lastListUpdate` | `Long` | `0` | Unix time (ms) of the last list update, shown on the Servers screen. |
-| `addAnnouncedServers` | `Boolean` | `true` | — |
-| `maxServerFails` | `Int` | `5` | Dead servers are removed after this many failures in a row (0 = never). |
-| `blockedServers` | `List<String>` | `emptyList()` | Server names or addresses the user blocks (a "*" matches anything). |
-| `showServerMessages` | `Boolean` | `true` | — |
-| `wifiFavorites` | `Set<String>` | `emptySet()` | Servers tried first on Wi-Fi and on mobile data (by host:port). |
-| `mobileFavorites` | `Set<String>` | `emptySet()` | — |
-| **Sharing and upload** | | | |
-| `shareFolders` | `List<String>` | `emptyList()` | Folders shared besides finished downloads: Storage Access Framework tree URIs. |
-| `shareSubfolders` | `Boolean` | `true` | — |
-| `shareExclude` | `List<String>` | `emptyList()` | Extra exclusion patterns (* and ?), on top of the built-in ones (.part, .tmp…). |
-| `shareIncomplete` | `Boolean` | `true` | Share the verified parts of files still downloading (eMule does, it helps rare files). |
-| `hashOnlyCharging` | `Boolean` | `false` | Hash new shared files only while charging (MD4 + AICH reads the whole file). |
-| `uploadEnabled` | `Boolean` | `true` | — |
-| `uploadOnMobile` | `Boolean` | `true` | Upload on mobile data (eMule credits: who sends gets more). |
-| `uploadLimitWifi` | `Int` | `AUTO_LIMIT` | Upload limits in KiB/s; 0 = no limit. On Wi-Fi, [AUTO_LIMIT] = 80 % of the line's capacity. |
-| `lineDownKb` | `Int` | `0` | Line capacity in KiB/s, given by the user; 0 = the measured one (speed test on Wi-Fi). |
-| `lineUpKb` | `Int` | `0` | — |
-| `uploadLimitMobile` | `Int` | `0` | — |
-| `downloadLimitWifi` | `Int` | `0` | Download limits in KiB/s; 0 = no limit. |
-| `downloadLimitMobile` | `Int` | `0` | — |
-| `crossLimits` | `Boolean` | `false` | eMule's 1:3 / 1:4 rule: a small upload limit caps the download (off: the download is never held back). |
-| `schedule` | `List<String>` | `emptyList()` | Scheduler rules, one per line (Schedule.encode). |
-| `speedSense` | `Int` | `1` | Adaptive upload: 0 off, 1 latency (USS), 2 whole device (NAFC). |
-| `pingTolerance` | `Int` | `80` | Extra latency allowed over the quietest one, ms (USS). |
-| `flags` | `Boolean` | `true` | Country flags of clients and servers (local DB-IP base, updated monthly on Wi-Fi). |
-| `pingHost` | `String` | `"1.1.1.1"` | Host pinged by USS: past the router, so that the modem's queue shows. |
-| `uploadSlots` | `Int` | `0` | Upload slots; 0 = automatic (eMule's rule: open slots while each runs well). |
-| `maxQueue` | `Int` | `5_000` | — |
-| `uploadCompression` | `Boolean` | `true` | — |
-| `compressionLevel` | `Int` | `6` | — |
-| `credits` | `Boolean` | `true` | eMule credits (clients.met): who sent us data moves up our queue. |
-| **Mods** | | | |
-| `powerShare` | `Set<String>` | `emptySet()` | PowerShare: files (MD4) served before the queue, and how many slots they may take. |
-| **Upload mods** | | | |
-| `releaseFiles` | `Set<String>` | `emptySet()` | Release Bonus: files we just released (MD4 hex); their downloaders count double waiting time. |
-| `powerShareMaxCopies` | `Int` | `0` | — |
-| `spreadCredits` | `Boolean` | `true` | — |
-| `payBackFirst` | `Boolean` | `false` | — |
-| `fairPlay` | `Boolean` | `true` | — |
-| `recycleSlowSlots` | `Boolean` | `true` | — |
-| `enforceRatio` | `Int` | `0` | Enforce Ratio: download held to N × what we send (0 = off; never on by default). |
-| `powerShareSlots` | `Int` | `1` | — |
-| `sotn` | `Boolean` | `false` | — |
-| `hideOvershares` | `Int` | `0` | Hide parts already sent this many times (0 = off). |
-| `pushSmallFiles` | `Boolean` | `false` | — |
-| `pushRareFiles` | `Boolean` | `false` | — |
-| `maxOffered` | `Int` | `2_000` | Most files offered to each server (big lists get refused). |
-| **Identity and security** | | | |
-| `ipFilter` | `Boolean` | `true` | — |
-| `ipFilterLevel` | `Int` | `127` | eMule's level: ranges below it are blocked (127 = eMule's default). |
-| `ipFilterUrl` | `String` | `fr.lillite.partage.ed2k.IpFilter.DEFAULT_URL` | — |
-| `ipFilterAutoUpdate` | `Boolean` | `true` | Download the list again every week. |
-| `ipFilterLastUpdate` | `Long` | `0` | Unix time (ms) of the last successful download of the list. |
-| `filterServers` | `Boolean` | `true` | Apply the IP filter to servers too. |
-| `secureIdent` | `Boolean` | `true` | Secure identification (RSA): protects the credits others earn with us. |
-| `obfuscation` | `Int` | `2` | Protocol obfuscation: 0 off, 1 supported, 2 requested (eMule's default), 3 required. |
-| `aich` | `Boolean` | `true` | AICH: repair corrupt parts block by block, and answer other clients. |
-| `corruptBanHours` | `Int` | `3` | Hours a client that sent corrupt data stays banned; 0 = no ban. |
-| `antiLeech` | `Boolean` | `true` | Anti-leecher (step 8): known leecher mods and names, stolen credits, hammering clients. |
-| `antiLeechHours` | `Int` | `2` | — |
-| `antiLeechNames` | `List<String>` | `emptyList()` | — |
-| `antiLeechCreditThieves` | `Boolean` | `true` | — |
-| `antiLeechAggressive` | `Boolean` | `true` | — |
-| `antiLeechNickThief` | `Boolean` | `true` | — |
-| `antiLeechFakeMods` | `Boolean` | `true` | — |
-| `antiLeechSxAbuse` | `Boolean` | `true` | — |
-| `antiLeechSdc` | `Boolean` | `false` | Strict SDC leecher lists (Chinese mods' DLP): off by default, catches some normal mods. |
-| `antiLeechListUrl` | `String` | `""` | Online anti-leecher list (one name or mod per line), fetched weekly; empty = none. |
-| `antiLeechOnline` | `List<String>` | `emptyList()` | — |
-| `antiLeechListUpdated` | `Long` | `0` | — |
-| `ipWhitelist` | `List<String>` | `emptyList()` | White list (never filtered) and static filter (always blocked): IPs, CIDR or ranges. |
-| `ipStaticBlock` | `List<String>` | `emptyList()` | — |
-| `vpnGuardCountries` | `Set<String>` | `emptySet()` | VPN Guard: eMule stops while our public address is in one of these countries (ISO codes). |
-| `randomPort` | `Boolean` | `false` | A new random port at each start (off by default: useless, even harmful, with a forwarded port). |
-| `lanCast` | `Boolean` | `false` | LanCast: other Partage phones on the same Wi-Fi become sources (off: it tells the LAN we run the app). |
-| `directoryShareIndex` | `Boolean` | `false` | Let other users of the app search our DHT index (needs the directory; off by default). |
-| `proxy` | `String` | `""` | SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. |
-| `proxyUser` | `String` | `""` | — |
-| `proxyPassword` | `String` | `""` | — |
-| **Community** | | | |
-| `showShared` | `Int` | `1` | Who may list our shared files: 0 nobody, 1 friends, 2 everybody. |
-| `messages` | `Boolean` | `true` | — |
-| `messagesFriendsOnly` | `Boolean` | `true` | — |
-| `chatCaptcha` | `Boolean` | `true` | Strangers copy a few letters before their first message reaches us (eMule's chat captcha). |
-| **IRC (eMule's chat window), off by default** | | | |
-| `ircEnabled` | `Boolean` | `false` | — |
-| `ircServer` | `String` | `fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER` | — |
-| `ircPort` | `Int` | `6667` | — |
-| `ircTls` | `Boolean` | `false` | — |
-| `ircNick` | `String` | `""` | — |
-| `ircChannels` | `List<String>` | `listOf("#emule")` | — |
-| `ircShowJoins` | `Boolean` | `false` | — |
-| **Partage P2P directory (voluntary; each field is the user's choice)** | | | |
-| `directoryEnabled` | `Boolean` | `false` | — |
-| `directoryPseudo` | `String` | `""` | — |
-| `directoryShowFiles` | `Boolean` | `true` | — |
-| `directoryShowCountry` | `Boolean` | `false` | — |
-| `directoryOpenList` | `Boolean` | `false` | — |
-| `spamFilter` | `Boolean` | `true` | — |
-| `spamWords` | `List<String>` | `emptyList()` | — |
-| **Instant messaging** | | | |
-| `readReceipts` | `Boolean` | `true` | Tell other Partage P2P users when we read their messages. |
-| `spamLearning` | `Boolean` | `true` | The spam filter learns from "spam" / "not spam". |
-| `spamTraps` | `Boolean` | `true` | Disguised letters, short links, waves of one text… |
-| `spamDays` | `Int` | `30` | Days a held message stays in the Spam folder, 0: kept until deleted. |
-| `sharedSpamList` | `Boolean` | `false` | Spammers reported by several directory members are held at once (shares our reports too). |
-| `spamDigest` | `Boolean` | `false` | One notification a day that sums up the held messages (none by default). |
-| `away` | `Boolean` | `false` | Automatic answer while away (off by default: it writes to people). |
-| `awayText` | `String` | `"Je ne suis pas disponible pour le moment, je te réponds dès que possible."` | — |
-| `autoAttachments` | `Boolean` | `true` | Attachments from friends and trusted senders download on their own. |
-| `probeFriends` | `Boolean` | `true` | Friends are tried every 10 min to know who is online. |
-| `quickReplies` | `List<String>` | `listOf("D'accord", "Merci !", "Je regarde ça", "Plus tard")` | Quick answers shown above the message field. |
-| `directoryBio` | `String` | `""` | Short introduction and interests in the directory profile. |
-| `directoryInterests` | `List<String>` | `emptyList()` | — |
-| `directoryRooms` | `List<String>` | `emptyList()` | Discussion rooms joined (directory members only). |
-| `directoryHidden` | `List<String>` | `emptyList()` | Directory members hidden by the user (user hashes). |
-| `spamReports` | `List<String>` | `emptyList()` | Spammers the user reported (user hashes), shared only with [sharedSpamList]. |
-| `addPresets` | `List<AddPreset>` | `emptyList()` | Named add presets for ed2k links: category (and its folder), priority, paused, in order (CF-35). |
-| **Notifications** | | | |
-| `notifyFinished` | `Boolean` | `true` | — |
-| `notifyHighIdLost` | `Boolean` | `true` | — |
-| `notifyServerLost` | `Boolean` | `false` | — |
-| `notifyDiskLow` | `Boolean` | `true` | — |
-| `vpnOnly` | `Boolean` | `false` | Every eMule socket on the VPN's address; eMule stops when the VPN goes down. |
-| `vpnInterface` | `String` | `""` | VPN interface to use (tun0, wg0…); empty = the active VPN, whatever its name. |
-| `vpnForward` | `Int` | `0` | VPN port forwarding (assistant): 0 none, 1 NAT-PMP (Proton…), 2 fixed port (AirVPN…). |
-| `vpnGateway` | `String` | `"10.2.0.1"` | — |
-| `vpnFixedTcp` | `Int` | `0` | — |
-| `vpnFixedUdp` | `Int` | `0` | — |
-| **Between Partage P2P apps** | | | |
-| `linkIpv6` | `Boolean` | `true` | Reach other Partage P2P users over IPv6 (no CGNAT there). |
-| `linkNatTraversal` | `Boolean` | `true` | UDP hole punching between two low ID Partage P2P users. |
-| `linkNatPort` | `Int` | `0` | UDP port of the NAT traversal; 0 = TCP port + 3. |
-| `stunServers` | `List<String>` | `emptyList()` | STUN servers ("host:port"); empty = the built-in ones. |
-| **Kad** | | | |
-| `kadPublish` | `Boolean` | `true` | Publish our files in Kad: keywords, sources, notes. |
-| `kadServeBuddy` | `Boolean` | `true` | Be the buddy of a firewalled client when we are open. |
-| `kadMaxResults` | `Int` | `0` | Kad answers kept per search (0 = all). |
-| `kadParallel` | `Int` | `5` | — |
-| `kadPerSubnet` | `Int` | `2` | Contacts of one /24 per bucket of the Kad table (eMule: 2). |
-| `kadNodesUrls` | `List<String>` | `fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS` | — |
-| `offeredNodesUrls` | `List<String>` | `emptyList()` | Default nodes.dat addresses already offered to this install (see [withSources]). |
-| `localIndex` | `Boolean` | `true` | ED-17: keep every keyword answer for offline searches (local index). |
-| **Downloads and sources** | | | |
-| `maxActiveDownloads` | `Int` | `0` | Downloads running at once (0 = all); the others wait in the queue. |
-| `addPaused` | `Boolean` | `false` | — |
-| `startNextInCategory` | `Boolean` | `true` | — |
-| `autoPriority` | `Boolean` | `true` | eMule's automatic priority (high when rare, low when common) for new downloads. |
-| `firstLastFirst` | `Boolean` | `true` | — |
-| `ics` | `Boolean` | `true` | Intelligent Chunk Selection (eMule mods): parts finished one by one, rare ones first. |
-| `a4afMode` | `Int` | `0` | A4AF: 0 automatic, 1 to the rarest file, 2 manual. |
-| `maxSourcesPerFile` | `Int` | `0` | Sources per file and in all (0 = no limit: a rare file never loses a source). |
-| `maxSourcesTotal` | `Int` | `0` | — |
-| `autoHardLimit` | `Boolean` | `true` | — |
-| `sourceExchange` | `Boolean` | `true` | — |
-| `lanSources` | `Boolean` | `false` | — |
-| `dropNoNeededMinutes` | `Int` | `0` | Dropping of useless sources: minutes without a needed part (0 = never), full queue, rank. |
-| `dropFullQueue` | `Boolean` | `false` | — |
-| `dropRankAbove` | `Int` | `0` | — |
-| `saveSources` | `Boolean` | `true` | Source saver: sources kept between two runs. |
-| `savedSourcesPerFile` | `Int` | `5_000` | — |
-| `finishedFolder` | `String` | `""` | Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). |
-| **Rates** | | | |
-| `uploadLimitRoaming` | `Int` | `5` | Limits while roaming abroad, KiB/s (0 = none). |
-| `downloadLimitRoaming` | `Int` | `100` | — |
-| `altRates` | `Boolean` | `false` | Alternative rates: a share of the normal limits, toggled from the notification. |
-| `altPercent` | `Int` | `50` | — |
-| **Mobile data and battery** | | | |
-| `mobileQuotaMb` | `Int` | `0` | eMule pauses past this much mobile data in a month, MiB (0 = no quota). |
-| `heatPause` | `Boolean` | `true` | Pause eMule while the phone is hot (Android's thermal state, severe and above). |
-| **Files and storage** | | | |
-| `reserveSpace` | `Boolean` | `false` | Reserve the whole size on disk when a download is added. |
-| `minFreeMb` | `Int` | `2_048` | Downloads pause below this free space, MiB. |
-| `partMetMinutes` | `Int` | `5` | .part.met saved this often, minutes (with a .bak copy). |
-| **Advanced** | | | |
-| `diskBufferMb` | `Int` | `32` | — |
-| `udpPacketSize` | `Int` | `1_300` | Largest UDP packet (NAT traversal), bytes. |
-| `serverSourcesMinutes` | `Int` | `20` | — |
-| `clientSourcesMinutes` | `Int` | `40` | — |
-| `nickname` | `String` | `"Partage P2P"` | Name and mod other clients see. |
-| `modShown` | `String` | `fr.lillite.partage.ed2k.ModName.DEFAULT` | Anti-leech mods ban "Partage P2P" (ModName): older saved values are shown as ModName.DEFAULT. |
-| **Profile and display** | | | |
-| `profile` | `String` | `"MAX_SPEED"` | Last profile applied (EmuleProfile name). |
-| `profileAuto` | `Boolean` | `true` | EM-1: the profile is chosen by the app for this phone and this network (EmuleAuto). Turns off by itself as soon as the user picks a profile or changes a setting a profile sets. |
-| `profileAutoChecked` | `Boolean` | `false` | EM-4: whether an install from before EM-1 was looked at once (factory values → automatic). |
-| `expert` | `Boolean` | `false` | Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. |
-| `limitsRev` | `Int` | `0` | 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). |
+« Genre » : un réglage technique revient à sa valeur conseillée avec le bouton « Réglages recommandés »
+(Réglages › eMule) ; un réglage personnel n'est jamais changé par ce bouton ; un réglage interne est tenu
+par l'appli. Valeur conseillée : celle du profil automatique du téléphone (défaut ci-dessous sur un
+téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Catalogue : `app/src/main/kotlin/fr/lillite/partage/EmuleSettingsCatalog.kt`.
+
+| Réglage | Type | Défaut | Genre | Libellé dans l'appli | Aide affichée ou commentaire du code |
+|---|---|---|---|---|---|
+| `onMobile` | `Boolean` | `true` | personnel | eMule en données mobiles | eMule tourne aussi en 4G/5G. En données mobiles l'opérateur partage presque toujours ton adresse avec d'autres abonnés (CGNAT) : tu auras une ID basse, ce n'est pas grave, tu télécharges quand même. Consomme du forfait. |
+| **Connection** | | | | | |
+| `tcpPort` | `Int` | `0` | personnel | Port TCP | La porte par laquelle les autres clients et les serveurs te contactent. Choisie au hasard au premier démarrage puis gardée, pour qu'une redirection faite sur ta box reste valable. |
+| `udpPort` | `Int` | `0` | personnel | Port UDP | Sert à Kad, aux sources UDP et à la recherche globale. 0 : le port TCP + 10. |
+| `portMapping` | `Boolean` | `true` | technique | Ouvrir les ports sur la box | L'appli demande à ta box (UPnP, NAT-PMP ou PCP) de laisser entrer les autres clients : c'est ce qui donne l'ID haute, donc plus de sources. Sans effet en données mobiles (CGNAT). |
+| `networkMode` | `Int` | `0` | personnel | Réseau utilisé | Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement. |
+| `maxConnections` | `Int` | `2_000` | technique | Connexions max. | Nombre de connexions ouvertes en même temps, vers les sources, les serveurs et Kad. Plus il y en a, plus de sources travaillent à la fois. Seul vrai garde-fou : la mémoire du téléphone et le routeur de l'opérateur. Aucune source n'est perdue au-delà : elle attend son tour. |
+| `newConnectionsPer5s` | `Int` | `100` | technique | Nouvelles connexions par 5 s | Vitesse à laquelle eMule ouvre de nouvelles connexions. Trop d'un coup peut saturer une vieille box ; 100 convient aux box et téléphones récents (eMule : 20). |
+| `halfOpen` | `Int` | `100` | technique | Connexions semi-ouvertes max. | Connexions en cours d'ouverture à la fois (le client d'en face n'a pas encore répondu). |
+| `connectTimeout` | `Int` | `30` | technique | Délai d'ouverture d'une connexion | Secondes d'attente avant d'abandonner un client qui ne répond pas. |
+| `idleTimeout` | `Int` | `40` | technique | Délai d'inactivité | Secondes de silence avant de fermer une connexion qui ne sert plus. |
+| `servers` | `Boolean` | `true` | technique | Connexion aux serveurs | Se connecter aux serveurs eD2k : ils donnent des sources et des résultats de recherche. Désactivé, eMule n'utilise que Kad. |
+| `autoConnect` | `Boolean` | `true` | technique | Connexion automatique | Se connecter à un serveur au démarrage et après une coupure, sans rien toucher. |
+| `favoritesOnly` | `Boolean` | `false` | technique | Serveurs favoris seulement | N'utiliser que les serveurs marqués comme favoris (statiques). Utile seulement si tu as choisi tes serveurs toi-même. |
+| `secondaryWifi` | `Int` | `3` | technique | Serveurs secondaires en Wi-Fi | Connexions à d'autres serveurs en plus du principal : plus de sources et des rappels d'ID basse par chacun. |
+| `secondaryMobile` | `Int` | `3` | technique | Serveurs secondaires en données mobiles | Pareil en données mobiles. Chaque connexion garde la radio un peu plus éveillée. |
+| `globalSearch` | `Boolean` | `true` | technique | Recherche globale UDP | Chaque recherche interroge tous les serveurs connus, pas seulement celui où tu es connecté : beaucoup plus de résultats. |
+| `udpSources` | `Boolean` | `true` | technique | Sources UDP sur tous les serveurs | Demande régulièrement les sources de tes fichiers à tous les serveurs de la liste, pas seulement au tien. |
+| `updateListOnStart` | `Boolean` | `true` | technique | Mise à jour de la liste au démarrage | Télécharge une liste de serveurs à jour depuis les annuaires, au plus toutes les 6 heures. La liste livrée avec l'appli sert en attendant. |
+| `listUrls` | `List<String>` | `fr.lillite.partage.ed2k.ServerList.DEFAULT_URLS` | personnel | Annuaires de serveurs (server.met) | Adresses d'où la liste des serveurs est mise à jour. Les adresses que tu ajoutes ou retires sont gardées. |
+| `offeredListUrls` | `List<String>` | `emptyList()` | interne | Annuaires déjà proposés | Adresses par défaut déjà ajoutées à cette installation (une adresse que tu as retirée n'est pas remise). |
+| `lastListUpdate` | `Long` | `0` | interne | Dernière mise à jour de la liste | Date de la dernière mise à jour de la liste des serveurs. |
+| `addAnnouncedServers` | `Boolean` | `true` | technique | Ajouter les serveurs annoncés | Les serveurs connectés donnent l'adresse de leurs voisins ; ils rejoignent ta liste. |
+| `maxServerFails` | `Int` | `5` | technique | Retirer un serveur mort après | Un serveur qui ne répond plus ce nombre de fois de suite est retiré (0 : jamais). Tes serveurs statiques et ceux que tu as ajoutés restent. |
+| `blockedServers` | `List<String>` | `emptyList()` | personnel | Serveurs bloqués | Serveurs que tu ne veux jamais contacter (nom ou adresse, * pour n'importe quoi). |
+| `showServerMessages` | `Boolean` | `true` | technique | Afficher les messages des serveurs | Message de bienvenue et avertissements des serveurs, dans l'onglet Serveurs. |
+| `wifiFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en Wi-Fi | Serveurs essayés en premier en Wi-Fi (choisis dans la liste des serveurs). |
+| `mobileFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en données mobiles | Serveurs essayés en premier en données mobiles. |
+| **Sharing and upload** | | | | | |
+| `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
+| `shareSubfolders` | `Boolean` | `true` | technique | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
+| `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
+| `shareIncomplete` | `Boolean` | `true` | technique | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
+| `hashOnlyCharging` | `Boolean` | `false` | technique | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
+| `uploadEnabled` | `Boolean` | `true` | technique | Envoi activé | Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite. |
+| `uploadOnMobile` | `Boolean` | `true` | personnel | Envoi en données mobiles | Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé. |
+| `uploadLimitWifi` | `Int` | `AUTO_LIMIT` | technique | Limite d'envoi en Wi-Fi | Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide. |
+| `lineDownKb` | `Int` | `0` | personnel | Capacité de la ligne en réception | Débit de ta ligne, si tu le connais. 0 : celui mesuré par le test de débit. |
+| `lineUpKb` | `Int` | `0` | personnel | Capacité de la ligne en envoi | Débit d'envoi de ta ligne. 0 : celui mesuré. |
+| `uploadLimitMobile` | `Int` | `0` | personnel | Limite d'envoi en données mobiles | Débit d'envoi maximal en 4G/5G, pour ménager ton forfait. |
+| `downloadLimitWifi` | `Int` | `0` | technique | Limite de réception en Wi-Fi | Débit de réception maximal en Wi-Fi. |
+| `downloadLimitMobile` | `Int` | `0` | personnel | Limite de réception en données mobiles | Débit de réception maximal en 4G/5G, pour ménager ton forfait. |
+| `crossLimits` | `Boolean` | `false` | technique | Limites croisées (1:3, 1:4) | Règle d'eMule : avec un petit débit d'envoi, la réception est limitée à 3 ou 4 fois l'envoi. Coupé : ta réception n'est jamais freinée. |
+| `schedule` | `List<String>` | `emptyList()` | personnel | Planificateur | Tes règles horaires (débits, pause) : jour, heure et ce qui change. |
+| `speedSense` | `Int` | `1` | technique | Envoi adaptatif | Baisse l'envoi quand la ligne sature (latence), pour que le reste de la maison garde une connexion fluide. |
+| `pingTolerance` | `Int` | `80` | technique | Tolérance de latence | Latence en plus de celle au calme que l'envoi adaptatif accepte. |
+| `flags` | `Boolean` | `true` | technique | Drapeaux | Le drapeau du pays devant chaque client et serveur, d'après une base locale (rien n'est envoyé). |
+| `pingHost` | `String` | `"1.1.1.1"` | technique | Hôte mesuré par l'envoi adaptatif | Adresse dont la latence est suivie, au-delà de ta box. |
+| `uploadSlots` | `Int` | `0` | technique | Slots d'envoi | Clients servis en même temps. Automatique : la règle d'eMule, un slot de plus tant que chacun reçoit bien. |
+| `maxQueue` | `Int` | `5_000` | technique | Taille de la file d'attente | Clients qui peuvent attendre leur tour chez toi. |
+| `uploadCompression` | `Boolean` | `true` | technique | Compression | Envoie compressé quand le fichier s'y prête (textes, documents), jamais les vidéos ni les archives. |
+| `compressionLevel` | `Int` | `6` | technique | Niveau de compression | 1 : rapide, moins de batterie ; 9 : le plus compact. 6 est un bon compromis. |
+| `credits` | `Boolean` | `true` | technique | Crédits | Ceux qui t'ont envoyé des données passent devant dans ta file : le système d'équité d'eMule. |
+| **Mods** | | | | | |
+| `powerShare` | `Set<String>` | `emptySet()` | personnel | Fichiers en PowerShare | Fichiers que tu as choisis pour être servis avant la file (dans Partagés). |
+| **Upload mods** | | | | | |
+| `releaseFiles` | `Set<String>` | `emptySet()` | personnel | Fichiers en Release Bonus | Fichiers que tu viens de publier : leurs demandeurs comptent double temps d'attente. |
+| `powerShareMaxCopies` | `Int` | `0` | technique | Arrêter le PowerShare après | Le PowerShare d'un fichier s'arrête après ce nombre de copies complètes envoyées (0 : jamais). |
+| `spreadCredits` | `Boolean` | `true` | technique | Slot pour les nouveaux venus | Toutes les 20 minutes, un slot va à quelqu'un qui n'a encore rien échangé avec toi : les crédits ne bloquent pas les débutants. |
+| `payBackFirst` | `Boolean` | `false` | technique | Rembourser d'abord (PayBackFirst) | Ceux qui t'ont envoyé plus que tu ne leur as rendu passent avant les autres. |
+| `fairPlay` | `Boolean` | `true` | technique | Fair Play | Un même fichier ne prend pas plus de la moitié des slots : les autres fichiers avancent aussi. |
+| `recycleSlowSlots` | `Boolean` | `true` | technique | Recycler les slots lents | Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file. |
+| `enforceRatio` | `Int` | `0` | technique | Imposer un ratio (Enforce Ratio) | Ta réception est tenue à ce multiple de ton envoi (0 : jamais). Freine ton téléchargement, d'où l'arrêt par défaut. |
+| `powerShareSlots` | `Int` | `1` | technique | Slots PowerShare | Slots que les fichiers en PowerShare peuvent prendre. |
+| `sotn` | `Boolean` | `false` | technique | Share Only The Need (SOTN) | Montre à chacun seulement les parties que les autres ont le moins : le fichier se diffuse plus vite. Utile surtout pour publier. |
+| `hideOvershares` | `Int` | `0` | technique | Cacher les parties trop envoyées | Une partie déjà envoyée ce nombre de fois n'est plus proposée (0 : coupé). Utile surtout pour publier. |
+| `pushSmallFiles` | `Boolean` | `false` | technique | Pousser les petits fichiers | Les clients qui veulent un fichier de moins de 9,28 Mo passent devant. |
+| `pushRareFiles` | `Boolean` | `false` | technique | Pousser les fichiers rares | Les clients d'un fichier que peu d'autres attendent passent devant. |
+| `maxOffered` | `Int` | `2_000` | technique | Fichiers publiés par serveur | Nombre de tes fichiers annoncés à chaque serveur ; les serveurs refusent les listes trop longues. |
+| **Identity and security** | | | | | |
+| `ipFilter` | `Boolean` | `true` | technique | Filtre IP | Bloque les adresses des listes anti-espions (clients et sources). |
+| `ipFilterLevel` | `Int` | `127` | technique | Niveau du filtre | Les plages de niveau inférieur sont bloquées (eMule : 127). |
+| `ipFilterUrl` | `String` | `fr.lillite.partage.ed2k.IpFilter.DEFAULT_URL` | personnel | Adresse de la liste | D'où la liste du filtre IP est téléchargée. |
+| `ipFilterAutoUpdate` | `Boolean` | `true` | technique | Mise à jour chaque semaine | Télécharge la liste du filtre IP tous les 7 jours. |
+| `ipFilterLastUpdate` | `Long` | `0` | interne | Dernière mise à jour du filtre | Date du dernier téléchargement de la liste. |
+| `filterServers` | `Boolean` | `true` | technique | Filtrer aussi les serveurs | Les serveurs dont l'adresse est dans la liste ne sont jamais contactés. |
+| `secureIdent` | `Boolean` | `true` | technique | Identification sécurisée | Prouve par signature qui est qui : personne ne peut voler les crédits que les autres t'ont donnés. |
+| `obfuscation` | `Int` | `2` | technique | Obfuscation du protocole | Chiffre les échanges pour que le fournisseur d'accès ne les reconnaisse pas. « Demandée » : chiffré avec ceux qui savent, en clair avec les autres, aucune source perdue. |
+| `aich` | `Boolean` | `true` | technique | AICH (réparation des parties corrompues) | Seuls les petits blocs abîmés sont retéléchargés au lieu de la partie entière. |
+| `corruptBanHours` | `Int` | `3` | technique | Bannir l'envoyeur de données corrompues | Heures pendant lesquelles un client qui a envoyé des données fausses est ignoré (0 : jamais). |
+| `antiLeech` | `Boolean` | `true` | technique | Détecter les leechers | Refuse l'envoi aux mods de profiteurs connus et aux faux clients. Tu peux toujours télécharger chez eux. |
+| `antiLeechHours` | `Int` | `2` | technique | Durée du refus d'envoi | Heures pendant lesquelles un profiteur détecté n'est pas servi. |
+| `antiLeechNames` | `List<String>` | `emptyList()` | personnel | Noms et mods à bannir en plus | Tes noms ou mods à refuser, en plus de la liste intégrée. |
+| `antiLeechCreditThieves` | `Boolean` | `true` | technique | Vol de crédits | Plus d'envoi au client dont la clé d'identité contredit celle qu'on connaît. |
+| `antiLeechAggressive` | `Boolean` | `true` | technique | Clients agressifs | Plus d'envoi à qui redemande un slot plus de 5 fois en 10 minutes. |
+| `antiLeechNickThief` | `Boolean` | `true` | technique | Voleurs de pseudo | Plus d'envoi à qui prend ton pseudo. |
+| `antiLeechFakeMods` | `Boolean` | `true` | technique | Faux mods | Plus d'envoi aux clients au nom truqué ou qui changent de mod à chaque connexion. |
+| `antiLeechSxAbuse` | `Boolean` | `true` | technique | Abus de l'échange de sources | Plus d'envoi à qui demande des sources bien plus souvent qu'eMule. |
+| `antiLeechSdc` | `Boolean` | `false` | technique | Listes strictes SDC | Listes anti-profiteurs des mods chinois, plus strictes : elles visent aussi des mods normaux ailleurs, d'où l'arrêt par défaut. |
+| `antiLeechListUrl` | `String` | `""` | personnel | Liste anti-leecher en ligne | Adresse d'une liste de noms à refuser, mise à jour chaque semaine (vide : aucune). |
+| `antiLeechOnline` | `List<String>` | `emptyList()` | interne | Liste anti-leecher téléchargée | Contenu de la liste en ligne au dernier téléchargement. |
+| `antiLeechListUpdated` | `Long` | `0` | interne | Dernière mise à jour de la liste anti-leecher | Date du dernier téléchargement. |
+| `ipWhitelist` | `List<String>` | `emptyList()` | personnel | Liste blanche | Adresses jamais filtrées. |
+| `ipStaticBlock` | `List<String>` | `emptyList()` | personnel | Filtre IP fixe | Adresses toujours bloquées, en plus de la liste. |
+| `vpnGuardCountries` | `Set<String>` | `emptySet()` | personnel | VPN Guard | eMule s'arrête tant que ton adresse publique est dans un de ces pays (ex. le tien : le VPN est tombé). |
+| `randomPort` | `Boolean` | `false` | personnel | Port au hasard à chaque démarrage | Un nouveau port à chaque lancement. Déconseillé si tu as redirigé un port sur ta box ou ton VPN. |
+| `lanCast` | `Boolean` | `false` | personnel | LanCast (même Wi-Fi) | Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources. Coupé par défaut : cela annonce l'appli sur ton réseau local. |
+| `directoryShareIndex` | `Boolean` | `false` | personnel | Partager mon index avec l'annuaire | Les autres membres de l'annuaire peuvent chercher dans ton index local. Coupé par défaut. |
+| `proxy` | `String` | `""` | personnel | Proxy SOCKS5 | Les connexions eMule sortantes passent par ce proxy (hôte:port ; vide : aucun). |
+| `proxyUser` | `String` | `""` | personnel | Identifiant du proxy | Si le proxy en demande un. |
+| `proxyPassword` | `String` | `""` | personnel | Mot de passe du proxy | Gardé sur le téléphone seulement. |
+| **Community** | | | | | |
+| `showShared` | `Int` | `1` | personnel | Qui peut voir mes fichiers partagés | Qui peut afficher la liste de tes fichiers partagés. |
+| `messages` | `Boolean` | `true` | personnel | Messages | Les autres clients peuvent t'écrire. |
+| `messagesFriendsOnly` | `Boolean` | `true` | personnel | Amis seulement | Seuls tes amis peuvent t'écrire. |
+| `chatCaptcha` | `Boolean` | `true` | personnel | Captcha | Un inconnu recopie quelques lettres avant que son premier message t'arrive. |
+| **IRC (eMule's chat window), off by default** | | | | | |
+| `ircEnabled` | `Boolean` | `false` | personnel | Chat IRC | Un onglet IRC dans eMule. Coupé par défaut. |
+| `ircServer` | `String` | `fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER` | personnel | Serveur IRC | Serveur du chat IRC. |
+| `ircPort` | `Int` | `6667` | personnel | Port IRC | Port du serveur IRC (souvent 6697 en TLS, 6667 sans). |
+| `ircTls` | `Boolean` | `false` | personnel | Connexion chiffrée (TLS) | Chiffre la connexion au serveur IRC. |
+| `ircNick` | `String` | `""` | personnel | Pseudo IRC | Vide : ton pseudo eMule. |
+| `ircChannels` | `List<String>` | `listOf("#emule")` | personnel | Salons rejoints à la connexion | Salons ouverts à chaque connexion. |
+| `ircShowJoins` | `Boolean` | `false` | personnel | Arrivées et départs | Affiche qui entre et sort des salons. |
+| **Partage P2P directory (voluntary; each field is the user's choice)** | | | | | |
+| `directoryEnabled` | `Boolean` | `false` | personnel | Annuaire Partage P2P | Ta fiche dans l'annuaire des utilisateurs de l'appli (inscription volontaire). |
+| `directoryPseudo` | `String` | `""` | personnel | Pseudo dans l'annuaire | Le nom de ta fiche. |
+| `directoryShowFiles` | `Boolean` | `true` | personnel | Nombre de fichiers sur ma fiche | Ta fiche montre combien de fichiers tu partages. |
+| `directoryShowCountry` | `Boolean` | `false` | personnel | Pays sur ma fiche | Ta fiche montre ton pays. |
+| `directoryOpenList` | `Boolean` | `false` | personnel | Liste de fichiers ouverte | Les membres voient ta liste de fichiers sans te la demander. |
+| `spamFilter` | `Boolean` | `true` | personnel | Filtre anti-spam | Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute. |
+| `spamWords` | `List<String>` | `emptyList()` | personnel | Mots de spam en plus | Tes mots à filtrer, en plus de la liste intégrée. |
+| **Instant messaging** | | | | | |
+| `readReceipts` | `Boolean` | `true` | personnel | Accusés de lecture | Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message. |
+| `spamLearning` | `Boolean` | `true` | personnel | Filtre qui apprend | Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts. Rien ne quitte le téléphone. |
+| `spamTraps` | `Boolean` | `true` | personnel | Pièges des spammeurs | Lettres déguisées, caractères invisibles, liens raccourcis, même texte envoyé par plusieurs inconnus. |
+| `spamDays` | `Int` | `30` | personnel | Garder le dossier Spam | Jours pendant lesquels un message retenu est gardé. |
+| `sharedSpamList` | `Boolean` | `false` | personnel | Liste de spammeurs partagée | Tes signalements sont publiés dans l'annuaire, et ceux des autres membres te protègent. Coupé par défaut. |
+| `spamDigest` | `Boolean` | `false` | personnel | Résumé du dossier Spam | Une notification par jour au plus s'il a reçu de nouveaux messages. |
+| `away` | `Boolean` | `false` | personnel | Message d'absence | Une réponse automatique, une fois par correspondant et par jour. |
+| `awayText` | `String` | `"Je ne suis pas disponible pour le moment, je te réponds dès que possible."` | personnel | Texte d'absence | Le texte envoyé quand le message d'absence est actif. |
+| `autoAttachments` | `Boolean` | `true` | personnel | Pièces jointes automatiques | Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls. |
+| `probeFriends` | `Boolean` | `true` | personnel | Savoir quels amis sont en ligne | Contacte tes amis toutes les 10 minutes pour afficher qui est connecté. |
+| `quickReplies` | `List<String>` | `listOf("D'accord", "Merci !", "Je regarde ça", "Plus tard")` | personnel | Réponses rapides | Réponses proposées au-dessus du champ de message. |
+| `directoryBio` | `String` | `""` | personnel | Présentation dans l'annuaire | Quelques mots sur toi, sur ta fiche. |
+| `directoryInterests` | `List<String>` | `emptyList()` | personnel | Centres d'intérêt | Sur ta fiche de l'annuaire. |
+| `directoryRooms` | `List<String>` | `emptyList()` | personnel | Salons de discussion | Salons de l'annuaire que tu as rejoints. |
+| `directoryHidden` | `List<String>` | `emptyList()` | personnel | Membres cachés | Membres de l'annuaire que tu as masqués. |
+| `spamReports` | `List<String>` | `emptyList()` | personnel | Spammeurs signalés | Ceux que tu as signalés. |
+| `addPresets` | `List<AddPreset>` | `emptyList()` | personnel | Préréglages d'ajout | Tes préréglages pour les liens ed2k : catégorie, priorité, pause. |
+| **Notifications** | | | | | |
+| `notifyFinished` | `Boolean` | `true` | personnel | Téléchargement terminé | Une notification à chaque fichier eMule fini. |
+| `notifyHighIdLost` | `Boolean` | `true` | personnel | ID haute perdue | Prévient quand tu passes en ID basse (port fermé ou VPN changé). |
+| `notifyServerLost` | `Boolean` | `false` | personnel | Serveur perdu | Prévient quand la connexion au serveur tombe. |
+| `notifyDiskLow` | `Boolean` | `true` | personnel | Espace presque plein | Prévient quand il reste peu de place pour les téléchargements. |
+| `vpnOnly` | `Boolean` | `false` | personnel | Lier eMule au VPN | Toutes les connexions eMule passent par le VPN ; s'il tombe, eMule s'arrête aussitôt (aucune fuite). |
+| `vpnInterface` | `String` | `""` | personnel | Interface du VPN | Nom de l'interface du VPN ; vide : le VPN actif, quel que soit son nom. |
+| `vpnForward` | `Int` | `0` | personnel | Redirection de port du VPN | Comment ton VPN ouvre un port vers toi. |
+| `vpnGateway` | `String` | `"10.2.0.1"` | personnel | Passerelle NAT-PMP du VPN | Adresse de la passerelle dans le VPN. |
+| `vpnFixedTcp` | `Int` | `0` | personnel | Port redirigé (TCP) | Le port que ton VPN redirige vers ce téléphone. |
+| `vpnFixedUdp` | `Int` | `0` | personnel | Port redirigé (UDP) | 0 : le même que TCP. |
+| **Between Partage P2P apps** | | | | | |
+| `linkIpv6` | `Boolean` | `true` | technique | Par IPv6 | Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6. |
+| `linkNatTraversal` | `Boolean` | `true` | technique | Traversée de NAT (UDP) | Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble. |
+| `linkNatPort` | `Int` | `0` | personnel | Port UDP de la traversée | 0 : port TCP + 3. |
+| `stunServers` | `List<String>` | `emptyList()` | personnel | Serveurs STUN | Serveurs qui disent à l'appli son adresse publique ; vide : ceux intégrés. |
+| **Kad** | | | | | |
+| `kadPublish` | `Boolean` | `true` | technique | Publier mes fichiers dans Kad | Tes fichiers sont trouvables par Kad : mots-clés, sources, notes. |
+| `kadServeBuddy` | `Boolean` | `true` | technique | Servir de buddy aux ID basses | Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé. |
+| `kadMaxResults` | `Int` | `0` | technique | Réponses max. par recherche Kad | 0 : toutes les réponses sont gardées (eMule s'arrête à 300). |
+| `kadParallel` | `Int` | `5` | technique | Recherches Kad simultanées | Recherches Kad menées en même temps. |
+| `kadPerSubnet` | `Int` | `2` | technique | Contacts max. par sous-réseau /24 | Protège la table Kad contre l'empoisonnement (eMule : 2). |
+| `kadNodesUrls` | `List<String>` | `fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS` | personnel | Amorçage : nodes.dat | Adresses d'où l'appli prend des contacts Kad pour démarrer. La liste livrée avec l'appli sert en attendant. |
+| `offeredNodesUrls` | `List<String>` | `emptyList()` | interne | Adresses nodes.dat déjà proposées | Adresses par défaut déjà ajoutées à cette installation. |
+| `localIndex` | `Boolean` | `true` | technique | Index Kad local | Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne. |
+| **Downloads and sources** | | | | | |
+| `maxActiveDownloads` | `Int` | `0` | technique | Téléchargements simultanés | 0 : tous en même temps, comme eMule. |
+| `addPaused` | `Boolean` | `false` | technique | Ajouter en pause | Les nouveaux téléchargements attendent que tu les lances. |
+| `startNextInCategory` | `Boolean` | `true` | technique | Suivant de la même catégorie | Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord. |
+| `autoPriority` | `Boolean` | `true` | technique | Priorité automatique | Haute quand le fichier a peu de sources, basse quand il en a beaucoup. |
+| `firstLastFirst` | `Boolean` | `true` | technique | Première et dernière parties d'abord | L'aperçu des vidéos et des archives marche plus tôt. |
+| `ics` | `Boolean` | `true` | technique | Sélection intelligente des parties (ICS) | Finit les parties une à une, les plus rares d'abord : le fichier se complète plus sûrement. |
+| `a4afMode` | `Int` | `0` | technique | Sources partagées entre fichiers (A4AF) | Une source qui a plusieurs de tes fichiers sert celui qui en a le plus besoin. |
+| `maxSourcesPerFile` | `Int` | `0` | technique | Sources max. par fichier | 0 : illimité. Une source refusée peut être la seule à avoir un fichier rare. |
+| `maxSourcesTotal` | `Int` | `0` | technique | Sources max. en tout | 0 : illimité. |
+| `autoHardLimit` | `Boolean` | `true` | technique | Limite automatique | Avec un total limité seulement : partage la limite entre les téléchargements. |
+| `sourceExchange` | `Boolean` | `true` | technique | Échange de sources | Demande aux autres clients les sources qu'ils connaissent, et répond aux leurs : beaucoup plus de sources. |
+| `lanSources` | `Boolean` | `false` | technique | Sources du réseau local | Accepte les adresses privées reçues par échange ; utile seulement avec d'autres clients chez toi. |
+| `dropNoNeededMinutes` | `Int` | `0` | technique | Abandon des sources inutiles | Minutes sans partie utile avant de lâcher une source (0 : jamais, une source rare peut en avoir plus tard). |
+| `dropFullQueue` | `Boolean` | `false` | technique | Abandonner si leur file est pleine | Déconseillé : une source rare peut rouvrir sa file plus tard. |
+| `dropRankAbove` | `Int` | `0` | technique | Abandonner au-delà du rang | 0 : jamais. |
+| `saveSources` | `Boolean` | `true` | technique | Garder les sources entre deux lancements | Les fichiers rares repartent sans attendre. |
+| `savedSourcesPerFile` | `Int` | `5_000` | technique | Sources gardées par fichier | Sources les plus récentes gardées entre deux lancements. |
+| `finishedFolder` | `String` | `""` | personnel | Copier aussi les fichiers terminés dans… | Dossier choisi avec le sélecteur ; vide : Téléchargements/eMule de l'appli. |
+| **Rates** | | | | | |
+| `uploadLimitRoaming` | `Int` | `5` | personnel | Limite d'envoi en itinérance | Débit d'envoi à l'étranger, pour éviter les frais. |
+| `downloadLimitRoaming` | `Int` | `100` | personnel | Limite de réception en itinérance | Débit de réception à l'étranger. |
+| `altRates` | `Boolean` | `false` | personnel | Débits alternatifs | Une part des débits normaux, à basculer d'un appui sur la notification. |
+| `altPercent` | `Int` | `50` | personnel | Part des débits alternatifs | Pourcentage des limites quand les débits alternatifs sont actifs. |
+| **Mobile data and battery** | | | | | |
+| `mobileQuotaMb` | `Int` | `0` | personnel | Quota de données mobiles | eMule se met en pause au-delà de ce volume par mois (0 : aucun quota). |
+| `heatPause` | `Boolean` | `true` | technique | Pause si le téléphone chauffe | eMule s'arrête quand Android dit que le téléphone chauffe trop, et repart une fois refroidi. |
+| **Files and storage** | | | | | |
+| `reserveSpace` | `Boolean` | `false` | technique | Réserver l'espace à l'ajout | Toute la taille est prise sur le disque dès l'ajout : pas de disque plein en cours de route, mais la place est prise tout de suite. |
+| `minFreeMb` | `Int` | `2_048` | technique | Espace libre minimal | Les téléchargements se mettent en pause en dessous, et repartent seuls. |
+| `partMetMinutes` | `Int` | `5` | technique | Sauvegarde des .part.met | L'état des téléchargements est enregistré à cet intervalle, avec une copie de secours. |
+| **Advanced** | | | | | |
+| `diskBufferMb` | `Int` | `32` | technique | Tampon d'écriture disque | Moins d'écritures, plus de mémoire. |
+| `udpPacketSize` | `Int` | `1_300` | technique | Taille max. des paquets UDP | Baisse-la seulement si ta connexion a un petit MTU. |
+| `serverSourcesMinutes` | `Int` | `20` | technique | Demande de sources aux serveurs | Intervalle par fichier (jamais moins de 14 : règle d'eMule, sinon les serveurs bannissent). |
+| `clientSourcesMinutes` | `Int` | `40` | technique | Échange de sources avec un client | Intervalle par client (jamais moins de 40 : règle d'eMule). |
+| `nickname` | `String` | `"Partage P2P"` | personnel | Pseudo affiché | Le nom que voient les autres clients. |
+| `modShown` | `String` | `fr.lillite.partage.ed2k.ModName.DEFAULT` | personnel | Mod affiché aux autres clients | Nom du mod annoncé aux autres clients. |
+| **Profile and display** | | | | | |
+| `profile` | `String` | `"MAX_SPEED"` | technique | Profil | Le profil appliqué. Automatique : choisi pour ce téléphone et ce réseau. |
+| `profileAuto` | `Boolean` | `true` | technique | Profil automatique | Le profil suit le téléphone et le réseau tant que tu ne choisis rien toi-même. |
+| `profileAutoChecked` | `Boolean` | `false` | interne | Profil automatique vérifié | Une ancienne installation a été examinée une fois. |
+| `expert` | `Boolean` | `false` | personnel | Mode expert | Montre tous les réglages ; sinon seulement l'essentiel. |
+| `limitsRev` | `Int` | `0` | interne | Révision des limites | Migrations des valeurs par défaut déjà appliquées. |
 
 ## BitTorrent (moteur libtorrent) (`BtSettings`, 147 réglages)
 
