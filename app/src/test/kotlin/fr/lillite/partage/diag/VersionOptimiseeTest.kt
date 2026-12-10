@@ -39,7 +39,7 @@ class VersionOptimiseeTest {
     /** PF-A13 : la version optimisée reste mesurable par adb (profileable), sans être débogable. */
     @Test fun versionMesurable() {
         val manifeste = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(Regex("<profileable\\s+android:shell=\"true\"").containsMatchIn(manifeste))
+        assertTrue(Regex("""<profileable\s+android:shell="true"""").containsMatchIn(manifeste))
         assertTrue("android:debuggable" !in manifeste)
     }
 
