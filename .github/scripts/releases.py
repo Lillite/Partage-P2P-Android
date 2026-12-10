@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Releases GitHub : ordre d'affichage et notes complètes (cahier RL-1 à RL-30).
+"""Releases GitHub : ordre d'affichage et notes complètes (cahier RL-1 à RL-31).
 
 Sous-commandes :
   ordre   [--corriger] [--essai] [--sauvegarde F]    vérifie que la page Releases suit les numéros de build (RL-6, RL-7) ;
@@ -37,7 +37,7 @@ MAX_COMMITS = 300  # au-delà, le lien « Comparer » donne la suite (notes plus
 CHIFFRES = 5
 DOSSIER_TRACKERS = RACINE / "search" / "src" / "main" / "kotlin" / "fr" / "lillite" / "partage" / "search" / "trackers"
 
-# ---------------------------------------------------------------- discrétion (RL-31, règle d'Idriss du 10 déc.)
+# ---------------------------------------------------------------- discrétion (RL-31, règles du mainteneur du 10 déc.)
 # Les notes ne nomment jamais un tracker privé ni une communauté discrète, et ne donnent ni adresse
 # ni lien vers un site : « tracker privé » en général. Les textes des PR ne sont jamais recopiés.
 
@@ -56,6 +56,11 @@ _ALIAS = {"6b52931fcab2b96f", "559684d78e2a9d2f", "77e24b991f303ef8", "e57a765f3
 _SIGLES = {"e31d7ce27125e7f4", "2dbdc96b9117837a", "24b6b27909d04734", "b0012c4fd6399601", "b1f51a511f1da0cd",
            "a92c36e66a25ee99", "6a476cb0b34af275", "3b1f12a82e6e8d42", "bf28519cc7e8d580"}
 _MIN_NOMS = 30
+# Informations personnelles (règle du mainteneur, 10 déc.) : jamais de prénom, nom, adresse e-mail ni identifiant
+# GitHub de personne dans les notes. Prénoms et noms : seulement leur empreinte, jamais en clair.
+_PERSONNEL = {"b8a9de5216c64b95"}
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]+(?:\.[\w-]+)+")
+_MENTION = re.compile(r"(?<![\w/])@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\b")
 _IPV6 = r"\[[0-9a-f:]*:[0-9a-f:.]*\](?::\d+)?|\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*\b|\b[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}:?)*\b"
 _ADRESSE = re.compile(r"\b(?:https?|udp|wss?|ftp|magnet|ed2k):(?://)?[^\s<>()\]]*[^\s<>()\].,;:!?'\"]"
                       r"|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b|" + _IPV6 +
@@ -103,6 +108,11 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
     """Remplace les adresses (d'abord) par « [adresse] », puis les noms de trackers privés par « tracker privé »."""
     if not texte:
         return texte
+    texte = _EMAIL.sub("[e-mail]", texte)
+    # « par @x dans … » des listes de GitHub : l'auteur n'est jamais cité.
+    texte = re.sub(r" by @[A-Za-z0-9-]+ in ", " : ", texte)
+    texte = re.sub(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*", "", texte)
+    texte = _MENTION.sub("@…", texte)
     texte = _ADRESSE.sub(_adresse, texte)
     connus = {_norm(n) for n in (noms if noms is not None else noms_sensibles())}
     mots = list(re.finditer(r"[A-Za-z0-9]+", texte))
@@ -122,13 +132,17 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
             trouve = i  # nom collé dans un identifiant : PassThePopcornTracker, IPTorrentsTest
         if trouve is None and mot.isupper() and 2 <= len(mot) <= 4 and _empreinte(mot) in _SIGLES:
             trouve = i
+        if trouve is None and _empreinte(mot) in _PERSONNEL:
+            remplacer.append((mots[i].start(), mots[i].end(), "le mainteneur"))
+            i += 1
+            continue
         if trouve is not None:
-            remplacer.append((mots[i].start(), mots[trouve].end()))
+            remplacer.append((mots[i].start(), mots[trouve].end(), "tracker privé"))
             i = trouve + 1
         else:
             i += 1
-    for debut, fin in reversed(remplacer):
-        texte = texte[:debut] + "tracker privé" + texte[fin:]
+    for debut, fin, par in reversed(remplacer):
+        texte = texte[:debut] + par + texte[fin:]
     return texte
 
 
@@ -591,8 +605,21 @@ def cmd_notes(a) -> int:
     return 0
 
 
+_ORIGINE_PERSONNEL = [(re.compile(r" ?\(OnePlus 15 compris\)"), "")]
+
+
+def nettoyer_origine(corps: str | None) -> str | None:
+    """Règle du mainteneur (10 déc.) : le texte d'origine des releases est gardé, sauf ce qui décrit
+    son propre appareil ; le reste n'est pas touché."""
+    if corps is None:
+        return None
+    for motif, par in _ORIGINE_PERSONNEL:
+        corps = motif.sub(par, corps)
+    return corps
+
+
 def publier(r: dict, bloc: str, essai: bool) -> bool:
-    corps = fusionner(r.get("body"), bloc)
+    corps = fusionner(nettoyer_origine(r.get("body")), bloc)
     sous_titre, _ = lire_texte_version(r["tag_name"])
     nom = titre_complete(r.get("name") or r["tag_name"], sous_titre)
     if corps.strip() == (r.get("body") or "").replace("\r\n", "\n").strip() and nom == r.get("name"):

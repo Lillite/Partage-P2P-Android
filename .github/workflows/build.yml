@@ -184,7 +184,7 @@ jobs:
           cat > notes.md <<NOTES
           APK de débogage construit depuis \`${GITHUB_SHA::7}\` sur \`${GITHUB_REF_NAME}\`.
 
-          Installation : sur un téléphone récent (OnePlus 15 compris), prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
+          Installation : sur un téléphone récent, prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
           ${signature}
           Empreinte SHA-256 du certificat : \`${cert}\`
 

@@ -448,6 +448,24 @@ class Discretion(unittest.TestCase):
             self.assertEqual(R.masquer(avant, noms), apres, avant)
         for f in NotesAnciennes.TEXTES:
             self.assertEqual(R.sensibles_dans(f.read_text(encoding="utf-8"), noms), [], f.name)
+        # Aucune information personnelle : prénom (par empreinte), e-mail, identifiant GitHub, auteurs des listes.
+        with mock.patch.object(R, "_PERSONNEL", R._PERSONNEL | {R._empreinte("Prenomfictif")}):
+            perso = R.masquer("choix de Prenomfictif ; contact jean.dupont+x@exemple.fr ; merci @quelquun\n"
+                              "* Ajout by @auteur-1 in " + DEPOT_URL + "/pull/5\n## New Contributors\n"
+                              "* @auteur-1 made their first contribution\n", noms)
+        self.assertNotIn("Prenomfictif", perso)
+        self.assertIn("choix de le mainteneur", perso)
+        self.assertNotIn("dupont", perso)
+        self.assertNotIn("auteur-1", perso)
+        self.assertNotIn("quelquun", perso)
+        self.assertIn(DEPOT_URL + "/pull/5", perso)
+        self.assertEqual(R.nettoyer_origine("sur un téléphone récent (OnePlus 15 compris), prendre"),
+                         "sur un téléphone récent, prendre")
+        self.assertNotIn("OnePlus", (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8"))
+        for f in NotesAnciennes.TEXTES:
+            texte = f.read_text(encoding="utf-8")
+            self.assertNotRegex(texte, r"(?i)oneplus|@[a-z]", f.name)
+            self.assertFalse([m for m in re.findall(r"[A-Za-z]+", texte) if R._empreinte(m) in R._PERSONNEL], f.name)
         with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
             R.noms_sensibles(Path(d))  # jamais de masque vide en silence
         self.assertEqual(R.echapper("<!-- notes-completes:fin --> <details>"), "&lt;!-- notes-completes:fin --&gt; &lt;details&gt;")
