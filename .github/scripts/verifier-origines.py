@@ -19,7 +19,7 @@ import os, re, sys, urllib.request
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT)-(\d{1,3})(?!\d|\.\d)")
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|DG)-(\d{1,3})(?!\d|\.\d)")
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.

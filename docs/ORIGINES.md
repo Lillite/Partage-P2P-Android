@@ -50,7 +50,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 0 | 7 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **762** | **490** | **41** | **186** | **45** |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-14 (accepté d'avance le 10 déc. 2026) | 14 | 14 | 0 | 0 | 0 |
+| **Total** | | **776** | **504** | **41** | **186** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -972,6 +973,27 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-20 |Torrent privé : drapeau ou tracker privé connu (liste Prowlarr), fonctions maison coupées, correctif 0005 (pas de holepunch) | BEP 27, Prowlarr | — | — | Prowlarr | BEP 27 | voir la PR 20 | — | Réimplémentation | Fait, PR 20 |
 | PR-21 |Routeur I2P intégré i2pd 3.0.0.1 dans un processus séparé « :i2p » | i2pd | — | — | i2pd | I2P | voir la PR 20 | — | — | Fait, PR 20 |
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
+
+## DG
+
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapport de plantage de la build 514), DG-1 à DG-14 (accepté d'avance le 10 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DG-1 |Ping DHT expiré : type de la réponse vérifié avant de la lire (plantage natif SIGSEGV) | Rapport de plantage du 10 déc. ; banc RS (PR 48) | — | libtorrent | — | BEP 5 | net-bittorrent (TorrentEngine.isAnswer) | — | Réimplémentation | Fait, PR 53 |
+| DG-2 |Rapport de plantage natif lisible : tombstone protobuf décodé (signal, cause, fils, cadres, bibliothèques, journal) | Android debuggerd (tombstone.proto, AOSP) | — | — | Android | protobuf | core (TombstoneText) | — | Réimplémentation | Fait, PR 53 |
+| DG-3 |Signature de plantage natif fiable, sur le fil en faute, jamais celle du vide | Conception Partage P2P | — | — | — | — | core (CrashSignature) | — | Réimplémentation | Fait, PR 53 |
+| DG-4 |Rapport nettoyé mais lisible : mots de l'appli et noms de classes Java gardés, BuildId gardés | Conception Partage P2P | — | — | — | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-5 |Clé d'anomalie publique (noms des violations StrictMode lisibles) | Conception Partage P2P | — | — | Android StrictMode | — | core (Journal.anomaly) | — | Réimplémentation | Fait, PR 53 |
+| DG-6 |Vidages hexadécimaux de paquets masqués dans les rapports | Conception Partage P2P | — | — | Android StrictMode | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-7 |Trafic en clair : pair-à-pair attendu (détail, une ligne par minute), web en clair = anomalie, libellés justes | Android StrictMode (detectCleartextNetwork) | — | — | Android StrictMode | IPv4, IPv6, TCP, UDP | app (AppWatch), core (StrictModeText) | — | Réimplémentation | Fait, PR 53 |
+| DG-8 |Lien IPv6 eMule : socket fermé quand l'écoute échoue (fuite corrigée) | Android StrictMode (LeakedClosableViolation) | — | — | — | — | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-9 |Lien IPv6 eMule servi par l'écoute double pile de jed2k (adresse annoncée, connexions IPv6 permises) | jed2k | — | — | jed2k | IPv6, eD2k | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-10 |« listen_failed enum_route » noté en information (Android interdit la lecture des routes) | libtorrent | — | libtorrent | — | — | net-bittorrent (AlertJournal) | — | Réimplémentation | Fait, PR 53 |
+| DG-11 |Nœuds d'amorçage DHT introuvables nommés (jamais à côté d'un proxy ou d'I2P) et robot hebdomadaire « Veille nœuds DHT » | Conception Partage P2P | — | libtorrent | GitHub Actions | BEP 5, DNS | net-bittorrent (DhtRoutersCheck), .github (veille-dht-amorcage) | — | Réimplémentation | Fait, PR 53 |
+| DG-12 |« Stockage presque plein » avec l'espace libre réel et l'état signalé au lancement | Android (ACTION_DEVICE_STORAGE_LOW) | — | — | Android | — | app (AppWatch), core (PhoneEvents) | — | Réimplémentation | Fait, PR 53 |
+| DG-13 |Clés Torznab et mots de passe (proxy eMule et BitTorrent, interface web) scellés dans les réglages, migration sans perte | Android Keystore (comme NF-09) | — | — | Android Keystore | AES-256-GCM | core (SealedFields), app (Prefs, KeystoreSealer) | — | Réimplémentation | Fait, PR 53 |
+| DG-14 |Lecture d'un fichier .torrent hors du fil principal | Conception Partage P2P | — | — | — | — | app (MainViewModel.openAddFile) | — | Réimplémentation | Fait, PR 53 |
 
 ## Fonctions écartées
 

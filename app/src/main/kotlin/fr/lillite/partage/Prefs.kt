@@ -585,22 +585,47 @@ object Tabs {
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    /** DG-13: seals the secrets of the stored document (Keystore); null when the Keystore fails: then they stay as before. */
+    private val sealer: KeystoreSealer? = runCatching { KeystoreSealer("partage-reglages") }.getOrNull()
+    /** A sealed secret did not open in this run (declared before [_settings]: load() sets it). */
+    @Volatile private var unopened = false
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     /** Writes [s], keeping the settings this version does not know (written by a newer one). */
     private fun store(s: UserSettings) {
         val encoded = json.encodeToString(UserSettings.serializer(), s)
-        prefs.edit { putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)) }
+        val old = prefs.getString("v1", null)
+        val merged = keepUnknownKeys(old, encoded)
+        var out = sealer?.let { k -> fr.lillite.partage.core.SealedFields.seal(merged, k::seal) } ?: merged
+        // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
+        // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
+        if (unopened && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old)
+        prefs.edit { putString("v1", out) }
     }
 
     private fun load(): UserSettings {
-        val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
+        val raw = prefs.getString("v1", null)
+        val saved = raw?.let(::opened)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
         val settings = migrate(saved ?: UserSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
-        if (saved != null && settings != saved) store(settings)
+        // Secrets still in clear (saved before DG-13) are sealed the same way.
+        if (saved != null && (settings != saved || (sealer != null && raw != null && fr.lillite.partage.core.SealedFields.hasPlain(raw)))) store(settings)
         return settings
+    }
+
+    /** The stored document with its sealed secrets opened (DG-13); plain values pass as they are. */
+    private fun opened(raw: String): String {
+        if (!raw.contains(fr.lillite.partage.core.SealedFields.PREFIX)) return raw
+        val k = sealer ?: return fr.lillite.partage.core.SealedFields.open(raw, { error("Keystore indisponible") }) { lostSecret(it) }
+        return fr.lillite.partage.core.SealedFields.open(raw, k::open) { lostSecret(it) }
+    }
+
+    private fun lostSecret(field: String) {
+        unopened = true
+        fr.lillite.partage.core.Journal.anomaly("secret illisible", field,
+        "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
     fun update(change: (UserSettings) -> UserSettings) {

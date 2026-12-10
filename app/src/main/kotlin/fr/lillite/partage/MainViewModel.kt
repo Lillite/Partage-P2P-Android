@@ -658,13 +658,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         originDetail: String = "",
     ) {
         ensureRunning()
-        _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
-            { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail) },
-            { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
-        )
+        // DG-14: reading a .torrent (bdecode, file list, hashes) is off the main thread; the sheet
+        // opens at once in its loading state, as for a magnet.
+        val pending = AddRequest(magnet = null, label = "Fichier .torrent", loading = true, origin = origin, originDetail = originDetail)
+        _addRequest.value = pending
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val r = runCatching { engines.torrent.preview(bytes) }.fold(
+                { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail) },
+                { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
+            )
+            // Only if the sheet is still this one (not cancelled or replaced meanwhile).
+            _addRequest.compareAndSet(pending, r)
+        }
     }
 
+    private var previewJob: Job? = null
+
     fun cancelAdd() {
+        previewJob?.cancel()
         metadataJob?.cancel()
         _addRequest.value = null
     }
