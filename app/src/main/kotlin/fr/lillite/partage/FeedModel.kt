@@ -186,6 +186,34 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
 
     fun clearHistory() = work { hub.store.clear() }
 
+    // DG-18 à DG-21 : les flux prêts à l'emploi
+    private val _recommended = MutableStateFlow<List<fr.lillite.partage.search.FluxRecommandes.Entry>>(emptyList())
+    /** Le catalogue des flux prêts à l'emploi (sites publics activés dans la Recherche, Internet Archive). */
+    val recommended: StateFlow<List<fr.lillite.partage.search.FluxRecommandes.Entry>> = _recommended.asStateFlow()
+
+    /** Lit le catalogue hors du fil principal (la liste des sites est sur le disque). */
+    fun loadRecommended() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { _recommended.value = FluxDefaults.catalog(app.engines) }
+            .onFailure { Journal.w("Flux", "Flux prêts à l'emploi : ${it.message}") }
+    }
+
+    /** Ajoute ces flux du catalogue puis les lit aussitôt ; [entries] vide = les flux de contenu libre. */
+    fun addRecommended(entries: List<fr.lillite.partage.search.FluxRecommandes.Entry>, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = runCatching {
+            val e = app.engines
+            val list = entries.ifEmpty { fr.lillite.partage.search.FluxRecommandes.freeOf(FluxDefaults.catalog(e)) }
+            val n = FluxDefaults.add(e, list)
+            if (n > 0) runCatching { e.checkRss() }
+            when {
+                list.isEmpty() -> "Aucun flux prêt à l'emploi : active des sites dans Réglages › Recherche"
+                n == 0 -> "Déjà suivi${if (list.size > 1) "s" else ""}"
+                else -> "$n flux ajouté(s) : leurs nouveautés arrivent dans « Tout »"
+            }
+        }.getOrElse { "Ajout impossible : ${it.message}" }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
     /** FX-18: saves a rule (a new one when its id is 0). */
     fun saveRule(rule: fr.lillite.partage.core.feed.FluxRule) = work { rulesBook.save(rule) }
     fun removeRule(id: Long) = work { rulesBook.remove(id) }

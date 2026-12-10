@@ -133,7 +133,7 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         val draft by model.ruleDraft.collectAsState()
         LaunchedEffect(draft) { if (draft != null) tab = 3 }
         when (tab) {
-            0 -> FeedList(vm, model)
+            0 -> FeedList(vm, model) { tab = 2 }
             1 -> FeedAlertsTab(vm, model) { tab = 0 }
             2 -> FeedSourcesTab(vm, model, { manage = true }) { tab = 0 }
             else -> FeedRulesTab(vm, model) { manage = true }
@@ -146,7 +146,7 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalFoundationApi::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
-private fun FeedList(vm: MainViewModel, model: FeedModel) {
+private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Unit = {}) {
     val all by model.items.collectAsState()
     val filter by model.filter.collectAsState()
     val settings by model.settings.collectAsState()
@@ -189,9 +189,10 @@ private fun FeedList(vm: MainViewModel, model: FeedModel) {
         val list = all
         when {
             list == null -> Text("Lecture de l'historique…", Modifier.padding(16.dp))
+            // DG-20: an empty Flux says why and offers the ready-made feeds in one touch
+            list.isEmpty() && filter.isEmpty -> EmptyFlux(vm, model, showSources)
             list.isEmpty() -> Text(
-                if (filter.isEmpty) "Rien n'est encore arrivé. Ajoutez des flux dans l'onglet « Flux » ; leurs nouveautés s'afficheront ici."
-                else "Aucun élément ne correspond. Touchez la cloche pour être prévenu dès que ça sort.",
+                "Aucun élément ne correspond. Touchez la cloche pour être prévenu dès que ça sort.",
                 Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> {
@@ -230,6 +231,38 @@ private fun FeedList(vm: MainViewModel, model: FeedModel) {
         }
     }
     open?.let { item -> ItemSheet(vm, model, item, item.infoHash != null && transfers.any { it.id.equals(item.infoHash, true) }) { open = null } }
+}
+
+/**
+ * DG-20: what an empty Flux shows. With no feed: why it is empty and the ready-made feeds in one
+ * touch; with feeds not read yet: that their first reading is coming.
+ */
+@Composable
+private fun EmptyFlux(vm: MainViewModel, model: FeedModel, showSources: () -> Unit) {
+    val sources by model.sources.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (sources.isEmpty()) {
+            Text("Ton Flux est vide : aucun flux n'est suivi pour l'instant.", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Le Flux montre tout seul les nouveautés des flux que tu suis. Ajoute d'un geste les flux de contenu libre " +
+                    "(logiciels libres, données scientifiques, Internet Archive), ou choisis parmi les sites publics que la Recherche interroge déjà.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ busy = true; model.addRecommended(emptyList()) { busy = false; vm.copyMessage(it) } }, enabled = !busy) {
+                    Icon(Icons.Default.Add, null); Text(if (busy) " Ajout en cours…" else " Ajouter les flux recommandés")
+                }
+                OutlinedButton(showSources) { Text("Choisir des flux") }
+            }
+        } else {
+            Text(
+                "Rien n'est encore arrivé. Tes ${sources.size} flux sont lus à leur rythme ; « Actualiser » dans le sous-onglet « Flux » les lit tout de suite.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(showSources) { Text("Voir mes flux") }
+        }
+    }
 }
 
 private fun Set<String>.toggle(k: String) = if (k in this) this - k else this + k
@@ -702,8 +735,10 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 OutlinedButton({ exporter.launch("flux-partage-p2p.opml") }) { Text("Exporter OPML") }
                 OutlinedButton({ dialog = "folder" }) { Text("Nouveau dossier") }
             }
-            if (sources.isEmpty()) Text("Aucun flux pour l'instant. « Ajouter ou gérer les flux » en ajoute un ; un fichier OPML en importe plusieurs.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            if (sources.isEmpty()) Text("Aucun flux pour l'instant. « Ajouter un flux » en ajoute un, « Importer OPML » en importe plusieurs, et les flux prêts à l'emploi ci-dessous s'ajoutent d'un geste.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
+        // DG-21: the ready-made feeds, theme by theme
+        item(key = "recommandes") { RecommendedFeeds(vm, model, sources.map { it.id }.toSet()) }
         settings.folders.forEachIndexed { i, folder ->
             item(key = "f:" + folder.name) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -888,4 +923,45 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
         },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
+}
+
+
+/**
+ * DG-21: the catalogue of ready-made feeds in the « Flux » sub-tab, by theme: each site public
+ * search already asks, « Ajouter » or « Ajouté », and « Tout ajouter » per theme.
+ */
+@Composable
+private fun RecommendedFeeds(vm: MainViewModel, model: FeedModel, followed: Set<String>) {
+    val catalog by model.recommended.collectAsState()
+    LaunchedEffect(Unit) { model.loadRecommended() }
+    var open by rememberSaveable { mutableStateOf(followed.isEmpty()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().combinedClickableCompat { open = !open }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Flux prêts à l'emploi", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Les dernières mises en ligne des sites publics que la Recherche interroge déjà, lues toutes les 30 minutes. Aucun site à compte.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) "Replier" else "Déplier")
+        }
+        if (!open) return@Column
+        if (catalog.isEmpty()) Text("Aucun site public activé dans la Recherche.", style = MaterialTheme.typography.bodySmall)
+        catalog.groupBy { it.theme }.forEach { (theme, entries) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(theme.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                val missing = entries.filter { it.url !in followed }
+                if (missing.size > 1) TextButton({ model.addRecommended(missing, vm::copyMessage) }) { Text("Tout ajouter (${missing.size})") }
+            }
+            entries.forEach { e ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(e.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (e.url in followed) Text("Ajouté", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else TextButton({ model.addRecommended(listOf(e), vm::copyMessage) }) { Text("Ajouter") }
+                }
+            }
+        }
+    }
 }

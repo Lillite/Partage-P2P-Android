@@ -225,7 +225,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         siteRecent: (suspend (String) -> List<RssItem>?)? = null,
     ): List<RssMatch> {
         val out = mutableListOf<RssMatch>()
-        for (feed in state.feeds.filter { it.enabled }) {
+        // DG-22: one line per pass in the log, counts only (never an address nor a private feed's name)
+        var readCount = 0; var itemCount = 0; var failedCount = 0
+        try { for (feed in state.feeds.filter { it.enabled }) {
             val private = isPrivate(feed)
             if (private && !foreground && !feed.background) continue
             val last = state.lastRefresh[feed.url] ?: 0
@@ -240,12 +242,16 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     recordHealth(feed, started, it, null)
+                    failedCount++
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
                 .getOrNull() ?: continue
+            readCount++; itemCount += list.size
             items[feed.url] = list
             out += process(feed, list, now)
+        } } finally {
+            passSummary(readCount, itemCount, failedCount, out.size)?.let { fr.lillite.partage.core.Journal.i("Flux", it) }
         }
         return out
     }
@@ -392,6 +398,17 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     }
 
     companion object {
+        /**
+         * DG-22: the log line of one pass over the feeds, or null when no feed was due. Counts only:
+         * an address may hold a key, a name may tell a private tracker.
+         */
+        fun passSummary(read: Int, items: Int, failed: Int, matched: Int): String? {
+            if (read == 0 && failed == 0) return null
+            return "Flux : $read flux lu(s), $items élément(s)" +
+                (if (matched > 0) ", $matched retenu(s) par les règles" else "") +
+                (if (failed > 0) ", $failed illisible(s)" else "")
+        }
+
         /** Prefix of a feed whose real address is sealed. */
         const val SEALED = "scelle:"
         /** Prefix of a feed made of a site's latest uploads. */

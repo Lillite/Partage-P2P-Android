@@ -1569,7 +1569,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
     suspend fun siteRecent(id: String): List<fr.lillite.partage.search.RssItem>? {
-        val source = sites.sourceFor(id) as? fr.lillite.partage.core.RecentSource ?: return null
+        // DG-18: Internet Archive's latest additions are a ready-made feed too
+        val source = (if (id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE) InternetArchiveSource() else sites.sourceFor(id))
+            as? fr.lillite.partage.core.RecentSource ?: return null
         return source.recent().map { h ->
             val magnet = h.link.takeIf { it.startsWith("magnet:") }
             fr.lillite.partage.search.RssItem(
@@ -1587,8 +1589,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
     private val rssLock = kotlinx.coroutines.sync.Mutex()
 
+    /** DG-19: the ready-made feeds are offered once per launch at most (the book remembers it for good). */
+    @Volatile private var fluxDefaultsChecked = false
+
     private suspend fun checkRssNow(force: Boolean): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
+        // DG-19: the first time, the free-content feeds when there is none, read in this very pass (the Flux is never empty)
+        if (!fluxDefaultsChecked) {
+            fluxDefaultsChecked = true
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { FluxDefaults.firstRun(this@Engines) }.onFailure { Journal.w("Flux", "Flux prêts à l'emploi : ${it.message}") }
+            }
+        }
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {

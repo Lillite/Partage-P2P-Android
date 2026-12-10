@@ -84,7 +84,7 @@ object AppWatch {
         val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "strictmode").apply { isDaemon = true } }
         StrictMode.setThreadPolicy(
             StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
-                .penaltyListener(exec) { v -> Journal.log(Journal.Level.DEBUG, "StrictMode", "Fil principal : ${v.javaClass.simpleName}", v, emptyMap()) }
+                .penaltyListener(exec) { v -> threadViolation(v) }
                 .build(),
         )
         StrictMode.setVmPolicy(
@@ -96,6 +96,29 @@ object AppWatch {
     }
 
     private val cleartextThrottle = fr.lillite.partage.core.StrictModeText.Throttle()
+    private val vendorTally = fr.lillite.partage.core.StrictModeText.VendorTally()
+
+    /**
+     * A thread-policy report. One that only the phone maker's own code caused (no frame of the app,
+     * DG-25) is noted in full once, then counted: one line per component every 10 minutes, so that
+     * it no longer pushes the app's real lines out of the bug report.
+     */
+    @androidx.annotation.RequiresApi(28)
+    private fun threadViolation(v: android.os.strictmode.Violation) {
+        val name = v.javaClass.simpleName
+        val origin = fr.lillite.partage.core.StrictModeText.vendorOrigin(v.stackTrace.map { it.className + "." + it.methodName })
+        if (origin == null) {
+            Journal.log(Journal.Level.DEBUG, "StrictMode", "Fil principal : $name", v, emptyMap())
+            return
+        }
+        when (val t = vendorTally.record(origin)) {
+            fr.lillite.partage.core.StrictModeText.Tally.First -> Journal.log(Journal.Level.DEBUG, "StrictMode",
+                "Fil principal : $name, venue du système ($origin), sans code de l'appli ; les suivantes sont comptées toutes les 10 min", v, emptyMap())
+            is fr.lillite.partage.core.StrictModeText.Tally.Summary -> Journal.event(Journal.Level.DEBUG, "StrictMode",
+                "Système ($origin) : ${t.count} violation(s) de plus en ${t.minutes} min, sans code de l'appli", "violation" to name)
+            fr.lillite.partage.core.StrictModeText.Tally.Silent -> Unit
+        }
+    }
 
     /**
      * A VM-policy report (DG-7). Peer-to-peer traffic in clear (DHT, UPnP, Kad, eD2k, BitTorrent)

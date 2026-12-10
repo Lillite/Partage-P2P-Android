@@ -68,4 +68,49 @@ object StrictModeText {
             return true
         }
     }
+
+    // ---- DG-25 : violations du système, sans code de l'appli ----
+
+    /** Nos paquets : une pile qui en contient un concerne l'appli. */
+    private val OURS = listOf("fr.lillite.", "org.dkf.", "org.libtorrent4j.", "com.frostwire.")
+
+    /** Composants ajoutés par les fabricants de téléphones (OnePlus/Oppo, Xiaomi, Samsung, Huawei, Honor, Vivo, Transsion). */
+    private val VENDORS = listOf(
+        "com.oplus.", "com.coloros.", "com.oppo.", "com.heytap.", "com.miui.", "com.xiaomi.", "miui.", "com.samsung.",
+        "com.sec.", "com.huawei.", "com.hihonor.", "com.vivo.", "com.transsion.",
+    )
+
+    /**
+     * Le composant du fabricant à l'origine d'une violation dont la pile ([frames] : « classe.méthode »)
+     * ne contient aucun code de l'appli ; null quand l'appli y est, ou qu'aucun fabricant n'y figure.
+     */
+    fun vendorOrigin(frames: List<String>): String? {
+        if (frames.any { f -> OURS.any { f.startsWith(it) } }) return null
+        val f = frames.firstOrNull { fr -> VENDORS.any { fr.startsWith(it) } } ?: return null
+        return f.substringBeforeLast('.')
+    }
+
+    sealed interface Tally {
+        /** La première : notée en entier, avec sa pile. */
+        data object First : Tally
+        /** Comptée en silence. */
+        data object Silent : Tally
+        /** La période est passée : [count] violations depuis la dernière ligne. */
+        data class Summary(val count: Int, val minutes: Long) : Tally
+    }
+
+    /** Une ligne par composant au plus toutes les [periodMs], avec le nombre de violations depuis la précédente. */
+    class VendorTally(private val periodMs: Long = 10 * 60_000L, private val clock: () -> Long = System::currentTimeMillis) {
+        private val since = HashMap<String, Long>()
+        private val count = HashMap<String, Int>()
+        @Synchronized fun record(key: String): Tally {
+            val now = clock()
+            val start = since[key]
+            if (start == null) { since[key] = now; count[key] = 0; return Tally.First }
+            val n = (count[key] ?: 0) + 1
+            if (now - start < periodMs) { count[key] = n; return Tally.Silent }
+            since[key] = now; count[key] = 0
+            return Tally.Summary(n, (now - start) / 60_000L)
+        }
+    }
 }

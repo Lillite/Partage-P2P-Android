@@ -54,8 +54,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **832** | **591** | **26** | **170** | **45** |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-25 (accepté d'avance le 10 déc. 2026) | 25 | 25 | 0 | 0 | 0 |
+| **Total** | | **840** | **599** | **26** | **170** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1049,7 +1049,7 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 
 ## DG
 
-Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-25 (accepté d'avance le 10 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1070,6 +1070,14 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
 | DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
 | DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
+| DG-18 |Catalogue « Flux prêts à l'emploi » : dernières mises en ligne de chaque site public déjà interrogé par la Recherche (flux « site:id ») et d'Internet Archive, classées par thème ; jamais de site à compte ni bloqué | Journaux du 10 déc. (build 758) | — | — | — | RSS | search (FluxRecommandes), app (FluxDefaults, Engines.siteRecent) | — | Réimplémentation | Fait, PR à venir |
+| DG-19 |Flux prêt sans réglage : une seule fois, si aucun flux n'existe, flux de contenu libre ajoutés puis lus aussitôt ; jamais réajoutés s'ils sont retirés | Journaux du 10 déc. (build 758) | — | — | — | — | search (FluxRecommandes.firstRun), core (FeedSettings.recommendedRev), app (Engines.checkRssNow) | — | Réimplémentation | Fait, PR à venir |
+| DG-20 |Écran vide du Flux qui explique et propose les flux recommandés d'un geste ; textes corrigés | Journaux du 10 déc. (build 758) | — | — | — | — | app (FeedScreen.EmptyFlux) | — | Réimplémentation | Fait, PR à venir |
+| DG-21 |Section « Flux prêts à l'emploi » du sous-onglet Flux : par thème, Ajouter / Ajouté / Tout ajouter | Journaux du 10 déc. (build 758) | — | — | — | — | app (FeedScreen.RecommendedFeeds, FeedModel) | — | Réimplémentation | Fait, PR à venir |
+| DG-22 |Journal d'un passage sur les flux et section « Flux » du diagnostic, en nombres seulement | Journaux du 10 déc. (build 758) | — | — | — | — | search (RssAutomation.passSummary), app (Diagnostic) | — | Réimplémentation | Fait, PR à venir |
+| DG-23 |Recherche Kad du même mot-clé déjà en cours : attente de la fin de la précédente puis relance ; erreur jed2k nommée par son code | Journaux du 10 déc. (build 758) | jed2k | — | — | Kad | net-ed2k (KadAsk, Ed2kEngine.kadAsk) | — | Réimplémentation | Fait, PR à venir |
+| DG-24 |Espace libre et total de l'Accueil lus hors du fil principal (écran figé vu dans le journal) | Journaux du 10 déc. (build 396) | — | — | Android (StorageManager) | — | app (HomeScreen) | — | Réimplémentation | Fait, PR à venir |
+| DG-25 |Violations StrictMode venues du seul code du fabricant : notées une fois en entier puis résumées toutes les 10 min par composant | Journaux du 10 déc. (build 758) | — | — | Android (StrictMode) | — | core (StrictModeText.vendorOrigin, VendorTally), app (AppWatch) | — | Réimplémentation | Fait, PR à venir |
 
 ## Fonctions écartées
 
