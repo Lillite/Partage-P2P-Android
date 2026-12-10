@@ -40,13 +40,11 @@ class Wishes(private val context: Context, dir: File) {
     val shows: StateFlow<List<FollowedShow>> = _shows.asStateFlow()
 
     private fun <T> load(f: File, s: kotlinx.serialization.KSerializer<List<T>>): List<T> = runCatching {
-        if (f.isFile) json.decodeFromString(s, f.readText()) else emptyList()
+        fr.lillite.partage.core.security.PrivateStore.readText(f)?.let { json.decodeFromString(s, it) } ?: emptyList()
     }.getOrElse { Journal.w(TAG, "${f.name} illisible : ${it.message}"); emptyList() }
 
     private fun <T> save(f: File, s: kotlinx.serialization.KSerializer<List<T>>, list: List<T>) = runCatching {
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(json.encodeToString(s, list))
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        fr.lillite.partage.core.security.PrivateStore.writeText(f, json.encodeToString(s, list))
     }.onFailure { Journal.w(TAG, "Enregistrement impossible : ${it.message}") }
 
     @Synchronized fun changeWishes(f: (List<Wish>) -> List<Wish>) {

@@ -159,6 +159,8 @@ dependencies {
     implementation(libs.slf4j.nop)
     // QR codes of ed2k links (Détails › Liens)
     implementation(libs.zxing.core)
+    // App lock (CF-78): fingerprint, face or the phone's code
+    implementation(libs.biometric)
 
     testImplementation(libs.junit)
 }

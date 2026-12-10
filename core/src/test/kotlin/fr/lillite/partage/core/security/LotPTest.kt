@@ -78,6 +78,13 @@ class PrivateStoreTest {
             assertTrue(PrivateStore.isSealed(f))
             assertFalse("illisible copié ailleurs", String(f.readBytes()).contains("bonjour"))
             assertEquals(listOf("bonjour\tami"), PrivateStore.readLines(f))
+            // Setting turned off: sealed files still read, new writes plain.
+            PrivateStore.sealWrites = false
+            assertEquals("bonjour\tami\n", PrivateStore.readText(f))
+            PrivateStore.writeText(f, "bonjour\tami\n")
+            assertFalse(PrivateStore.isSealed(f))
+            PrivateStore.sealWrites = true
+            PrivateStore.writeText(f, "bonjour\tami\n")
             // Key gone: nothing read, and the file is kept aside, never overwritten.
             PrivateStore.sealer = object : PrivateStore.Sealer {
                 override fun seal(plain: ByteArray) = plain
@@ -87,6 +94,7 @@ class PrivateStoreTest {
             assertTrue(java.io.File(dir, "conversations.tsv.illisible").isFile)
         } finally {
             PrivateStore.sealer = null
+            PrivateStore.sealWrites = true
             dir.deleteRecursively()
         }
     }

@@ -78,7 +78,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
     val entries: StateFlow<List<BtHistoryEntry>> = _entries.asStateFlow()
 
     private fun load(): List<BtHistoryEntry> = runCatching {
-        if (!file.isFile) emptyList() else json.decodeFromString(serializer, file.readText()).sortedByDescending { it.lastAddedAt }
+        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeFromString(serializer, it).sortedByDescending { e -> e.lastAddedAt } } ?: emptyList()
     }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible, gardé à côté : ${it.message}"); runCatching { file.copyTo(File(file.path + ".illisible"), true) } }
         .getOrDefault(emptyList())
 
@@ -210,9 +210,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
     private fun save() {
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(serializer, _entries.value))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            fr.lillite.partage.core.security.PrivateStore.writeText(file, json.encodeToString(serializer, _entries.value))
         }.onFailure { Journal.w(TAG, "Historique BitTorrent non enregistré : ${it.message}") }
     }
 

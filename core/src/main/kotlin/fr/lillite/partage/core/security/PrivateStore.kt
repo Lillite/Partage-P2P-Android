@@ -21,8 +21,11 @@ object PrivateStore {
 
     private val MAGIC = "PPSEAL1\n".toByteArray(Charsets.US_ASCII)
 
-    /** Null: files written plain (setting off, or no Keystore). */
+    /** The key (null: no Keystore on this phone). Sealed files are always opened with it. */
     @Volatile var sealer: Sealer? = null
+
+    /** The user's choice: new writes sealed (true, default) or plain; turning it off never loses a sealed file. */
+    @Volatile var sealWrites: Boolean = true
 
     fun isSealed(f: File): Boolean = runCatching {
         // readNBytes is Android 13+ only: read the header by hand
@@ -55,7 +58,7 @@ object PrivateStore {
 
     /** Writes through a temporary file then a rename: a cut never leaves half a file. */
     fun writeBytes(f: File, plain: ByteArray) {
-        val s = sealer
+        val s = sealer?.takeIf { sealWrites }
         val bytes = if (s == null) plain else MAGIC + s.seal(plain)
         f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, f.name + ".tmp")

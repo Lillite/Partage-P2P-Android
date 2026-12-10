@@ -23,11 +23,13 @@ class ChatStore(private val file: File) {
 
     fun load(): List<Conversation> = runCatching {
         if (!file.isFile) return emptyList()
+        // CF-80: sealed with the phone's key when the user keeps the private data encrypted
+        val text = fr.lillite.partage.core.security.PrivateStore.readText(file) ?: return emptyList()
         val out = ArrayList<Conversation>()
         var cur: Conversation? = null
         val msgs = ArrayList<ChatMessage>()
         fun flush() { cur?.let { out += it.copy(messages = msgs.toList()) }; msgs.clear() }
-        file.forEachLine { l ->
+        text.lineSequence().forEach { l ->
             val p = l.split('\t')
             when (p.firstOrNull()) {
                 "C" -> {
@@ -38,7 +40,7 @@ class ChatStore(private val file: File) {
                     )
                 }
                 "M" -> if (cur != null && p.size >= 9) {
-                    val time = p[2].toLongOrNull() ?: return@forEachLine
+                    val time = p[2].toLongOrNull() ?: return@forEach
                     msgs += ChatMessage(
                         incoming = p[1] == "1", text = TextEscape.unesc(p[8]), time = time, id = p[3].toLongOrNull() ?: 0,
                         state = MessageState.of(p[4]), sentAt = p[5].toLongOrNull() ?: time, attachments = AttachmentText.decode(p[6]),
@@ -62,9 +64,8 @@ class ChatStore(private val file: File) {
 
     private fun write(list: List<Conversation>) {
         runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.bufferedWriter().use { w ->
+            val w = StringBuilder()
+            run {
                 list.forEach { c ->
                     w.append("C\t").append(c.key).append('\t').append(TextEscape.esc(c.name)).append('\t').append(c.host).append('\t')
                         .append(c.port.toString()).append('\t').append(c.unread.toString()).append('\t').append(if (c.partage) "1" else "0")
@@ -76,7 +77,7 @@ class ChatStore(private val file: File) {
                     }
                 }
             }
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            fr.lillite.partage.core.security.PrivateStore.writeText(file, w.toString())
         }.onFailure { Journal.w(TAG, "Conversations non enregistrées : ${it.message}") }
     }
 
