@@ -81,6 +81,28 @@ internal class Ed2kServers(
     /** Off after the user disconnects by hand, until they pick a server again. */
     @Volatile private var userStopped = false
 
+    /**
+     * True while the first login should wait for the router's ports (CX-7): eMule does the same
+     * with UPnP, so the server sees an open port and gives a high ID at once. The engine bounds it.
+     */
+    @Volatile var waitPorts: () -> Boolean = { false }
+
+    /** Servers whose link was closed because the phone changed network (CX-1): no failure, same server again. */
+    private val networkDropped = ConcurrentHashMap.newKeySet<String>()
+
+    /** Server to log in to again first (after a network change or for a high ID), once. */
+    @Volatile private var resumeEntry: ServerEntry? = null
+
+    /** When the last reconnection for a high ID was made (CX-8): never two within [RETRY_DELAY]. */
+    @Volatile private var lastRelog = Long.MIN_VALUE / 2
+
+    /** When the router's ports last opened (CX-8); 0 = not on this network. */
+    @Volatile private var portsOpenedAt = 0L
+
+    /** Reconnections made for a high ID since the last start or network change (one at most). */
+    @Volatile var relogsForHighId = 0
+        private set
+
     val primary: ServerSlot? get() = slots.values.firstOrNull { it.primary }
     /** IPv6 sources from servers' UDP answers (eMule Qt's extension), dialled directly. */
     @Volatile var ipv6Sources: ((hash: ByteArray, sources: List<InetSocketAddress>) -> Unit)? = null
@@ -92,6 +114,8 @@ internal class Ed2kServers(
     fun start(s: Session, udpPort: Int) {
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
+        portsOpenedAt = 0L; relogsForHighId = 0
+        networkDropped.clear(); resumeEntry = null
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
         udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
@@ -147,7 +171,12 @@ internal class Ed2kServers(
 
     private fun connectNext() {
         if (!autoConnect || session == null) return
+        if (waitPorts()) return
         val busy = slots.keys
+        resumeEntry?.let { r ->
+            resumeEntry = null
+            if (r.id !in busy) { openPrimary(r); return }
+        }
         val c = tcpCandidates()
         val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
             ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
@@ -162,15 +191,7 @@ internal class Ed2kServers(
 
     fun onAlert(a: Alert): Boolean {
         when (a) {
-            is ServerIdAlert -> {
-                val slot = slots[a.identifier] ?: return true
-                slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
-                list.onConnected(slot.entry.id)
-                runCatching { onLogin() }
-                val kind = if (slot.primary) "principal" else "secondaire"
-                Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
-                    (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
-            }
+            is ServerIdAlert -> onServerId(a)
             is ServerStatusAlert -> slots[a.identifier]?.let {
                 slots[a.identifier] = it.copy(users = a.usersCount.toLong() and 0xFFFFFFFFL, files = a.filesCount.toLong() and 0xFFFFFFFFL)
                 list.onConnected(it.entry.id, it.users, it.files)
@@ -196,21 +217,109 @@ internal class Ed2kServers(
                 list.merge(found + found6, ServerOrigin.SERVER)
                 // New servers get a status request soon, which fills their name and figures.
             }
-            is ServerConectionClosed -> {
-                if (closing.remove(a.identifier)) return true
-                val slot = slots.remove(a.identifier) ?: return true
-                failedAt[slot.entry.id] = now()
-                if (!slot.loggedIn) list.onFailure(slot.entry.id)
-                Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
-                if (slot.primary) {
-                    if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
-                    promoteOrReconnect()
-                }
-            }
+            is ServerConectionClosed -> onServerClosed(a)
             else -> return false
         }
         return true
     }
+
+    /** A server gave us our ID: the link is logged in (part of [onAlert]). */
+    private fun onServerId(a: ServerIdAlert) {
+        val slot = slots[a.identifier] ?: return
+        // this link is the new one: a mark left for an older link of the same server is stale
+        closing.remove(a.identifier); networkDropped.remove(a.identifier)
+        slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
+        list.onConnected(slot.entry.id)
+        runCatching { onLogin() }
+        // the ports may have opened while this login was on its way (CX-8)
+        if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
+        val kind = if (slot.primary) "principal" else "secondaire"
+        Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
+            (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
+    }
+
+    /** A server link closed: network change, our own close, or a real drop (part of [onAlert]). */
+    private fun onServerClosed(a: ServerConectionClosed) {
+        if (closing.remove(a.identifier)) return
+        if (networkDropped.remove(a.identifier)) { onNetworkLinkClosed(a.identifier); return }
+        val slot = slots.remove(a.identifier) ?: return
+        failedAt[slot.entry.id] = now()
+        if (!slot.loggedIn) list.onFailure(slot.entry.id)
+        Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
+        if (slot.primary) {
+            if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
+            promoteOrReconnect()
+        }
+    }
+
+    /** Cut because the phone changed network, not by the server: no failure, same server again. */
+    private fun onNetworkLinkClosed(id: String) {
+        val slot = slots.remove(id) ?: return
+        val t = now()
+        // A network that flaps (weak Wi-Fi): the same server at most once per minute, else the
+        // usual 2-minute rest and the next server, as after any drop.
+        if (t - (networkResumedAt[slot.entry.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) {
+            Journal.i(TAG, "Serveur ${slot.entry.name} : réseau instable, pas de nouvelle connexion avant 2 min")
+            failedAt[slot.entry.id] = t
+            if (slot.primary) connectNext()
+            return
+        }
+        networkResumedAt[slot.entry.id] = t
+        Journal.i(TAG, "Serveur ${slot.entry.name} : lien sur l'ancien réseau fermé, reconnexion sur le nouveau")
+        if (slot.primary) { resumeEntry = slot.entry; connectNext() }
+    }
+
+    /**
+     * The phone changed network (CX-1): [ids] are the server links jed2k is closing because they
+     * leave from an address the phone no longer has. Called before their close alerts are read.
+     */
+    fun onNetworkDropped(ids: List<String>) {
+        if (ids.isEmpty()) return // nothing cut (a new IPv6 privacy address): nothing to forget
+        networkDropped += ids
+        relogsForHighId = 0
+        portsOpenedAt = 0L
+        // the old network's failures of these servers say nothing about them
+        ids.forEach { failedAt.remove(it) }
+    }
+
+    /** When each server was last logged in to again after a network change (anti-ban, review of lot 1). */
+    private val networkResumedAt = ConcurrentHashMap<String, Long>()
+
+    /**
+     * The router's ports just opened (CX-8). A primary login made before that got a low ID:
+     * one reconnection to the same server gives the high ID, as soon as the server sees the port
+     * open. Never more than one per start or network, never two within [RETRY_DELAY].
+     */
+    fun portsOpened() {
+        portsOpenedAt = now()
+        relogIfLowId()
+    }
+
+    /**
+     * A low ID from a login that began before the ports opened: one reconnection (CX-8). A login
+     * made after they opened is left alone: its low ID has another cause (double NAT, operator NAT).
+     */
+    private fun relogIfLowId() {
+        val s = session ?: return
+        val p = primary ?: return
+        val t = now()
+        val opened = portsOpenedAt
+        val loggedBeforePorts = opened != 0L && p.since < opened
+        val lowId = autoConnect && p.loggedIn && !Ed2kState.isHighId(p.clientId)
+        val allowed = relogsForHighId < 1 && t - lastRelog >= RETRY_DELAY
+        if (!loggedBeforePorts || !lowId || !allowed) return
+        relogsForHighId++
+        lastRelog = t
+        Journal.i(TAG, "Ports ouverts après la connexion à ${p.entry.name} (ID basse) : une reconnexion pour l'ID haute")
+        closing += p.entry.id
+        slots.remove(p.entry.id)
+        s.disconnectFrom()
+        resumeEntry = p.entry
+        connectNext()
+    }
+
+    /** Logs in now when no primary link is open or being opened (the ports just opened). */
+    fun connectIfIdle() { if (primary == null) connectNext() }
 
     /** The primary link closed: a logged-in secondary takes its place at once, as eMule would reconnect. */
     private fun promoteOrReconnect() {
@@ -395,6 +504,8 @@ internal class Ed2kServers(
         const val UDP_SOURCES_EVERY = 20 * 60_000L
         const val PRUNE_EVERY = 60 * 60_000L
         const val RETRY_DELAY = 2 * 60_000L
+        /** A server is logged in to again after a network change at most once in this time. */
+        const val NETWORK_RESUME_GAP = 60_000L
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()
