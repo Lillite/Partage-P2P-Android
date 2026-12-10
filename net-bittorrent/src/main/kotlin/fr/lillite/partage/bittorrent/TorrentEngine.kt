@@ -543,7 +543,7 @@ class TorrentEngine(
     private fun onPingAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
         val sent = pingSent.remove(a.userdata()) ?: return
         // A timeout comes back as an empty answer: no round trip to count.
-        if (runCatching { a.response().swig().dict_size() }.getOrDefault(0) == 0) return
+        if (isEmptyDhtAnswer(a.response().swig())) return
         val now = System.nanoTime() / 1_000_000
         pingTimes.addLast(now to (now - sent).toInt())
         pingAnswers++
@@ -2206,3 +2206,12 @@ private val LOCAL_RANGES = listOf(
     "169.254.0.0" to "169.254.255.255", "127.0.0.0" to "127.255.255.255",
     "fc00::" to "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "fe80::" to "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "::1" to "::1",
 )
+
+/**
+ * A timed-out DHT request comes back as a default node (type none). libtorrent's dict_size()
+ * reads the node's tokens without checking the type, so calling it on that node dereferences
+ * a null pointer and kills the process (a native crash, which runCatching cannot catch):
+ * the type is checked first.
+ */
+internal fun isEmptyDhtAnswer(node: org.libtorrent4j.swig.bdecode_node): Boolean =
+    node.type() != org.libtorrent4j.swig.bdecode_node.type_t.dict_t || node.dict_size() == 0
