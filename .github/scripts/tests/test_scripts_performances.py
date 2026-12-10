@@ -125,6 +125,28 @@ class VerifierRelease(unittest.TestCase):
         self.assertIsNone(verif.certificat("DOES NOT VERIFY"))
         self.assertEqual("cd34", verif.certificat("Verified using v3 scheme (APK Signature Scheme v3): true\nSigner (minSdkVersion=28, maxSdkVersion=2147483647) certificate SHA-256 digest: cd34\n"))
 
+    def test_certificat_lu_dans_le_bloc_de_signature(self):
+        import hashlib
+        cert = b"\x30\x82certificat-de-test"
+        lp = lambda b: struct.pack("<I", len(b)) + b
+        signees = lp(b"") + lp(lp(cert))  # empreintes vides, puis certificats
+        v2 = lp(lp(lp(signees)))          # signataires > signataire > données signées
+        paire = struct.pack("<QI", len(v2) + 4, 0x7109871A) + v2
+        taille = len(paire) + 8 + 16
+        bloc = struct.pack("<Q", taille) + paire + struct.pack("<Q", taille) + b"APK Sig Block 42"
+        tampon = io.BytesIO()
+        with zipfile.ZipFile(tampon, "w") as z:
+            z.writestr("classes.dex", b"dex")
+        brut = tampon.getvalue()
+        eocd = brut.rfind(b"PK\x05\x06")
+        cd_off = struct.unpack_from("<I", brut, eocd + 16)[0]
+        apk = bytearray(brut[:cd_off] + bloc + brut[cd_off:])
+        struct.pack_into("<I", apk, eocd + len(bloc) + 16, cd_off + len(bloc))
+        f = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
+        f.write(apk); f.close()
+        self.assertEqual(hashlib.sha256(cert).hexdigest(), verif.certificat_v2(f.name))
+        self.assertIsNone(verif.certificat_v2(self._apk({"a": (b"x", zipfile.ZIP_STORED)})))
+
     def test_nom_des_apk(self):
         with tempfile.TemporaryDirectory() as d:
             for n in ("app-arm64-v8a-release.apk", "app-universal-release.apk"):

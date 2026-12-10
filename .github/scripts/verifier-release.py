@@ -113,6 +113,47 @@ def certificat(texte: str) -> str | None:
     return m.group(1) if m else None
 
 
+def certificat_v2(apk: str) -> str | None:
+    """Empreinte SHA-256 du premier certificat du bloc de signature APK v2/v3, lue directement.
+
+    Secours quand apksigner ne répond pas : fin du répertoire central (EOCD) → bloc de signature
+    juste avant lui (« APK Sig Block 42 ») → paire v2 (0x7109871a) ou v3 (0xf05368c0) → premier
+    signataire → données signées → premier certificat (DER).
+    """
+    import hashlib
+    data = open(apk, "rb").read()
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        return None
+    cd_off = struct.unpack_from("<I", data, eocd + 16)[0]
+    if data[cd_off - 16:cd_off] != b"APK Sig Block 42":
+        return None
+    taille = struct.unpack_from("<Q", data, cd_off - 24)[0]
+    debut = cd_off - taille - 8
+    pos, fin = debut + 8, cd_off - 24
+    paires = {}
+    while pos + 12 <= fin:
+        longueur, ident = struct.unpack_from("<QI", data, pos)
+        paires[ident] = data[pos + 12:pos + 8 + longueur]
+        pos += 8 + longueur
+
+    def bloc(b, o):  # bloc préfixé par sa longueur (uint32)
+        n = struct.unpack_from("<I", b, o)[0]
+        return b[o + 4:o + 4 + n], o + 4 + n
+
+    for ident in (0x7109871A, 0xF05368C0):
+        if ident not in paires:
+            continue
+        signataires, _ = bloc(paires[ident], 0)
+        signataire, _ = bloc(signataires, 0)
+        signees, _ = bloc(signataire, 0)
+        _, o = bloc(signees, 0)  # empreintes
+        certificats, _ = bloc(signees, o)
+        cert, _ = bloc(certificats, 0)
+        return hashlib.sha256(cert).hexdigest()
+    return None
+
+
 def outil(nom: str) -> str:
     racine = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
     # Tri par numéro de version (« 9.0.0 » avant « 36.0.0 »), pas par ordre alphabétique.
@@ -164,7 +205,7 @@ def main() -> int:
             ici.append("profileable shell absent")
         sd = lancer(apksigner, "verify", "--print-certs", "-v", d)
         sr = lancer(apksigner, "verify", "--print-certs", "-v", r)
-        cd, cr = certificat(sd), certificat(sr)
+        cd, cr = certificat(sd) or certificat_v2(d), certificat(sr) or certificat_v2(r)
         if cd is None or cr is None:
             print(f"Sortie d'apksigner ({apksigner}) :\n{(sd if cd is None else sr)[:1500]}", file=sys.stderr)
         if cd is None or cd != cr:
