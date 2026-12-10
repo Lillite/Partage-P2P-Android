@@ -465,6 +465,14 @@ data class UserSettings(
     val imdbFiles: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
+    /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */
+    val searchSort: String = "RELEVANCE",
+    /** Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). */
+    val hideOwned: Boolean = false,
+    /** Wishes and followed series are searched this often, in hours (CF-43, CF-44). */
+    val wishHours: Int = 6,
+    /** Search filters saved under a name (CF-40). */
+    val savedFilters: List<fr.lillite.partage.wishes.SavedFilter> = emptyList(),
     /**
      * Start the networks as soon as the app is opened (screen shown), not only at the first
      * search or download. On by default: without it the Home screen stayed on
@@ -478,6 +486,8 @@ data class UserSettings(
     val startTab: String = "search",
     /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
     val tabOrder: List<String> = Tabs.ALL,
+    /** 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. */
+    val barVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
@@ -528,6 +538,8 @@ data class UserSettings(
 
 /** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
 fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
+    // the « Flux » page and the « Plus » button: the saved order is moved once (cahier BB)
+    .let { if (it.barVersion < 1) it.copy(tabOrder = Tabs.migrate(it.tabOrder), barVersion = 1) else it }
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
@@ -558,19 +570,62 @@ data class FilesSettings(
 @Serializable
 data class NameRule(val find: String, val replace: String = "", val regex: Boolean = false)
 
-/** Bottom tabs, by stable id (CF-57). */
+/**
+ * The app's pages, by stable id (CF-57, BB-1 to BB-7). The first [BAR] of the saved order are
+ * the bottom bar; every other page sits behind the fixed « Plus » button, including pages
+ * added later (they are appended at the end, so they land in « Plus »).
+ */
 object Tabs {
     const val HOME = "home"
     const val SEARCH = "search"
+    const val FEED = "feed"
     const val TORRENTS = "torrents"
     const val EMULE = "emule"
     const val SETTINGS = "settings"
-    val ALL = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    /** « Mes fichiers » (lot F, CF-46). */
+    const val FILES = "files"
+    /** « Tous les transferts » of both networks (lot F, CF-45). */
+    const val TRANSFERS = "transfers"
+    /** Every page, in the default order: the first [BAR] make the default bar. */
+    val ALL = listOf(HOME, SEARCH, FEED, TORRENTS, EMULE, SETTINGS, FILES, TRANSFERS)
+    /** The default order before the « Flux » page and the « Plus » button. */
+    private val OLD_DEFAULT = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
+    /** How many pages the bottom bar shows before the « Plus » button. */
+    const val BAR = 5
     fun label(id: String) = when (id) {
-        HOME -> "Accueil"; SEARCH -> "Recherche"; TORRENTS -> "Torrents"; EMULE -> "eMule"; else -> "Réglages"
+        HOME -> "Accueil"; SEARCH -> "Recherche"; FEED -> "Flux"; TORRENTS -> "Torrents"; EMULE -> "eMule"
+        FILES -> "Mes fichiers"; TRANSFERS -> "Transferts"; else -> "Réglages"
     }
-    /** The saved order, cleaned: unknown ids dropped, new tabs appended. */
+    /** The saved order, cleaned: unknown ids dropped, new pages appended (they land behind « Plus »). */
     fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+    /**
+     * Run once on an order saved before the « Flux » page ([UserSettings.barVersion] 0): the
+     * user's order is kept, the Flux page taking the place of « Réglages », which moves behind
+     * « Plus » (cahier BB, barre par défaut). The old default order, never changed, becomes the
+     * new default.
+     */
+    fun migrate(saved: List<String>): List<String> {
+        val known = saved.filter { it in ALL }.distinct()
+        return order(
+            when {
+                known == OLD_DEFAULT -> ALL
+                FEED !in known && SETTINGS in known -> known.map { if (it == SETTINGS) FEED else it } + SETTINGS
+                else -> known
+            },
+        )
+    }
+    /** The pages of the bottom bar, in order. */
+    fun bar(saved: List<String>) = order(saved).take(BAR)
+    /** The pages behind « Plus », in order. */
+    fun more(saved: List<String>) = order(saved).drop(BAR)
+    /** BB-1: the badge of « Plus », the sum of the badges of the pages it holds. */
+    fun moreBadge(saved: List<String>, badge: (String) -> Int) = more(saved).sumOf(badge)
+    /** BB-3: [order] with the page at [from] moved to [to]; unchanged when [to] is outside. */
+    fun move(order: List<String>, from: Int, to: Int): List<String> =
+        if (from !in order.indices || to !in order.indices) order else order.toMutableList().apply { add(to, removeAt(from)) }
+    /** BB-7: from this width (dp, Material « medium » window), a side rail shows every page instead of the bar. */
+    const val RAIL_WIDTH_DP = 600
+    fun useRail(widthDp: Int) = widthDp >= RAIL_WIDTH_DP
 }
 
 /** User settings, stored as one JSON document in private app storage. */

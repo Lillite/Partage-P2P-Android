@@ -951,6 +951,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
     fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
+
+    // ---- Lot R: sort, hide what is here, several at once, saved filters, a result's work, wishlist, series ----
+
+    fun setSearchSort(sort: fr.lillite.partage.core.search.ResultSort) = app.prefs.update { it.copy(searchSort = sort.name) }
+    fun setHideOwned(on: Boolean) = app.prefs.update { it.copy(hideOwned = on) }
+    fun saveFilter(f: fr.lillite.partage.wishes.SavedFilter) = app.prefs.update { s ->
+        s.copy(savedFilters = s.savedFilters.filterNot { it.name.equals(f.name, ignoreCase = true) } + f)
+    }
+    /** Forgets the files finished here (CF-38): « Supprimé depuis » is shown again only for those finished from now on. */
+    fun clearDownloadLog() = background { engines.downloadLog.clear() }
+    fun deleteFilter(name: String) = app.prefs.update { s -> s.copy(savedFilters = s.savedFilters.filterNot { it.name == name }) }
+
+    /** Downloads every chosen result at once (CF-39): each its best link, without a dialog per file. */
+    fun downloadAll(hits: List<MergedHit>) {
+        if (hits.isEmpty()) return
+        ensureRunning()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var ok = 0
+            val failed = ArrayList<String>()
+            for (h in hits) runCatching { engines.downloadResult(h.best.link) }.onSuccess { ok++ }.onFailure { failed += h.title }
+            _message.value = "$ok téléchargement(s) ajouté(s)" + if (failed.isNotEmpty()) ", ${failed.size} échec(s) : " + failed.take(2).joinToString() else ""
+        }
+    }
+
+    /** The card of the work a result is (CF-42): looking, found, or none. */
+    sealed interface WorkLookup {
+        data object Looking : WorkLookup
+        data class Found(val work: fr.lillite.partage.core.Work) : WorkLookup
+        data class None(val why: String) : WorkLookup
+    }
+    private val _workOfHit = MutableStateFlow<WorkLookup?>(null)
+    val workOfHit: StateFlow<WorkLookup?> = _workOfHit.asStateFlow()
+    private var workOfHitJob: kotlinx.coroutines.Job? = null
+
+    fun lookUpWork(resultName: String) {
+        workOfHitJob?.cancel()
+        val wanted = fr.lillite.partage.core.search.WorkMatch.wanted(resultName)
+            ?: run { _workOfHit.value = WorkLookup.None("Le nom de ce fichier ne dit pas de quelle œuvre il s'agit."); return }
+        _workOfHit.value = WorkLookup.Looking
+        workOfHitJob = viewModelScope.launch {
+            val (dbs, bridge) = engines.mediaDbs()
+            if (dbs.isEmpty()) { _workOfHit.value = WorkLookup.None("Aucune base de médias n'est active (Recherche › Œuvres › réglages)."); return@launch }
+            val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
+            var last: fr.lillite.partage.search.media.WorkResults? = null
+            kotlinx.coroutines.withTimeoutOrNull(25_000) {
+                ms.search(wanted.title, dbs).collect { r ->
+                    last = r
+                    fr.lillite.partage.core.search.WorkMatch.best(wanted, r.works)?.let { _workOfHit.value = WorkLookup.Found(it) }
+                }
+            }
+            if (_workOfHit.value !is WorkLookup.Found) {
+                _workOfHit.value = WorkLookup.None(
+                    if (last?.works.isNullOrEmpty()) "Les bases de médias n'ont rien trouvé pour « ${wanted.title} »."
+                    else "Aucune fiche ne correspond assez sûrement à « ${wanted.title} »" + (wanted.year?.let { " ($it)" } ?: "") + ".",
+                )
+            }
+        }
+    }
+    fun closeWorkLookup() { workOfHitJob?.cancel(); _workOfHit.value = null }
+
+    val wishes get() = engines.wishes.wishes
+    val followedShows get() = engines.wishes.shows
+    fun addWish(text: String, category: fr.lillite.partage.core.Category, c: fr.lillite.partage.wishes.WishCriteria) {
+        if (text.isBlank()) return
+        background { engines.wishes.addWish(text, category, c) }
+        _message.value = "Ajouté à ta liste de souhaits : il sera cherché toutes les ${settings.value.wishHours} h"
+        ensureRunning()
+    }
+    fun removeWish(id: Long) = background { engines.wishes.changeWishes { l -> l.filterNot { it.id == id } } }
+    fun setWishEnabled(id: Long, on: Boolean) = background { engines.wishes.changeWishes { l -> l.map { if (it.id == id) it.copy(enabled = on) else it } } }
+    /** Searched again from now on (after the file taken turned out wrong, say). */
+    fun wishAgain(id: Long) = background { engines.wishes.changeWishes { l -> l.map { if (it.id == id) it.copy(gotTitle = null, gotAt = 0, lastCheck = 0) else it } } }
+    fun follow(tvmaze: Int, name: String, c: fr.lillite.partage.wishes.WishCriteria, pastToo: Boolean) {
+        background { engines.wishes.follow(tvmaze, name, c, pastToo) }
+        _message.value = "Série suivie : chaque nouvel épisode sera cherché à sa sortie"
+        ensureRunning()
+    }
+    fun unfollow(tvmaze: Int) = background { engines.wishes.changeShows { l -> l.filterNot { it.tvmaze == tvmaze } } }
+    fun setFollowEnabled(tvmaze: Int, on: Boolean) = background { engines.wishes.changeShows { l -> l.map { if (it.tvmaze == tvmaze) it.copy(enabled = on) else it } } }
+    fun setWishHours(h: Int) = app.prefs.update { it.copy(wishHours = h.coerceIn(1, 168)) }
+    fun checkWishesNow() {
+        ensureRunning()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _message.value = runCatching { engines.checkWishes(force = true) }
+                .fold({
+                    when {
+                        it == null -> "Une vérification est déjà en cours"
+                        it.isEmpty() -> "Rien de nouveau pour l'instant (au plus 12 recherches par heure : le reste suit)"
+                        else -> "Téléchargé : " + it.joinToString()
+                    }
+                }, { "Échec : " + (it.message ?: "erreur") })
+        }
+    }
+
+    /** Series of TVmaze for « Suivre une série »: name, year, number. */
+    suspend fun findShows(name: String): List<fr.lillite.partage.core.Work> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { fr.lillite.partage.search.media.TvMazeDb().search(name) }.getOrDefault(emptyList()).filter { it.ids.tvmaze != null }
+    }
     // ---- Works search (media databases) ----
 
     private val _works = MutableStateFlow<fr.lillite.partage.search.media.WorkResults?>(null)

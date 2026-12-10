@@ -55,6 +55,25 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
             ids = WorkIds(imdb = ext.s("imdb"), tvdb = ext.i("thetvdb"), tvmaze = show.i("id")),
             sources = setOf(name),
             page = show.s("url"),
+            rating = show.o("rating")?.get("average")?.let { (it as? JsonPrimitive)?.content?.toDoubleOrNull() },
+            runtime = show.i("runtime") ?: show.i("averageRuntime"),
+        )
+    }
+
+    /** Every episode of a show with its broadcast time (series follow-up, CF-44). No key. */
+    suspend fun episodes(showId: Int): List<fr.lillite.partage.core.search.Series.Episode> {
+        SitePolicy.pace("api.tvmaze.com", name, careful = false, delayMs = 500)
+        return parseEpisodes(Http.get(client, "$base/shows/$showId/episodes", APP_UA))
+    }
+
+    fun parseEpisodes(json: String): List<fr.lillite.partage.core.search.Series.Episode> = parse(json).arr().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        fr.lillite.partage.core.search.Series.Episode(
+            season = o.i("season") ?: return@mapNotNull null,
+            number = o.i("number") ?: return@mapNotNull null,
+            name = o.s("name").orEmpty(),
+            // An air date can be far ahead or long ago: read as is, not with the publication-date bounds.
+            airedAt = o.s("airstamp")?.let { a -> runCatching { java.time.OffsetDateTime.parse(a).toInstant().toEpochMilli() }.getOrNull() },
         )
     }
 }
@@ -90,12 +109,15 @@ class AniListDb(private val client: OkHttpClient = Http.client, private val endp
             episodes = m.i("episodes") ?: 0,
             sources = setOf(name),
             page = m.s("siteUrl"),
+            // AniList scores out of 100
+            rating = m.i("averageScore")?.let { it / 10.0 },
+            runtime = m.i("duration"),
         )
     }
 
     private companion object {
         const val QUERY = "query(\$q:String){Page(perPage:15){media(search:\$q,type:ANIME){id idMal siteUrl title{romaji english native} " +
-            "synonyms startDate{year} episodes description(asHtml:false) coverImage{medium}}}}"
+            "synonyms startDate{year} episodes duration averageScore description(asHtml:false) coverImage{medium}}}}"
     }
 }
 
@@ -210,6 +232,8 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
             ids = WorkIds(tmdb = r.i("id")),
             sources = setOf(name),
             page = r.i("id")?.let { "https://www.themoviedb.org/${if (movie) "movie" else "tv"}/$it" },
+            // TMDB gives 0 when nobody voted yet: no rating then
+            rating = r.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 && (r.i("vote_count") ?: 1) > 0 },
         )
     }
 }

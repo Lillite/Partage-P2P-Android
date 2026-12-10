@@ -1,4 +1,14 @@
 ## 2026-12-09
+# Recherche : tri, souhaits et séries
+- Trier les résultats par pertinence, sources, taille, date de publication (quand le site la donne) ou nom.
+- « Masquer ce que j'ai déjà » : cache les fichiers partagés, en cours, terminés ou supprimés depuis ; ces derniers portent la marque « Supprimé depuis ».
+- Appui long sur un résultat pour en choisir plusieurs, puis tout télécharger d'un coup.
+- Filtres enregistrés sous un nom (« Films 1080p français »), réappliqués d'un geste.
+- Recherche vocale : le micro dans le champ de recherche.
+- « Fiche de l'œuvre » depuis un résultat : affiche, résumé, année, note et durée.
+- Liste de souhaits : un titre cherché tout seul à intervalle régulier, téléchargé dès qu'un fichier respecte tes critères, sur eMule et BitTorrent. Jamais depuis un tracker privé.
+- Suivi de séries : chaque nouvel épisode est cherché dès sa diffusion (calendrier TVmaze).
+
 # Messagerie instantanée et anti-spam
 - Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
 - Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
@@ -51,3 +61,10 @@
 - Un lien magnet seul devient un vrai fichier .torrent : l'appli demande d'abord ses informations aux pairs.
 - Avant de partager un torrent privé, un avertissement rappelle que ta clé personnelle est dedans.
 - Envoi direct vers ta seedbox d'un appui : qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 et Synology, avec dossier, catégorie, pause et ordre des morceaux au choix. Identifiants chiffrés sur le téléphone, guide pour les obtenir (Réglages › Seedbox).
+
+# Barre du bas à ton goût et onglet Flux
+- Nouvel onglet Flux : tes flux RSS et le téléchargement automatique, à un appui (aussi toujours dans les Réglages).
+- La barre du bas montre 5 pages de ton choix, plus un bouton « Plus » qui ouvre toutes les autres (Réglages, Mes fichiers, Transferts…).
+- Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
+- Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
+- Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
