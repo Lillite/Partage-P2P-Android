@@ -408,9 +408,11 @@ object Journal {
 
     /**
      * Something works badly ([kind] « débit nul », [key] the transfer or server). The same
-     * kind and key within an hour only counts up; otherwise it is logged and listed.
+     * kind and key within an hour only counts up; otherwise it is logged and listed. [keyPrivate]
+     * (the default) hides the key in bug reports; a key that is the app's own word (a StrictMode
+     * violation's class name) stays readable with false (DG-5).
      */
-    fun anomaly(kind: String, key: String, detail: String) {
+    fun anomaly(kind: String, key: String, detail: String, keyPrivate: Boolean = true) {
         val now = System.currentTimeMillis()
         var fresh = false
         synchronized(_anomalies) {
@@ -426,9 +428,15 @@ object Journal {
         }
         if (fresh) {
             count("anomalies", now)
-            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, "!cle" to key))
+            // DG-17: the app's own generic keys (« appli », « bittorrent »…) are never private: hidden,
+            // they were masked in every word of the report (« L'appli » became « L'privé-2 »).
+            val hidden = keyPrivate && key !in PUBLIC_KEYS
+            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, (if (hidden) "!cle" else "cle") to key))
         }
     }
+
+    /** Anomaly keys that are words of the app, not something of the user's (DG-17). */
+    val PUBLIC_KEYS = setOf("appli", "bittorrent", "emule", "kad", "libtorrent", "session", "service", "stockage", "thermique", "vpn", "i2p", "inconnu")
 
     fun clearAnomalies() { synchronized(_anomalies) { _anomalies.value = emptyList() } }
 
