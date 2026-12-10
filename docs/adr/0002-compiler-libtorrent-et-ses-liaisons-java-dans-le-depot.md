@@ -1,5 +1,7 @@
 # ADR 0002 : Compiler libtorrent et ses liaisons Java dans le dépôt
 
+*English version: [0002-compiler-libtorrent-et-ses-liaisons-java-dans-le-depot.en.md](0002-compiler-libtorrent-et-ses-liaisons-java-dans-le-depot.en.md).*
+
 - Date : 8-9 déc. 2026
 - Statut : acceptée
 

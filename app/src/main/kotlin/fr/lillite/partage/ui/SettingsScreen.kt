@@ -104,6 +104,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
             "wishes" -> WishlistScreen(vm)
+            "protection" -> ProtectionScreen(vm)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)
@@ -132,6 +133,7 @@ private fun pageTitle(p: String) = when (p) {
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
     "wishes" -> "Liste de souhaits et séries"
+    "protection" -> "Protection"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -188,6 +190,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
+            Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
             Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
@@ -480,6 +483,10 @@ private fun AppSettings(vm: MainViewModel) {
                         else -> "Adresse : " + vm.engines.webUiAddresses().joinToString(", ").ifEmpty { "aucun réseau" }
                     },
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Code à usage unique, alerte et journal des connexions : Réglages › Outils › Protection.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             HorizontalDivider()

@@ -1,5 +1,7 @@
 # Sécurité et vie privée
 
+*English version: [SECURITE.en.md](SECURITE.en.md).*
+
 Ce document décrit ce que l'appli protège, comment, et ce qu'elle ne protège pas encore. Pour
 signaler une faille : le **signalement privé** de GitHub (onglet « Security » du dépôt,
 « Report a vulnerability »), jamais un ticket public.
@@ -34,7 +36,7 @@ peuvent pas garantir le comportement de chaque site.
 
 | Donnée | Stockage |
 |---|---|
-| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (clé AES du coffre Android, jamais exportable) |
+| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy et de l'interface web | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
@@ -55,7 +57,7 @@ peuvent pas garantir le comportement de chaque site.
 | Anti-leecher | détections (vol de pseudo, faux mods, abus d'échange de sources) qui ne coupent que **notre** envoi, jamais un téléchargement |
 | VPN | eMule peut être lié à l'interface VPN ; VPN Guard vérifie le pays de l'adresse publique (Cloudflare `cdn-cgi/trace`) ; extensions IPv6 et traversée de NAT coupées sous VPN |
 | Obfuscation | chiffrement du protocole eMule ; MSE/PE pour BitTorrent |
-| Extensions Partage P2P | envoyées aux clients reconnus ([specs](specs/README.md)) ; la reconnaissance n'authentifie pas, et deux écarts sont ouverts (envois de salon sans revérification, IPv6 hors filtre IP) |
+| Extensions Partage P2P | envoyées aux clients reconnus ([specs](specs/README.md)) ; envoi et réception seulement après un Hello qui prouve un client Partage P2P ; la reconnaissance n'authentifie pas pour autant (un client peut l'imiter) ; IPv6 passe par le filtre IP |
 
 ## Appli et mises à jour
 

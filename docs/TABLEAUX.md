@@ -1,5 +1,7 @@
 # Tableaux publics
 
+*English: [TABLEAUX.en.md](TABLEAUX.en.md).*
+
 Trois tableaux, mis à jour par la CI et gardés avec tout leur historique, montrent ce que fait vraiment Partage P2P. Les pages sont en ligne sur <https://lillite.github.io/Partage-P2P-Android/> ; les données brutes (JSON, JSONL, CSV) sont dans la branche [`tableaux`](https://github.com/Lillite/Partage-P2P-Android/tree/tableaux), lisible même sans les pages.
 
 ## Interopérabilité (chaque nuit)
@@ -15,7 +17,7 @@ Robot : `.github/workflows/interop.yml`, vers 00 h 41 UTC (01 h 41 en UTC+1), à
 
 Tout se passe sur la machine de la CI : les clients tournent dans Docker, ils se trouvent par un petit tracker local écrit pour le test, la DHT, les échanges de pairs et la découverte locale sont coupés. Un résultat ne dépend donc d'aucun réseau extérieur. Chaque fichier reçu est comparé octet par octet.
 
-Lecture des cases : **Réussi** ; **Réussi après nouvel essai** (le test a échoué puis réussi : signe d'instabilité, jamais caché) ; **Échec** (message au survol et en clair) ; **Non testé** (client absent ou non démarré, raison donnée) ; **Non applicable** (le client ne gère pas cette fonction, par exemple le chiffrement chez WebTorrent). Une frise montre les 60 dernières nuits de chaque case. Si une case réussie la veille échoue, un ticket est ouvert automatiquement.
+Lecture des cases : **Réussi** ; **Réussi après nouvel essai** (le test a échoué puis réussi : signe d'instabilité, jamais caché) ; **Échec** (message au survol et en clair) ; **Non testé** (client absent ou non démarré, raison donnée) ; **Non applicable** (le client ne gère pas cette fonction, par exemple le chiffrement chez WebTorrent). Un client impossible à préparer (image indisponible, construction en échec) apparaît comme une case « Préparation du client » en échec, jamais comme un trou silencieux. Une frise montre les 60 dernières nuits de chaque case. Si une case réussie la veille échoue, un ticket est ouvert automatiquement. Les messages publiés ne contiennent jamais d'adresse IP réelle ni de passkey (masquées).
 
 Relancer : onglet Actions › Interopérabilité › Run workflow. En local : `INTEROP_CLIENTS=tous ./gradlew :net-bittorrent:testDebugUnitTest --tests '*ClientsExternesInteropTest*'` après `net-bittorrent/interop/preparer-clients.sh /tmp/v.json` (Docker et le moteur natif Linux nécessaires).
 
@@ -39,9 +41,3 @@ Robot : `.github/workflows/reproductibilite.yml`. Voir [REPRODUCTIBLE.md](REPROD
 ## Mise en ligne
 
 `publier-tableaux.yml` produit les pages (HTML statique, sans script ni ressource externe, mode clair et sombre) et les met sur GitHub Pages. Tant que Pages n'est pas activé dans le dépôt (Settings › Pages › Source « GitHub Actions »), le robot le signale et les données restent dans la branche `tableaux`.
-
----
-
-# Public dashboards (English)
-
-Three dashboards, updated by CI with their full history: **interoperability** (every night, real file exchanges with qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI and i2psnark, all on the CI machine through a local tracker; every received file is compared byte for byte), **performance** (startup, smoothness, memory, BitTorrent throughput and APK size, build by build; emulator figures, trends only) and **reproducible builds** (every release rebuilt from source and compared bit for bit, signature aside). Pages: <https://lillite.github.io/Partage-P2P-Android/>; raw data: the `tableaux` branch.

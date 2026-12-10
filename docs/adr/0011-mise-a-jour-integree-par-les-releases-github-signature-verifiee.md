@@ -1,5 +1,7 @@
 # ADR 0011 : Mise à jour intégrée par les releases GitHub, signature vérifiée
 
+*English version: [0011-mise-a-jour-integree-par-les-releases-github-signature-verifiee.en.md](0011-mise-a-jour-integree-par-les-releases-github-signature-verifiee.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 

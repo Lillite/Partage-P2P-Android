@@ -70,6 +70,16 @@
 - Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
 
 ## 2026-12-10
+# Protection et vie privée
+- Verrou de l'appli par empreinte, visage ou code du téléphone, à l'ouverture ou seulement pour les messages, avec un délai au choix (coupé tant que tu ne l'actives pas).
+- Écran protégé : aperçu masqué dans les applis récentes, et captures d'écran bloquées si tu le veux.
+- Conversations, amis, historiques, recherches et souhaits sont chiffrés sur le téléphone avec une clé du coffre d'Android.
+- « Effacer les traces » : historiques, conversations, journal et recherches en un bouton, fichiers terminés gardés ou mis à la corbeille, au choix.
+- Test de fuite réel : l'adresse que les autres voient vraiment sur BitTorrent et eMule, comparée à ta connexion sans VPN, et les serveurs DNS utilisés.
+- Coupure générale : si le VPN tombe, BitTorrent, eMule et la recherche sur les sites s'arrêtent ensemble, avec une alerte, puis reprennent à son retour.
+- Interface web : code à usage unique d'une appli d'authentification en plus du mot de passe, journal des connexions et alerte sur le téléphone.
+- Tout se règle dans Réglages › Outils › Protection.
+
 # Le Flux : tout ce qui arrive, au même endroit
 - L'onglet Flux rassemble ce que tous tes flux apportent, sans doublons, gardé pour toujours (durée réglable).
 - Cherche dans ce que tes flux ont déjà reçu, sans rien demander aux sites : mots exclus avec un tiret, jokers * et ?.

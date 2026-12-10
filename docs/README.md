@@ -1,19 +1,24 @@
 # Documentation de Partage P2P
 
+*English version: [README.en.md](README.en.md).*
+
 Index de la documentation du dépôt. Elle s'adresse d'abord aux développeurs avancés et aux
-spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entrée.
+spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entrée. Chaque document existe
+en français et en anglais (`.en.md`), sauf les trois références à source unique (ORIGINES, PROJETS,
+REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà bilingues ou sans texte
+à traduire (INTERDITS, serveurs-emule).
 
 ## Disponible
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
-| [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
+| [ORIGINES.md](ORIGINES.md) ([guide de lecture en anglais](ORIGINES.en.md)) | Chaque fonction de l'appli (une ligne par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, OUT, PR ; total à jour dans son résumé) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [PROJETS.md](PROJETS.md) ([guide de lecture en anglais](PROJETS.en.md)) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
 | [adr/](adr/README.md) | Décisions d'architecture (ADR) : contexte, décision, conséquences, options écartées. |
 | [CORRECTIFS.md](CORRECTIFS.md) | Chaque correctif de libtorrent et d'i2pd : problème, correctif, mesure ou test qui le justifie, remontée en amont. |
-| [REGLAGES.md](REGLAGES.md) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
+| [REGLAGES.md](REGLAGES.md) ([guide de lecture en anglais](REGLAGES.en.md)) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
 | [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
 | [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
@@ -28,7 +33,6 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 ## Prévu (lots suivants de la documentation)
 
-- **Versions anglaises** de chaque document.
 - **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
   des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
 - Interopérabilité nocturne, tableau de performances et builds reproductibles : publiés par un
@@ -49,7 +53,9 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
    tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md) ;
    toute extension de protocole (tag `PP…`, opcode privé, paquet UDP) dans [specs/](specs/README.md),
    avec un exemple hexadécimal vérifié par `SpecExamplesTest`.
-3. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
+3. Chaque document français a sa version anglaise (`.en.md`), tenue à jour avec lui, sauf les
+   références à source unique et les documents bilingues cités plus haut.
+4. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
    ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
    IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
    inventés.
@@ -57,7 +63,7 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pull request) :
 
 ```sh
-python3 .github/scripts/verifier-origines.py          # identifiants, dépendances, correctifs, ADR et extensions documentés
+python3 .github/scripts/verifier-origines.py          # identifiants, dépendances, correctifs, ADR, extensions, versions anglaises et liens internes
 python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
 python3 .github/scripts/reglages.py                   # REGLAGES.md à jour (--ecrire pour le régénérer)
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)

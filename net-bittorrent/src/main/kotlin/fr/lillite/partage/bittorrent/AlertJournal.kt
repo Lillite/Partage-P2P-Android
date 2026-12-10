@@ -38,6 +38,16 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         listOf("TORRENT_CHECKED", "TORRENT_PAUSED", "TORRENT_RESUMED", "STORAGE_MOVED", "FILE_COMPLETED", "URL_SEED").forEach { put(it, Kind.TORRENT) }
     }
 
+    /**
+     * CF-82: the last public address libtorrent learnt from the others (DHT nodes, trackers,
+     * peers' handshakes): what they really see.
+     */
+    @Volatile var externalIps: Map<String, String> = emptyMap()
+        private set
+
+    /** The route changed (VPN on or off): what was seen before no longer says anything. */
+    fun forgetExternalIps() { externalIps = emptyMap() }
+
     override fun types(): IntArray = (kinds.keys + "SESSION_STATS").mapNotNull { n ->
         runCatching { AlertType.valueOf(n).swig() }.getOrNull()
     }.toIntArray()
@@ -45,8 +55,22 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
     override fun alert(alert: Alert<*>) {
         runCatching {
             if (alert is SessionStatsAlert) { stats(alert); return }
+            if (alert is org.libtorrent4j.alerts.ExternalIpAlert) {
+                runCatching { alert.externalAddress() }.getOrNull()?.let { a ->
+                    val text = a.toString().takeIf { it.isNotBlank() } ?: return@let
+                    externalIps = externalIps + ((if (a.isV6) "v6" else "v4") to text)
+                }
+            }
             val name = alert.type().name
             val kind = kinds[name] ?: return
+            // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
+            // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
+            if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
+                if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
+                    runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
+                    null, mapOf("alerte" to name.lowercase()))
+                return
+            }
             if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
             val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
             val fields = buildMap<String, Any?> {
@@ -107,3 +131,6 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         if (queued > 64L * 1024 * 1024) Journal.anomaly("file disque saturée", "bittorrent", "${queued / 1048576} Mio attendent d'être écrits : stockage trop lent")
     }
 }
+
+/** libtorrent's « listen failed » that only says the route table could not be read (DG-10). */
+internal fun isRouteListingRefused(message: String): Boolean = message.contains("[enum_route]")

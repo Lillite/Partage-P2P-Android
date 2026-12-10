@@ -1,5 +1,7 @@
 # Compilations reproductibles
 
+*English: [REPRODUCTIBLE.en.md](REPRODUCTIBLE.en.md).*
+
 N'importe qui peut recompiler un APK publié de Partage P2P et obtenir **les mêmes octets**, signature mise à part. C'est la preuve que l'APK vient bien du code public, sans rien d'ajouté.
 
 ## Vérifier soi-même (une commande)
@@ -24,7 +26,8 @@ Il affiche `REPRODUCTIBLE` (code 0) ou les différences (code 1). En cas d'écar
 | Élément | Comment |
 |---|---|
 | JDK | Temurin version 21.0.13.1+2, image Docker épinglée par son empreinte (`reproductible/Dockerfile`) |
-| Paquets Ubuntu | figés à une date par snapshot.ubuntu.com |
+| Paquets Ubuntu | figés à une date par snapshot.ubuntu.com (chaque fichier redemandé jusqu'à 10 fois) |
+| Outils en ligne de commande d'Android | version fixe, vérifiée par sha256 |
 | Gradle | version du wrapper, distribution vérifiée par sa somme sha256 |
 | Bibliothèques Java/Kotlin | versions exactes de `gradle/libs.versions.toml` |
 | Outils Android | NDK, CMake : versions exactes du projet, installées dans l'environnement ; plateforme et build-tools fixés par AGP |
@@ -58,9 +61,3 @@ Ce travail est la base d'une publication sur F-Droid avec **notre** signature (�
 - `Binaries: https://github.com/Lillite/Partage-P2P-Android/releases/download/v%v/PartageP2P-v%v-universal.apk`
 - `AllowedAPKSigningKeys: 5012b4b564f33967b6c95bf48a1a2330c26532cdedd60b42667714d6d2eb2cc1` (empreinte SHA-256 de notre certificat)
 - les entrées du kit (numéro de build, catalogue, listes eMule) à figer dans la recette F-Droid ; la mise à jour intégrée se coupe avec `-PsansMiseAJour`.
-
----
-
-# Reproducible builds (English)
-
-Anyone can rebuild a published Partage P2P APK and get **the same bytes**, signature aside: `scripts/verifier-reproductible.sh <tag>` (Docker, git, curl, python3, unzip; ~25 GB, 1–3 h). It downloads the release and its reproduction kit (build number, bug-report relay address, the day's tracker catalogue and eMule lists, sha256 of every output), checks out the exact commit, rebuilds everything — native engine included — in the pinned environment (`reproductible/Dockerfile`: Temurin version 21.0.13.1+2 by digest, Ubuntu packages frozen by snapshot.ubuntu.com, exact Android tools, path-independent and date-fixed native build), and compares each APK entry by entry and with `apksigcopier compare`. CI does the same after every release and runs a weekly double build under different conditions (`.github/workflows/reproductibilite.yml`).

@@ -40,7 +40,8 @@ import fr.lillite.partage.ui.SearchScreen
 import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity): the app lock's fingerprint and code window needs it (CF-78).
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private val feedModel: FeedModel by viewModels()
 
@@ -67,9 +68,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.startOnOpen()
+        // CF-78: back after the chosen delay, the lock is asked again
+        vm.settings.value.let { s -> fr.lillite.partage.security.LockState.onStart(fr.lillite.partage.core.security.LockMode.of(s.appLock), s.appLockDelayS) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A rotation is not « away »: the lock is not asked again for it.
+        if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val wanted = buildList {
@@ -85,7 +95,16 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by vm.settings.collectAsState()
-            Theme(prefs.theme, prefs.dynamicColor) { Root(vm) }
+            // CF-79: screenshots and the recent apps' preview, as chosen
+            androidx.compose.runtime.LaunchedEffect(prefs.secureScreen) { fr.lillite.partage.security.applySecureScreen(this@MainActivity, prefs.secureScreen) }
+            val lockMode = fr.lillite.partage.core.security.LockMode.of(prefs.appLock)
+            androidx.compose.runtime.LaunchedEffect(lockMode) { if (lockMode == fr.lillite.partage.core.security.LockMode.OFF) fr.lillite.partage.security.LockState.turnedOff() }
+            Theme(prefs.theme, prefs.dynamicColor) {
+                androidx.compose.runtime.CompositionLocalProvider(fr.lillite.partage.security.LocalLockMode provides lockMode) {
+                    // CF-78: the whole app behind the lock (mode « À l'ouverture »)
+                    fr.lillite.partage.security.LockGate(messages = false) { Root(vm) }
+                }
+            }
         }
     }
 
