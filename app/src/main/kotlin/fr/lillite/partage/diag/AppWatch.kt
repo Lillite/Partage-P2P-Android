@@ -103,7 +103,6 @@ object AppWatch {
      * DG-25) is noted in full once, then counted: one line per component every 10 minutes, so that
      * it no longer pushes the app's real lines out of the bug report.
      */
-    @androidx.annotation.RequiresApi(28)
     private fun threadViolation(v: android.os.strictmode.Violation) {
         val name = v.javaClass.simpleName
         val origin = fr.lillite.partage.core.StrictModeText.vendorOrigin(v.stackTrace.map { it.className + "." + it.methodName })
