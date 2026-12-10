@@ -259,6 +259,59 @@ class ConnexionRapideTest {
         assertEquals(1, srv.logins.get())
     }
 
+    /** Review of lot 1: an empty address list (unknown network) cuts nothing. */
+    @Test fun unknownAddressesCutNothing() {
+        val lan = lanAddress()
+        assumeTrue("pas d'adresse réseau autre que la boucle locale", lan != null)
+        val srv = FakeEd2kServer("A", bind = lan!!).also { closers += it }
+        val e = engine(serverList(srv, host = lan.hostAddress), mapping = false, gateway = { null }, live = { emptySet() })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        e.networkChanged()
+        Thread.sleep(1_500)
+        assertEquals(1, srv.logins.get())
+        assertEquals(0, e.networkChanges)
+    }
+
+    /** Review of lot 1 (anti-ban): a flapping network logs in to the same server again once a minute at most. */
+    @Test fun flappingNetworkDoesNotHammerTheServer() {
+        val lan = lanAddress()
+        assumeTrue("pas d'adresse réseau autre que la boucle locale", lan != null)
+        val srv = FakeEd2kServer("A", bind = lan!!).also { closers += it }
+        val gone = AtomicBoolean(false)
+        val e = engine(serverList(srv, host = lan.hostAddress), mapping = false, gateway = { null },
+            live = { if (gone.get()) setOf(InetAddress.getLoopbackAddress()) else Ed2kEngine.interfaceAddresses() })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        gone.set(true)
+        e.networkChanged()
+        waitFor(what = "1re reprise") { srv.logins.get() == 2 && e.state.value.server != null }
+        e.networkChanged()
+        Thread.sleep(3_000)
+        assertEquals("pas de 3e connexion dans la minute", 2, srv.logins.get())
+        assertEquals(0, serverListOf(e).get("${lan.hostAddress}:${srv.port}")!!.fails)
+    }
+
+    /** Review of lot 1: same router address but a new local address (DHCP, or another box): ports mapped again. */
+    @Test fun newLocalAddressMapsAgain() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 50).also { closers += it }
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val local = java.util.concurrent.atomic.AtomicReference(InetAddress.getByName("10.0.0.5"))
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() },
+            live = { setOf(local.get(), InetAddress.getLoopbackAddress()) })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portMapping?.startsWith("Ports ouverts") == true }
+        val before = box.requests.get()
+        e.networkChanged() // same box, same address: nothing to redo
+        Thread.sleep(800)
+        assertEquals(before, box.requests.get())
+        local.set(InetAddress.getByName("10.0.0.6"))
+        e.networkChanged()
+        waitFor(what = "ports rouverts pour la nouvelle adresse") { box.requests.get() >= before + 2 }
+        assertEquals(1, srv.logins.get()) // the server link (loopback) was never cut
+    }
+
     /** CX-9: the box's method is kept in a file across starts. */
     @Test fun boxMemoryOutlivesTheEngine() {
         val f = File(root, "box.tsv")

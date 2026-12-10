@@ -56,6 +56,8 @@ class NetworkChangeDebouncer(
         synchronized(this) {
             lastRun = now()
             runs++
+            // a change during the recovery below starts its own (after the gap), it is never lost
+            pending = null
         }
         action()
     }

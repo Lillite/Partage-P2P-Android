@@ -115,6 +115,7 @@ internal class Ed2kServers(
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
         portsOpenedAt = 0L; relogsForHighId = 0
+        networkDropped.clear(); resumeEntry = null
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
         udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
@@ -192,6 +193,8 @@ internal class Ed2kServers(
         when (a) {
             is ServerIdAlert -> {
                 val slot = slots[a.identifier] ?: return true
+                // this link is the new one: a mark left for an older link of the same server is stale
+                closing.remove(a.identifier); networkDropped.remove(a.identifier)
                 slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
                 list.onConnected(slot.entry.id)
                 runCatching { onLogin() }
@@ -231,6 +234,16 @@ internal class Ed2kServers(
                 if (networkDropped.remove(a.identifier)) {
                     // Cut because the phone changed network, not by the server: no failure, same server again.
                     val slot = slots.remove(a.identifier) ?: return true
+                    val t = now()
+                    // A network that flaps (weak Wi-Fi): the same server at most once per minute, else the
+                    // usual 2-minute rest and the next server, as after any drop.
+                    if (t - (networkResumedAt[slot.entry.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) {
+                        Journal.i(TAG, "Serveur ${slot.entry.name} : réseau instable, pas de nouvelle connexion avant 2 min")
+                        failedAt[slot.entry.id] = t
+                        if (slot.primary) connectNext()
+                        return true
+                    }
+                    networkResumedAt[slot.entry.id] = t
                     Journal.i(TAG, "Serveur ${slot.entry.name} : lien sur l'ancien réseau fermé, reconnexion sur le nouveau")
                     if (slot.primary) { resumeEntry = slot.entry; connectNext() }
                     return true
@@ -254,12 +267,16 @@ internal class Ed2kServers(
      * leave from an address the phone no longer has. Called before their close alerts are read.
      */
     fun onNetworkDropped(ids: List<String>) {
+        if (ids.isEmpty()) return // nothing cut (a new IPv6 privacy address): nothing to forget
         networkDropped += ids
         relogsForHighId = 0
         portsOpenedAt = 0L
-        // the old network's failures say nothing about the servers
-        failedAt.clear()
+        // the old network's failures of these servers say nothing about them
+        ids.forEach { failedAt.remove(it) }
     }
+
+    /** When each server was last logged in to again after a network change (anti-ban, review of lot 1). */
+    private val networkResumedAt = ConcurrentHashMap<String, Long>()
 
     /**
      * The router's ports just opened (CX-8). A primary login made before that got a low ID:
@@ -479,6 +496,8 @@ internal class Ed2kServers(
         const val UDP_SOURCES_EVERY = 20 * 60_000L
         const val PRUNE_EVERY = 60 * 60_000L
         const val RETRY_DELAY = 2 * 60_000L
+        /** A server is logged in to again after a network change at most once in this time. */
+        const val NETWORK_RESUME_GAP = 60_000L
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()

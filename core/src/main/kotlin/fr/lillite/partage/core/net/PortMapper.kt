@@ -158,8 +158,10 @@ class PortMapper(
 
     /** Upnp control point found by the last successful discovery, reused for renewals and removal. */
     @Volatile private var igd: Igd? = null
-    /** The box [igd] belongs to (CX-10): another network never reuses the old box's control URL. */
-    @Volatile private var igdKey: String? = null
+    /** [igd] with the box it belongs to (CX-10), read and written together: another network never reuses the old box's control URL. */
+    @Volatile private var igdOf: Pair<String, Igd>? = null
+    /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
+    @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
     /** Key of the box behind [gw] on the current network (CX-9). */
     fun boxKey(gw: InetAddress): String = gw.hostAddress + (networkKey()?.let { "|$it" } ?: "")
@@ -174,7 +176,7 @@ class PortMapper(
     fun boxWithoutMapping(): Boolean = gateway()?.let { memory.isNone(boxKey(it)) } ?: true
 
     /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
-    fun forgetBox() { igd = null; igdKey = null }
+    fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null }
 
     /**
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
@@ -417,14 +419,21 @@ class PortMapper(
 
     private fun upnpAdd(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long): PortMapping {
         val key = boxKey(gw)
-        val cached = igd?.takeIf { igdKey == key }
+        val cached = igdOf?.takeIf { it.first == key }?.second
         if (cached != null) {
             // A box that restarted may have moved its control URL: one fresh discovery, then give up.
             runCatching { return upnpAddOn(cached, p, port, lifetime) }
                 .onFailure { if (it is MappingException && it.upnpCode != null) throw it }
         }
         val dev = synchronized(this) {
-            igd?.takeIf { igdKey == key && it !== cached } ?: discover(gw).also { igd = it; igdKey = key }
+            igdOf?.takeIf { it.first == key && it.second !== cached }?.second ?: run {
+                // the ports asked together share one discovery, even when it finds nothing
+                discoveryFailed?.let { (k, at, e) -> if (k == key && System.currentTimeMillis() - at < 30_000) throw e }
+                runCatching { discover(gw) }
+                    .onFailure { discoveryFailed = Triple(key, System.currentTimeMillis(), it) }
+                    .getOrThrow()
+                    .also { igd = it; igdOf = key to it; discoveryFailed = null }
+            }
         }
         return upnpAddOn(dev, p, port, lifetime)
     }

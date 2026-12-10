@@ -187,6 +187,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         reserve = ::reserveSpace,
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
         networkKey = ::networkKey,
+        liveAddresses = ::defaultNetworkAddresses,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -476,6 +477,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dhcp = if (android.os.Build.VERSION.SDK_INT >= 30) lp.dhcpServerAddress?.hostAddress.orEmpty() else ""
         listOf(lp.interfaceName.orEmpty(), dhcp, lp.domains.orEmpty()).joinToString("|")
     }.getOrNull()
+
+    /**
+     * Addresses of Android's default network (a VPN's when one is up), not of every interface:
+     * mobile data stays up for a while after Wi-Fi comes back, and eMule must leave it (CX-1).
+     * Empty when unknown: eMule then cuts nothing.
+     */
+    private fun defaultNetworkAddresses(): Set<java.net.InetAddress> = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
+    }.getOrDefault(emptySet())
 
     private fun gateway(): java.net.InetAddress? = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)

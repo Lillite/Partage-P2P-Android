@@ -64,4 +64,19 @@ class NetworkChangeDebouncerTest {
         assertEquals(2, runs.size)
         assertEquals(true, runs[1] - runs[0] >= 2_000)
     }
+
+    /** Review of lot 1: a change that comes while the recovery runs gets its own recovery. */
+    @Test fun aChangeDuringTheRecoveryIsNotLost() = runTest {
+        val runs = mutableListOf<Long>()
+        val d = NetworkChangeDebouncer(backgroundScope, now = { testScheduler.currentTime }) {
+            runs += testScheduler.currentTime
+            kotlinx.coroutines.delay(3_000) // a slow recovery
+        }
+        d.onAddressesChanged()
+        advanceTimeBy(2_500); runCurrent()
+        assertEquals(1, runs.size)
+        d.onAddressesChanged() // while the first recovery still runs
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals(2, runs.size)
+    }
 }

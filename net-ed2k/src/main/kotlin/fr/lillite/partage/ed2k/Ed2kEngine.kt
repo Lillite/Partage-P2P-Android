@@ -596,8 +596,13 @@ class Ed2kEngine(
     @Volatile private var portsJustOpened = false
     /** The mapping attempt ended (opened or not): the waiting login goes now. */
     @Volatile private var portsSettled = false
-    /** Router the current mappings were made on (CX-2). */
-    @Volatile private var mappedGateway: InetAddress? = null
+    /** Box and local addresses the current mappings were made for (CX-2): another one = map again. */
+    @Volatile private var mappedFor: String? = null
+    /**
+     * Generation of the mapping work (review of lot 1): a cancelled job's threads still finish,
+     * and only the current generation may store results or end the login's wait.
+     */
+    private val mappingGen = java.util.concurrent.atomic.AtomicInteger()
     private val mappings = ConcurrentHashMap<String, PortMapping>()
     @Volatile private var mappingNote: String? = null
     @Volatile private var mappingJob: Job? = null
@@ -853,6 +858,8 @@ class Ed2kEngine(
         if (session != null) return
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
+        chronoRun = CHRONO_START
+        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null
         Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val st = Settings().apply {
@@ -892,7 +899,7 @@ class Ed2kEngine(
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
-        if (options.portMapping) mapPorts() else mappingNote = options.noMappingReason
+        if (options.portMapping) { pendingTarget = mappingTarget(); mapPorts() } else mappingNote = options.noMappingReason
         if (options.kad) startKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         loadDownloadsState()
@@ -965,6 +972,7 @@ class Ed2kEngine(
         }
         kad = null
         mappingJob?.cancel()
+        mappingGen.incrementAndGet() // a mapping still running must not store its results
         unmapPorts()
         srv.stop()
         links.stop()
@@ -2073,10 +2081,12 @@ class Ed2kEngine(
      * for it, [PORTS_WAIT_MS] at most (CX-7), so the server sees the port open.
      */
     private fun mapPorts() {
+        val gen = mappingGen.incrementAndGet()
         // No wait where no box answers (mobile data) or where nothing worked last time.
         val skipWait = portsWaitMs <= 0 || runCatching { mapper.boxWithoutMapping() }.getOrDefault(true)
         portsWaitUntil = if (skipWait) 0L else System.currentTimeMillis() + portsWaitMs
         mappingJob = scope.launch(Dispatchers.IO) {
+            fun current() = isActive && mappingGen.get() == gen
             try {
                 if (!localNetworkAllowed()) {
                     mappingNote = "Ports non ouverts : accès au réseau local refusé"
@@ -2085,10 +2095,11 @@ class Ed2kEngine(
                 }
                 val failures = mutableListOf<String>()
                 val wanted = wantedMappings()
-                mappedGateway = gateway()
+                val forWhat = mappingTarget()
                 val results = mapper.mapAll(wanted)
-                // eMule stopped meanwhile: nothing to keep.
-                if (!isActive) return@launch
+                // eMule stopped or another network came meanwhile: nothing to keep.
+                if (!current()) return@launch
+                mappedFor = forWhat
                 wanted.zip(results).forEach { (w, r) ->
                     val (proto, port) = w
                     when (r) {
@@ -2102,14 +2113,17 @@ class Ed2kEngine(
                     mappings.isEmpty() -> "Ports non ouverts sur la box : ouverture automatique refusée ou absente"
                     else -> "Ports ouverts en partie (${done.joinToString()}) ; échec : ${failures.joinToString()}"
                 }
+                // the wait ends before the loop is told, so the login it triggers is not held again
+                portsWaitUntil = 0L
                 if (mappings.isNotEmpty()) {
                     Chrono.mark(chronoRun, "ports ouverts")
                     portsJustOpened = true
                 }
             } finally {
-                // the wait ends before the loop is told, so the login it triggers is not held again
-                portsWaitUntil = 0L
-                portsSettled = true
+                if (mappingGen.get() == gen) {
+                    portsWaitUntil = 0L
+                    portsSettled = true
+                }
             }
         }
     }
@@ -2119,10 +2133,12 @@ class Ed2kEngine(
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
         if (options.portMapping) {
-            mappings.clear(); mapper.forgetBox(); mapPorts()
+            mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
         } else {
-            // On mobile data the old box is out of reach anyway; with the setting off, close what we opened.
-            unmapPorts()
+            mappingGen.incrementAndGet()
+            // With the setting off, close what we opened; on mobile data the old box is out of reach.
+            if (gateway() != null) unmapPorts() else mappings.clear()
+            mappedFor = null
             portsWaitUntil = 0L
             mappingNote = options.noMappingReason
         }
@@ -2134,9 +2150,14 @@ class Ed2kEngine(
         val now = System.currentTimeMillis()
         val due = mappings.filterValues { it.renewAtMillis() <= now }
         if (due.isEmpty()) return
+        val gen = mappingGen.get()
         mappingJob = scope.launch(Dispatchers.IO) {
             for ((key, m) in due) {
-                when (val r = mapper.map(m.protocol, m.internalPort)) {
+                if (!isActive || mappingGen.get() != gen) return@launch
+                val r = mapper.map(m.protocol, m.internalPort)
+                // a network change meanwhile: this lease belonged to the old box
+                if (!isActive || mappingGen.get() != gen) return@launch
+                when (r) {
                     is MapResult.Mapped -> mappings[key] = r.mapping
                     is MapResult.Failed -> { mappings.remove(key); mappingNote = "Bail de port non renouvelé : ${m.protocol.name} ${m.internalPort}" }
                 }
@@ -2170,6 +2191,20 @@ class Ed2kEngine(
     /** Reconnections made for a high ID (tests, diagnostic). */
     val relogsForHighId: Int get() = srv.relogsForHighId
 
+    /** The box the mapping in progress is for. */
+    @Volatile private var pendingTarget: String? = null
+
+    /**
+     * The box and this device's IPv4 addresses on it: a mapping points to one local address, so
+     * a new address from the DHCP, or another box at the same router address, maps again (CX-2).
+     */
+    private fun mappingTarget(): String {
+        val gw = gateway() ?: return "aucune box"
+        val local = runCatching { liveAddresses() }.getOrDefault(emptySet())
+            .filterIsInstance<java.net.Inet4Address>().map { it.hostAddress }.sorted()
+        return mapper.boxKey(gw) + "|" + local.joinToString(",")
+    }
+
     /** Network changes handled since start (tests, diagnostic). */
     @Volatile var networkChanges = 0
         private set
@@ -2182,24 +2217,30 @@ class Ed2kEngine(
      * old one), and Kad checks its firewall again. Connections from addresses still present are
      * left alone, so a new IPv6 privacy address cuts nothing.
      */
+    @Synchronized
     fun networkChanged() {
         val s = session ?: return
+        val live = runCatching { liveAddresses() }.getOrDefault(emptySet())
+        // No address known (no network yet, or the list failed): nothing can be judged stale.
+        if (live.isEmpty()) { Journal.i(TAG, "Réseau changé : aucune adresse connue, rien n'est coupé"); return }
         networkChanges++
         chronoRun = CHRONO_NETWORK
         Chrono.begin(CHRONO_NETWORK)
-        val live = runCatching { liveAddresses() }.getOrDefault(emptySet())
         s.closeStaleConnections(live) { servers, clients ->
             srv.onNetworkDropped(servers)
             Journal.i(TAG, "Réseau changé : ${servers.size} lien(s) serveur et $clients connexion(s) client sur l'ancienne adresse fermés, reprise sur la nouvelle")
             if (clients > 0) Chrono.mark(CHRONO_NETWORK, "anciennes connexions fermées")
         }
-        if (options.portMapping) {
-            val gw = gateway()
-            if (gw == null || gw != mappedGateway || mappings.isEmpty()) {
+        if (options.portMapping && session === s) {
+            val target = mappingTarget()
+            val sameBoxPending = mappingJob?.isActive == true && target == pendingTarget
+            if (!sameBoxPending && (target != mappedFor || mappings.isEmpty())) {
                 // The old box is out of reach: its leases expire on their own.
                 mappingJob?.cancel()
                 mappings.clear()
+                mappedFor = null
                 mapper.forgetBox()
+                pendingTarget = target
                 mapPorts()
             }
         }
