@@ -96,4 +96,21 @@ class FuzzTest {
             check("cryptkey.dat", files = true) { RsaKey.fromCryptKeyDat(b) }
         }
     }
+
+    /** NAT traversal: whatever a peer sends on an open UDP stream, memory stays bounded and nothing throws. */
+    @Test fun natTraversalFrames() {
+        val nat = NatTraversal(null, 0, ByteArray(16), { emptyList() }, {}) // never started: nothing leaves
+        val types = byteArrayOf(NatTraversal.PUNCH_ACK, NatTraversal.DATA, NatTraversal.ACK, NatTraversal.FIN, NatTraversal.KEEP, 0, 0x7F, -1)
+        repeat(20) { round ->
+            val s = UdpStream(nat, java.net.InetSocketAddress("192.0.2.1", 4662), round, initiator = round % 2 == 0)
+            for (t in types) for (p in payloads()) {
+                check("NAT-T type $t, ${p.size} octets") { s.onPacket(t, p) }
+                // sequence numbers near the window and far away (wrap-around)
+                val seq = ByteBuffer.allocate(4 + p.size.coerceAtMost(1_400)).putInt(random.nextInt(130) - 2).put(p, 0, p.size.coerceAtMost(1_400)).array()
+                check("NAT-T données en désordre") { s.onPacket(NatTraversal.DATA, seq) }
+            }
+            check("NAT-T tick") { s.tick(System.currentTimeMillis() + random.nextInt(120_000)) }
+            runCatching { s.close() }
+        }
+    }
 }

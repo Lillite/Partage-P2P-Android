@@ -316,7 +316,8 @@ class Community(
         val ip = c.socketAddress()?.address?.hostAddress
         // what we wanted to tell this client once connected
         val key = "${ip ?: return}:${c.getEndpoint().port}"
-        pending.remove(key)?.forEach { c.send(it) }
+        // Partage-only frames (chat, receipts) never reach a plain eMule, whatever a directory entry claimed
+        pending.remove(key)?.forEach { if (mayReceive(c, it)) c.send(it) else Journal.debug(TAG) { "Message Partage P2P non envoyé : ce client n'est pas Partage P2P" } }
         // messages waiting for it: by address, and by user hash wherever it connects from now
         val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
         ids.forEach { id -> outbox.all().firstOrNull { it.id == id }?.let { deliver(c, it) } }
@@ -1050,7 +1051,7 @@ class Community(
             val point = Endpoint.fromInet(addr)
             // already talking to it: send now (a second connection would not be opened)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
-            if (live != null) { live.send(packet); return@post }
+            if (live != null) { if (mayReceive(live, packet)) live.send(packet); return@post }
             pending.getOrPut("$ip:$port") { ArrayList() }.add(packet)
             if (pending.size > 50) pending.remove(pending.keys.first())
             s.connectForUpload(point)
@@ -1058,6 +1059,10 @@ class Community(
     }
 
     private fun chat(body: ByteArray) = RawPacket(EMULE, OP_PPCHAT, body)
+
+    /** Our private opcodes (OP_PPCHAT) go only to a client whose Hello proved it runs Partage P2P. */
+    private fun mayReceive(c: PeerConnection, packet: RawPacket): Boolean =
+        !isPrivate(packet) || partage(c)
 
     private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
 
@@ -1088,6 +1093,9 @@ class Community(
         const val MAX_HISTORY = 5_000
         /** Our private opcode for messages between Partage P2P (0xE7 is the shared index, 0x8E is ICS). */
         const val OP_PPCHAT = 0xE8.toByte()
+
+        /** True for a frame only Partage P2P understands (never sent to a plain eMule or aMule). */
+        fun isPrivate(packet: RawPacket): Boolean = packet.key.protocol == EMULE && packet.key.packet == OP_PPCHAT
         const val ROOM = "salon:"
         const val REASON_BLOCKED = "Expéditeur bloqué par toi"
         const val REASON_MARKED = "Marqué comme spam par toi"
