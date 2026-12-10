@@ -76,6 +76,10 @@ class CreateTorrentEntriesTest {
 
     @Test fun ct23TheNewsHaveADatedSection() {
         val news = File("src/main/assets/nouveautes.txt").readText()
-        assertTrue(news.contains("## 2026-12-10\n# Créer un torrent en un geste"))
+        val day = news.indexOf("## 2026-12-10\n")
+        val section = news.indexOf("# Créer un torrent en un geste")
+        assertTrue(day >= 0 && section > day)
+        // no other date between the 10 December heading and the section
+        assertTrue(!news.substring(day + 1, section).contains("\n## "))
     }
 }
