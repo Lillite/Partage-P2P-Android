@@ -7,7 +7,8 @@ object PhoneEvents {
      * the state Android kept from before (a sticky broadcast handed over when the app starts) or
      * the moment storage ran low.
      */
-    fun storageLow(freeMio: Long?, atLaunch: Boolean): String =
+    fun storageLow(freeMio: Long?, atLaunch: Boolean, allocatableMio: Long? = null): String =
         "Stockage presque plein" + (freeMio?.let { " : $it Mio libres dans le dossier de téléchargement" } ?: "") +
+            (allocatableMio?.takeIf { freeMio != null && it > freeMio }?.let { ", $it Mio en vidant les caches" } ?: "") +
             if (atLaunch) " (état signalé par Android au lancement)" else ""
 }

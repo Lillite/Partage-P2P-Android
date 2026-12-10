@@ -86,6 +86,7 @@ object AppWatch {
      * without an anomaly. Plain web traffic and every other violation stay warnings and anomalies,
      * with the violation's name readable in reports (DG-5) and a label that fits it.
      */
+    @androidx.annotation.RequiresApi(28)
     private fun vmViolation(v: android.os.strictmode.Violation) {
         val name = v.javaClass.simpleName
         if (name == "CleartextNetworkViolation") {
@@ -163,9 +164,15 @@ object AppWatch {
                     val atLaunch = isInitialStickyBroadcast
                     val level = battery(app)
                     Thread({
-                        val free = runCatching { app.engines.downloadRoot.usableSpace / 1048576 }.getOrNull()
-                        Journal.event(Journal.Level.INFO, "Batterie", fr.lillite.partage.core.PhoneEvents.storageLow(free, atLaunch),
-                            "niveau" to level, "libreMio" to free, "auLancement" to atLaunch)
+                        val root = runCatching { app.engines.downloadRoot }.getOrNull()
+                        val free = runCatching { root!!.usableSpace / 1048576 }.getOrNull()
+                        // What Android could free for us too (clearable caches of other apps).
+                        val allocatable = runCatching {
+                            val sm = app.getSystemService(android.os.storage.StorageManager::class.java)
+                            sm.getAllocatableBytes(sm.getUuidForPath(root!!)) / 1048576
+                        }.getOrNull()
+                        Journal.event(Journal.Level.INFO, "Batterie", fr.lillite.partage.core.PhoneEvents.storageLow(free, atLaunch, allocatable),
+                            "niveau" to level, "libreMio" to free, "allouableMio" to allocatable, "auLancement" to atLaunch)
                     }, "stockage").apply { isDaemon = true; start() }
                 }
             }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
