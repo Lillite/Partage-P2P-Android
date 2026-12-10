@@ -212,6 +212,16 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
             RuleAction.entries.forEach { a -> FilterChip(r.action == a, { r = r.copy(action = a) }, { Text(a.label) }) }
         }
         if (r.action == RuleAction.DOWNLOAD || r.action == RuleAction.DOWNLOAD_PAUSED) {
+            if (built.accept.isBlank() && built.require.isEmpty() && built.sources.isEmpty() && built.categories.isEmpty() &&
+                built.groups.isEmpty() && built.resolutions.isEmpty() && built.profile == null
+            ) Text(
+                "Sans mots, flux, catégorie, équipe, résolution ni profil, cette règle prendrait tout : elle te préviendra seulement, rien ne se téléchargera.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+            )
+            Text(
+                "Les nouveautés vues par la DHT et Kad, et les flux privés non autorisés, ne se téléchargent jamais seuls : tu es prévenu à la place.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FolderField(vm, "Dossier", r.folder, { r = r.copy(folder = it) }, emptyLabel = "Dossier par défaut", defaultPath = vm.defaultSavePath())
             OutlinedTextField(r.category, { r = r.copy(category = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Catégorie du torrent (facultatif)") })
         }

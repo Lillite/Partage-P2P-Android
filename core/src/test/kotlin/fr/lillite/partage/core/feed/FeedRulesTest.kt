@@ -47,6 +47,9 @@ class FeedRulesTest {
         assertTrue("1080p remplace 720p", up.upgrade)
         assertTrue("plafond atteint : plus de mise à niveau", b.run(listOf(item("Show.S01E02.2160p.WEB")), { emptyList() }).isEmpty())
         assertTrue("PROPER de la même qualité", b.run(listOf(item("Show.S01E02.PROPER.1080p.WEB")), { emptyList() }).single().upgrade)
+        assertTrue("une seule fois : la même PROPER vue ailleurs est refusée", b.run(listOf(item("Show S01E02 PROPER 1080p WEB")), { emptyList() }).isEmpty())
+        b.removeProfile("P")
+        assertTrue("profil supprimé : la règle ne s'élargit pas", b.evaluate(r, item("Show.S01E09.CAM")).reasons.any { it.contains("introuvable") })
         assertFalse("480p hors profil", b.evaluate(r, item("Show.S01E03.480p")).take)
     }
 
@@ -63,11 +66,13 @@ class FeedRulesTest {
         val took = b.run(emptyList(), { listOf(low, high) }).single()
         assertEquals(high.key, took.item.key)
         assertTrue(b.settings.waiting.isEmpty())
+        val rule = b.settings.rules.single()
+        assertTrue("l'aperçu montre ce qui sera pris au bout de l'attente", b.preview(rule.copy(id = 99), listOf(item("Film.2027.1080p"))).single().second.take)
     }
 
     @Test fun fx20QuotaAndDuplicatesAcrossNetworks() {
         val b = book()
-        val r = b.save(FluxRule(0, "Tout", quota = 2, quotaPeriod = QuotaPeriod.DAY))
+        val r = b.save(FluxRule(0, "Épisodes 1", accept = "s01e01", quota = 2, quotaPeriod = QuotaPeriod.DAY))
         val took = b.run(listOf(item("A.S01E01"), item("B.S01E01"), item("C.S01E01")), { emptyList() })
         assertEquals(2, took.size)
         assertTrue(b.journal().first().reasons.single().startsWith("quota atteint"))
@@ -95,6 +100,9 @@ class FeedRulesTest {
         val out = b.run(listOf(item("pause.S01E01"), item("fav.S01E01"), item("pause.S01E02", source = "prive")), { emptyList() }, mayDownload = { i -> i.sourceIds.none { it == "prive" } })
         assertEquals(listOf(RuleAction.DOWNLOAD_PAUSED, RuleAction.FAVORITE, RuleAction.NOTIFY), out.map { it.action })
         assertTrue(out[2].reasons.last().startsWith("flux privé"))
+        assertTrue("une simple notification ne compte pas comme prise", b.evaluate(b.settings.rules.first(), item("pause S01E02 1080p"), now = now).take)
+        val all = b.save(FluxRule(0, "Tout", action = RuleAction.DOWNLOAD))
+        assertEquals("sans condition : jamais de téléchargement", RuleAction.NOTIFY, b.run(listOf(item("Quoi.Que.Ce.Soit")), { emptyList() }).single { it.rule.id == all.id }.action)
     }
 
     @Test fun fx23DecisionLogIsKeptAndReloaded() {
@@ -108,5 +116,8 @@ class FeedRulesTest {
         assertEquals("R", j.first().ruleName)
         again.clearJournal()
         assertTrue(book().journal().isEmpty())
+        assertFalse("effacer le journal n'oublie pas ce qui a été pris", book().evaluate(again.settings.rules.single(), item("Show.S01E01.1080p")).take)
+        again.untake(j.last().itemKey, j.last().ruleId)
+        assertTrue("un ajout raté est oublié", book().evaluate(again.settings.rules.single(), item("Show.S01E01.1080p")).take)
     }
 }

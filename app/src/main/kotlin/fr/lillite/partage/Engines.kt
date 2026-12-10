@@ -1287,6 +1287,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun fluxMayDownload(item: fr.lillite.partage.core.feed.FeedItem): Boolean = item.sourceIds.all { id ->
         when {
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ACCOUNTS) -> false
+            // what our DHT and Kad nodes come across is anyone's upload: never downloaded by itself
+            id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.DHT) ||
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) -> false
             id.startsWith("direct:") -> true
             else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
         }
@@ -1307,9 +1310,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.core.feed.RuleAction.DOWNLOAD, fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> {
                 val link = item.magnet ?: item.torrentUrl ?: item.infoHash?.let { "magnet:?xt=urn:btih:$it" }
                 if (link == null || !prefs.settings.value.bittorrent) {
+                    fluxRules.untake(item.key, t.rule.id) // not taken: a later copy stays welcome
                     FeedAlerts.notifyRule(context, t, if (link == null) "pas de lien torrent : à ouvrir dans le Flux" else "BitTorrent est coupé")
                     return
                 }
+                // added meanwhile (an RSS rule, the user): never twice
+                if (!t.upgrade && item.infoHash != null && transfers.value.any { it.id.equals(item.infoHash, ignoreCase = true) }) return
                 val opts = fr.lillite.partage.bittorrent.AddOptions(
                     savePath = t.rule.folder.ifBlank { null }, category = t.rule.category,
                     startPaused = t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED, tags = setOf("flux"),
@@ -1327,6 +1333,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 }.onSuccess { FeedAlerts.notifyRule(context, t, null) }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     Journal.w("Flux", "Règle « ${t.rule.name} » : « ${item.title.take(80)} » pas ajouté : ${Journal.redact(it.message.orEmpty())}")
+                    fluxRules.untake(item.key, t.rule.id)
                     FeedAlerts.notifyRule(context, t, "ajout impossible, à relancer depuis le Flux")
                 }
             }
@@ -1390,7 +1397,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
                 .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
-                .also { collectFeed() }
         }
         for (m in matches) {
             val link = m.link ?: continue
@@ -1418,6 +1424,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.core.Journal.w("RSS", "« ${m.item.title.take(80)} » pas ajouté, nouvel essai au prochain passage : ${it.message}")
             }
         }
+        // The Flux after the RSS rules' adds: its own rules see them as already downloading (no double fetch)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { collectFeed() }
         return added
     }
 

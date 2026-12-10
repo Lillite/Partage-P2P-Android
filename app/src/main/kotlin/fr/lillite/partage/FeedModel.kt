@@ -206,7 +206,10 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         previewJob = viewModelScope.launch(Dispatchers.IO) {
             delay(250) // typing: only the last state is worked out
             val have = app.engines.fluxHave()
-            val r = rulesBook.preview(rule, hub.store.query(FeedFilter(), FeedSort.DATE), have).take(limit)
+            // the 2 000 latest items: enough to judge a rule, fast while typing
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val r = rulesBook.preview(rule, hub.store.query(FeedFilter(), FeedSort.DATE, limit = 2_000), have, active = { job?.isActive != false }).take(limit)
+            if (job?.isActive == false) return@launch
             kotlinx.coroutines.withContext(Dispatchers.Main) { done(r) }
         }
     }

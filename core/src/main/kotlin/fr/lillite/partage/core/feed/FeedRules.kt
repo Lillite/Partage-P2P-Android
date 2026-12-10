@@ -150,10 +150,29 @@ data class RuleSettings(
     ),
     /** Works waiting for a better version (FX-19): rule id, work, until. */
     val waiting: List<Waiting> = emptyList(),
+    /**
+     * Every work really taken (FX-20), apart from the log so that clearing or filling the log
+     * never makes a rule take an episode again nor resets a quota. The latest [MAX_TAKEN] kept.
+     */
+    val taken: List<Taken> = emptyList(),
     val nextId: Long = 1,
 ) {
     @Serializable
     data class Waiting(val ruleId: Long, val work: String, val until: Long)
+
+    @Serializable
+    data class Taken(
+        val work: String,
+        val ruleId: Long,
+        val at: Long,
+        val itemKey: String,
+        val score: Int? = null,
+        /** The profile the score belongs to: scores of two profiles do not compare. */
+        val profile: String? = null,
+        val properOrRepack: Boolean = false,
+    )
+
+    companion object { const val MAX_TAKEN = 20_000 }
 }
 
 /**
@@ -227,20 +246,39 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         }
     }
 
-    /** Works already taken (by any rule), with the best score taken. */
-    @Synchronized private fun takenWorks(): Map<String, Int?> {
-        val out = HashMap<String, Int?>()
-        for (e in log) if (e.taken && !e.waiting && e.work != null) out[e.work] = listOfNotNull(out[e.work], e.score).minOrNull()
-        return out
+    /** What a rule took, by work. */
+    private fun takenByWork(): Map<String, List<RuleSettings.Taken>> = settings.taken.groupBy { it.work }
+
+    private fun takenCount(ruleId: Long, since: Long): Int = settings.taken.count { it.ruleId == ruleId && it.at >= since }
+
+    /** Remembers that [item] was really taken by [rule] (download, favourite or a notification the user asked for). */
+    private fun remember(rule: FluxRule, item: FeedItem, d: RuleDecision, now: Long) {
+        val info = ReleaseInfo.parse(item.title)
+        update { s ->
+            s.copy(taken = (s.taken + RuleSettings.Taken(workKey(item.title), rule.id, now, item.key, d.score, rule.profile, info.proper || info.repack))
+                .takeLast(RuleSettings.MAX_TAKEN))
+        }
     }
 
-    @Synchronized private fun takenCount(ruleId: Long, since: Long): Int = log.count { it.ruleId == ruleId && it.taken && !it.waiting && it.at >= since }
+    /**
+     * Forgets a take that did not happen (no torrent link, add failed): a later copy of the same
+     * work may be taken. Called by the app.
+     */
+    fun untake(itemKey: String, ruleId: Long) = update { s -> s.copy(taken = s.taken.filterNot { it.itemKey == itemKey && it.ruleId == ruleId }) }
 
     /**
      * Whether [rule] takes [item] (FX-18 to FX-20), with every reason. [have] says whether a
      * work is already downloaded or downloading on any network (anti-duplicate).
      */
-    fun evaluate(rule: FluxRule, item: FeedItem, have: (String) -> Boolean = { false }, now: Long = clock()): RuleDecision {
+    fun evaluate(
+        rule: FluxRule,
+        item: FeedItem,
+        have: (String) -> Boolean = { false },
+        now: Long = clock(),
+        taken: Map<String, List<RuleSettings.Taken>> = takenByWork(),
+        /** The preview: a profile's wait is shown as over (it says what would be taken in the end). */
+        ignoreWait: Boolean = false,
+    ): RuleDecision {
         val title = item.title
         val words = FeedSearch.parse(rule.accept)
         if (!FeedSearch.matches(words, item)) return RuleDecision(false, listOf("les mots de la règle n'y sont pas"), relevant = false)
@@ -269,6 +307,8 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         if (rule.maxYear > 0 && info.year != null && info.year > rule.maxYear) why += "année ${info.year} trop récente"
         if (rule.maxAgeHours > 0 && now - item.published > rule.maxAgeHours * 3_600_000L) why += "publié il y a plus de ${rule.maxAgeHours} h"
         val profile = rule.profile?.let { p -> settings.profiles.firstOrNull { it.name == p } }
+        // a deleted profile never widens the rule to any quality
+        if (rule.profile != null && profile == null) why += "profil « ${rule.profile} » introuvable"
         val score = profile?.score(info)
         if (profile != null && score == null) why += "qualité hors du profil « ${profile.name} »"
         if (why.isNotEmpty()) return RuleDecision(false, why, score = score)
@@ -277,17 +317,20 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         val work = workKey(title)
         var upgrade = false
         if (rule.skipDuplicates) {
-            val taken = takenWorks()
-            val previous = taken[work]
+            val before = taken[work].orEmpty()
+            // scores compare within one profile only
+            val same = before.filter { profile != null && it.profile == profile.name && it.score != null }
+            val previous = same.minOfOrNull { it.score!! }
             when {
-                work in taken && profile != null && score != null && previous != null -> {
+                before.isNotEmpty() && profile != null && score != null && previous != null -> {
                     val cut = profile.cutoffScore()
                     val better = cut != null && previous > cut && score < previous
-                    val fix = profile.properRepack && (info.proper || info.repack) && score <= previous
+                    // one PROPER / REPACK replaces a version of the same quality, once
+                    val fix = profile.properRepack && (info.proper || info.repack) && score <= previous && same.none { it.score == previous && it.properOrRepack }
                     if (better || fix) upgrade = true
                     else return RuleDecision(false, listOf(if (cut == null || previous <= cut) "déjà pris dans la qualité voulue" else "déjà pris dans une qualité égale ou meilleure"), score = score)
                 }
-                work in taken -> return RuleDecision(false, listOf("déjà pris"), score = score)
+                before.isNotEmpty() -> return RuleDecision(false, listOf("déjà pris"), score = score)
                 have(work) -> return RuleDecision(false, listOf("déjà téléchargé ou en cours (tous réseaux)"), score = score)
             }
         }
@@ -300,16 +343,31 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
             if (upgrade) "meilleure version que celle déjà prise" else null,
         )
         // FX-19: wait for a better version, only for a work not taken yet
-        if (profile != null && profile.waitHours > 0 && !upgrade) {
+        if (profile != null && profile.waitHours > 0 && !upgrade && !ignoreWait) {
             val until = settings.waiting.firstOrNull { it.ruleId == rule.id && it.work == work }?.until ?: (now + profile.waitHours * 3_600_000L)
             if (now < until) return RuleDecision(false, reasons + "attente d'une meilleure version", waitUntil = until, score = score)
         }
         return RuleDecision(true, reasons, upgrade = upgrade, score = score)
     }
 
-    /** FX-21: what [rule] would do with [items] (already received), most recent first. */
-    fun preview(rule: FluxRule, items: List<FeedItem>, have: (String) -> Boolean = { false }, now: Long = clock()): List<Pair<FeedItem, RuleDecision>> =
-        items.map { it to evaluate(rule, it, have, now) }.filter { it.second.relevant }
+    /**
+     * FX-21: what [rule] would do with [items] (already received), most recent first. The log is
+     * left alone; [active] false stops the work (the user typed again).
+     */
+    fun preview(rule: FluxRule, items: List<FeedItem>, have: (String) -> Boolean = { false }, now: Long = clock(), active: () -> Boolean = { true }): List<Pair<FeedItem, RuleDecision>> {
+        val taken = takenByWork()
+        val out = ArrayList<Pair<FeedItem, RuleDecision>>()
+        for (it in items) {
+            if (!active()) break
+            val d = evaluate(rule, it, have, now, taken, ignoreWait = true)
+            if (d.relevant) out += it to d
+        }
+        return out
+    }
+
+    /** A download rule with no condition at all would take everything: it only notifies. */
+    private fun unbounded(rule: FluxRule): Boolean = rule.accept.isBlank() && rule.require.isEmpty() && rule.sources.isEmpty() &&
+        rule.categories.isEmpty() && rule.groups.isEmpty() && rule.resolutions.isEmpty() && rule.profile == null
 
     /**
      * Runs every enabled rule on the [fresh] items, then on the works whose wait is over (the
@@ -330,9 +388,17 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         if (rules.isEmpty()) return out
         fun take(rule: FluxRule, item: FeedItem, d: RuleDecision) {
             val downloads = rule.action == RuleAction.DOWNLOAD || rule.action == RuleAction.DOWNLOAD_PAUSED
-            val action = if (downloads && !mayDownload(item)) RuleAction.NOTIFY else rule.action
-            val reasons = d.reasons + listOfNotNull(if (action != rule.action) "flux privé : téléchargement automatique coupé (activable flux par flux), simple notification" else null)
+            val why = when {
+                !downloads -> null
+                unbounded(rule) -> "règle sans aucune condition : simple notification, rien ne se télécharge"
+                !mayDownload(item) -> "flux privé ou réseau sans contrôle : téléchargement automatique coupé (activable flux par flux), simple notification"
+                else -> null
+            }
+            val action = if (why != null) RuleAction.NOTIFY else rule.action
+            val reasons = d.reasons + listOfNotNull(why)
             record(DecisionEntry(now, item.key, item.title, rule.id, rule.name, true, reasons, action, workKey(item.title), d.score))
+            // a take turned into a mere notification does not count: a copy the rule may download stays welcome
+            if (why == null) remember(rule, item, d, now)
             out += RuleTake(rule, item, action, d.upgrade, reasons)
         }
         for (item in fresh) for (rule in rules) {
