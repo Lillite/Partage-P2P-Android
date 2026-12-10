@@ -21,23 +21,39 @@ concurrency:
   group: audit-apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # libtorrent compilé par nos soins (native/), en cache : le même que build.yml.
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
   mobsf:
+    needs: moteur
     name: MobSF
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write   # ticket si le passage du lundi trouve un problème
     services:
       mobsf:
-        image: opensecurity/mobile-security-framework-mobsf:latest
+        image: opensecurity/mobile-security-framework-mobsf:v4.7.1@sha256:1b45341273da0e3e520a979903b5c75a5814d165e31e3093fe20540ae70dec96
         ports: ['8000:8000']
         env:
           MOBSF_API_KEY: audit-ci-partage
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
       - name: NDK de l'extension RAR (plusieurs essais)
@@ -53,7 +69,7 @@ jobs:
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
           up=$(curl -sf -H "Authorization: $KEY" -F "file=@$apk" http://127.0.0.1:8000/api/v1/upload)
           hash=$(echo "$up" | jq -r .hash)
           mkdir -p audit
@@ -69,8 +85,14 @@ jobs:
               echo "### Points « $level »"
               jq -r --arg l "$level" '.[$l] // [] | .[] | "- **\(.title // "?")** (\(.section // "?")) : \(.description // "" | gsub("\n"; " ") | .[0:300])"' audit/synthese.json
             done
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Signaler (exécution du lundi)
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Audit MobSF : échec de l'analyse" "L'audit MobSF du lundi n'a pas pu analyser l'APK (voir le journal)."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: audit-apk

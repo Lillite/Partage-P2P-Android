@@ -53,8 +53,9 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **807** | **546** | **40** | **176** | **45** |
+| **Total** | | **824** | **563** | **40** | **176** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1008,6 +1009,30 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
+
+## DG
+
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DG-1 |Ping DHT expiré : type de la réponse vérifié avant de la lire (plantage natif SIGSEGV) | Rapport de plantage du 10 déc. ; banc RS (PR 48) | — | libtorrent | — | BEP 5 | net-bittorrent (TorrentEngine.isAnswer) | — | Réimplémentation | Fait, PR 53 |
+| DG-2 |Rapport de plantage natif lisible : tombstone protobuf décodé (signal, cause, fils, cadres, bibliothèques, journal) | Android debuggerd (tombstone.proto, AOSP) | — | — | Android | protobuf | core (TombstoneText) | — | Réimplémentation | Fait, PR 53 |
+| DG-3 |Signature de plantage natif fiable, sur le fil en faute, jamais celle du vide | Conception Partage P2P | — | — | — | — | core (CrashSignature) | — | Réimplémentation | Fait, PR 53 |
+| DG-4 |Rapport nettoyé mais lisible : mots de l'appli et noms de classes Java gardés, BuildId gardés | Conception Partage P2P | — | — | — | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-5 |Clé d'anomalie publique (noms des violations StrictMode lisibles) | Conception Partage P2P | — | — | Android StrictMode | — | core (Journal.anomaly) | — | Réimplémentation | Fait, PR 53 |
+| DG-6 |Vidages hexadécimaux de paquets masqués dans les rapports | Conception Partage P2P | — | — | Android StrictMode | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-7 |Trafic en clair : pair-à-pair attendu (détail, une ligne par minute), web en clair = anomalie, libellés justes | Android StrictMode (detectCleartextNetwork) | — | — | Android StrictMode | IPv4, IPv6, TCP, UDP | app (AppWatch), core (StrictModeText) | — | Réimplémentation | Fait, PR 53 |
+| DG-8 |Lien IPv6 eMule : socket fermé quand l'écoute échoue (fuite corrigée) | Android StrictMode (LeakedClosableViolation) | — | — | — | — | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-9 |Lien IPv6 eMule servi par l'écoute double pile de jed2k (adresse annoncée, connexions IPv6 permises) | jed2k | — | — | jed2k | IPv6, eD2k | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-10 |« listen_failed enum_route » noté en information (Android interdit la lecture des routes) | libtorrent | — | libtorrent | — | — | net-bittorrent (AlertJournal) | — | Réimplémentation | Fait, PR 53 |
+| DG-11 |Nœuds d'amorçage DHT introuvables nommés (jamais à côté d'un proxy ou d'I2P) et robot hebdomadaire « Veille nœuds DHT » | Conception Partage P2P | — | libtorrent | GitHub Actions | BEP 5, DNS | net-bittorrent (DhtRoutersCheck), .github (veille-dht-amorcage) | — | Réimplémentation | Fait, PR 53 |
+| DG-12 |« Stockage presque plein » avec l'espace libre réel et l'état signalé au lancement | Android (ACTION_DEVICE_STORAGE_LOW) | — | — | Android | — | app (AppWatch), core (PhoneEvents) | — | Réimplémentation | Fait, PR 53 |
+| DG-13 |Clés Torznab et mots de passe (proxy eMule et BitTorrent, interface web) scellés dans les réglages, migration sans perte | Android Keystore (comme NF-09) | — | — | Android Keystore | AES-256-GCM | core (SealedFields), app (Prefs, KeystoreSealer) | — | Réimplémentation | Fait, PR 53 |
+| DG-14 |Lecture d'un fichier .torrent hors du fil principal | Conception Partage P2P | — | — | — | — | app (MainViewModel.openAddFile) | — | Réimplémentation | Fait, PR 53 |
+| DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
+| DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
+| DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
 
 ## RS
 

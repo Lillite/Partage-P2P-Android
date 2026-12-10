@@ -1,0 +1,35 @@
+name: Quelque chose ne marche pas
+description: Une fonction ne fait pas ce qu'elle devrait (sans plantage).
+title: "Bug : "
+labels: [bug]
+body:
+  - type: dropdown
+    id: partie
+    attributes:
+      label: Partie de l'appli
+      options: [Recherche, BitTorrent, eMule, Réglages, Interface web, Autre]
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Ce que je voulais faire
+    validations:
+      required: true
+  - type: textarea
+    id: obtenu
+    attributes:
+      label: Ce qui s'est passé à la place
+      description: Une capture d'écran aide beaucoup.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de l'appli
+      description: Le nom de l'APK installé (par exemple build 180).
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Fichier de diagnostic (facultatif)
+      description: Réglages › Journal et diagnostic › Envoyer le diagnostic.

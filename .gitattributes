@@ -1,1 +1,25 @@
+# Fins de ligne : LF partout dans le dépôt, sauf les scripts Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Fichiers binaires : jamais convertis ni comparés comme du texte.
+*.jar binary
+*.met binary
+*.dat binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.so binary
+*.apk binary
+*.p12 binary
+
+# Fichiers d'origine gardés tels quels (fins de ligne Windows d'origine).
+docs/serveurs-emule.csv -text
+third-party/jed2k/LICENSE.txt -text
+
+# Fichiers produits automatiquement : repliés dans les PR GitHub.
+config/detekt/baseline.xml linguist-generated=true
+app/src/release/generated/** linguist-generated=true
 docs/REGLAGES.md linguist-generated=true

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import fr.lillite.partage.LocalNetwork
 import fr.lillite.partage.MainViewModel
@@ -56,25 +55,28 @@ private const val STEPS = 5
 @Composable
 fun OnboardingScreen(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
-    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-                LinearProgressIndicator({ (step + 1f) / STEPS }, Modifier.fillMaxWidth())
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (step) {
-                        0 -> NetworksStep(vm)
-                        1 -> FolderStep(vm)
-                        2 -> PermissionsStep()
-                        3 -> PortStep(vm)
-                        else -> DoneStep()
-                    }
+    // Drawn in the app's own window, not in a Dialog: a Compose dialog window that receives a key
+    // (keyboard, remote, trackball) before its first layout crashes Compose on Android 9
+    // (« Cannot obtain node coordinator », found by the monkey test at first launch).
+    // Back does nothing here, as before (the assistant is left with « Passer »).
+    BackHandler {}
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+            LinearProgressIndicator({ (step + 1f) / STEPS }, Modifier.fillMaxWidth())
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (step) {
+                    0 -> NetworksStep(vm)
+                    1 -> FolderStep(vm)
+                    2 -> PermissionsStep()
+                    3 -> PortStep(vm)
+                    else -> DoneStep()
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ vm.finishOnboarding() }) { Text("Passer") }
-                    Spacer(Modifier.weight(1f))
-                    if (step > 0) TextButton({ step-- }) { Text("Précédent") }
-                    Button({ if (step < STEPS - 1) step++ else vm.finishOnboarding() }) { Text(if (step < STEPS - 1) "Suivant" else "Commencer") }
-                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.finishOnboarding() }) { Text("Passer") }
+                Spacer(Modifier.weight(1f))
+                if (step > 0) TextButton({ step-- }) { Text("Précédent") }
+                Button({ if (step < STEPS - 1) step++ else vm.finishOnboarding() }) { Text(if (step < STEPS - 1) "Suivant" else "Commencer") }
             }
         }
     }

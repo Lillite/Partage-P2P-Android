@@ -122,7 +122,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         } else if (req.loading) {
-                            Text("Recherche de la liste des fichiers auprès des pairs…", style = MaterialTheme.typography.bodySmall)
+                            Text(if (req.magnet == null) "Lecture du fichier .torrent…" else "Recherche de la liste des fichiers auprès des pairs…", style = MaterialTheme.typography.bodySmall)
                         }
                         req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 

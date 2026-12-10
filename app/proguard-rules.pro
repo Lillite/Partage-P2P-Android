@@ -8,3 +8,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+# commons-compress : Zstandard passe par la bibliothèque native zstd-jni, que l'appli n'embarque pas
+# (l'extraction propose zip, 7z, tar, gz, bz2, xz). Les classes qui y renvoient ne servent jamais.
+-dontwarn com.github.luben.zstd.**
