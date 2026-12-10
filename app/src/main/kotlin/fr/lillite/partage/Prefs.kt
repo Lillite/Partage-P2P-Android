@@ -405,6 +405,16 @@ data class UserSettings(
     val keepAwake: Boolean = true,
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
+    /** App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. */
+    val appLock: String = "OFF",
+    /** Seconds away before the lock is asked again (0: each time). */
+    val appLockDelayS: Int = 30,
+    /** Protected screen (CF-79): 0 off, 1 preview hidden in the recent apps, 2 screenshots blocked too. */
+    val secureScreen: Int = 0,
+    /** Private data written encrypted with the Keystore's key (CF-80): conversations, friends, histories, wishes. */
+    val encryptPrivate: Boolean = true,
+    /** One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. */
+    val vpnKillSwitch: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
@@ -419,6 +429,10 @@ data class UserSettings(
     val webUiPassword: String = "",
     /** Guest account of the web interface: read only (empty: none). */
     val webUiGuestPassword: String = "",
+    /** Web interface (CF-84): one-time code of an authenticator app asked after the password (secret kept sealed). */
+    val webUiTotp: Boolean = false,
+    /** Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. */
+    val webUiLoginAlert: Boolean = true,
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -515,6 +529,9 @@ data class UserSettings(
      */
     val defaultsRev: Int = 0,
 ) {
+    /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
+    val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
+
     /**
      * The maintainer's rule (9 Dec. 2026): every default at its useful maximum, nothing for the user to touch.
      * Settings saved before it move to the new values where they still hold the old defaults.

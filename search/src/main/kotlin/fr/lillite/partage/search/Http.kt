@@ -25,6 +25,7 @@ object Http {
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(SiteAccess.cookieJar)
+        .addInterceptor(KillSwitch)
         .addInterceptor(SiteAccess.interceptor)
         .addNetworkInterceptor(LocalOnlyCleartext)
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -34,6 +35,20 @@ object Http {
         // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
         .dns(dns)
         .build()
+
+    /**
+     * The app's kill switch (CF-83): while the VPN is down and the user asked for it, no request
+     * to a site leaves the phone (searches, RSS, media databases), so that none goes out without
+     * the VPN. [blocked] says why, or null when requests may go.
+     */
+    object KillSwitch : okhttp3.Interceptor {
+        @Volatile var blocked: (() -> String?)? = null
+
+        override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
+            blocked?.invoke()?.let { why -> throw IOException(why) }
+            return chain.proceed(chain.request())
+        }
+    }
 
     /**
      * Plain HTTP is allowed by the system only so that servers on the user's own network work.

@@ -1,5 +1,7 @@
 # ADR 0005 : Relever la version minimale d'Android plutôt que retirer une fonction
 
+*English version: [0005-relever-la-version-minimale-d-android-plutot-que-retirer-une-fonction.en.md](0005-relever-la-version-minimale-d-android-plutot-que-retirer-une-fonction.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée ; mise en œuvre avec la PR 24
 

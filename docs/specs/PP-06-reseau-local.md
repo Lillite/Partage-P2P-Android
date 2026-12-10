@@ -1,5 +1,7 @@
 # PP-06 : annonce sur le réseau local (LanCast)
 
+*English version: [PP-06-reseau-local.en.md](PP-06-reseau-local.en.md).*
+
 - **Statut** : en service (version 1), coupé par défaut.
 - **Code** : `net-ed2k/…/ed2k/LanCast.kt`.
 - **Tests** : `LanCastTest`, `SpecExamplesTest`.

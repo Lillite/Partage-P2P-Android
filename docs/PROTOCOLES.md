@@ -1,5 +1,7 @@
 # Protocoles pris en charge
 
+*English version: [PROTOCOLES.en.md](PROTOCOLES.en.md).*
+
 Ce document dit quels protocoles l'appli parle, avec quel moteur, et où se trouve la preuve
 (test, correctif). L'état de chaque fonction fait foi dans [ORIGINES.md](ORIGINES.md) (colonne
 « Statut ») : ce document y renvoie par identifiant au lieu de le recopier. Les extensions propres
@@ -28,7 +30,7 @@ Moteur : jed2k modifié (`third-party/jed2k`, Apache-2.0) et `net-ed2k`.
 | Extensions | annuaire des utilisateurs (`partagep2pannuaire`), tags `PPv6`/`PPnt` des sources | [PP-02](specs/PP-02-annuaire-kad.md), [PP-01](specs/PP-01-reconnaissance.md) |
 
 Pièges connus : aMule 2.3.3 renvoie les chaînes Kad encodées deux fois (Latin-1 puis UTF-8),
-réparées à la lecture ; voir [CONTRIBUER.md](CONTRIBUER.md) pour les pièges des tests aMule.
+réparées à la lecture ; voir [ROBOTS.md](ROBOTS.md#pièges-connus) pour les pièges des tests aMule.
 
 ## Extensions Partage P2P
 
