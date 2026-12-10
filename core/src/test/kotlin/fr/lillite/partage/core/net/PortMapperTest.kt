@@ -317,7 +317,7 @@ class PortMapperTest {
 
     /** CX-9: the memory file keeps at most its limit, the most recent boxes. */
     @Test fun memoryFileIsBounded() {
-        val f = java.io.File.createTempFile("box", ".tsv").also { it.delete(); it.deleteOnExit() }
+        val f = java.io.File(java.nio.file.Files.createTempDirectory("box").toFile().also { it.deleteOnExit() }, "box.tsv").also { it.deleteOnExit() }
         val mem = MethodMemory.InFile(f, max = 3)
         listOf("a", "b", "c", "d").forEach { mem.put(it, MapMethod.PCP) }
         val again = MethodMemory.InFile(f, max = 3)
@@ -339,7 +339,7 @@ class PortMapperTest {
         memory.put(m.boxKey(loopback), MapMethod.UPNP)
         assertEquals(false, m.boxWithoutMapping())
         // and the file keeps the mark across starts
-        val f = java.io.File.createTempFile("box", ".tsv").also { it.delete(); it.deleteOnExit() }
+        val f = java.io.File(java.nio.file.Files.createTempDirectory("box").toFile().also { it.deleteOnExit() }, "box.tsv").also { it.deleteOnExit() }
         MethodMemory.InFile(f).putNone("x")
         assertEquals(true, MethodMemory.InFile(f).isNone("x"))
         assertEquals(null, MethodMemory.InFile(f).get("x"))
