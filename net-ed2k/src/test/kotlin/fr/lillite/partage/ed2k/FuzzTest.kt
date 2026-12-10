@@ -113,4 +113,28 @@ class FuzzTest {
             runCatching { s.close() }
         }
     }
+
+    /** Partage P2P's own frames heard from anyone: Wi-Fi announces, STUN answers, directory profiles from Kad. */
+    @Test fun partageFrames() {
+        val tx = ByteArray(12).also(random::nextBytes)
+        for (p in payloads()) {
+            check("annonce Wi-Fi de ${p.size} octets") { LanCast.parse(p)?.let { (h, port) -> if (h.size != 16 || port !in 1..65535) fail("annonce") } }
+            val lan = "PPLAN".toByteArray() + byteArrayOf(1) + p
+            check("annonce Wi-Fi valide en tête") { LanCast.parse(lan) }
+            check("STUN de ${p.size} octets") { Stun.parse(p, p.size, tx) }
+            // a STUN success header for our transaction, then random attributes
+            val stun = ByteBuffer.allocate(20 + p.size).putShort(0x0101).putShort(p.size.toShort()).putInt(0x2112A442).put(tx).put(p).array()
+            check("STUN réponse de ${p.size} octets") { Stun.parse(stun, stun.size, tx) }
+            check("fiches d'annuaire de ${p.size} octets") {
+                val b = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+                val entries = ArrayList<org.dkf.jed2k.protocol.kad.KadSearchEntry>()
+                while (b.hasRemaining() && entries.size < 50) {
+                    val e = org.dkf.jed2k.protocol.kad.KadSearchEntry()
+                    try { e.get(b) } catch (_: Exception) { break }
+                    entries += e
+                }
+                Directory.parse(entries).forEach { if (it.port !in 1..65535) fail("port ${it.port}") }
+            }
+        }
+    }
 }

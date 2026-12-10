@@ -1,6 +1,7 @@
 // Fuzzing guidé par la couverture (Jazzer) des décodeurs qui lisent ce qui vient du réseau :
 // paquets eD2k (serveurs, clients) et Kad de jed2k, liens magnet/ed2k, expressions de recherche,
-// trames propres à Partage P2P (messagerie, index partagé, annonces Wi-Fi, STUN, annuaire).
+// trames propres à Partage P2P (messagerie, index partagé). Les trames lues dans net-ed2k
+// (module Android) sont dans son FuzzTest : annonces Wi-Fi, STUN, annuaire, flux NAT-T.
 // Dans `./gradlew test`, chaque cible rejoue seulement son corpus (quelques secondes) ; le robot
 // fuzzing.yml la fait chercher pour de bon (JAZZER_FUZZ=1) chaque semaine.
 plugins {
@@ -19,7 +20,6 @@ kotlin {
 dependencies {
     testImplementation(project(":core"))
     testImplementation(project(":third-party:jed2k"))
-    testImplementation(project(":net-ed2k"))
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testRuntimeOnly(libs.junit5.launcher)
