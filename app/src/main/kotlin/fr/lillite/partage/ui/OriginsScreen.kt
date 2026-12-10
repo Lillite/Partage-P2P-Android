@@ -40,11 +40,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +62,7 @@ import fr.lillite.partage.core.origins.Projects
 import fr.lillite.partage.core.origins.StatusKind
 import fr.lillite.partage.core.origins.links
 import fr.lillite.partage.core.origins.plain
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,7 +77,7 @@ class OriginsDocs(val origins: Origins, val projects: Projects, val licence: Str
     companion object {
         fun load(ctx: Context): OriginsDocs {
             fun read(name: String) = ctx.assets.open("documentation/$name").bufferedReader().use { it.readText() }
-            return OriginsDocs(Origins.parse(read("ORIGINES.md")), Projects.parse(read("PROJETS.md")), read("LICENSE"))
+            return OriginsDocs(Origins.parse(read("ORIGINES.md")).prepare(), Projects.parse(read("PROJETS.md")), read("LICENSE"))
         }
     }
 }
@@ -92,9 +95,14 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) {
         runCatching { withContext(Dispatchers.Default) { OriginsDocs.load(ctx.applicationContext) } }
             .onSuccess { docs = it }
-            .onFailure { failed = it.message ?: it.javaClass.simpleName }
+            .onFailure { e ->
+                if (e is CancellationException) throw e
+                failed = e.message ?: e.javaClass.simpleName
+            }
     }
     var tab by rememberSaveable { mutableStateOf(0) }
+    // Each tab keeps its search, filters and scroll when another tab is shown or the screen turns.
+    val saved = rememberSaveableStateHolder()
     Column(modifier.fillMaxSize().testTag("origines")) {
         PrimaryTabRow(selectedTabIndex = tab) {
             listOf("Fonctions", "Projets", "Licences").forEachIndexed { i, t ->
@@ -105,9 +113,13 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
         when {
             failed != null -> Text("Les documents n'ont pas pu être lus : $failed", Modifier.padding(16.dp))
             d == null -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
-            tab == 0 -> FeaturesTab(d.origins)
-            tab == 1 -> ProjectsTab(d.projects)
-            else -> LicencesTab(d.projects, d.licence)
+            else -> saved.SaveableStateProvider(tab) {
+                when (tab) {
+                    0 -> FeaturesTab(d.origins)
+                    1 -> ProjectsTab(d.projects)
+                    else -> LicencesTab(d.projects, d.licence)
+                }
+            }
         }
     }
 }
@@ -144,8 +156,11 @@ private fun CountsLine(c: Counts, shown: Int?) {
 private fun FeaturesTab(o: Origins) {
     val ctx = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
-    var kinds by remember { mutableStateOf(emptySet<StatusKind>()) }
-    var origins by remember { mutableStateOf(emptySet<OriginKind>()) }
+    // Saved as names, so that they survive a rotation (rememberSaveable keeps lists of strings).
+    var kindNames by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var originNames by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val kinds = kindNames.map { StatusKind.valueOf(it) }.toSet()
+    val origins = originNames.map { OriginKind.valueOf(it) }.toSet()
     var family by rememberSaveable { mutableStateOf<String?>(null) }
     var familyMenu by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Feature?>(null) }
@@ -159,12 +174,12 @@ private fun FeaturesTab(o: Origins) {
             SearchField(query, { query = it }, "Fonction, réseau, projet, licence…")
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusKind.entries.filter { it != StatusKind.OTHER }.forEach { k ->
-                    FilterChip(k in kinds, { kinds = if (k in kinds) kinds - k else kinds + k }, label = { Text(k.label) })
+                    FilterChip(k in kinds, { kindNames = if (k in kinds) kindNames - k.name else kindNames + k.name }, label = { Text(k.label) })
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OriginKind.entries.forEach { k ->
-                    FilterChip(k in origins, { origins = if (k in origins) origins - k else origins + k }, label = { Text(k.label) })
+                    FilterChip(k in origins, { originNames = if (k in origins) originNames - k.name else originNames + k.name }, label = { Text(k.label) })
                 }
             }
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +193,7 @@ private fun FeaturesTab(o: Origins) {
                     }
                 }
                 if (query.isNotEmpty() || kinds.isNotEmpty() || origins.isNotEmpty() || family != null) {
-                    TextButton({ query = ""; kinds = emptySet(); origins = emptySet(); family = null }) { Text("Tout afficher") }
+                    TextButton({ query = ""; kindNames = emptyList(); originNames = emptyList(); family = null }) { Text("Tout afficher") }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -190,7 +205,7 @@ private fun FeaturesTab(o: Origins) {
             if (shown.isEmpty()) Text("Aucune fonction ne correspond.", Modifier.padding(16.dp))
         }
         items(shown, key = { it.id }) { f ->
-            Column(Modifier.fillMaxWidth().clickable { detail = f }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Voir la fiche") { detail = f }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("${f.id} · ${plain(f.function)}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
                 Text(
                     f.origins.joinToString(", ") { it.label } + " · " + plain(f.status),
@@ -271,7 +286,7 @@ private fun ProjectsTab(p: Projects) {
             if (shown.isEmpty()) Text("Aucun projet ne correspond.", Modifier.padding(16.dp))
         }
         items(shown, key = { it.section + "/" + it.subsection + "/" + it.name }) { x ->
-            Column(Modifier.fillMaxWidth().clickable { detail = x }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Voir la fiche") { detail = x }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(plain(x.name), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     listOf(plain(x.version), plain(x.licence)).filter { it.isNotBlank() && it != "—" }.joinToString(" · "),
@@ -295,7 +310,7 @@ private fun ProjectDetail(x: Project, close: () -> Unit) {
                     Column {
                         listOf(
                             "Partie" to x.section, "Groupe" to x.subsection, "Version" to x.version, "Licence" to x.licence,
-                            "Rôle" to x.role, "Ce que nous en faisons" to x.usage, "Coordonnées" to x.coordinates,
+                            "Rôle" to x.role, "Usage" to x.usage, "Coordonnées" to x.coordinates,
                         ).filter { plain(it.second).let { v -> v.isNotBlank() && v != "—" } }.forEach { (h, v) ->
                             Text(h, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
                             Text(plain(v), style = MaterialTheme.typography.bodyMedium)
@@ -335,15 +350,21 @@ private fun LicencesTab(p: Projects, licence: String) {
         }
         groups.forEach { (lic, list) ->
             item(key = "lic:$lic") {
-                Text("${plain(lic)} (${list.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp, 10.dp, 16.dp, 2.dp).semantics { heading() })
+                Text("$lic (${list.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp, 10.dp, 16.dp, 2.dp).semantics { heading() })
             }
             items(list, key = { "lic:$lic/" + it.section + "/" + it.name }) { x ->
                 val ctx = LocalContext.current
-                Text(
-                    plain(x.name) + if (plain(x.version).let { it.isNotBlank() && it != "—" }) " " + plain(x.version) else "",
-                    Modifier.fillMaxWidth().clickable(enabled = x.link != null) { x.link?.let { open(ctx, it) } }.padding(horizontal = 24.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(enabled = x.link != null, onClickLabel = "Ouvrir le site du projet", role = Role.Button) { x.link?.let { open(ctx, it) } }
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        plain(x.name) + if (plain(x.version).let { it.isNotBlank() && it != "—" }) " " + plain(x.version) else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }

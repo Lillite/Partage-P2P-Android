@@ -2,10 +2,13 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -84,7 +87,7 @@ class OriginesTest {
         compose.activityRule.scenario.onActivity {
             it.setContent {
                 MaterialTheme(colorScheme = if (sombre) darkColorScheme() else lightColorScheme()) {
-                    Surface { OriginsScreen() }
+                    Surface(Modifier.fillMaxSize()) { OriginsScreen(Modifier.safeDrawingPadding()) }
                 }
             }
         }

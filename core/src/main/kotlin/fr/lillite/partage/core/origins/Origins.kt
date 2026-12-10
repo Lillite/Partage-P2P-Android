@@ -18,16 +18,17 @@ enum class StatusKind(val label: String) {
     ;
 
     companion object {
+        /** Same prefixes as CATEGORIES in .github/scripts/verifier-origines.py, plus the dropped ones. */
+        private val PREFIXES = listOf(
+            DONE to listOf("fait", "mesure", "couvert"),
+            IN_PROGRESS to listOf("en cours", "partiel", "dans le moteur", "compile", "cache", "a afficher"),
+            PLANNED to listOf("prevu", "a faire", "valide", "propose"),
+            DROPPED to listOf("ecarte", "reporte", "non fait", "abandonne"),
+        )
+
         fun of(status: String): StatusKind {
             val s = fold(status)
-            return when {
-                s.startsWith("fait") || s.startsWith("mesure") || s.startsWith("couvert") -> DONE
-                s.startsWith("en cours") || s.startsWith("partiel") || s.startsWith("dans le moteur") ||
-                    s.startsWith("compile") || s.startsWith("cache") || s.startsWith("a afficher") -> IN_PROGRESS
-                s.startsWith("prevu") || s.startsWith("a faire") || s.startsWith("valide") || s.startsWith("propose") -> PLANNED
-                s.startsWith("ecarte") || s.startsWith("reporte") || s.startsWith("non fait") || s.startsWith("abandonne") -> DROPPED
-                else -> OTHER
-            }
+            return PREFIXES.firstOrNull { (_, starts) -> starts.any { s.startsWith(it) } }?.first ?: OTHER
         }
     }
 }
@@ -49,17 +50,18 @@ data class Feature(
     val licence: String,
     val status: String,
 ) {
-    val kind: StatusKind get() = StatusKind.of(status)
+    val kind: StatusKind by lazy { StatusKind.of(status) }
 
     /** Kinds of origin named in the row; « Création maison » when none is. */
-    val origins: Set<OriginKind>
-        get() = buildSet {
+    val origins: Set<OriginKind> by lazy {
+        buildSet {
             if (filled(emule)) add(OriginKind.EMULE)
             if (filled(bittorrent)) add(OriginKind.BITTORRENT)
             if (filled(tools)) add(OriginKind.TOOLS)
             if (filled(protocols)) add(OriginKind.PROTOCOLS)
             if (isEmpty()) add(OriginKind.OWN)
         }
+    }
 
     /** Every column with its French heading, in document order, for the detail sheet. */
     val columns: List<Pair<String, String>>
@@ -84,7 +86,16 @@ class Origins(
     /** Family → identifiers whose origin no written source gives. */
     val notFound: Map<String, List<String>>,
 ) {
-    val counts: Counts get() = countsOf(features)
+    val counts: Counts by lazy { countsOf(features) }
+
+    /** Builds every search text now (on the loading thread), not at the first letter typed (DOC-16.15). */
+    fun prepare(): Origins = apply {
+        features.forEach { f ->
+            f.haystack
+            f.kind
+            f.origins
+        }
+    }
 
     /** DOC-16.8, 16.9: every word of the query must appear somewhere in the row, accents and case ignored. */
     fun filter(
@@ -119,7 +130,7 @@ class Origins(
             for ((heading, rows) in sections(markdown)) {
                 when {
                     heading == "Résumé" -> rows.forEach { r ->
-                        val code = Regex("^\\[(\\w+)]").find(r.getOrElse(0) { "" })?.groupValues?.get(1) ?: return@forEach
+                        val code = SUMMARY_CODE.find(r.getOrElse(0) { "" })?.groupValues?.get(1) ?: return@forEach
                         families += Family(code, r.getOrElse(1) { "" }, r.getOrElse(2) { "" }.toIntOrNull() ?: 0)
                     }
                     heading == "Fonctions écartées" -> rows.forEach { r ->
@@ -139,6 +150,7 @@ class Origins(
         }
 
         private val FAMILY = Regex("[A-Z]{1,4}")
+        private val SUMMARY_CODE = Regex("^\\[(\\w+)]")
         private val ID = Regex("[A-Z]{1,4}-[0-9A-Z]+(?:-[0-9A-Z]+)*")
     }
 }
@@ -157,21 +169,26 @@ data class Project(
     val coordinates: String,
 ) {
     /** Shipped inside the app's APK (DOC-16.12): vendored code, compiled engines, runtime libraries. */
-    val shipped: Boolean
-        get() {
-            val r = fold(role)
-            val u = fold(usage)
-            return when {
-                section.startsWith("1.") -> true
-                section.startsWith("2.") -> "compile" in r && "outil" !in r
-                section.startsWith("4.") && subsection.isEmpty() -> !(u.startsWith("tests") || "tests seulement" in u || u.startsWith("module ") ||
-                    "outil" in u || "emulateur" in u || "fuzzing" in u || "profil de reference et des mesures" in u)
-                else -> false
-            }
+    val shipped: Boolean by lazy {
+        val r = fold(role)
+        val u = fold(usage)
+        when {
+            section.startsWith("1.") -> true
+            section.startsWith("2.") -> "compile" in r && "outil" !in r
+            section.startsWith("4.") && subsection.isEmpty() -> NOT_SHIPPED_STARTS.none { u.startsWith(it) } && NOT_SHIPPED.none { it in u }
+            else -> false
         }
+    }
+
+    /** Licence without its parenthesis (« MIT (`…/LICENSE.md`) » → « MIT »), to group the licence tab. */
+    val licenceGroup: String by lazy { plain(licence).substringBefore(" (").trim().ifBlank { "à confirmer" } }
 
     internal val haystack: String by lazy { fold(listOf(section, subsection, name, linkText, version, licence, role, usage, coordinates).joinToString(" ")) }
 }
+
+/** Usages of section 4 that never reach the APK: tests, tools, emulators, fuzzing, measures, unused. */
+private val NOT_SHIPPED_STARTS = listOf("tests", "module ")
+private val NOT_SHIPPED = listOf("tests seulement", "outil", "emulateur", "fuzzing", "profil de reference et des mesures", "non utilisee")
 
 class Projects(val projects: List<Project>) {
     val sections: List<String> get() = projects.map { it.section }.distinct()
@@ -183,7 +200,9 @@ class Projects(val projects: List<Project>) {
 
     /** Components in the APK grouped by licence, licences sorted by name (DOC-16.12). */
     fun shippedByLicence(): Map<String, List<Project>> =
-        projects.filter { it.shipped }.groupBy { it.licence.ifBlank { "à confirmer" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        projects.filter { it.shipped }.groupBy { it.licenceGroup }.entries
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
+            .associateTo(LinkedHashMap()) { it.key to it.value }
 
     companion object {
         fun parse(markdown: String): Projects {
@@ -199,7 +218,7 @@ class Projects(val projects: List<Project>) {
                         val cells = cells(line)
                         when {
                             header == null -> header = cells
-                            cells.all { it.matches(Regex(":?-+:?")) } -> Unit
+                            cells.all { it.matches(SEPARATOR) } -> Unit
                             else -> out += project(section, subsection, header!!, cells)
                         }
                     }
@@ -214,8 +233,12 @@ class Projects(val projects: List<Project>) {
                 val i = header.indexOfFirst { h -> names.any { h.startsWith(it) } }
                 return if (i >= 0) cells.getOrElse(i) { "" } else ""
             }
+            // Every matching column, joined (section 8 has both « Données » and « Utilisée par »).
+            fun cols(vararg names: String): String =
+                header.indices.filter { i -> names.any { header[i].startsWith(it) } }
+                    .map { cells.getOrElse(it) { "" } }.filter { filled(it) }.joinToString(" ; ")
             val linkCell = col("Lien")
-            val link = Regex("\\[([^\\]]*)]\\(([^)\\s]+)\\)").find(linkCell)
+            val link = LINK.find(linkCell)
             return Project(
                 section = section,
                 subsection = subsection,
@@ -225,7 +248,7 @@ class Projects(val projects: List<Project>) {
                 version = col("Version"),
                 licence = col("Licence"),
                 role = col("Rôle"),
-                usage = col("Ce que nous", "Utilisée par", "Ce qui", "Données"),
+                usage = cols("Ce que nous", "Utilisée par", "Ce qui", "Données"),
                 coordinates = col("Coordonnées", "Identifiant"),
             )
         }
@@ -234,20 +257,26 @@ class Projects(val projects: List<Project>) {
 
 /** Lower case, accents removed, Markdown marks dropped: how both lists are searched. */
 fun fold(s: String): String =
-    Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[*`]"), "")
+    Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "").replace(BOLD_CODE, "")
+
+private val MARKS = Regex("\\p{M}+")
+private val BOLD_CODE = Regex("[*`]")
+private val LINK = Regex("\\[([^\\]]*)]\\(([^)\\s]+)\\)")
+private val BR = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val SEPARATOR = Regex(":?-+:?")
 
 /**
  * A Markdown cell as plain text for the screen (DOC-16.7): links keep their text, code and bold
  * marks go, « <br> » becomes a line break. The link targets stay available through [links].
  */
 fun plain(cell: String): String =
-    cell.replace(Regex("\\[([^\\]]*)]\\([^)\\s]+\\)"), "$1")
-        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+    cell.replace(LINK, "$1")
+        .replace(BR, "\n")
         .replace("**", "").replace("`", "").replace("\\|", "|").trim()
 
 /** Every https link of a cell, as (text, address); other schemes are never offered (DOC-16.14). */
 fun links(cell: String): List<Pair<String, String>> =
-    Regex("\\[([^\\]]*)]\\(([^)\\s]+)\\)").findAll(cell)
+    LINK.findAll(cell)
         .map { it.groupValues[1].replace("`", "") to it.groupValues[2] }
         .filter { it.second.startsWith("https://") }.toList()
 
@@ -281,7 +310,7 @@ private fun sections(markdown: String): List<Pair<String, List<List<String>>>> {
         if (line.startsWith("|")) {
             val c = cells(line)
             if (!inTable) { inTable = true; continue } // header row
-            if (c.all { it.matches(Regex(":?-+:?")) }) continue
+            if (c.all { it.matches(SEPARATOR) }) continue
             out.last().second += c
         } else {
             inTable = false

@@ -47,7 +47,7 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 |---|---|---|---|---|---|
 | libtorrent (libtorrent-rasterbar, Arvid Norberg) | [github.com/arvidn/libtorrent](https://github.com/arvidn/libtorrent) | 2.1.3, commit 87b77c039e98200e0e7625ddc5bdc55b44c7f2c1 | BSD-3-Clause | compilé, corrigé | Moteur BitTorrent. Sept correctifs maison dans `native/patches/libtorrent/` (tampon UDP minimal, drapeau WebRTC des pairs, `retry in` du BEP 31, sous-sessions de datagrammes et DHT I2P, pas de perçage de NAT pour les torrents privés, retrait d'un tracker, échange de trackers BEP 28), décrits dans `native/README.md`. |
 | libdatachannel (Paul-Louis Ageneau) | [github.com/paullouisageneau/libdatachannel](https://github.com/paullouisageneau/libdatachannel) | sous-module de libtorrent 2.1.3 | MPL-2.0 | compilé | WebRTC pour les pairs WebTorrent. |
-| try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | à confirmer (voir le dépôt) | compilé | Gestion des signaux d'accès disque de libtorrent. |
+| try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | BSD-3-Clause ([LICENSE](https://github.com/arvidn/try_signal/blob/master/LICENSE)) | compilé | Gestion des signaux d'accès disque de libtorrent. |
 | Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.92.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
 | OpenSSL | [github.com/openssl/openssl](https://github.com/openssl/openssl) | 4.1.1, SHA-256 dans `native/versions.properties` | Apache-2.0 | compilé | TLS des trackers et des seeds HTTPS, chiffrement d'i2pd. |
 | i2pd (PurpleI2P) | [github.com/PurpleI2P/i2pd](https://github.com/PurpleI2P/i2pd) | 3.0.0.1, commit 56958857c9f00b1de2cbbe55dd3a853310e608be | BSD-3-Clause | compilé, corrigé ; aussi adversaire de test (image Docker) | Routeur I2P embarqué (SAM). Correctif `native/patches/i2pd/0001-sam-subsession-datagram-version.patch`. |
@@ -66,15 +66,16 @@ Versions fixées dans `gradle/libs.versions.toml`.
 
 | Bibliothèque | Coordonnées | Lien | Version | Licence | Utilisée par |
 |---|---|---|---|---|---|
+| Bibliothèque standard Kotlin | org.jetbrains.kotlin:kotlin-stdlib (ajoutée par le compilateur Kotlin) | [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin) | 2.5.0 | Apache-2.0 | tous les modules, présente dans l'appli |
 | Kotlin coroutines | org.jetbrains.kotlinx:kotlinx-coroutines-core, kotlinx-coroutines-android, kotlinx-coroutines-test | [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 1.11.0 | Apache-2.0 | tous les modules ; `-test` pour les tests |
 | Kotlin serialization | org.jetbrains.kotlinx:kotlinx-serialization-json | [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 1.13.0 | Apache-2.0 | core, search, app |
 | Jetpack Compose (BOM) | androidx.compose:compose-bom, androidx.compose.ui:ui, ui-tooling-preview, androidx.compose.material3:material3, androidx.compose.material:material-icons-extended | [github.com/androidx/androidx](https://github.com/androidx/androidx) | BOM 2026.12.00 | Apache-2.0 | interface de l'appli |
 | AndroidX Activity | androidx.activity:activity-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.13.0 | Apache-2.0 | app |
 | AndroidX Lifecycle | androidx.lifecycle:lifecycle-runtime-compose, lifecycle-viewmodel-compose, lifecycle-service | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.11.1 | Apache-2.0 | app (service de fond) |
-| AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | app |
+| AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
 | AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.19.1 | Apache-2.0 | app |
-| AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | réglages |
+| AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
 | OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |

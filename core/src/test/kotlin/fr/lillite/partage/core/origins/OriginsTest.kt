@@ -112,7 +112,7 @@ class OriginsTest {
         assertEquals("https://github.com/a-pavlov/jed2k", jed2k.link)
         assertTrue(jed2k.licence.startsWith("Apache-2.0"))
         // Only encrypted links are ever opened.
-        assertTrue(p.all { it.link == null || it.link.startsWith("https://") })
+        assertTrue(p.mapNotNull { it.link }.all { it.startsWith("https://") })
         assertTrue(p.count { it.link != null } > 50)
         val okhttp = p.first { it.name == "OkHttp" }
         assertTrue(okhttp.coordinates.contains("com.squareup.okhttp3:okhttp"))
@@ -129,7 +129,14 @@ class OriginsTest {
             assertFalse(n, shipped.any { it.startsWith(n) })
         }
         val byLicence = projects.shippedByLicence()
-        assertTrue(byLicence.keys.any { it.startsWith("Apache-2.0") })
+        assertTrue("Apache-2.0" in byLicence.keys && "MIT" in byLicence.keys)
+        // Licences are grouped without their parenthesis, and never twice under two spellings.
+        assertTrue(byLicence.keys.none { "(" in it || "`" in it })
+        assertEquals(byLicence.size, byLicence.keys.map { it.lowercase() }.distinct().size)
+        // Declared in the version catalogue but used by no module: not on the licence page.
+        listOf("AndroidX Navigation", "AndroidX DataStore").forEach { n -> assertFalse(n, shipped.any { it.startsWith(n) }) }
+        // The Kotlin standard library is in every APK.
+        assertTrue(shipped.any { it.startsWith("Bibliothèque standard Kotlin") })
         assertEquals(shipped.size, byLicence.values.sumOf { it.size })
     }
 
@@ -160,6 +167,18 @@ class OriginsTest {
         Projects.parse(doc("PROJETS.md"))
         val ms = (System.nanoTime() - start) / 1_000_000
         assertTrue("$ms ms", ms < 300)
+    }
+
+    @Test fun sourcesShowAllUsageColumns() { // DOC-16.11: section 8 has « Données » and « Utilisée par »
+        val sources = projects.projects.filter { it.section.startsWith("8.") }
+        assertTrue(sources.isNotEmpty())
+        assertTrue(sources.any { " ; " in it.usage })
+    }
+
+    @Test fun prepareBuildsSearchTextsAhead() { // DOC-16.15
+        val o = Origins.parse(originsText).prepare()
+        assertEquals(o.features.size, o.filter("").size)
+        assertEquals(o.counts, Origins.countsOf(o.features))
     }
 
     @Test fun cellsKeepEscapedBars() {
