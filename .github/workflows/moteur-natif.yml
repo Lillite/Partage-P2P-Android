@@ -84,24 +84,31 @@ jobs:
           key: swig-${{ steps.v.outputs.swig }}-ubuntu-24.04
       - name: Compiler SWIG
         if: steps.swig.outputs.cache-hit != 'true'
+        env:
+          SWIG_VERSION: ${{ steps.v.outputs.swig }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libpcre2-dev bison autoconf automake
-          git clone -q --depth 1 --branch "v${{ steps.v.outputs.swig }}" https://github.com/swig/swig "$RUNNER_TEMP/swig-src"
+          git clone -q --depth 1 --branch "v$SWIG_VERSION" https://github.com/swig/swig "$RUNNER_TEMP/swig-src"
           cd "$RUNNER_TEMP/swig-src"
           ./autogen.sh >/dev/null
           ./configure --prefix="$HOME/swig" --without-alllang >/dev/null
           make -j"$(nproc)" >/dev/null
           make install >/dev/null
       - name: Sources de libtorrent et de Boost
+        env:
+          LIBTORRENT_VERSION: ${{ steps.v.outputs.libtorrent }}
+          BOOST_VERSION: ${{ steps.v.outputs.boost }}
         run: |
-          git clone -q --depth 1 --branch "v${{ steps.v.outputs.libtorrent }}" https://github.com/arvidn/libtorrent "$RUNNER_TEMP/libtorrent"
-          b=${{ steps.v.outputs.boost }}
+          git clone -q --depth 1 --branch "v$LIBTORRENT_VERSION" https://github.com/arvidn/libtorrent "$RUNNER_TEMP/libtorrent"
+          b=$BOOST_VERSION
           curl -fsSL --retry 5 "https://github.com/boostorg/boost/releases/download/boost-$b/boost-$b-b2-nodocs.tar.xz" | tar xJ -C "$RUNNER_TEMP"
       - name: Régénérer et comparer
         working-directory: third-party/libtorrent4j/swig
+        env:
+          BOOST_VERSION: ${{ steps.v.outputs.boost }}
         run: |
-          SWIG="$HOME/swig/bin/swig" BOOST_ROOT="$RUNNER_TEMP/boost-${{ steps.v.outputs.boost }}" \
+          SWIG="$HOME/swig/bin/swig" BOOST_ROOT="$RUNNER_TEMP/boost-$BOOST_VERSION" \
             LIBTORRENT_ROOT="$RUNNER_TEMP/libtorrent" ./run-swig.sh
           cd "$GITHUB_WORKSPACE"
           if ! git diff --quiet -- third-party/libtorrent4j || [ -n "$(git status --porcelain -- third-party/libtorrent4j)" ]; then
