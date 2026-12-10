@@ -1,4 +1,14 @@
 ## 2026-12-09
+# Recherche : tri, souhaits et séries
+- Trier les résultats par pertinence, sources, taille, date de publication (quand le site la donne) ou nom.
+- « Masquer ce que j'ai déjà » : cache les fichiers partagés, en cours, terminés ou supprimés depuis ; ces derniers portent la marque « Supprimé depuis ».
+- Appui long sur un résultat pour en choisir plusieurs, puis tout télécharger d'un coup.
+- Filtres enregistrés sous un nom (« Films 1080p français »), réappliqués d'un geste.
+- Recherche vocale : le micro dans le champ de recherche.
+- « Fiche de l'œuvre » depuis un résultat : affiche, résumé, année, note et durée.
+- Liste de souhaits : un titre cherché tout seul à intervalle régulier, téléchargé dès qu'un fichier respecte tes critères, sur eMule et BitTorrent. Jamais depuis un tracker privé.
+- Suivi de séries : chaque nouvel épisode est cherché dès sa diffusion (calendrier TVmaze).
+
 # Messagerie instantanée et anti-spam
 - Messagerie en plein écran : bulles, heure d'envoi, états en attente, envoyé, reçu et lu (entre deux Partage P2P).
 - Les conversations restent enregistrées et les messages en attente partent seuls dès que le correspondant revient.
