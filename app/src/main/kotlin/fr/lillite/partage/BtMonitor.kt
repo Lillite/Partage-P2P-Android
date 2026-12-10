@@ -66,7 +66,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         }
         engines.torrent.torrents.onEach { list -> runCatching { finished(list) } }.launchIn(scope)
         engines.torrent.insights.events.onEach { e -> runCatching { error(e) } }.launchIn(scope)
-        engines.torrent.lowSpace.distinctUntilChanged().onEach { low -> if (low) runCatching { diskFull() } }.launchIn(scope)
+        engines.torrent.lowSpace.onEach { low -> if (low) runCatching { diskFull() } }.launchIn(scope)
     }
 
     private fun sample(now: Long) {
