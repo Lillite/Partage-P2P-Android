@@ -61,6 +61,8 @@ class DemarrageAChaudTest {
         bundledNodes = { nodes },
         options = Ed2kOptions(tcpPort = freeTcp(), kad = kad, kadPort = kadPort, kadLan = true, portMapping = false),
         serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) },
+        // no nodes.dat from the internet: only the contacts the test gives (CI has a network, the real Kad would answer)
+        kadConfig = { KadConfig(nodesUrls = emptyList()) },
     ).also { engines += it }
 
     // ---- CX-12 ----
@@ -163,6 +165,8 @@ class DemarrageAChaudTest {
             bundledNodes = { asked.incrementAndGet(); null },
             options = Ed2kOptions(tcpPort = freeTcp(), kad = true, kadPort = freeUdp(), kadLan = true, portMapping = false),
             serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) },
+            // hermetic: a nodes.dat fetched from the internet would fill the table and stop the fallback
+            kadConfig = { KadConfig(nodesUrls = emptyList()) },
         ).also { engines += it }
         e.start()
         Thread.sleep(15_000)
