@@ -823,6 +823,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engines.searchHistory.suggest(text, if (works) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES)
     fun removePastSearch(s: fr.lillite.partage.core.PastSearch) = background { engines.searchHistory.remove(s) }
     fun clearSearchHistory() = background { engines.searchHistory.clear() }
+
+    // --- Lot P : protection (CF-81, CF-82, CF-84) ---
+
+    /**
+     * CF-81: erases the traces in one go: search history and live feed, conversations, journal
+     * and crash reports, finished downloads and BitTorrent history, web interface connections.
+     * With [files], the finished files also go to the app's trash (restorable for its delay).
+     * Saved searches, wishes, friends and settings are kept.
+     */
+    fun wipeTraces(files: Boolean) {
+        app.io.launch {
+            val done = ArrayList<String>()
+            runCatching { engines.searchHistory.clear(); engines.feed.clear() }.onSuccess { done += "recherches" }
+            runCatching { engines.ed2k.community.conversations.value.map { it.key }.forEach(engines.ed2k.community::forget) }.onSuccess { done += "conversations" }
+            runCatching { engines.downloadLog.clear(); engines.torrent.history.clear() }.onSuccess { done += "historiques" }
+            runCatching { engines.clearWebLogins() }
+            runCatching { app.crashes.clear(); fr.lillite.partage.core.Journal.clear() }.onSuccess { done += "journal" }
+            var moved = 0
+            if (files) {
+                // Finished torrents first, whole (the torrent leaves the list, then its file or folder).
+                engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t ->
+                    if (runCatching { trash(java.io.File(t.savePath, t.name)) }.getOrNull() != null) moved++
+                }
+                val items = runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList())
+                items.forEach { if (runCatching { trash(it.file) }.getOrNull() != null) moved++ }
+                done += "$moved fichier(s) mis à la corbeille"
+            }
+            _message.value = "Traces effacées : " + done.joinToString()
+        }
+    }
+
+    private val _leak = kotlinx.coroutines.flow.MutableStateFlow<fr.lillite.partage.security.LeakTest.Report?>(null)
+    val leakReport: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.security.LeakTest.Report?> = _leak
+    private val _leakRunning = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val leakRunning: kotlinx.coroutines.flow.StateFlow<Boolean> = _leakRunning
+
+    /** CF-82: the real leak test (asks api.ipify.org once, outside the VPN, on request). */
+    fun runLeakTest() {
+        if (_leakRunning.value) return
+        _leakRunning.value = true
+        viewModelScope.launch {
+            try { _leak.value = fr.lillite.partage.security.LeakTest.run(app, engines) } finally { _leakRunning.value = false }
+        }
+    }
+
+    val webLogins get() = engines.webLogins
+    val webLoginCount get() = engines.webLoginCount
+    fun clearWebLogins() = background { engines.clearWebLogins() }
+    fun webUiTotpSecret(): String? = engines.webUiTotpSecret()
+    suspend fun newWebUiTotpSecret(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.newWebUiTotpSecret() }
     fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
 
 

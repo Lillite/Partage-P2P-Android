@@ -2270,6 +2270,15 @@ class Ed2kEngine(
 
     val kadTcpFirewalled: Boolean? get() = kad?.let { runCatching { it.tcpFirewalled }.getOrNull() }
     val kadUdpOpen: Boolean get() = kad?.let { runCatching { it.isUdpOpen }.getOrDefault(false) } ?: false
+    /**
+     * CF-82: the public addresses the eMule side really sees: the server's HighID (our address as
+     * the server saw the connection) and the address Kad contacts report.
+     */
+    fun seenAddresses(): List<fr.lillite.partage.core.security.LeakCheck.Seen> = buildList {
+        session?.clientId?.takeIf { Ed2kState.isHighId(it) }?.let { add(fr.lillite.partage.core.security.LeakCheck.Seen("Serveur eMule", Utils.int2Address(it).hostAddress)) }
+        kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }?.let { add(fr.lillite.partage.core.security.LeakCheck.Seen("Kad", it)) }
+    }
+
     val kadExternalAddress: String? get() = kad?.let { runCatching { it.externalAddress }.getOrNull() }
 
     private fun sampleKad() {

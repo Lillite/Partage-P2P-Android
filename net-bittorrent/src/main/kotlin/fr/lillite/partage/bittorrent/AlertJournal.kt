@@ -38,6 +38,13 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         listOf("TORRENT_CHECKED", "TORRENT_PAUSED", "TORRENT_RESUMED", "STORAGE_MOVED", "FILE_COMPLETED", "URL_SEED").forEach { put(it, Kind.TORRENT) }
     }
 
+    /**
+     * CF-82: the last public address libtorrent learnt from the others (DHT nodes, trackers,
+     * peers' handshakes): what they really see.
+     */
+    @Volatile var externalIps: Map<String, String> = emptyMap()
+        private set
+
     override fun types(): IntArray = (kinds.keys + "SESSION_STATS").mapNotNull { n ->
         runCatching { AlertType.valueOf(n).swig() }.getOrNull()
     }.toIntArray()
@@ -45,6 +52,12 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
     override fun alert(alert: Alert<*>) {
         runCatching {
             if (alert is SessionStatsAlert) { stats(alert); return }
+            if (alert is org.libtorrent4j.alerts.ExternalIpAlert) {
+                runCatching { alert.externalAddress() }.getOrNull()?.let { a ->
+                    val text = a.toString().takeIf { it.isNotBlank() } ?: return@let
+                    externalIps = externalIps + ((if (a.isV6) "v6" else "v4") to text)
+                }
+            }
             val name = alert.type().name
             val kind = kinds[name] ?: return
             if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }

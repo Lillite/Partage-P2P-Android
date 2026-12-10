@@ -144,6 +144,9 @@ class TorrentEngine(
     /** Every useful alert to the log, by category, and the session counters once a minute (diagnostics only). */
     private val alertJournal = AlertJournal { _torrents.value.isNotEmpty() }
 
+    /** CF-82: the public addresses (IPv4, IPv6) the other BitTorrent clients report seeing. */
+    val externalIps: Collection<String> get() = alertJournal.externalIps.values
+
     private val listener = object : AlertListener {
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),

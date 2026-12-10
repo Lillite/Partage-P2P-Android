@@ -34,6 +34,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import java.io.File
 
+/** Notification « coupure générale » (CF-83). */
+private const val KILL_NOTIFY_ID = 7950
+/** Notification « connexion à l'interface web » (CF-84). */
+private const val WEB_LOGIN_NOTIFY_ID = 7951
+
 /** Owns every network engine. One instance for the whole process. */
 class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -450,6 +455,50 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    // ---- CF-83: one kill switch for the whole app ----
+
+    /** Why everything is stopped (VPN down with the kill switch on), or null. */
+    fun killSwitchReason(): String? =
+        if (prefs.settings.value.vpnKillSwitch && !vpnUp()) "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour" else null
+
+    @Volatile private var killed = false
+    /** BitTorrent was running when the kill switch paused it: resumed when the VPN is back, not otherwise. */
+    @Volatile private var killPausedBt = false
+
+    /** Stops or restarts everything as the VPN goes and comes back. Called on each VPN change and every 30 s. */
+    @Synchronized fun applyKillSwitch() {
+        val why = killSwitchReason()
+        if (why != null && !killed) {
+            killed = true
+            Journal.w("Réseaux", why)
+            killPausedBt = runCatching { torrent.status.value.running && !torrent.isAllPaused }.getOrDefault(false)
+            if (killPausedBt) runCatching { torrent.pauseAll() }
+            applyEd2kLink()
+            notifyKillSwitch(why)
+        } else if (why == null && killed) {
+            killed = false
+            Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
+            if (killPausedBt) runCatching { torrent.resumeAll() }
+            killPausedBt = false
+            applyEd2kLink()
+            runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+        }
+    }
+
+    private fun notifyKillSwitch(text: String) = runCatching {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = android.content.Intent(context, MainActivity::class.java)
+            .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = android.app.PendingIntent.getActivity(context, 4400, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        // An alert of safety: never silenced by the quiet hours.
+        nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("Coupure générale : VPN coupé")
+            .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setOngoing(true).build())
+    }
+
     /** Follows the VPN: eMule tied to it starts, stops or moves to its new address with it. */
     private fun watchVpn() {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -467,6 +516,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun vpnChanged(why: String) {
+        applyKillSwitch()
         if (!prefs.settings.value.emule.vpnOnly) return
         Journal.i("Réseaux", "$why : eMule suit le VPN")
         applyEd2kLink()
@@ -541,6 +591,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (!vpnWatched) {
                 vpnWatched = true
                 watchVpn()
+                // CF-83: the sites' requests wait for the VPN too, and a missed VPN event is caught within 30 s
+                fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+                scope.launch { while (true) { runCatching { applyKillSwitch() }; kotlinx.coroutines.delay(30_000) } }
                 watchQuotaAndHeat()
                 startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
@@ -834,13 +887,82 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         val want = s.webUi && started && s.webUiPassword.length >= 8
         val cur = webUi
-        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != s.webUiPassword + "\u0000" + s.webUiGuestPassword)) { cur.close(); webUi = null }
-        webUiKeys = s.webUiPassword + "\u0000" + s.webUiGuestPassword
+        val totp = if (s.webUiTotp) webUiTotpSecret() else null
+        val keys = s.webUiPassword + "\u0000" + s.webUiGuestPassword + "\u0000" + totp.orEmpty()
+        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) { cur.close(); webUi = null }
+        webUiKeys = keys
         if (want && webUi == null) {
             webUiError = null
-            webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k), guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword }) }
+            webUi = runCatching {
+                fr.lillite.partage.bittorrent.WebUiServer(
+                    torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k),
+                    guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword },
+                    totpSecret = totp, onLogin = ::onWebLogin,
+                )
+            }
                 .onFailure { webUiError = it.message; Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it) }.getOrNull()
         }
+    }
+
+    // --- CF-84 : code à usage unique et journal des connexions de l'interface web ---
+
+    private val totpFile get() = File(context.filesDir, "webui-totp.bin")
+    private val totpSealer by lazy { KeystoreSealer("partage-webui-totp") }
+
+    /** The authenticator secret, sealed by the Keystore (never in the settings file). */
+    fun webUiTotpSecret(): String? = runCatching {
+        if (totpFile.exists()) String(totpSealer.open(totpFile.readBytes()), Charsets.US_ASCII) else null
+    }.onFailure { Journal.w("Interface web", "Secret du code à usage unique illisible", it) }.getOrNull()
+
+    /** A new secret (the old one stops working): returned to be shown once, as text and QR code. */
+    fun newWebUiTotpSecret(): String {
+        val secret = fr.lillite.partage.core.security.Totp.newSecret()
+        val tmp = File(context.filesDir, "webui-totp.bin.tmp")
+        tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
+        if (!tmp.renameTo(totpFile)) { totpFile.delete(); tmp.renameTo(totpFile) }
+        applyWebUi()
+        return secret
+    }
+
+    private val loginFile get() = File(context.filesDir, "connexions-web.txt")
+    val webLogins = fr.lillite.partage.core.security.LoginLog().also { log ->
+        runCatching { fr.lillite.partage.core.security.PrivateStore.readLines(loginFile).let(log::load) }
+    }
+    private val _webLoginCount = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Changes at each attempt, so the log on screen follows. */
+    val webLoginCount: StateFlow<Int> = _webLoginCount
+    private var webFailures = 0
+
+    private fun onWebLogin(e: fr.lillite.partage.core.security.LoginEvent) {
+        webLogins.add(e)
+        _webLoginCount.value++
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
+        }
+        if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) webFailures = 0 else webFailures++
+        if (!prefs.settings.value.webUiLoginAlert) return
+        // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
+        val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || webFailures == 3 ||
+            e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED
+        if (!alert) return
+        runCatching {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
+            val text = (if (e.guest) "Invité, " else "") + e.outcome.label + " depuis " + e.address
+            nm.notify(WEB_LOGIN_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("Interface web")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
+                    android.content.Intent(context, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE))
+                .build())
+        }
+    }
+
+    fun clearWebLogins() {
+        webLogins.clear(); _webLoginCount.value++
+        loginFile.delete()
     }
 
     /** Addresses where the web interface answers, for the settings screen. */
@@ -1524,8 +1646,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val quota = link != Link.MOBILE || e.mobileQuotaMb <= 0 || mobileUsage.usedBytes() < e.mobileQuotaMb * 1_048_576L
         val cool = !e.heatPause || !hot
         val guardOk = e.vpnGuardCountries.isEmpty() || guardCountry == null || guardCountry !in e.vpnGuardCountries
+        val kill = killSwitchReason()
         ed2kPauseReason = when {
             !s.ed2k -> null
+            kill != null -> "En pause : $kill"
             !network -> if (link == Link.MOBILE) "En pause : eMule est coupé en données mobiles" else "En pause : eMule ne tourne qu'en données mobiles"
             !quota -> "En pause : quota de données mobiles atteint (${e.mobileQuotaMb / 1024} Go ce mois-ci)"
             !cool -> "En pause : le téléphone chauffe"
@@ -1533,7 +1657,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             !guardOk -> "En pause : VPN Guard, ton adresse publique est en $guardCountry"
             else -> null
         }
-        return s.ed2k && network && quota && cool && guardOk && (!e.vpnOnly || vpnAddress() != null)
+        return s.ed2k && network && quota && cool && guardOk && kill == null && (!e.vpnOnly || vpnAddress() != null)
     }
 
     /** VPN Guard: the country of our public address, as Cloudflare sees it (null: unknown). */
