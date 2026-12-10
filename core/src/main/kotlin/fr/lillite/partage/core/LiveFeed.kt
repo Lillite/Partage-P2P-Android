@@ -116,23 +116,26 @@ class LiveFeed(private val max: Int = 3_000) {
                 val factor = active.first { it > 0 }
                 val every = maxOf(source.recentEveryMillis, everyMillis(source)) * factor
                 val wait = pace.wait(source.name, every)
-                if (wait > 0) { delay(minOf(wait, 15_000L)); continue }
-                if (!pace.claim(source.name, every)) continue
-                try {
-                    val hits = withTimeout(timeoutMillis) { source.recent() }
-                    pace.ok(source.name)
-                    val n = addAll(source.feedOrigin, hits)
-                    if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
-                } catch (e: CancellationException) {
-                    if (e is kotlinx.coroutines.TimeoutCancellationException) {
-                        val pause = pace.failed(source.name, every, "délai dépassé")
-                        Journal.d("Direct", "${source.name} : délai dépassé, prochain essai dans ${pause / 60_000} min")
-                    } else throw e
-                } catch (e: Exception) {
-                    val pause = pace.failed(source.name, every, e.message)
-                    Journal.d("Direct", "${source.name} : ${e.message}, prochain essai dans ${pause / 60_000} min")
-                }
+                if (wait > 0) delay(minOf(wait, 15_000L))
+                else if (pace.claim(source.name, every)) ask(source, every, timeoutMillis)
             }
+        }
+    }
+
+    /** One request to [source]; its outcome goes to [pace] (DG-31). */
+    private suspend fun ask(source: RecentSource, every: Long, timeoutMillis: Long) {
+        try {
+            val hits = withTimeout(timeoutMillis) { source.recent() }
+            pace.ok(source.name)
+            val n = addAll(source.feedOrigin, hits)
+            if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
+        } catch (e: CancellationException) {
+            if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            val pause = pace.failed(source.name, every, "délai dépassé")
+            Journal.d("Direct", "${source.name} : délai dépassé, prochain essai dans ${pause / 60_000} min")
+        } catch (e: Exception) {
+            val pause = pace.failed(source.name, every, e.message)
+            Journal.d("Direct", "${source.name} : ${e.message}, prochain essai dans ${pause / 60_000} min")
         }
     }
 }

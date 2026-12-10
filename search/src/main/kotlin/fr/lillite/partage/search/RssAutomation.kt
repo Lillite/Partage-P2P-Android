@@ -287,7 +287,12 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             try { Http.get(client, url).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
-        val list = RssParser.parse(xml, private || looksPrivate(url))
+        return feedItems(xml, private || looksPrivate(url))
+    }
+
+    /** DG-27: the items of [xml]; a page that is not a feed is an error, never a silent « 0 élément ». */
+    private fun feedItems(xml: String, private: Boolean): List<RssItem> {
+        val list = RssParser.parse(xml, private)
         if (RssParser.notAFeed(xml, list)) throw java.io.IOException(NOT_A_FEED)
         return list
     }
