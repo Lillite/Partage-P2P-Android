@@ -77,7 +77,14 @@ object Outils {
     }
 
     fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->
-        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        f.inputStream().use { i ->
+            val b = ByteArray(1 shl 16)
+            var n = i.read(b)
+            while (n >= 0) {
+                md.update(b, 0, n)
+                n = i.read(b)
+            }
+        }
         md.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -106,6 +113,7 @@ object Outils {
  */
 class MiniTracker : AutoCloseable {
     private val serveur = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+
     /** info-hash (hex, 20 bytes) -> peer port -> last announce. */
     private val pairs = ConcurrentHashMap<String, ConcurrentHashMap<Int, Long>>()
     val url: String get() = "http://127.0.0.1:${serveur.address.port}/announce"
@@ -160,8 +168,13 @@ class MiniTracker : AutoCloseable {
             var i = 0
             while (i < v.length) {
                 val c = v[i]
-                if (c == '%' && i + 2 < v.length) { o.write(v.substring(i + 1, i + 3).toInt(16)); i += 3 }
-                else { o.write(if (c == '+') ' '.code else c.code); i++ }
+                if (c == '%' && i + 2 < v.length) {
+                    o.write(v.substring(i + 1, i + 3).toInt(16))
+                    i += 3
+                } else {
+                    o.write(if (c == '+') ' '.code else c.code)
+                    i++
+                }
             }
             k to o.toByteArray()
         }

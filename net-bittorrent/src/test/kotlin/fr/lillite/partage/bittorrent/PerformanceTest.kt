@@ -144,7 +144,7 @@ class PerformanceTest {
         val chemin = System.getenv("PERF_RESULTATS")?.takeIf { it.isNotBlank() } ?: return
         val f = File(chemin)
         val valeurs = sortedMapOf<String, Double>()
-        if (f.isFile) Regex("\"([a-z0-9_]+)\"\\s*:\\s*([0-9.eE+-]+)").findAll(f.readText()).forEach { m ->
+        if (f.isFile) Regex(""""([a-z0-9_]+)"\s*:\s*([0-9.eE+-]+)""").findAll(f.readText()).forEach { m ->
             m.groupValues[2].toDoubleOrNull()?.let { valeurs[m.groupValues[1]] = it }
         }
         mesures.forEach { (k, v) -> if (v.isFinite()) valeurs[k] = v }

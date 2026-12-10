@@ -13,15 +13,21 @@ import java.util.UUID
  */
 abstract class ClientExterne(val travail: File, val image: String) : AutoCloseable {
     abstract val nom: String
+
     /** Lower-case key used by INTEROP_CLIENTS and in the result files. */
     abstract val cle: String
+
     open val utp = true
+
     /** BEP 52 v2-only torrents. */
     open val v2Seul = false
+
     /** MSE/PE can be required on the client side too. */
     open val chiffrementObligatoire = true
+
     /** The client can start from a magnet link (scenario: they download from us by magnet). */
     open val magnet = true
+
     /** Experimental client: a failure to start is « not run », never a failed cell. */
     open val experimental = false
 
@@ -76,7 +82,8 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
         val config = File(travail, "config").apply { mkdirs() }
         val c = lancerConteneur(nouveauNom(), "-e", "QBT_LEGAL_NOTICE=confirm", "-e", "QBT_WEBUI_PORT=$webPort",
             "-e", "QBT_TORRENTING_PORT=$port", "-e", "PUID=${Outils.uid()}", "-e", "PGID=${Outils.gid()}", "-e", "TZ=UTC",
-            "-v", "${config.absolutePath}:/config", "-v", "${reception.absolutePath}:/downloads", "-v", "${torrents.absolutePath}:/t", image)
+            "-v", "${config.absolutePath}:/config", "-v", "${reception.absolutePath}:/downloads", "-v", "${torrents.absolutePath}:/t", image,
+        )
         // Since 4.6.1 the WebUI has a random password printed once in the log.
         var motDePasse = ""
         Outils.attendre(120, "mot de passe temporaire de qBittorrent") {
@@ -85,7 +92,8 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
         }
         Outils.attendre(60, "connexion à l'API de qBittorrent") {
             val r = Outils.requete("POST", "$base/auth/login", "username=admin&password=$motDePasse".toByteArray(),
-                mapOf("Content-Type" to "application/x-www-form-urlencoded", "Referer" to "http://127.0.0.1:$webPort"))
+                mapOf("Content-Type" to "application/x-www-form-urlencoded", "Referer" to "http://127.0.0.1:$webPort"),
+            )
             cookie = r.headers().allValues("set-cookie").firstOrNull { it.startsWith("SID=") }?.substringBefore(';').orEmpty()
             r.statusCode() == 200 && cookie.isNotEmpty()
         }
@@ -98,12 +106,14 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
         check(r.statusCode() == 200) { "setPreferences : ${r.statusCode()} ${r.body()}" }
     }
 
-    private fun poster(chemin: String, corps: String) = Outils.requete("POST", "$base/$chemin", corps.toByteArray(),
-        mapOf("Content-Type" to "application/x-www-form-urlencoded", "Cookie" to cookie, "Referer" to "http://127.0.0.1:$webPort"))
+    private fun poster(chemin: String, corps: String) = Outils.requete(
+        "POST", "$base/$chemin", corps.toByteArray(),
+        mapOf("Content-Type" to "application/x-www-form-urlencoded", "Cookie" to cookie, "Referer" to "http://127.0.0.1:$webPort"),
+    )
 
     override fun version(): String {
         val v = Outils.requete("GET", "$base/app/version", entetes = mapOf("Cookie" to cookie)).body().trim().removePrefix("v")
-        val lt = Regex("\"libtorrent\"\\s*:\\s*\"([^\"]+)\"").find(Outils.requete("GET", "$base/app/buildInfo", entetes = mapOf("Cookie" to cookie)).body())?.groupValues?.get(1)
+        val lt = Regex(""""libtorrent"\s*:\s*"([^"]+)"""").find(Outils.requete("GET", "$base/app/buildInfo", entetes = mapOf("Cookie" to cookie)).body())?.groupValues?.get(1)
         return if (lt != null) "$v (libtorrent $lt)" else v
     }
 
@@ -115,7 +125,8 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
         val limite = "----partage" + UUID.randomUUID().toString().replace("-", "")
         val o = ByteArrayOutputStream()
         fun partie(nom: String, valeur: ByteArray, nomFichier: String? = null) {
-            o.write("--$limite\r\nContent-Disposition: form-data; name=\"$nom\"${if (nomFichier != null) "; filename=\"$nomFichier\"" else ""}\r\n".toByteArray())
+            val fichierEnTete = if (nomFichier != null) """; filename="$nomFichier"""" else ""
+            o.write(("--$limite\r\n" + """Content-Disposition: form-data; name="$nom"""" + fichierEnTete + "\r\n").toByteArray())
             if (nomFichier != null) o.write("Content-Type: application/x-bittorrent\r\n".toByteArray())
             o.write("\r\n".toByteArray()); o.write(valeur); o.write("\r\n".toByteArray())
         }
@@ -125,8 +136,10 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
         partie("stopped", "false".toByteArray())
         partie("contentLayout", "Original".toByteArray())
         o.write("--$limite--\r\n".toByteArray())
-        val r = Outils.requete("POST", "$base/torrents/add", o.toByteArray(), mapOf("Content-Type" to "multipart/form-data; boundary=$limite",
-            "Cookie" to cookie, "Referer" to "http://127.0.0.1:$webPort"))
+        val r = Outils.requete(
+            "POST", "$base/torrents/add", o.toByteArray(),
+            mapOf("Content-Type" to "multipart/form-data; boundary=$limite", "Cookie" to cookie, "Referer" to "http://127.0.0.1:$webPort"),
+        )
         // 5.x answers JSON (success_count), older versions « Ok. » / « Fails. »
         check(r.statusCode() == 200 && r.body().trim() != "Fails." && !r.body().contains("\"success_count\":0")) { "torrents/add : ${r.statusCode()} ${r.body()}" }
     }
@@ -148,27 +161,29 @@ class Transmission(travail: File, image: String) : ClientExterne(travail, image)
             "start-added-torrents":true,"ratio-limit-enabled":false,"idle-seeding-limit-enabled":false,
             "speed-limit-down-enabled":false,"speed-limit-up-enabled":false,"alt-speed-enabled":false,"watch-dir-enabled":false}""")
         lancerConteneur(nouveauNom(), "-e", "PUID=${Outils.uid()}", "-e", "PGID=${Outils.gid()}", "-e", "TZ=UTC", "-e", "PEERPORT=$port",
-            "-v", "${config.absolutePath}:/config", "-v", "${reception.absolutePath}:/downloads", image)
+            "-v", "${config.absolutePath}:/config", "-v", "${reception.absolutePath}:/downloads", image,
+        )
         Outils.attendre(120, "RPC de Transmission") { rpc("session-get", "{}").contains("\"success\"") }
         // The image's start script may rewrite some keys: set them again at run time.
         val r = rpc("session-set", """{"peer-port":$port,"peer-port-random-on-start":false,"dht-enabled":false,"pex-enabled":false,
             "lpd-enabled":false,"utp-enabled":true,"encryption":"${if (chiffrementExige) "required" else "preferred"}","download-dir":"/downloads",
             "incomplete-dir-enabled":false,"port-forwarding-enabled":false,"seedRatioLimited":false,"idle-seeding-limit-enabled":false}""")
-        check(r.contains("\"result\":\"success\"") || r.contains("\"result\": \"success\"")) { "session-set : $r" }
+        check(r.contains(""""result":"success"""") || r.contains(""""result": "success"""")) { "session-set : $r" }
     }
 
     fun rpc(methode: String, arguments: String): String {
         val corps = """{"method":"$methode","arguments":$arguments}""".toByteArray()
         repeat(3) {
             val r = Outils.requete("POST", "http://127.0.0.1:$rpcPort/transmission/rpc", corps,
-                mapOf("X-Transmission-Session-Id" to session, "Content-Type" to "application/json"))
+                mapOf("X-Transmission-Session-Id" to session, "Content-Type" to "application/json"),
+            )
             if (r.statusCode() == 409) { session = r.headers().firstValue("X-Transmission-Session-Id").orElse(""); return@repeat }
             return r.body()
         }
         error("RPC de Transmission : jeton de session refusé")
     }
 
-    override fun version(): String = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(rpc("session-get", "{\"fields\":[\"version\"]}"))?.groupValues?.get(1) ?: "?"
+    override fun version(): String = Regex(""""version"\s*:\s*"([^"]+)"""").find(rpc("session-get", """{"fields":["version"]}"""))?.groupValues?.get(1) ?: "?"
 
     override fun ajouter(torrent: File) {
         val b64 = Base64.getEncoder().encodeToString(torrent.readBytes())
@@ -207,7 +222,8 @@ class Rtorrent(travail: File, image: String) : ClientExterne(travail, image) {
             schedule2 = watch_directory, 1, 1, ((load.start, (cat, "/w/watch/*.torrent")))
         """.trimIndent() + "\n")
         lancerConteneur(nouveauNom(), "--user", "${Outils.uid()}:${Outils.gid()}", "-e", "HOME=/w", "-e", "TERM=dumb",
-            "-v", "${travail.absolutePath}:/w", image, "rtorrent", "-n", "-o", "import=/w/rtorrent.rc")
+            "-v", "${travail.absolutePath}:/w", image, "rtorrent", "-n", "-o", "import=/w/rtorrent.rc",
+        )
         Thread.sleep(2000)
     }
 
@@ -227,7 +243,8 @@ class Aria2(travail: File, image: String) : ClientExterne(travail, image) {
         options = listOf("--dir=/w/dl", "--listen-port=$port", "--enable-dht=false", "--enable-dht6=false", "--bt-enable-lpd=false",
             "--enable-peer-exchange=false", "--seed-ratio=0.0", "--check-integrity=true", "--bt-hash-check-seed=true",
             "--file-allocation=none", "--summary-interval=0", "--console-log-level=notice", "--bt-stop-timeout=0",
-            "--follow-torrent=mem", "--allow-overwrite=true", "--auto-file-renaming=false") +
+            "--follow-torrent=mem", "--allow-overwrite=true", "--auto-file-renaming=false",
+        ) +
             (if (chiffrementExige) listOf("--bt-require-crypto=true", "--bt-min-crypto-level=arc4") else emptyList())
     }
 
@@ -256,7 +273,8 @@ class WebTorrent(travail: File, image: String) : ClientExterne(travail, image) {
     private fun lancer(source: String) {
         val http = fr.lillite.partage.bittorrent.TestPorts.free()
         lancerConteneur(nouveauNom(), "--user", "${Outils.uid()}:${Outils.gid()}", "-e", "HOME=/w", "-v", "${travail.absolutePath}:/w", image,
-            "webtorrent", "download", source, "--out", "/w/dl", "--keep-seeding", "--torrent-port", port.toString(), "--port", http.toString(), "--quiet")
+            "webtorrent", "download", source, "--out", "/w/dl", "--keep-seeding", "--torrent-port", port.toString(), "--port", http.toString(), "--quiet",
+        )
     }
 
     override fun ajouter(torrent: File) = lancer("/w/t/${copierTorrent(torrent).name}")
@@ -279,7 +297,8 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
         val nomC = nouveauNom()
         File(travail, "home").mkdirs()
         val p = ProcessBuilder("docker", "run", "-i", "--name", nomC, "--network", "host", "--user", "${Outils.uid()}:${Outils.gid()}",
-            "-e", "HOME=/w/home", "-v", "${travail.absolutePath}:/w", image).redirectErrorStream(true).start()
+            "-e", "HOME=/w/home", "-v", "${travail.absolutePath}:/w", image,
+        ).redirectErrorStream(true).start()
         conteneurs += nomC
         processus = p
         Thread { p.inputStream.bufferedReader().forEachLine { sortie.append(it).append('\n') } }.apply { isDaemon = true; start() }
@@ -290,10 +309,10 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
         commande("set \"Plugin.DHT.dht.enabled\" false boolean")
         commande("set \"Plugin.DHT.dht.enabled.v6\" false boolean")
         commande("set \"Peer.Source.Selection.Default.PeerExchange\" false boolean")
-        commande("set \"Default save path\" \"/w/dl\" string")
+        commande("""set "Default save path" "/w/dl" string""")
         commande("set \"Use default data dir\" true boolean")
         commande("set \"network.transport.encrypted.require\" $chiffrementExige boolean")
-        commande("set \"network.transport.encrypted.min_level\" \"RC4\" string")
+        commande("""set "network.transport.encrypted.min_level" "RC4" string""")
     }
 
     private fun commande(c: String) {
@@ -302,7 +321,7 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
         Thread.sleep(500)
     }
 
-    override fun version(): String = Regex("BiglyBT (\\d+(\\.\\d+)+)").find(sortie)?.groupValues?.get(1)
+    override fun version(): String = Regex("""BiglyBT (\d+(\.\d+)+)""").find(sortie)?.groupValues?.get(1)
         ?: docker("run", "--rm", "--entrypoint", "cat", image, "/opt/biglybt/version.txt", delaiS = 60).second.trim()
 
     override fun ajouter(torrent: File) { commande("add -o /w/dl /w/t/${copierTorrent(torrent).name}") }

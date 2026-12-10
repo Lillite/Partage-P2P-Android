@@ -72,33 +72,10 @@ class ClientsExternesInteropTest {
         for (cle in choisis) {
             var version = ""
             for (s in scenarios) {
-                val racine = Files.createTempDirectory("interop-$cle-${s.id}-").toFile()
-                val debut = System.nanoTime()
-                var client: ClientExterne? = null
-                var statut: String
-                var message = ""
-                var debit: Double? = null
-                try {
-                    client = fabriques.getValue(cle)(File(racine, "client"))
-                    debit = jouer(s.id, client, racine) { version = it }
-                    statut = "reussi"
-                } catch (e: NonApplicable) {
-                    statut = "na"; message = e.message.orEmpty()
-                } catch (e: ClientNonDemarre) {
-                    statut = if (client?.experimental == true) "ignore" else "echec"
-                    message = "client non démarré : ${e.message}"
-                } catch (e: Throwable) {
-                    statut = "echec"
-                    message = (e.message ?: e.javaClass.simpleName) + client?.let { "\n--- journal du client ---\n" + runCatching { it.dernieresLignes() }.getOrDefault("") }.orEmpty()
-                } finally {
-                    client?.let { c -> runCatching { c.close() }; File(journaux, "$cle-${s.id}.log").writeText(c.journaux.joinToString("\n")) }
-                    Outils.effacer(racine)
-                }
-                val nom = client?.nom ?: cle
-                val duree = (System.nanoTime() - debut) / 1e9
-                println("Interop $nom ${s.id} : $statut${if (message.isNotBlank()) " — ${message.lineSequence().first()}" else ""}")
-                if (statut == "echec") echecs += "$nom ${s.id} : ${message.lineSequence().first()}"
-                ecrire(cle, nom, version, s, statut, message, duree, debit)
+                val r = jouerCase(cle, s) { version = it }
+                println("Interop ${r.nom} ${s.id} : ${r.statut}${if (r.message.isNotBlank()) " — ${r.message.lineSequence().first()}" else ""}")
+                if (r.statut == "echec") echecs += "${r.nom} ${s.id} : ${r.message.lineSequence().first()}"
+                ecrire(cle, r.nom, version, s, r.statut, r.message, r.duree, r.debit)
             }
         }
         assertTrue("Cases en échec :\n" + echecs.joinToString("\n"), echecs.isEmpty())
@@ -106,16 +83,50 @@ class ClientsExternesInteropTest {
 
     private class ClientNonDemarre(message: String, cause: Throwable) : Exception(message, cause)
 
+    private class Case(val nom: String, val statut: String, val message: String, val duree: Double, val debit: Double?)
+
+    /** One cell: a fresh client and a fresh engine, always cleaned up; never throws. */
+    private fun jouerCase(cle: String, s: Scenario, versionLue: (String) -> Unit): Case {
+        val racine = Files.createTempDirectory("interop-$cle-${s.id}-").toFile()
+        val debut = System.nanoTime()
+        var client: ClientExterne? = null
+        var statut: String
+        var message = ""
+        var debit: Double? = null
+        try {
+            client = fabriques.getValue(cle)(File(racine, "client"))
+            debit = jouer(s.id, client, racine, versionLue)
+            statut = "reussi"
+        } catch (e: NonApplicable) {
+            statut = "na"
+            message = e.message.orEmpty()
+        } catch (e: ClientNonDemarre) {
+            statut = if (client?.experimental == true) "ignore" else "echec"
+            message = "client non démarré : ${e.message}"
+        } catch (e: Throwable) {
+            statut = "echec"
+            val journal = client?.let { "\n--- journal du client ---\n" + runCatching { it.dernieresLignes() }.getOrDefault("") }
+            message = (e.message ?: e.javaClass.simpleName) + journal.orEmpty()
+        } finally {
+            client?.let { c ->
+                runCatching { c.close() }
+                File(journaux, "$cle-${s.id}.log").writeText(c.journaux.joinToString("\n"))
+            }
+            Outils.effacer(racine)
+        }
+        return Case(client?.nom ?: cle, statut, message, (System.nanoTime() - debut) / 1e9, debit)
+    }
+
     private fun ecrire(cle: String, nom: String, version: String, s: Scenario, statutBrut: String, message: String, duree: Double, debit: Double?) {
         // The test-retry plugin may run this test again: a cell that failed before and passes now is
         // « passed on retry », never a plain pass (the dashboard stays honest, IO-9).
         val fichier = File(sortie, "$cle-${s.id}.case.json")
-        val avant = if (fichier.isFile) Regex("\"statut\":\"([a-z_]+)\"").find(fichier.readText())?.groupValues?.get(1) else null
+        val avant = if (fichier.isFile) Regex(""""statut":"([a-z_]+)"""").find(fichier.readText())?.groupValues?.get(1) else null
         val statut = if (statutBrut == "reussi" && (avant == "echec" || avant == "reussi_relance")) "reussi_relance" else statutBrut
         fun js(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "").replace("\t", " ")
             .filter { it >= ' ' || it == '\n' } + "\""
         val champs = listOfNotNull(
-            "\"reseau\":\"BitTorrent\"", "\"client\":${js(nom)}", "\"version\":${js(version)}", "\"scenario\":${js(s.id)}",
+            """"reseau":"BitTorrent"""", "\"client\":${js(nom)}", "\"version\":${js(version)}", "\"scenario\":${js(s.id)}",
             "\"libelle\":${js(s.libelle)}", "\"statut\":${js(statut)}", "\"message\":${js(message.take(1500))}",
             "\"duree_s\":${"%.1f".format(java.util.Locale.ROOT, duree)}", debit?.let { "\"debit_mo_s\":${"%.2f".format(java.util.Locale.ROOT, it)}" },
         )
@@ -164,60 +175,79 @@ class ClientsExternesInteropTest {
     private fun identiques(attendu: File, recu: File): Boolean =
         recu.exists() && Outils.contenu(attendu) == Outils.contenu(recu)
 
-    /** Plays one scenario; returns the throughput (MB/s) for S1 and S2, else null. */
-    private fun jouer(id: String, client: ClientExterne, racine: File, versionLue: (String) -> Unit): Double? = runBlocking {
-        when (id) {
-            "S4" -> if (!client.chiffrementObligatoire) throw NonApplicable("${client.nom} ne gère pas le chiffrement MSE/PE")
-            "S5" -> if (!client.utp) throw NonApplicable("${client.nom} ne gère pas uTP")
-            "S6b" -> if (!client.v2Seul) throw NonApplicable("${client.nom} ne gère pas les torrents v2 seuls")
-            "S3b" -> if (!client.magnet) throw NonApplicable("${client.nom} ne s'ouvre pas sur un lien magnet sans interface")
+    /** A scenario the client cannot play is « not applicable », never « passed ». */
+    private fun verifierApplicable(id: String, client: ClientExterne) {
+        val raison = when {
+            id == "S4" && !client.chiffrementObligatoire -> "ne gère pas le chiffrement MSE/PE"
+            id == "S5" && !client.utp -> "ne gère pas uTP"
+            id == "S6b" && !client.v2Seul -> "ne gère pas les torrents v2 seuls"
+            id == "S3b" && !client.magnet -> "ne s'ouvre pas sur un lien magnet sans interface"
+            else -> null
         }
-        val chiffrement = id == "S4"
+        if (raison != null) throw NonApplicable("${client.nom} $raison")
+    }
+
+    private fun demarrerClient(client: ClientExterne, chiffrement: Boolean, versionLue: (String) -> Unit) {
         try {
             client.demarrer(chiffrement)
-            versionLue(runCatching { client.version() }.getOrDefault("?") + (client.image.takeIf { it.isNotBlank() }?.let { Outils.empreinteImage(it) }?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""))
+            val empreinte = client.image.takeIf { it.isNotBlank() }?.let { Outils.empreinteImage(it) }.orEmpty()
+            versionLue(runCatching { client.version() }.getOrDefault("?") + if (empreinte.isNotBlank()) " · $empreinte" else "")
         } catch (e: Throwable) {
             throw ClientNonDemarre(e.message ?: e.javaClass.simpleName, e)
         }
+    }
+
+    private fun magnet(c: Contenu, tracker: MiniTracker, hash: String) =
+        "magnet:?xt=urn:btih:$hash&dn=${c.chemin.name}&tr=${java.net.URLEncoder.encode(tracker.url, Charsets.UTF_8)}"
+
+    /** Plays one scenario; returns the throughput (MB/s) for S1 and S2, else null. */
+    private fun jouer(id: String, client: ClientExterne, racine: File, versionLue: (String) -> Unit): Double? = runBlocking {
+        verifierApplicable(id, client)
+        val chiffrement = id == "S4"
+        demarrerClient(client, chiffrement, versionLue)
         MiniTracker().use { tracker ->
             val nous = File(racine, "nous")
             val moteur = TorrentEngine(File(nous, "data"), File(nous, "dl"), reglages(chiffrement = chiffrement, utpSeul = id == "S5"))
             try {
                 moteur.start()
-                val sorte = when (id) { "S6" -> "hybride"; "S6b" -> "v2"; "S7" -> "dossier"; else -> "v1" }
-                val c = creer(File(racine, "source/contenu"), "interop-$id.bin", tracker, sorte)
-                val ilsEnvoient = id != "S2" && id != "S3b"
-                if (ilsEnvoient) {
-                    // Their side seeds: content placed in their folder, then the torrent added.
-                    copier(c.chemin, client.reception)
-                    client.ajouter(c.torrent)
-                    Outils.attendre(240, "${client.nom} annonce le torrent au tracker") { tracker.ports(cleTracker(c)).isNotEmpty() }
-                    val t0 = System.nanoTime()
-                    val idMoteur = if (id == "S3") {
-                        val h = c.infoHashV1!!
-                        moteur.add(Links.parse("magnet:?xt=urn:btih:$h&dn=${c.chemin.name}&tr=${java.net.URLEncoder.encode(tracker.url, Charsets.UTF_8)}")!!)
-                    } else moteur.addTorrentBytes(c.torrent.readBytes())
-                    Outils.attendre(300, "réception complète chez nous") { moteur.transfers.value.any { it.id == idMoteur && it.progress >= 1f } }
-                    val secondes = (System.nanoTime() - t0) / 1e9
-                    // Every file, byte for byte (empty file and accented names included).
-                    Outils.attendre(30, "fichiers reçus identiques") { identiques(c.chemin, File(nous, "dl/${c.chemin.name}")) }
-                    if (id == "S1") c.octets / 1e6 / secondes else null
-                } else {
-                    // We seed, they download (from the .torrent, or from a magnet link for S3b).
-                    copier(c.chemin, File(nous, "dl"))
-                    val idMoteur = moteur.addTorrentBytes(c.torrent.readBytes())
-                    Outils.attendre(120, "notre partage prêt") { moteur.transfers.value.any { it.id == idMoteur && it.state == TransferState.SEEDING } }
-                    Outils.attendre(120, "notre annonce au tracker") { tracker.ports(cleTracker(c)).isNotEmpty() }
-                    val t0 = System.nanoTime()
-                    if (id == "S3b") client.ajouterMagnet("magnet:?xt=urn:btih:${c.infoHashV1}&dn=${c.chemin.name}&tr=${java.net.URLEncoder.encode(tracker.url, Charsets.UTF_8)}")
-                    else client.ajouter(c.torrent)
-                    Outils.attendre(300, "réception complète chez ${client.nom}") { identiques(c.chemin, File(client.reception, c.chemin.name)) }
-                    val secondes = (System.nanoTime() - t0) / 1e9
-                    if (id == "S2") c.octets / 1e6 / secondes else null
+                val sorte = when (id) {
+                    "S6" -> "hybride"
+                    "S6b" -> "v2"
+                    "S7" -> "dossier"
+                    else -> "v1"
                 }
+                val c = creer(File(racine, "source/contenu"), "interop-$id.bin", tracker, sorte)
+                if (id != "S2" && id != "S3b") ilsEnvoient(id, client, moteur, tracker, c, nous) else nousEnvoyons(id, client, moteur, tracker, c, nous)
             } finally {
                 runCatching { moteur.close() }
             }
         }
+    }
+
+    /** Their side seeds (content placed in their folder, then the torrent added), we download. */
+    private suspend fun ilsEnvoient(id: String, client: ClientExterne, moteur: TorrentEngine, tracker: MiniTracker, c: Contenu, nous: File): Double? {
+        copier(c.chemin, client.reception)
+        client.ajouter(c.torrent)
+        Outils.attendre(240, "${client.nom} annonce le torrent au tracker") { tracker.ports(cleTracker(c)).isNotEmpty() }
+        val t0 = System.nanoTime()
+        val idMoteur = if (id == "S3") moteur.add(Links.parse(magnet(c, tracker, c.infoHashV1!!))!!) else moteur.addTorrentBytes(c.torrent.readBytes())
+        Outils.attendre(300, "réception complète chez nous") { moteur.transfers.value.any { it.id == idMoteur && it.progress >= 1f } }
+        val secondes = (System.nanoTime() - t0) / 1e9
+        // Every file, byte for byte (empty file and accented names included).
+        Outils.attendre(30, "fichiers reçus identiques") { identiques(c.chemin, File(nous, "dl/${c.chemin.name}")) }
+        return if (id == "S1") c.octets / 1e6 / secondes else null
+    }
+
+    /** We seed, they download (from the .torrent, or from a magnet link for S3b). */
+    private suspend fun nousEnvoyons(id: String, client: ClientExterne, moteur: TorrentEngine, tracker: MiniTracker, c: Contenu, nous: File): Double? {
+        copier(c.chemin, File(nous, "dl"))
+        val idMoteur = moteur.addTorrentBytes(c.torrent.readBytes())
+        Outils.attendre(120, "notre partage prêt") { moteur.transfers.value.any { it.id == idMoteur && it.state == TransferState.SEEDING } }
+        Outils.attendre(120, "notre annonce au tracker") { tracker.ports(cleTracker(c)).isNotEmpty() }
+        val t0 = System.nanoTime()
+        if (id == "S3b") client.ajouterMagnet(magnet(c, tracker, c.infoHashV1!!)) else client.ajouter(c.torrent)
+        Outils.attendre(300, "réception complète chez ${client.nom}") { identiques(c.chemin, File(client.reception, c.chemin.name)) }
+        val secondes = (System.nanoTime() - t0) / 1e9
+        return if (id == "S2") c.octets / 1e6 / secondes else null
     }
 }
