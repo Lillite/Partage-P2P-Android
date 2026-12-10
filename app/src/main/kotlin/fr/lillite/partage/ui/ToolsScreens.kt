@@ -124,7 +124,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     var excluded by rememberSaveable(source, saver = listSaver<MutableState<Set<String>>, String>({ it.value.toList() }, { mutableStateOf(it.toSet()) })) { mutableStateOf<Set<String>>(emptySet()) }
     // a share's files are checked once, when the folder is first listed (not again on later changes)
     var keepApplied by rememberSaveable(source) { mutableStateOf(launch?.keep == null || source != launch?.source) }
-    var listing by remember { mutableStateOf(false) }
+    var showList by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri -> uri?.let { vm.saveCreated(it) } }
     // CT-8: Android's own pickers, turned into a real path of the phone
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -177,9 +177,9 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                 if (listing?.truncated == true) Text("Dossier très grand : seuls les ${all.size} premiers fichiers sont listés, et seuls ceux cochés iront dans le torrent.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${kept.size} fichier(s) sur ${all.size} retenu(s)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton({ listing = !listing }) { Text(if (listing) "Masquer les fichiers" else "Choisir les fichiers") }
+                    TextButton({ showList = !showList }) { Text(if (showList) "Masquer les fichiers" else "Choisir les fichiers") }
                 }
-                if (listing) {
+                if (showList) {
                     Row {
                         TextButton({ excluded = emptySet() }) { Text("Tout cocher") }
                         TextButton({ excluded = all.map { it.first }.toSet() }) { Text("Tout décocher") }
