@@ -98,7 +98,8 @@ class SavedSearches(private val context: Context, private val file: File) {
                 search(q, s.emule, s.bittorrent).run(q).takeWhile { last = it; !it.finished }.collect {}
                 last
             } ?: continue
-            val newHits = snap.hits.filter { it.key !in s.seen && it.check.marks.isEmpty() }
+            // « Supprimé depuis » (CF-38) is new information, not a reason to stop alerting as before
+            val newHits = snap.hits.filter { it.key !in s.seen && (it.check.marks - fr.lillite.partage.core.HitMark.DELETED).isEmpty() }
             val firstRun = s.seen.isEmpty()
             change { l ->
                 l.map {

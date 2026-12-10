@@ -296,6 +296,8 @@ class CardigannSource(
             sources = seeders + leechers,
             completeSources = seeders,
             pageUrl = details?.takeIf { it.startsWith("http") },
+            // The « date » field after its filters; dateparse/timeago leave the site's text, read here.
+            published = fr.lillite.partage.core.search.Published.parse(r["date"]),
         )
     }
 

@@ -1,0 +1,39 @@
+name: Documentation
+description: Une page de documentation est fausse, incomplète, obscure ou absente.
+title: "Doc : "
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page concernée
+      description: Fichier ou lien (README, docs/…). Laisser vide pour une page qui manque.
+      placeholder: "docs/ORIGINES.md, ligne MOD-30"
+  - type: dropdown
+    id: genre
+    attributes:
+      label: Le problème
+      options:
+        - "Information fausse"
+        - "Information incomplète"
+        - "Explication obscure"
+        - "Page manquante"
+        - "Lien cassé"
+        - "Traduction anglaise"
+        - "Autre"
+    validations:
+      required: true
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Ce qu'il faudrait corriger ou ajouter
+      description: Une source publique (code, dépôt, spécification) aide à vérifier.
+    validations:
+      required: true
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Confidentialité
+      options:
+        - label: Je n'ai cité aucun tracker privé ni communauté discrète, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true

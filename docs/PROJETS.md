@@ -1,0 +1,252 @@
+# Projets utilisés, adaptés ou étudiés
+
+Ce document recense **tous** les projets dont Partage P2P dépend ou s'inspire : le code intégré
+au dépôt, les moteurs compilés, les bibliothèques, les outils de compilation et de vérification,
+les vrais clients qui servent d'adversaires dans les tests, les sources de données et les
+logiciels étudiés pour concevoir les fonctions. Pour chaque fonction, l'origine précise est dans
+[ORIGINES.md](ORIGINES.md).
+
+Règles :
+
+- **Lien** : page du dépôt de code quand il existe, sinon le site officiel. Les liens sont
+  vérifiés chaque semaine par un robot (`.github/workflows/origines.yml`, option `--liens`).
+  Quand nous n'avons pas pu vérifier l'adresse officielle, la case le dit au lieu d'en inventer une.
+- **Version** : celle que le dépôt utilise réellement (fichier qui la fixe entre parenthèses).
+- **Licence** : celle du projet ; « à confirmer » quand elle n'a pas été relue dans les sources.
+- **Rôle** :
+  - *code intégré* : le code source est copié dans ce dépôt (dossier `third-party/`) ;
+  - *compilé* : le code est téléchargé à la compilation, vérifié par empreinte, et lié à l'appli ;
+  - *bibliothèque* : dépendance téléchargée par Gradle ;
+  - *outil* : sert à compiler, tester ou vérifier, jamais livré dans l'APK ;
+  - *adversaire de test* : vrai client lancé en CI pour vérifier l'interopérabilité ;
+  - *données* : liste ou fichier téléchargé par l'appli ou par un robot ;
+  - *étudié* : logiciel dont le comportement ou la documentation a servi de modèle ; aucun code copié,
+    sauf mention contraire.
+- La documentation publique ne nomme **aucun tracker privé** ni communauté discrète. L'appli sait
+  utiliser les définitions publiques Cardigann de Prowlarr et Jackett, mais leur liste n'est pas
+  reproduite ici. Le contrôle `.github/scripts/verifier-confidentialite.py` y veille.
+
+La licence de Partage P2P est la GPL-3.0 (fichier `LICENSE`). Les composants sous licence
+incompatible avec la GPL-3.0 ne sont jamais liés à l'appli (voir l'extension RAR plus bas).
+
+## 1. Code intégré au dépôt
+
+| Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
+|---|---|---|---|---|---|
+| jed2k (Andrey Pavlov) | [github.com/a-pavlov/jed2k](https://github.com/a-pavlov/jed2k) | commit bc10ef8a7c966ccde1590a1077b32f01ac94122a (`third-party/jed2k/build.gradle.kts`) | Apache-2.0 (en-tête Apache suivi de clauses BSD-3 reprises d'une bibliothèque incluse ; voir `third-party/jed2k/LICENSE.txt`) | code intégré, modifié | Base du moteur eD2k et Kad (`net-ed2k`). Fortement étendu : obfuscation, AICH, crédits, file d'attente officielle, échange de sources, Kad 2 complet, NAT-T eMuleAI, extensions Partage P2P. |
+| libtorrent4j (Alden Torres) | [github.com/aldenml/libtorrent4j](https://github.com/aldenml/libtorrent4j) | commit da7d2403f06a0939bc2c51a88e67a6c4a85512ef (`native/versions.properties`) | MIT (`third-party/libtorrent4j/LICENSE.md`) | code intégré, régénéré | Liaisons Java de libtorrent, régénérées par SWIG pour notre libtorrent et nos correctifs (`third-party/libtorrent4j/swig`). |
+
+## 2. Moteurs natifs compilés
+
+Téléchargés et compilés par `native/build-native.sh` ; chaque archive est vérifiée par SHA-256
+et chaque étiquette git par son commit (`native/versions.properties`).
+
+| Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
+|---|---|---|---|---|---|
+| libtorrent (libtorrent-rasterbar, Arvid Norberg) | [github.com/arvidn/libtorrent](https://github.com/arvidn/libtorrent) | 2.1.3, commit 87b77c039e98200e0e7625ddc5bdc55b44c7f2c1 | BSD-3-Clause | compilé, corrigé | Moteur BitTorrent. Sept correctifs maison dans `native/patches/libtorrent/` (tampon UDP minimal, drapeau WebRTC des pairs, `retry in` du BEP 31, sous-sessions de datagrammes et DHT I2P, pas de perçage de NAT pour les torrents privés, retrait d'un tracker, échange de trackers BEP 28), décrits dans `native/README.md`. |
+| libdatachannel (Paul-Louis Ageneau) | [github.com/paullouisageneau/libdatachannel](https://github.com/paullouisageneau/libdatachannel) | sous-module de libtorrent 2.1.3 | MPL-2.0 | compilé | WebRTC pour les pairs WebTorrent. |
+| try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | à confirmer (voir le dépôt) | compilé | Gestion des signaux d'accès disque de libtorrent. |
+| Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.92.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
+| OpenSSL | [github.com/openssl/openssl](https://github.com/openssl/openssl) | 4.1.1, SHA-256 dans `native/versions.properties` | Apache-2.0 | compilé | TLS des trackers et des seeds HTTPS, chiffrement d'i2pd. |
+| i2pd (PurpleI2P) | [github.com/PurpleI2P/i2pd](https://github.com/PurpleI2P/i2pd) | 3.0.0.1, commit 56958857c9f00b1de2cbbe55dd3a853310e608be | BSD-3-Clause | compilé, corrigé ; aussi adversaire de test (image Docker) | Routeur I2P embarqué (SAM). Correctif `native/patches/i2pd/0001-sam-subsession-datagram-version.patch`. |
+| SWIG | [github.com/swig/swig](https://github.com/swig/swig) | 4.5.1 | GPL-3.0 pour l'outil (le code généré n'est pas couvert) | outil | Génère les liaisons Java de libtorrent4j. |
+| Android NDK | [developer.android.com/ndk](https://developer.android.com/ndk) | r30, SHA-256 dans `native/versions.properties` | Apache-2.0 et licences des composants | outil | Compilateurs C++ pour les quatre architectures Android. |
+
+## 3. Extension RAR (APK séparé)
+
+| Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
+|---|---|---|---|---|---|
+| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.2, deux SHA-256 acceptées (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
+
+## 4. Bibliothèques (Gradle)
+
+Versions fixées dans `gradle/libs.versions.toml`.
+
+| Bibliothèque | Coordonnées | Lien | Version | Licence | Utilisée par |
+|---|---|---|---|---|---|
+| Kotlin coroutines | org.jetbrains.kotlinx:kotlinx-coroutines-core, kotlinx-coroutines-android, kotlinx-coroutines-test | [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 1.11.0 | Apache-2.0 | tous les modules ; `-test` pour les tests |
+| Kotlin serialization | org.jetbrains.kotlinx:kotlinx-serialization-json | [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 1.13.0 | Apache-2.0 | core, search, app |
+| Jetpack Compose (BOM) | androidx.compose:compose-bom, androidx.compose.ui:ui, ui-tooling-preview, androidx.compose.material3:material3, androidx.compose.material:material-icons-extended | [github.com/androidx/androidx](https://github.com/androidx/androidx) | BOM 2026.12.00 | Apache-2.0 | interface de l'appli |
+| AndroidX Activity | androidx.activity:activity-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.13.0 | Apache-2.0 | app |
+| AndroidX Lifecycle | androidx.lifecycle:lifecycle-runtime-compose, lifecycle-viewmodel-compose, lifecycle-service | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.11.1 | Apache-2.0 | app (service de fond) |
+| AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | app |
+| AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.19.1 | Apache-2.0 | app |
+| AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | réglages |
+| OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
+| jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
+| Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
+| XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
+| SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
+| Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
+| SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
+| ZXing | com.google.zxing:core | [github.com/zxing/zxing](https://github.com/zxing/zxing) | 3.5.4 | Apache-2.0 | QR codes (ajout d'amis, liens) |
+| I2P (Java) | net.i2p:i2p | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | 2.14.1 | licences multiples (domaine public, BSD, GPL ; voir `LICENSE.txt` du dépôt) | tests seulement : interopérabilité de la DHT I2P avec i2psnark |
+| JUnit 4 | junit:junit | [github.com/junit-team/junit4](https://github.com/junit-team/junit4) | 4.13.2 | EPL-1.0 | tests |
+| JUnit 6 (Jupiter, Platform) | org.junit:junit-bom, org.junit.jupiter:junit-jupiter, org.junit.platform:junit-platform-launcher | [github.com/junit-team/junit-framework](https://github.com/junit-team/junit-framework) | 6.1.3 | EPL-2.0 | tests de fuzzing |
+| Jazzer | com.code-intelligence:jazzer-junit | [github.com/CodeIntelligenceTesting/jazzer](https://github.com/CodeIntelligenceTesting/jazzer) | 0.30.0 | Apache-2.0 | module `fuzz` (analyseurs de protocoles) |
+
+### Versions minimales forcées
+
+Dépendances indirectes (outils Gradle, greffons) relevées par Dependabot ou par l'audit : leur
+version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
+
+| Bibliothèque | Coordonnées | Lien | Version minimale | Licence |
+|---|---|---|---|---|
+| Bouncy Castle | org.bouncycastle:bcprov-jdk18on, bcpkix-jdk18on, bcutil-jdk18on | [github.com/bcgit/bc-java](https://github.com/bcgit/bc-java) | 1.87 | MIT (licence Bouncy Castle) |
+| Guava | com.google.guava:guava | [github.com/google/guava](https://github.com/google/guava) | 33.8.0-jre | Apache-2.0 |
+| jose4j | org.bitbucket.b_c:jose4j | [bitbucket.org/b_c/jose4j](https://bitbucket.org/b_c/jose4j) | 0.9.6 | Apache-2.0 |
+| JDOM | org.jdom:jdom2 | [github.com/hunterhacker/jdom](https://github.com/hunterhacker/jdom) | 2.0.6.1 | licence JDOM (type Apache) |
+| Apache Commons Lang | org.apache.commons:commons-lang3 | [github.com/apache/commons-lang](https://github.com/apache/commons-lang) | 3.22.0 | Apache-2.0 |
+| Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
+
+## 5. Outils de compilation
+
+| Outil | Identifiant | Lien | Version | Licence | Rôle |
+|---|---|---|---|---|---|
+| Gradle | wrapper | [github.com/gradle/gradle](https://github.com/gradle/gradle) | 9.9.3 (`gradle/wrapper/gradle-wrapper.properties`) | Apache-2.0 | compilation |
+| Android Gradle Plugin | com.android.application, com.android.library | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | compilation Android |
+| Kotlin | org.jetbrains.kotlin.jvm, org.jetbrains.kotlin.plugin.compose, org.jetbrains.kotlin.plugin.serialization | [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin) | 2.5.0 | Apache-2.0 | compilateur et greffons |
+| Wrangler (Cloudflare) | npx wrangler | [github.com/cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk) | 4.172.1 (`.github/workflows/relais.yml`) | MIT ou Apache-2.0 | déploiement du relais de rapports de bug (`relais/`) |
+
+## 6. Adversaires de test (vrais clients en CI)
+
+| Client | Lien | Version | Licence | Ce qui est vérifié |
+|---|---|---|---|---|
+| aMule (amuled, amulecmd) | [github.com/amule-project/amule](https://github.com/amule-project/amule) | 2.3.3 (paquets Ubuntu `amule-daemon`, `amule-utils`, `.github/workflows/build.yml`) | GPL-2.0 | eD2k et Kad dans les deux sens : téléchargement, envoi, obfuscation, file d'attente, échange de sources, import de .part, réparation AICH, rappel des ID basses |
+| eMuleAI | [image Docker emuleai/emuleai](https://hub.docker.com/r/emuleai/emuleai) | 1.6.0 (`.github/workflows/interop-emuleai.yml`), lancé sous Wine | GPL-2.0 (dérivé d'eMule) | traversée NAT eMuleAI (ID basse vers ID basse), uTP, Kad |
+| i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
+| i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
+
+## 7. Robots et vérifications
+
+### Actions GitHub
+
+| Action | Lien | Version | Licence | Rôle |
+|---|---|---|---|---|
+| actions/checkout | [github.com/actions/checkout](https://github.com/actions/checkout) | v7 (v7.0.1 épinglée par SHA dans `origines.yml`) | MIT | récupérer le dépôt |
+| actions/setup-java | [github.com/actions/setup-java](https://github.com/actions/setup-java) | v6 | MIT | JDK |
+| actions/cache | [github.com/actions/cache](https://github.com/actions/cache) | v5 | MIT | caches (moteur natif, mesures) |
+| actions/upload-artifact, actions/download-artifact | [github.com/actions/upload-artifact](https://github.com/actions/upload-artifact), [github.com/actions/download-artifact](https://github.com/actions/download-artifact) | v7, v8 | MIT | APK, rapports, bibliothèques natives |
+| actions/dependency-review-action | [github.com/actions/dependency-review-action](https://github.com/actions/dependency-review-action) | v4 | MIT | dépendances ajoutées par une PR |
+| gradle/actions (setup-gradle, dependency-submission) | [github.com/gradle/actions](https://github.com/gradle/actions) | v5.0.2, épinglée par SHA | MIT | Gradle en CI, graphe de dépendances pour Dependabot |
+| github/codeql-action (init, analyze, upload-sarif) | [github.com/github/codeql-action](https://github.com/github/codeql-action) | v4 | MIT | analyse CodeQL, envoi des rapports SARIF |
+| ossf/scorecard-action | [github.com/ossf/scorecard-action](https://github.com/ossf/scorecard-action) | v2.4.4, épinglée par SHA | Apache-2.0 | note OpenSSF Scorecard |
+| dependabot/fetch-metadata | [github.com/dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) | v2.5.0, épinglée par SHA | MIT | tri des PR Dependabot |
+| Action locale `.github/actions/ndk` | ce dépôt | — | GPL-3.0 | NDK 28.2 préinstallé, trois essais |
+
+### Autres outils de vérification
+
+| Outil | Lien | Licence | Rôle |
+|---|---|---|---|
+| CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
+| OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
+| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
+| MobSF (image Docker) | [github.com/MobSF/Mobile-Security-Framework-MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) ; image opensecurity/mobile-security-framework-mobsf | GPL-3.0 | audit statique de l'APK (`.github/workflows/audit-apk.yml`) |
+
+Les outils de qualité ajoutés par la PR 24 (Detekt, ktlint, Kover, Konsist, actionlint, zizmor,
+Gitleaks, émulateurs Android) seront ajoutés à ce tableau quand elle sera fusionnée ; le contrôle
+`verifier-origines.py` l'exigera.
+
+## 8. Sources de données
+
+Fichiers et listes téléchargés par l'appli ou par les robots de veille. Aucune donnée n'est
+envoyée à ces sites.
+
+| Source | Lien | Licence ou conditions | Données | Utilisée par |
+|---|---|---|---|---|
+| ngosang/trackerslist | [github.com/ngosang/trackerslist](https://github.com/ngosang/trackerslist) | GPL-2.0 (à confirmer) | trackers publics | catalogue de trackers publics (core/trackers, robot `catalogue-trackers.yml`) |
+| XIU2/TrackersListCollection | [github.com/XIU2/TrackersListCollection](https://github.com/XIU2/TrackersListCollection) | à confirmer | trackers publics (et miroirs jsDelivr) | idem |
+| DeSireFire/animeTrackerList | [github.com/DeSireFire/animeTrackerList](https://github.com/DeSireFire/animeTrackerList) | à confirmer | trackers publics (anime) | idem |
+| Tunglies/TrackersList | [github.com/Tunglies/TrackersList](https://github.com/Tunglies/TrackersList) | à confirmer | trackers publics | idem |
+| adysec/tracker | [github.com/adysec/tracker](https://github.com/adysec/tracker) | à confirmer | trackers publics | idem |
+| hezhijie0327/Trackerslist | [github.com/hezhijie0327/Trackerslist](https://github.com/hezhijie0327/Trackerslist) | à confirmer | trackers publics | idem |
+| 1265578519/OpenTracker | [github.com/1265578519/OpenTracker](https://github.com/1265578519/OpenTracker) | à confirmer | trackers publics | idem |
+| newTrackon | [newtrackon.com](https://newtrackon.com/) | service public | disponibilité mesurée des trackers publics | idem |
+| Autres listes publiques de trackers | tracker.evilbit.de, torrenttracker.org, torrenttrackerlist.com, tinytorrent.net, tracker.adysec.com | conditions des sites | trackers publics | idem |
+| Prowlarr/Indexers | [github.com/Prowlarr/Indexers](https://github.com/Prowlarr/Indexers) | GPL-3.0 (à confirmer) | définitions Cardigann publiques (téléchargées, jamais embarquées sauf six sites publics dans `search/src/main/resources/cardigann`) | moteur de recherche Cardigann ; robot `veille-trackers-prives.yml` |
+| Jackett (définitions) | [github.com/Jackett/Jackett](https://github.com/Jackett/Jackett) | GPL-2.0 | définitions Cardigann de secours | moteur Cardigann |
+| eMule Security | [upd.emule-security.org](https://upd.emule-security.org/server.met) | conditions du site | server.met, nodes.dat, ipfilter | sources eD2k/Kad, filtre IP |
+| Annuaires de serveurs eD2k | shortypower.org, gruk.org, emuling.gitlab.io, [telemacore.github.io/ed2k-server-list](https://telemacore.github.io/ed2k-server-list/servers.json) | conditions des sites | server.met, liste de serveurs | sources eD2k (`docs/serveurs-emule.md`, robot `veille-sources-emule.yml`) |
+| Listes nodes.dat | emulemods.altervista.org, nodes-dat.com | conditions des sites | contacts Kad d'amorçage | Kad |
+| DavidMoore/ipfilter | [github.com/DavidMoore/ipfilter](https://github.com/DavidMoore/ipfilter) | à confirmer | liste de filtrage IP | filtre IP |
+| DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
+| I2P : tracker Postman | tracker2.postman.i2p (réseau I2P) | service du réseau I2P | tracker I2P public | torrents I2P |
+
+### Sites publics interrogés par la recherche
+
+L'appli interroge des sites publics (méta-moteurs, index DHT publics, sites de sorties libres,
+bases de médias). Ils sont listés avec leur fonction dans les familles RE et SE de
+[ORIGINES.md](ORIGINES.md). Les bases de médias à clé (TMDB, TheTVDB, Trakt, OMDb, MyAnimeList,
+Discogs, Last.fm, IGDB, RAWG, Comic Vine, VirusTotal) ne sont appelées qu'avec la clé personnelle
+de l'utilisateur, et chaque écran de saisie explique comment l'obtenir.
+
+## 9. Logiciels étudiés (modèles de fonctions)
+
+Aucun code n'en est copié, sauf mention. Les fonctions qui en viennent sont rattachées à chacun
+dans [ORIGINES.md](ORIGINES.md).
+
+### Réseau eD2k et Kad
+
+| Logiciel | Lien | Licence | Ce qui a été étudié |
+|---|---|---|---|
+| eMule (officiel) et eMule Community 0.70b | [github.com/irwir/eMule](https://github.com/irwir/eMule) | GPL-2.0 | référence du protocole et des fonctions (familles ED et MOD) |
+| eMuleAI | [github.com/eMuleAI/eMuleAI](https://github.com/eMuleAI/eMuleAI) | GPL-2.0 | NAT-T (format exact reproduit, P-7), QUIC/uTP, panneau de protection, VPN Guard, notes privées |
+| aMule | [github.com/amule-project/amule](https://github.com/amule-project/amule) | GPL-2.0 | recherche paginée (Indexed.cpp), liaison à une interface, comportements réels sous test |
+| MLDonkey | [github.com/ygrek/mldonkey](https://github.com/ygrek/mldonkey) | GPL-2.0 | connexions serveur multiples |
+| Mods eMule (MorphXT, MorphCA, Xtreme, ScarAngel, StulleMule, NeoMule, iONiX, Mephisto, eMule Plus, Sivka, ZZUL, eMule BB, TK4, Magic Angel, Spike2, X-Ray, SharkX, Beba, NetF, Tombstone, DreaMule, Peace, S.W.A.T., Fine CS) | pas de dépôt officiel unique vérifié ; sources historiques diffusées avec chaque mod | GPL-2.0 (dérivés d'eMule) | voir le tableau « Mods et clients eMule recensés » d'ORIGINES.md |
+
+### Réseau BitTorrent
+
+| Logiciel | Lien | Licence | Ce qui a été étudié |
+|---|---|---|---|
+| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers |
+| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage |
+| BiglyBT (suite d'Azureus et Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | GPL-2.0 | fusion d'essaims, AutoSpeed, rang de partage, modification de .torrent |
+| Deluge | [github.com/deluge-torrent/deluge](https://github.com/deluge-torrent/deluge) | GPL-3.0 | greffons, suivi de remplacement de torrents |
+| rTorrent | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | GPL-2.0 | interface XML-RPC |
+| ruTorrent | [github.com/Novik/ruTorrent](https://github.com/Novik/ruTorrent) | GPL-3.0 | greffons (cookies, flux, contrôle de remplacement) |
+| Flood | [github.com/jesec/flood](https://github.com/jesec/flood) | GPL-3.0 | interface web |
+| Tribler | [github.com/Tribler/tribler](https://github.com/Tribler/tribler) | GPL-3.0 | tunnels anonymes, recherche distribuée |
+| WebTorrent | [github.com/webtorrent/webtorrent](https://github.com/webtorrent/webtorrent) | MIT | pairs WebRTC, lecture en continu |
+| anacrolix/torrent | [github.com/anacrolix/torrent](https://github.com/anacrolix/torrent) | MPL-2.0 | lecture à la demande, stockages |
+| rqbit | [github.com/ikatson/rqbit](https://github.com/ikatson/rqbit) | Apache-2.0 | faible mémoire, délai de connexion, reprise rapide |
+| aria2 | [github.com/aria2/aria2](https://github.com/aria2/aria2) | GPL-2.0 | sources HTTP et BitTorrent mêlées |
+| LibreTorrent | [github.com/proninyaroslav/libretorrent](https://github.com/proninyaroslav/libretorrent) | GPL-3.0 | client Android sur libtorrent |
+| KTorrent | [invent.kde.org/network/ktorrent](https://invent.kde.org/network/ktorrent) | GPL-2.0 | fonctions de bureau |
+| Porla | [github.com/porla/porla](https://github.com/porla/porla) | MIT | automatisation sur libtorrent |
+| libutp | [github.com/bittorrent/libutp](https://github.com/bittorrent/libutp) | MIT | uTP (LEDBAT) |
+| µTorrent, BitTorrent, BitComet, BitLord, Tixati, Flud, Free Download Manager, Popcorn Time | logiciels fermés ou sans dépôt officiel vérifié | propriétaires ou à confirmer | comportements observés seulement |
+
+### Recherche, flux et automatisation
+
+| Logiciel | Lien | Licence | Ce qui a été étudié |
+|---|---|---|---|
+| Prowlarr | [github.com/Prowlarr/Prowlarr](https://github.com/Prowlarr/Prowlarr) | GPL-3.0 | moteur Cardigann, indexeurs C# réécrits en Kotlin (RE-11 : réécriture d'après un code GPL-3.0, compatible) |
+| Jackett | [github.com/Jackett/Jackett](https://github.com/Jackett/Jackett) | GPL-2.0 | Cardigann, Torznab |
+| FlareSolverr | [github.com/FlareSolverr/FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | MIT | page de vérification (Cloudflare) |
+| Mihon | [github.com/mihonapp/mihon](https://github.com/mihonapp/mihon) | Apache-2.0 | vérification dans une vue web intégrée |
+| Sonarr, Radarr | [github.com/Sonarr/Sonarr](https://github.com/Sonarr/Sonarr), [github.com/Radarr/Radarr](https://github.com/Radarr/Radarr) | GPL-3.0 | classement des sorties (qualité, saison, codec) |
+| autobrr | [github.com/autobrr/autobrr](https://github.com/autobrr/autobrr) | GPL-2.0 | annonces IRC (prévu) |
+| FlexGet | [github.com/Flexget/Flexget](https://github.com/Flexget/Flexget) | MIT | règles de flux |
+| bitmagnet | [github.com/bitmagnet-io/bitmagnet](https://github.com/bitmagnet-io/bitmagnet) | MIT | index DHT, source personnelle |
+| magnetico | [github.com/boramalper/magnetico](https://github.com/boramalper/magnetico) | AGPL-3.0 | index DHT local |
+| PeerTube | [github.com/Chocobozzz/PeerTube](https://github.com/Chocobozzz/PeerTube) | AGPL-3.0 | recherche de vidéos (Sepia Search) |
+| Jellyfin, Kodi, Plex | [github.com/jellyfin/jellyfin](https://github.com/jellyfin/jellyfin), [github.com/xbmc/xbmc](https://github.com/xbmc/xbmc), Plex (fermé) | GPL-2.0, GPL-2.0, propriétaire | rangement des médias, envoi vers un lecteur |
+| SABnzbd, NZBGet | [github.com/sabnzbd/sabnzbd](https://github.com/sabnzbd/sabnzbd), [github.com/nzbgetcom/nzbget](https://github.com/nzbgetcom/nzbget) | GPL-2.0 | Usenet (prévu plus tard) |
+| Inoreader, Feedly, Synology Download Station, Telegram | services fermés | propriétaires | ergonomie des flux, téléchargement à distance, notifications |
+
+## 10. Spécifications suivies
+
+| Spécification | Lien | Ce qui est implémenté |
+|---|---|---|
+| BEP (BitTorrent Enhancement Proposals) | [bittorrent.org/beps/bep_0000.html](https://www.bittorrent.org/beps/bep_0000.html) | voir la famille BEP d'ORIGINES.md |
+| Protocole eD2k et Kad | pas de norme publique ; référence = code d'eMule et d'aMule | familles ED, MOD, P |
+| Propositions I2P (SAM 3.3, datagrammes) | [geti2p.net/spec/proposals](https://geti2p.net/spec/proposals) | DHT I2P, sous-sessions |
+| API UDP d'AniDB | [wiki.anidb.net/UDP_API_Definition](https://wiki.anidb.net/UDP_API_Definition) | identification des épisodes en mode prudent |
+
+## Tenir ce document à jour
+
+Toute PR qui ajoute, retire ou change la version d'une dépendance, d'une action, d'une image
+Docker ou d'un composant natif met à jour ce fichier. Le contrôle
+`python3 .github/scripts/verifier-origines.py` échoue sinon. Un projet manquant peut être
+signalé avec le formulaire « Fonction, mod ou client manquant ».
