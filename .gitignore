@@ -12,3 +12,4 @@ captures/
 native/work/
 native/out/
 fuzz/.cifuzz-corpus/
+__pycache__/
