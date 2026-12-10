@@ -408,9 +408,11 @@ object Journal {
 
     /**
      * Something works badly ([kind] « débit nul », [key] the transfer or server). The same
-     * kind and key within an hour only counts up; otherwise it is logged and listed.
+     * kind and key within an hour only counts up; otherwise it is logged and listed. [keyPrivate]
+     * (the default) hides the key in bug reports; a key that is the app's own word (a StrictMode
+     * violation's class name) stays readable with false (DG-5).
      */
-    fun anomaly(kind: String, key: String, detail: String) {
+    fun anomaly(kind: String, key: String, detail: String, keyPrivate: Boolean = true) {
         val now = System.currentTimeMillis()
         var fresh = false
         synchronized(_anomalies) {
@@ -426,7 +428,7 @@ object Journal {
         }
         if (fresh) {
             count("anomalies", now)
-            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, "!cle" to key))
+            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, (if (keyPrivate) "!cle" else "cle") to key))
         }
     }
 

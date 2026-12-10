@@ -125,14 +125,20 @@ class CrashReports(private val context: Context) {
                 else -> null
             } ?: continue
             val trace = runCatching { i.traceInputStream?.use { it.readUpTo(512 * 1024) } }.getOrNull()
+            // Native crash: the tombstone is a protobuf, decoded into the usual text (DG-2); the
+            // signature is taken on the faulting thread only (DG-3). If it does not decode, the
+            // readable runs of bytes are kept as before.
+            val tomb = if (trace != null && i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) fr.lillite.partage.core.TombstoneText.decode(trace) else null
             val text = when {
                 trace == null -> "(pas de trace fournie par Android)"
+                tomb != null -> tomb.text
                 i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
                 else -> trace.toString(Charsets.UTF_8)
             }
+            val signed = tomb?.crashText ?: text
             val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
             if (kind in setOf("natif", "signal", "blocage")) prefs.edit { putBoolean("aSignaler", true) }
-            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(text)} · ${fr.lillite.partage.core.CrashSignature.title(text)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }
@@ -160,4 +166,12 @@ class CrashReports(private val context: Context) {
     private fun versionName(): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull() ?: "?"
+
+    companion object {
+        /** Report kinds written by the app: public words a bug report keeps readable (DG-4). */
+        val KINDS = listOf("natif", "signal", "blocage", "memoire", "ressources", "java", "demarrage-bloque")
+
+        /** The kind in a report's first line (« rapport « natif » »), null when absent. */
+        fun kindOf(report: String): String? = Regex("rapport « ([\\w-]{1,40}) »").find(report.take(300))?.groupValues?.get(1)
+    }
 }

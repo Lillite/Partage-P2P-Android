@@ -1,0 +1,60 @@
+package fr.lillite.partage.core
+
+/**
+ * Reading Android's StrictMode reports (DG-7). A peer-to-peer app talks in clear on purpose (DHT,
+ * UPnP, Kad and eD2k over UDP, BitTorrent and eD2k over TCP), so a « cleartext » report is only
+ * worth an anomaly when it is plain web traffic (HTTP on port 80 or 8080). Everything here reads
+ * text only: no Android type, usable by the desktop version too.
+ */
+object StrictModeText {
+
+    /** Protocol and destination port of the first packet in a cleartext report. */
+    data class Packet(val protocol: String, val port: Int)
+
+    private val DUMP_LINE = Regex("0x[0-9A-Fa-f]{8}((?: {1,3}[0-9A-Fa-f]{2}){1,16})")
+
+    /** Reads the packet dump Android puts in the violation's message; null when there is none. */
+    fun packet(message: String?): Packet? {
+        if (message == null) return null
+        val bytes = DUMP_LINE.findAll(message).flatMap { m -> m.groupValues[1].trim().split(Regex(" +")).asSequence() }
+            .take(64).map { it.toInt(16) }.toList()
+        if (bytes.size < 20) return null
+        val (proto, l4) = when (bytes[0] ushr 4) {
+            4 -> bytes[9] to (bytes[0] and 0x0F) * 4
+            6 -> bytes[6] to 40
+            else -> return null
+        }
+        if (bytes.size < l4 + 4) return null
+        val port = (bytes[l4 + 2] shl 8) or bytes[l4 + 3]
+        return Packet(when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port)
+    }
+
+    /** True for plain web traffic, the one kind of cleartext worth fixing. */
+    fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS
+    private val WEB_PORTS = setOf(80, 8080)
+
+    /** What a VM-policy violation means, in a few words, by its class name. */
+    fun meaning(violation: String): String = when (violation) {
+        "LeakedClosableViolation", "LeakedRegistrationObjectsViolation", "InstanceCountViolation" -> "ressource non fermée ou fuite"
+        "CleartextNetworkViolation" -> "trafic web non chiffré"
+        "FileUriExposedViolation" -> "lien file:// donné à une autre appli"
+        "ContentUriWithoutPermissionViolation" -> "lien content:// donné sans permission"
+        "UnsafeIntentLaunchViolation" -> "intent d'origine inconnue relancé"
+        "IncorrectContextUseViolation" -> "contexte Android mal utilisé"
+        "UntaggedSocketViolation" -> "socket sans étiquette de trafic"
+        else -> "mauvaise pratique signalée par Android"
+    }
+
+    /** At most one line per key and per [periodMs]: expected cleartext is noted, not flooded. */
+    class Throttle(private val periodMs: Long = 60_000, private val clock: () -> Long = System::currentTimeMillis) {
+        private val last = HashMap<String, Long>()
+        @Synchronized fun allow(key: String): Boolean {
+            val now = clock()
+            val prev = last[key]
+            if (prev != null && now - prev < periodMs) return false
+            last[key] = now
+            if (last.size > 256) last.entries.removeIf { now - it.value >= periodMs }
+            return true
+        }
+    }
+}

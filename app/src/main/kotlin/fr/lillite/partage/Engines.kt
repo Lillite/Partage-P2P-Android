@@ -514,7 +514,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+            if (s.bittorrent) {
+                applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                val bt = torrentSettings(link)
+                if (bt.dht) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+            }
             applyServerRules()
             if (ed2kAllowed()) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }

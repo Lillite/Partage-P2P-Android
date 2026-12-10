@@ -13,7 +13,16 @@ import java.util.Locale
  * Replacements are stable within one report: the same peer is « IP-3 » on every line, so
  * the report can still be followed without revealing anything. One instance per report.
  */
-class ReportScrubber(privateValues: Collection<String> = emptyList()) {
+class ReportScrubber(
+    privateValues: Collection<String> = emptyList(),
+    /**
+     * Words the app itself writes between « » and that say nothing about the user (report kinds,
+     * anomaly kinds): kept as they are, so the report stays readable (DG-4).
+     */
+    publicWords: Collection<String> = emptyList(),
+) {
+    private val publicWords: Set<String> = publicWords.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+
     private val tokens = HashMap<String, String>()
     private val counts = HashMap<String, Int>()
 
@@ -33,6 +42,9 @@ class ReportScrubber(privateValues: Collection<String> = emptyList()) {
 
     fun scrub(text: String): String {
         var s = Journal.redact(text)
+        // Packet dumps (StrictMode's cleartext report): raw bytes hold peers' addresses and the
+        // hashes of torrents being looked up, out of reach of every rule below (DG-6).
+        s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
         for (r in dictionary) s = r.replace(s) { token("privé", it.value) }
         for (v in extra) if (v.length >= 3) s = s.replace(v, token("privé", v), ignoreCase = true)
         s = MAGNET.replace(s) { "magnet:?…" }
@@ -50,7 +62,7 @@ class ReportScrubber(privateValues: Collection<String> = emptyList()) {
         s = HEX_HASH.replace(s) { token("empreinte", it.value) }
         s = B32_HASH.replace(s) { token("empreinte", it.value) }
         s = CLIENT_ID.replace(s) { m -> m.groupValues[1] + token("ID", m.groupValues[2]) }
-        s = GUILLEMETS.replace(s) { "« " + token("texte", it.groupValues[1]) + " »" }
+        s = GUILLEMETS.replace(s) { m -> if (isPublic(m.groupValues[1])) m.value else "« " + token("texte", m.groupValues[1]) + " »" }
         s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
         return s
     }
@@ -70,6 +82,9 @@ class ReportScrubber(privateValues: Collection<String> = emptyList()) {
         val ext = name.substringAfterLast('.', "").takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
         return token("fichier", path) + (ext?.let { ".$it" } ?: "")
     }
+
+    /** An app word or a Java class name (`LeakedClosableViolation`, `IllegalStateException`): nothing personal (DG-4). */
+    private fun isPublic(v: String): Boolean = v.trim().lowercase(Locale.ROOT) in publicWords || CLASS_NAME.matches(v.trim())
 
     private fun looksLikeText(v: String): Boolean = v.length >= 2 && ' ' in v.trim() && !v.contains("\":") && !v.startsWith("{")
 
@@ -97,7 +112,11 @@ class ReportScrubber(privateValues: Collection<String> = emptyList()) {
         private val IPV4 = Regex("(?<![\\d.])\\d+(?:\\.\\d+){3,}")
         private val IPV6 = Regex("(?<![G-Zg-z_.])(?:[0-9A-Fa-f]*+:){2,}(?:IP-\\d+|[0-9A-Fa-f]*+)(?:%\\w+)?(?![G-Zg-z_])")
         // Hashes are 32, 40 or 64 hex digits; any longer run (glued to other digits) goes as a whole.
-        private val HEX_HASH = Regex("(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
+        // A library's BuildId (native crash) is kept: it names a build of the app, not a user, and is needed to symbolize.
+        private val HEX_HASH = Regex("(?<![0-9A-Fa-f])(?<!BuildId: )[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
+        private val PACKET_LINE = "0x[0-9A-Fa-f]{8}(?: {1,3}[0-9A-Fa-f]{2}){1,16}[^\\n]*"
+        private val PACKET_DUMP = Regex("$PACKET_LINE(?:\\n$PACKET_LINE)*")
+        private val CLASS_NAME = Regex("[A-Za-z_$][\\w$.]{2,120}(?:Violation|Exception|Error)")
         private val B32_HASH = Regex("(?<![A-Z2-7])[A-Z2-7]{32,}(?![A-Z2-7])")
         private val CLIENT_ID = Regex("(?i)\\b((?:client\\s?)?id(?:\\s(?:haute|basse|high|low))?\\s*[=:]?\\s*)(\\d{5,10})\\b")
         private val GUILLEMETS = Regex("«\\s*([^»\\n]{1,500}?)\\s*»")
@@ -118,23 +137,46 @@ object CrashSignature {
     fun of(t: Throwable): String = of(Journal.stack(t))
 
     /** From a Java stack trace or a native tombstone in text. */
-    fun of(trace: String): String = sha(normalized(trace).joinToString("\n")).take(12)
+    fun of(trace: String): String = sha(normalized(trace).joinToString("\n").ifEmpty { fallback(trace) }).take(12)
+
+    /**
+     * Nothing recognizable in the trace (DG-3): never the hash of an empty string, which put every
+     * such crash in one ticket. The first lines, without numbers and addresses, still group alike crashes.
+     */
+    private fun fallback(trace: String): String = "?" + trace.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(8)
+        .joinToString("\n") { it.replace(Regex("0x[0-9a-fA-F]+|[0-9a-fA-F]{6,}|\\d+"), "#") }
 
     /** « IllegalStateException · TorrentEngine.start »: a readable title for a ticket. */
     fun title(trace: String): String {
         val lines = trace.lines()
         val ex = lines.firstNotNullOfOrNull { EXCEPTION.find(it.trim())?.groupValues?.get(1) }?.substringAfterLast('.')
         val frames = frames(lines)
+        val native = lines.any { NATIVE_FRAME.containsMatchIn(it) }
         val ours = frames.firstOrNull { it.startsWith("fr.lillite") } ?: frames.firstOrNull()
-        val where = ours?.let { f -> f.split('.').takeLast(2).joinToString(".").replace(Regex("\\$[\\w$]*"), "") }
-        return listOfNotNull(ex ?: if (lines.any { NATIVE_FRAME.containsMatchIn(it) }) "Plantage natif" else null, where).joinToString(" · ").ifEmpty { "Plantage" }
+        val where = if (native && ex == null) nativeWhere(lines) ?: ours?.let(::javaWhere) else ours?.let(::javaWhere)
+        return listOfNotNull(ex ?: if (native) "Plantage natif" else null, where).joinToString(" · ").ifEmpty { "Plantage" }
+    }
+
+    private fun javaWhere(f: String) = f.split('.').takeLast(2).joinToString(".").replace(Regex("\\$[\\w$]*"), "")
+
+    /**
+     * The native frame a title names (DG-3): a Java method of the app seen in the tombstone, else
+     * the first function of the app's own libraries, JNI names unmangled
+     * (`Java_org_libtorrent4j_swig_libtorrent_1jni_bdecode_1node_1dict_1size` → `bdecode_node_dict_size`).
+     */
+    private fun nativeWhere(lines: List<String>): String? {
+        val fns = lines.mapNotNull { l -> NATIVE_FRAME.find(l)?.let { m -> m.groupValues[1] to m.groupValues[2].trim() } }
+        fns.firstOrNull { (_, fn) -> fn.startsWith("fr.lillite") }?.let { return javaWhere(it.second) }
+        val (_, fn) = fns.firstOrNull { (file, fn) -> fn.isNotEmpty() && (file.contains("libtorrent") || file.contains("libpartage") || file.contains("i2pd") || fn.startsWith("Java_")) }
+            ?: return null
+        return if (fn.startsWith("Java_")) fn.substringAfterLast("_1jni_").substringAfterLast("Java_").replace("_1", "_") else fn.substringBefore('(').take(80)
     }
 
     internal fun normalized(trace: String): List<String> {
         val lines = trace.lines()
         val ex = lines.mapNotNull { EXCEPTION.find(it.trim())?.groupValues?.get(1) }.lastOrNull()
         val frames = frames(lines)
-        val ours = frames.filter { it.startsWith("fr.lillite") || it.contains("libpartage") || it.contains("libtorrent") || it.contains("i2pd") }
+        val ours = frames.filter { it.startsWith("fr.lillite") || it.contains(" fr.lillite") || it.contains("libpartage") || it.contains("libtorrent") || it.contains("i2pd") }
         return listOfNotNull(ex) + (ours.ifEmpty { frames }).take(6)
     }
 

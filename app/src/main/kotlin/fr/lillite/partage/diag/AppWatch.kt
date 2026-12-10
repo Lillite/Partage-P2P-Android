@@ -73,12 +73,35 @@ object AppWatch {
         StrictMode.setVmPolicy(
             StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
                 .detectFileUriExposure().detectCleartextNetwork()
-                .penaltyListener(exec) { v ->
-                    Journal.log(Journal.Level.WARN, "StrictMode", "Fuite ou mauvaise pratique : ${v.javaClass.simpleName}", v, emptyMap())
-                    Journal.anomaly("StrictMode", v.javaClass.simpleName, "Android signale « ${v.javaClass.simpleName} » (ressource non fermée ou fuite)")
-                }
+                .penaltyListener(exec) { v -> vmViolation(v) }
                 .build(),
         )
+    }
+
+    private val cleartextThrottle = fr.lillite.partage.core.StrictModeText.Throttle()
+
+    /**
+     * A VM-policy report (DG-7). Peer-to-peer traffic in clear (DHT, UPnP, Kad, eD2k, BitTorrent)
+     * is expected: noted in detail once a minute per protocol and port, without its packet and
+     * without an anomaly. Plain web traffic and every other violation stay warnings and anomalies,
+     * with the violation's name readable in reports (DG-5) and a label that fits it.
+     */
+    private fun vmViolation(v: android.os.strictmode.Violation) {
+        val name = v.javaClass.simpleName
+        if (name == "CleartextNetworkViolation") {
+            val p = fr.lillite.partage.core.StrictModeText.packet(v.message)
+            if (!fr.lillite.partage.core.StrictModeText.isPlainWeb(p)) {
+                val key = p?.let { "${it.protocol}/${it.port}" } ?: "?"
+                if (cleartextThrottle.allow(key)) Journal.event(Journal.Level.DEBUG, "StrictMode",
+                    "Trafic pair-à-pair non chiffré (attendu) : ${p?.protocol ?: "?"} vers le port ${p?.port ?: "?"}", "violation" to name)
+                return
+            }
+            Journal.log(Journal.Level.WARN, "StrictMode", "Trafic web non chiffré : TCP vers le port ${p?.port}", v, mapOf("violation" to name))
+            Journal.anomaly("StrictMode", name, "Android signale « $name » (${fr.lillite.partage.core.StrictModeText.meaning(name)})", keyPrivate = false)
+            return
+        }
+        Journal.log(Journal.Level.WARN, "StrictMode", "Fuite ou mauvaise pratique : $name", v, emptyMap())
+        Journal.anomaly("StrictMode", name, "Android signale « $name » (${fr.lillite.partage.core.StrictModeText.meaning(name)})", keyPrivate = false)
     }
 
     // ---- Memory trend (JR-31) ----
@@ -132,9 +155,18 @@ object AppWatch {
                         Intent.ACTION_BATTERY_OKAY -> "Batterie de nouveau suffisante"
                         PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> "Économie d'énergie " + if (pm.isPowerSaveMode) "activée" else "désactivée"
                         PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> "Veille profonde (Doze) " + if (pm.isDeviceIdleMode) "commencée" else "terminée"
-                        else -> "Stockage presque plein"
+                        else -> null
                     }
-                    Journal.event(Journal.Level.INFO, "Batterie", what, "niveau" to battery(app))
+                    if (what != null) { Journal.event(Journal.Level.INFO, "Batterie", what, "niveau" to battery(app)); return }
+                    // DG-12: the free space really left, and whether Android only repeats a state it kept.
+                    // Read off the main thread (disk), the sticky flag before leaving onReceive.
+                    val atLaunch = isInitialStickyBroadcast
+                    val level = battery(app)
+                    Thread({
+                        val free = runCatching { app.engines.downloadRoot.usableSpace / 1048576 }.getOrNull()
+                        Journal.event(Journal.Level.INFO, "Batterie", fr.lillite.partage.core.PhoneEvents.storageLow(free, atLaunch),
+                            "niveau" to level, "libreMio" to free, "auLancement" to atLaunch)
+                    }, "stockage").apply { isDaemon = true; start() }
                 }
             }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
