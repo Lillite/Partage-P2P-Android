@@ -156,7 +156,8 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         holdForVpn = d.holdForVpn
         engines.automationHold = d.holdForVpn
         val key = "${ctx.kind}/${ctx.ssid}/${d.profile}"
-        if (d.profile != null && key != lastNetworkProfile) applyProfile(d.profile, "réseau : " + label(ctx))
+        val profile = d.profile
+        if (profile != null && key != lastNetworkProfile) applyProfile(profile, "réseau : " + label(ctx))
         lastNetworkProfile = key
         if (before.kind != ctx.kind) event(AutoEvent.Network(ctx))
         if (before.vpn && !ctx.vpn) event(AutoEvent.VpnDown)
