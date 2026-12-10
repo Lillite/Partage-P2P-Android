@@ -40,7 +40,7 @@ jobs:
           # Signes d'une panne de l'infrastructure (pas du code).
           panne='The runner has received a shutdown signal|lost communication with the server|Runner .* did not respond|No space left on device|Could not resolve host|Connection reset by peer|Connection timed out|Received status code 429|status code 5[0-9][0-9]|Could not GET .*(429|50[0-9])|Read timed out|Failed to download|unable to access .*github.com|L.émulateur n.est jamais devenu prêt|Timeout waiting for emulator to boot|failed to start the emulator'
           # Signes d'un vrai échec : on ne relance jamais dans ce cas.
-          vrai='tests completed, [0-9]+ failed|There were failing tests|FAILED$|Compilation error|e: file://|Analysis failed|::error::Le singe|Aucun test n.a tourné'
+          vrai='tests completed, [0-9]+ failed|There were failing tests|FAILED$|Compilation error|e: file://|Analysis failed|Le singe a fait planter|Seulement [0-9]+ tests sur|tests sur l.émulateur sont bloqués|Aucun test n.a tourné|Tests encore en cours après'
           relancer=0
           for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
             journal=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/dev/null || true)
