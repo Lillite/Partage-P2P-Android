@@ -162,8 +162,11 @@ def main() -> int:
             ici.append("l'APK optimisé est débogable")
         if not profileable_shell(lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", r)):
             ici.append("profileable shell absent")
-        cd = certificat(lancer(apksigner, "verify", "--print-certs", "-v", d))
-        cr = certificat(lancer(apksigner, "verify", "--print-certs", "-v", r))
+        sd = lancer(apksigner, "verify", "--print-certs", "-v", d)
+        sr = lancer(apksigner, "verify", "--print-certs", "-v", r)
+        cd, cr = certificat(sd), certificat(sr)
+        if cd is None or cr is None:
+            print(f"Sortie d'apksigner ({apksigner}) :\n{(sd if cd is None else sr)[:1500]}", file=sys.stderr)
         if cd is None or cd != cr:
             ici.append(f"certificat différent ou absent ({cd} / {cr})")
         ici += controle_zip(r)
