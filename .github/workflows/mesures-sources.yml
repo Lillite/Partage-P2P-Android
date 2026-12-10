@@ -1,0 +1,67 @@
+name: Mesures des sources (banc RS)
+# Banc du cahier RS (plus de résultats, sources, nœuds et pairs) : chaque ajout est mesuré sur
+# les vrais réseaux, variante A (avant) contre variante B (après), en ordre alterné. Un ajout
+# n'est gardé que s'il gagne au moins 10 % (voir docs/ et la description de la PR).
+# Lot 1 : DHT BitTorrent réelle, index local (métadonnées seulement, aucun contenu téléchargé).
+# Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
+on:
+  schedule:
+    - cron: '41 3 * * 4'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes par variante'
+        required: false
+        default: '15'
+      tours:
+        description: 'Tours (A puis B, puis B puis A…)'
+        required: false
+        default: '2'
+  # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
+  pull_request:
+    paths:
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
+      - '.github/workflows/mesures-sources.yml'
+permissions:
+  contents: read
+concurrency:
+  group: mesures-sources-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
+  dht:
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour les tests)
+        uses: actions/download-artifact@v8
+        with:
+          pattern: natif-linux-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - name: Tampons de socket du système
+        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+      - name: Banc DHT (RS-8, RS-9, RS-12, RS-13, RS-14)
+        env:
+          MESURES: '1'
+          MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
+          MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*'
+      - name: Résultats
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mesures-rs-dht
+          path: net-bittorrent/build/mesures/
+          retention-days: 90

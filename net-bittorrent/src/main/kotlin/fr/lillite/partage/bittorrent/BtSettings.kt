@@ -137,6 +137,15 @@ data class BtSettings(
     val dhtIndexer: Boolean = false,
     /** Let the indexer run on mobile data too (off: Wi-Fi only, to spare the data plan and battery). */
     val dhtIndexerOnMobile: Boolean = false,
+    /** RS-8: the index also learns the torrents other nodes look up or announce through us (no extra request). */
+    val dhtPassiveHarvest: Boolean = true,
+    /** RS-9/RS-13: on the charger, the indexer asks more nodes per second and fetches more metadata at once. */
+    val dhtCrawlBoost: Boolean = true,
+    /**
+     * RS-12: most bytes per second the DHT may send (libtorrent's dht_upload_rate_limit, 8 000 by
+     * default). Mobile data keeps 8 Kio/s (Engines.torrentSettings).
+     */
+    val dhtUploadRateLimitKiB: Int = 64,
     val dhtBootstrapNodes: List<String> = DHT_ROUTERS,
     val dhtExtendedRoutingTable: Boolean = true,
     val dhtMaxPeersReply: Int = 100,
@@ -367,6 +376,9 @@ data class BtSettings(
         )
     }
 
+    /** RS-12: on mobile data the DHT keeps libtorrent's own ceiling (8 Kio/s), whatever the Wi-Fi value. */
+    fun withMobileDhtCap(): BtSettings = copy(dhtUploadRateLimitKiB = dhtUploadRateLimitKiB.coerceAtMost(MOBILE_DHT_KIB))
+
     /** [hashingThreads], with 0 turned into one per core (at most 8). */
     val effectiveHashingThreads: Int
         get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
@@ -441,6 +453,7 @@ data class BtSettings(
         b(bool_types.dht_extended_routing_table, dhtExtendedRoutingTable)
         i(int_types.dht_max_peers_reply, dhtMaxPeersReply)
         i(int_types.dht_search_branching, dhtSearchBranching)
+        i(int_types.dht_upload_rate_limit, dhtUploadRateLimitKiB.coerceIn(1, 1024) * 1024)
         b(bool_types.dht_aggressive_lookups, dhtAggressiveLookups)
         b(bool_types.dht_read_only, dhtReadOnly)
         i(int_types.max_webtorrent_offers, if (webtorrent) webtorrentOffers.coerceIn(1, 100) else 0)
@@ -584,6 +597,8 @@ data class BtSettings(
         /** Connections on mobile data (see [preset], MOBILE_DATA). */
         const val MOBILE_CONNECTIONS = 500
         const val MOBILE_CONNECTIONS_PER_TORRENT = 200
+        /** RS-12: DHT send ceiling on mobile data (libtorrent's default, 8 000 o/s, rounded to Kio). */
+        const val MOBILE_DHT_KIB = 8
 
         /** SAM port of the built-in I2P router (127.0.0.1 only). */
         const val I2P_SAM_PORT = 7656
