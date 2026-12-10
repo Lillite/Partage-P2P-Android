@@ -376,10 +376,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- eMule profiles and settings backup (ED-78) ----
 
+    /** A profile picked by hand: the automatic choice stops (EM-3). */
     fun applyEmuleProfile(p: EmuleProfile) {
-        updateEmule { p.applyTo(it) }
+        updateEmule { p.applyTo(it).copy(profileAuto = false, profileAutoChecked = true) }
         _message.value = "Profil « ${p.label} » appliqué"
     }
+
+    /** EM-1: back to the profile the app chooses for this phone and network. */
+    fun applyEmuleAuto() {
+        val choice = emuleAutoChoice()
+        updateEmule { choice.profile.applyTo(it).copy(profileAuto = true, profileAutoChecked = true) }
+        _message.value = "Profil automatique : ${choice.profile.label}"
+    }
+
+    /** What the automatic profile picks now, and why (EM-5). */
+    fun emuleAutoChoice(): EmuleAuto.Choice = EmuleAutoProfile.choice(app)
 
     fun exportEmuleSettings(uri: android.net.Uri) {
         background {

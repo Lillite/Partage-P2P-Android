@@ -100,7 +100,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
-## eMule (eD2k et Kad) (`EmuleSettings`, 189 réglages)
+## eMule (eD2k et Kad) (`EmuleSettings`, 191 réglages)
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -311,6 +311,8 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `modShown` | `String` | `fr.lillite.partage.ed2k.ModName.DEFAULT` | Anti-leech mods ban "Partage P2P" (ModName): older saved values are shown as ModName.DEFAULT. |
 | **Profile and display** | | | |
 | `profile` | `String` | `"MAX_SPEED"` | Last profile applied (EmuleProfile name). |
+| `profileAuto` | `Boolean` | `true` | EM-1: the profile is chosen by the app for this phone and this network (EmuleAuto). Turns off by itself as soon as the user picks a profile or changes a setting a profile sets. |
+| `profileAutoChecked` | `Boolean` | `false` | EM-4: whether an install from before EM-1 was looked at once (factory values → automatic). |
 | `expert` | `Boolean` | `false` | Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. |
 | `limitsRev` | `Int` | `0` | 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). |
 
@@ -596,4 +598,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 437 réglages documentés.
+Total : 439 réglages documentés.

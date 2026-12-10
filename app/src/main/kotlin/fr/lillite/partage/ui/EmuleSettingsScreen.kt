@@ -61,7 +61,16 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
-        Clickable("Profil : ${profile.label}", profile.help + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion") { editing = "profile" }
+        // EM-1, EM-5: the automatic profile says which profile it chose and why
+        val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
+        Clickable(
+            when {
+                auto != null -> "Profil : Automatique (${profile.label})"
+                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> "Profil : ${profile.label}"
+                else -> "Profil : ${profile.label}, personnalisé"
+            },
+            (auto?.reason ?: profile.help) + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion",
+        ) { editing = "profile" }
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
             TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
@@ -686,9 +695,17 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             title = { Text("Profil eMule") },
             text = {
                 Column {
+                    Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleAuto(); editing = null }.padding(vertical = 8.dp)) {
+                        Text("Automatique (conseillé)" + if (e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "L'appli choisit pour ce téléphone et ce réseau, toujours au maximum de ce qu'il supporte. Aujourd'hui : " +
+                                vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.label + if (p.name == e.profile && !e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
                             Text(p.help, style = MaterialTheme.typography.bodySmall)
                         }
                     }

@@ -340,6 +340,13 @@ data class EmuleSettings(
     // ---- Profile and display (step 10, ED-78) ----
     /** Last profile applied (EmuleProfile name). */
     val profile: String = "MAX_SPEED",
+    /**
+     * EM-1: the profile is chosen by the app for this phone and this network (EmuleAuto). Turns
+     * off by itself as soon as the user picks a profile or changes a setting a profile sets.
+     */
+    val profileAuto: Boolean = true,
+    /** EM-4: whether an install from before EM-1 was looked at once (factory values → automatic). */
+    val profileAutoChecked: Boolean = false,
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
     /** 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). */

@@ -1,0 +1,62 @@
+package fr.lillite.partage
+
+/** What the automatic profile looks at on this phone (EM-2). */
+data class DeviceClass(
+    /** Total memory of the phone, in MiB. */
+    val memoryMb: Long,
+    /** Processor cores. */
+    val cores: Int,
+)
+
+/**
+ * EM-1 to EM-5: the eMule profile chosen by the app, so that eMule works with nothing to set.
+ *
+ * Everything is at its maximum (maintainer's rule, 9 Dec. 2026), on Wi-Fi as on mobile data;
+ * the only thing that lowers the load is a real limit of the phone (memory, cores), and the
+ * screen says so. No profile ever limits searches or sources. The user's own choice always
+ * wins: picking a profile, or changing a setting a profile sets, turns the automatic choice off.
+ * Plain Kotlin (no Android), tested on the JVM.
+ */
+object EmuleAuto {
+    /** Below this, thousands of connections and big disk buffers put the phone at risk. */
+    const val MIN_MEMORY_MB = 3_072L
+    const val MIN_CORES = 4
+
+    data class Choice(val profile: EmuleProfile, val reason: String)
+
+    /** The profile for [device] on the current network ([mobile]: mobile data). */
+    fun choose(device: DeviceClass, mobile: Boolean): Choice {
+        val small = device.memoryMb in 1 until MIN_MEMORY_MB || device.cores in 1 until MIN_CORES
+        val where = if (mobile) "en données mobiles" else "en Wi-Fi"
+        return if (small) Choice(
+            EmuleProfile.BALANCED,
+            "Téléphone à ${memoryLabel(device.memoryMb)} de mémoire et ${device.cores} cœurs : " +
+                "réglages d'eMule (300 connexions) pour ne pas le saturer ; recherches et sources restent illimitées",
+        ) else Choice(EmuleProfile.MAX_SPEED, "Téléphone récent $where : tout au maximum")
+    }
+
+    /** True when [e] holds exactly the values its profile sets (nothing changed by hand since). */
+    fun matchesProfile(e: EmuleSettings): Boolean = EmuleProfile.of(e.profile).applyTo(e) == e && EmuleProfile.entries.any { it.name == e.profile }
+
+    /**
+     * [e] after the automatic choice [choice]: unchanged when the user decided (profile picked
+     * or a profile setting changed by hand); otherwise the chosen profile applied.
+     */
+    fun reconcile(e: EmuleSettings, choice: Choice): EmuleSettings {
+        var s = e
+        if (!s.profileAutoChecked) {
+            // EM-4: an install that kept the factory profile untouched becomes automatic; any
+            // other one keeps exactly what it has.
+            s = s.copy(profileAutoChecked = true, profileAuto = s.profileAuto && s.profile == FACTORY.name && matchesProfile(s))
+        }
+        if (!s.profileAuto) return s
+        // EM-3: a setting changed by hand since the last automatic choice ends the automatic mode
+        if (!matchesProfile(s)) return s.copy(profileAuto = false)
+        return if (s.profile == choice.profile.name) s else choice.profile.applyTo(s)
+    }
+
+    /** The profile of a new install, before the automatic choice runs. */
+    val FACTORY = EmuleProfile.MAX_SPEED
+
+    private fun memoryLabel(mb: Long): String = if (mb >= 1_024) "${(mb + 512) / 1_024} Go" else "$mb Mo"
+}
