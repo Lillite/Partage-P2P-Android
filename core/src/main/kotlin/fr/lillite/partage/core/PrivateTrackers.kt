@@ -3,7 +3,7 @@ package fr.lillite.partage.core
 import java.net.URI
 
 /**
- * Private trackers (Idriss, 9 Dec. 2026): a torrent is private when it carries the « private »
+ * Private trackers (maintainer's rule, 9 Dec. 2026): a torrent is private when it carries the « private »
  * flag OR when one of its trackers is a known private tracker, even without the flag. A private
  * torrent talks to its own tracker only: none of our features that find peers elsewhere
  * (trackers we add, DHT, PEX, local discovery, hole punching, WebTorrent, I2P, our index, the

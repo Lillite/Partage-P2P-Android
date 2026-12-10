@@ -28,7 +28,7 @@ enum class EmuleProfile(val label: String, val help: String) {
 
     /**
      * [e] with this profile's values. No profile limits sources: profiles change the load
-     * (connections, servers), never what can be found (Idriss's rule, 9 Dec. 2026).
+     * (connections, servers), never what can be found (maintainer's rule, 9 Dec. 2026).
      */
     fun applyTo(e: EmuleSettings): EmuleSettings {
         val base = e.copy(profile = name)

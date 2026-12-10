@@ -59,3 +59,25 @@ python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la d
 python3 .github/scripts/reglages.py                   # REGLAGES.md à jour (--ecrire pour le régénérer)
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
 ```
+
+## Données personnelles (cahier DP)
+
+Le dépôt est public : aucune donnée personnelle d'une personne réelle liée au projet n'y est
+écrite (prénom, nom, adresse mail, ville, appareil décrit comme le sien…), ni dans les fichiers,
+ni dans les titres, descriptions et commits des pull requests. On écrit « le mainteneur » ; les
+tests et exemples utilisent des valeurs inventées (`utilisateur`, `Exemple`, `@example.org`).
+
+Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers,
+titre, description, branche, messages et auteurs des commits), à chaque poussée sur main et
+chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, avis, notes de release).
+Les noms et adresses mail à protéger viennent du secret du dépôt `PARTAGE_NOMS_PRIVES` (mots
+séparés par des virgules), jamais du dépôt, pas même hachés ; ses messages ne citent jamais la
+donnée trouvée et la masquent dans les journaux. Une fusion faite sur le site avec une adresse
+mail publique n'est signalée qu'en avertissement : activer « Keep my email addresses private »
+dans les réglages GitHub du compte qui fusionne. Le code d'une PR n'est jamais récupéré avec le secret dans
+un contexte privilégié : pour une PR venue d'un fork (sans secret), les fichiers ne sont
+vérifiés qu'après relecture et par le passage quotidien sur main.
+
+```sh
+PARTAGE_NOMS_PRIVES="Nom1, Nom2" python3 .github/scripts/verifier-donnees-personnelles.py --arbre .
+```
