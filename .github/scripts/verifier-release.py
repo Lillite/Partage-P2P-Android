@@ -81,7 +81,8 @@ def a_profil(apk: str) -> bool:
 def profil_fusionne(intermediaires: str) -> str | None:
     """Profil de démarrage fusionné par AGP pour release (texte), ou None s'il est introuvable."""
     for f in glob.glob(os.path.join(intermediaires, "merged_art_profile", "release", "**", "baseline-prof.txt"), recursive=True):
-        return open(f, encoding="utf-8", errors="replace").read()
+        with open(f, encoding="utf-8", errors="replace") as texte:
+            return texte.read()
     return None
 
 
@@ -120,8 +121,16 @@ def certificat_v2(apk: str) -> str | None:
     juste avant lui (« APK Sig Block 42 ») → paire v2 (0x7109871a) ou v3 (0xf05368c0) → premier
     signataire → données signées → premier certificat (DER).
     """
+    try:
+        return _certificat_v2(apk)
+    except (struct.error, IndexError, ValueError, OSError):
+        return None  # APK abîmé ou format inattendu : « absent », jamais une trace Python.
+
+
+def _certificat_v2(apk: str) -> str | None:
     import hashlib
-    data = open(apk, "rb").read()
+    with open(apk, "rb") as f:
+        data = f.read()
     eocd = data.rfind(b"PK\x05\x06")
     if eocd < 0:
         return None
@@ -130,6 +139,8 @@ def certificat_v2(apk: str) -> str | None:
         return None
     taille = struct.unpack_from("<Q", data, cd_off - 24)[0]
     debut = cd_off - taille - 8
+    if debut < 0 or taille < 32:
+        return None
     pos, fin = debut + 8, cd_off - 24
     paires = {}
     while pos + 12 <= fin:
@@ -164,12 +175,16 @@ def outil(nom: str) -> str:
     return trouves[-1]
 
 
-def lancer(*args) -> str:
-    """Sortie de l'outil ; ses erreurs sont montrées dans le journal pour comprendre un échec."""
+def lancer_code(*args) -> tuple[str, int]:
+    """Sortie et code de retour de l'outil ; ses erreurs sont montrées dans le journal."""
     r = subprocess.run(list(args), capture_output=True, text=True, check=False)
     if r.returncode != 0:
         print(f"{os.path.basename(args[0])} {' '.join(args[1:3])} : code {r.returncode}\n{r.stderr.strip()[:2000]}", file=sys.stderr)
-    return r.stdout
+    return r.stdout, r.returncode
+
+
+def lancer(*args) -> str:
+    return lancer_code(*args)[0]
 
 
 def apk_de(dossier: str, abi: str) -> str | None:
@@ -203,8 +218,13 @@ def main() -> int:
             ici.append("l'APK optimisé est débogable")
         if not profileable_shell(lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", r)):
             ici.append("profileable shell absent")
-        sd = lancer(apksigner, "verify", "--print-certs", "-v", d)
-        sr = lancer(apksigner, "verify", "--print-certs", "-v", r)
+        sd, code_d = lancer_code(apksigner, "verify", "--print-certs", "-v", d)
+        sr, code_r = lancer_code(apksigner, "verify", "--print-certs", "-v", r)
+        # Le secours ne lit que le certificat, sans rien vérifier : si apksigner refuse un APK
+        # (signature fausse, APK modifié) ou échoue, c'est une erreur, même si le certificat se lit.
+        for nom, code in (("débogage", code_d), ("optimisé", code_r)):
+            if code != 0:
+                ici.append(f"apksigner refuse l'APK {nom} (code {code})")
         cd, cr = certificat(sd) or certificat_v2(d), certificat(sr) or certificat_v2(r)
         if cd is None or cr is None:
             print(f"Sortie d'apksigner ({apksigner}) :\n{(sd if cd is None else sr)[:1500]}", file=sys.stderr)

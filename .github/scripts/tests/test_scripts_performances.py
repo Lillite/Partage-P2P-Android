@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import os
 import struct
 import tempfile
 import unittest
@@ -79,6 +80,8 @@ class VerifierRelease(unittest.TestCase):
 
     def _apk(self, contenu):
         f = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
+        f.close()
+        self.addCleanup(os.remove, f.name)
         with zipfile.ZipFile(f.name, "w") as z:
             for nom, (donnees, mode) in contenu.items():
                 z.writestr(zipfile.ZipInfo(nom), donnees, compress_type=mode)
@@ -144,8 +147,25 @@ class VerifierRelease(unittest.TestCase):
         struct.pack_into("<I", apk, eocd + len(bloc) + 16, cd_off + len(bloc))
         f = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
         f.write(apk); f.close()
+        self.addCleanup(os.remove, f.name)
         self.assertEqual(hashlib.sha256(cert).hexdigest(), verif.certificat_v2(f.name))
         self.assertIsNone(verif.certificat_v2(self._apk({"a": (b"x", zipfile.ZIP_STORED)})))
+        # APK abîmé (bloc tronqué, taille absurde) : « absent », jamais une trace Python.
+        abime = bytearray(apk)
+        struct.pack_into("<Q", abime, cd_off + len(bloc) - 24, 1 << 40)
+        g = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
+        g.write(abime[:cd_off + len(bloc) - 8] + apk[cd_off + len(bloc) - 8:]); g.close()
+        self.addCleanup(os.remove, g.name)
+        self.assertIsNone(verif.certificat_v2(g.name))
+        g2 = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
+        g2.write(apk[:len(apk) // 3]); g2.close()
+        self.addCleanup(os.remove, g2.name)
+        self.assertIsNone(verif.certificat_v2(g2.name))
+
+    def test_apksigner_refus_est_une_erreur(self):
+        source = open(os.path.join(os.path.dirname(verif.__file__), "verifier-release.py"), encoding="utf-8").read()
+        self.assertIn('apksigner refuse l', source)
+        self.assertIn("lancer_code(apksigner", source)
 
     def test_nom_des_apk(self):
         with tempfile.TemporaryDirectory() as d:
