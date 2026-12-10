@@ -548,7 +548,7 @@ class TorrentEngine(
     private fun onPingAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
         val sent = pingSent.remove(a.userdata()) ?: return
         // A timeout comes back as an empty answer: no round trip to count.
-        if (runCatching { a.response().swig().dict_size() }.getOrDefault(0) == 0) return
+        if (!isAnswer(a.response().swig())) return
         val now = System.nanoTime() / 1_000_000
         pingTimes.addLast(now to (now - sent).toInt())
         pingAnswers++
@@ -2258,6 +2258,14 @@ internal fun bootstrapTargets(hosts: List<String>, v6: Boolean, resolve: (String
         val host = hp.substringBeforeLast(':').removePrefix("[").removeSuffix("]")
         resolve(host).filter { v6 || it !is java.net.Inet6Address }.map { it.hostAddress.substringBefore('%') to port }
     }.distinct()
+
+/**
+ * Whether a DHT direct response holds an answer. A timed-out request gives a default node (type
+ * none): dict_size() on it reads a null token table in native code and kills the process (SIGSEGV,
+ * seen on the real DHT by the RS bench), so the type is checked first.
+ */
+internal fun isAnswer(n: org.libtorrent4j.swig.bdecode_node): Boolean =
+    n.type() == org.libtorrent4j.swig.bdecode_node.type_t.dict_t && n.dict_size() > 0
 
 /** BEP 51 samples asked per second by the DHT crawler, normally and on the charger (RS-13). */
 internal const val CRAWL_RATE = 4

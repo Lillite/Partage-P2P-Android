@@ -75,4 +75,11 @@ class DhtHarvestTest {
         assertEquals(listOf("192.0.2.1" to 6881), bootstrapTargets(hosts, v6 = false, resolve))
         assertEquals(listOf("192.0.2.1" to 6881, "2001:db8:0:0:0:0:0:1" to 6881), bootstrapTargets(hosts, v6 = true, resolve))
     }
+
+    /** Found by the RS bench: a timed-out DHT ping (empty answer) no longer crashes the process. */
+    @Test fun timedOutDhtAnswerIsNotRead() {
+        assertFalse(isAnswer(org.libtorrent4j.swig.bdecode_node()))
+        val ok = org.libtorrent4j.BDecodeNode.bdecode("d1:rd2:id20:aaaaaaaaaaaaaaaaaaaaee1:t2:aa1:y1:re".toByteArray())
+        assertTrue(isAnswer(ok.swig()))
+    }
 }
