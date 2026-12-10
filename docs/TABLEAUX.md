@@ -4,7 +4,7 @@ Trois tableaux, mis à jour par la CI et gardés avec tout leur historique, mont
 
 ## Interopérabilité (chaque nuit)
 
-Robot : `.github/workflows/interop.yml`, vers 01 h 41 (heure de Paris en hiver), à la main (choix des clients) et sur toute PR qui touche ces tests (sans rien publier).
+Robot : `.github/workflows/interop.yml`, vers 00 h 41 UTC (01 h 41 en UTC+1), à la main (choix des clients) et sur toute PR qui touche ces tests (sans rien publier).
 
 | Réseau | Client réel | Ce qui est testé |
 |---|---|---|

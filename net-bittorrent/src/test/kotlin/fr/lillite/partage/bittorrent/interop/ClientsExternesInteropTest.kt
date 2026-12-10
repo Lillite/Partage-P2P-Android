@@ -145,7 +145,7 @@ class ClientsExternesInteropTest {
     private fun creer(dans: File, nom: String, tracker: MiniTracker, sorte: String = "v1"): Contenu {
         dans.mkdirs()
         val rnd = Random(nom.hashCode())
-        val chemin = if (sorte == "dossier") File(dans, "Été à Paris").also { d ->
+        val chemin = if (sorte == "dossier") File(dans, "Été à la mer").also { d ->
             File(d, "a/b").mkdirs()
             File(d, "a/b/vidéo.bin").writeBytes(rnd.nextBytes(3 * 1024 * 1024 + 17))
             File(d, "œuvre ñ.bin").writeBytes(rnd.nextBytes(1024 * 1024 + 5))

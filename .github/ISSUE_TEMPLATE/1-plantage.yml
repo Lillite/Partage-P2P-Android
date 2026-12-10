@@ -35,7 +35,7 @@ body:
     id: telephone
     attributes:
       label: Téléphone et version d'Android
-      placeholder: OnePlus 15, Android 17
+      placeholder: Pixel 9, Android 16
   - type: textarea
     id: diagnostic
     attributes:
