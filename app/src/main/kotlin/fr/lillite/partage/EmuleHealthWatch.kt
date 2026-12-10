@@ -31,14 +31,17 @@ object EmuleHealthWatch {
                 runCatching {
                     val s = app.prefs.settings.value
                     val due = repair.due(System.currentTimeMillis(), app.engines.ed2k.state.value, serversOn = s.ed2k && s.emule.servers, kadOn = s.kad)
-                    for (r in due) when (r) {
-                        EmuleSelfRepair.Repair.RELOAD_KAD -> {
-                            val n = app.engines.ed2k.kadReloadBundled()
-                            Journal.i("eMule", "Réparation automatique : Kad sans contact depuis 2 min, $n contacts de la liste livrée rechargés")
+                    for (r in due) {
+                        when (r) {
+                            EmuleSelfRepair.Repair.RELOAD_KAD -> {
+                                val n = app.engines.ed2k.kadReloadBundled()
+                                Journal.i("eMule", "Réparation automatique : Kad sans contact depuis 2 min, $n contacts de la liste livrée rechargés")
+                            }
+
+                            // the server connection already tries the next servers by itself (Ed2kServers.connectNext);
+                            // a forced reconnection waits for Ed2kEngine.reconnectServer (connection specification, lot 2)
+                            EmuleSelfRepair.Repair.RECONNECT -> Journal.i("eMule", "Aucun serveur depuis 3 min : la connexion automatique continue d'essayer les suivants")
                         }
-                        // the server connection already tries the next servers by itself (Ed2kServers.connectNext);
-                        // a forced reconnection waits for Ed2kEngine.reconnectServer (connection specification, lot 2)
-                        EmuleSelfRepair.Repair.RECONNECT -> Journal.i("eMule", "Aucun serveur depuis 3 min : la connexion automatique continue d'essayer les suivants")
                     }
                 }
             }

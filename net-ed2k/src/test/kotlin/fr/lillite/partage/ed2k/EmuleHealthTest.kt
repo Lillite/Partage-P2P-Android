@@ -74,9 +74,11 @@ class EmuleHealthTest {
             base.copy(state = running.copy(server = low, kad = KadInfo(10, true)), onMobileData = true),
             base.copy(state = null), base.copy(ipFilterOn = false, uploadOn = false, clockSkewSeconds = 10),
         )
-        for (i in inputs) for (pt in EmuleHealth.check(i)) {
-            assertTrue("${pt.id} sans phrase simple", pt.simple.length >= 10)
-            assertFalse("${pt.id} : jargon sans explication", pt.simple.startsWith("ID") || pt.simple.startsWith("UPnP"))
+        for (i in inputs) {
+            for (pt in EmuleHealth.check(i)) {
+                assertTrue("${pt.id} sans phrase simple", pt.simple.length >= 10)
+                assertFalse("${pt.id} : jargon sans explication", pt.simple.startsWith("ID") || pt.simple.startsWith("UPnP"))
+            }
         }
         val mobile = points(base.copy(state = running.copy(server = low, kad = KadInfo(10, true)), onMobileData = true))
         assertTrue(mobile.getValue("id").simple.contains("CGNAT"))

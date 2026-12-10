@@ -137,8 +137,10 @@ private fun StatusBanner(
     }
 }
 
-/** Why the client is (or is not) reachable, and what fixes a low ID. */
-/** EM-15: the former « Connexion eMule » window, word for word, now « Détails techniques » of « État d'eMule ». */
+/**
+ * Why the client is (or is not) reachable, and what fixes a low ID.
+ * EM-15: the former « Connexion eMule » window, word for word, now « Détails techniques » of « État d'eMule ».
+ */
 @Composable
 fun ConnectionDetails(state: Ed2kState) {
     Column {

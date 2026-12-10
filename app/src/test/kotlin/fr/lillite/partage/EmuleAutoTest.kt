@@ -28,10 +28,12 @@ class EmuleAutoTest {
         // unknown values (0) never lower anything
         assertEquals(EmuleProfile.MAX_SPEED, EmuleAuto.choose(DeviceClass(0, 0), mobile = false).profile)
         // no automatic choice ever limits sources
-        for (d in listOf(recent, small, fewCores)) for (m in listOf(false, true)) {
-            val s = EmuleAuto.choose(d, m).profile.applyTo(EmuleSettings())
-            assertEquals(0, s.maxSourcesPerFile)
-            assertEquals(0, s.maxSourcesTotal)
+        for (d in listOf(recent, small, fewCores)) {
+            for (m in listOf(false, true)) {
+                val s = EmuleAuto.choose(d, m).profile.applyTo(EmuleSettings())
+                assertEquals(0, s.maxSourcesPerFile)
+                assertEquals(0, s.maxSourcesTotal)
+            }
         }
     }
 

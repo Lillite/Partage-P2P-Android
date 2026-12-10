@@ -80,100 +80,178 @@ object EmuleHealth {
     const val KAD = "Kad est le réseau eMule sans serveur : il trouve des sources et des fichiers même sans serveur."
 
     fun check(i: HealthInput): List<HealthPoint> {
-        val p = mutableListOf<HealthPoint>()
         val s = i.state
-        // allowed here, and running
-        when {
-            !i.enabled -> p += HealthPoint("allowed", HealthLevel.INFO, "eMule est coupé", "Les serveurs eD2k et Kad sont tous les deux désactivés dans les réglages.", action = HealthAction.RECOMMENDED)
-            i.pausedReason != null -> p += HealthPoint(
-                "allowed", HealthLevel.FIX, "eMule est en pause", "eMule ne tourne pas ici : ${i.pausedReason}.",
-                action = if (i.pausedForMobile) HealthAction.ALLOW_MOBILE else if (i.viaVpn) HealthAction.VPN_HELP else null,
-            )
-            s == null || !s.running -> p += HealthPoint("running", HealthLevel.FIX, "eMule ne tourne pas", "Le moteur eMule n'est pas démarré.", action = HealthAction.START)
-            else -> p += HealthPoint("running", HealthLevel.GOOD, "eMule tourne", "Le moteur eMule est démarré" + if (i.viaVpn) ", par le VPN." else ".")
-        }
+        val p = mutableListOf(engine(i, s))
         if (!i.enabled || i.pausedReason != null || s == null || !s.running) return p + storage(i)
         val early = i.sinceStartMs in 0 until CONNECTING_MS
-        // servers
-        if (i.serversOn) {
-            p += if (s.knownServers > 0) HealthPoint("list", HealthLevel.GOOD, "Liste des serveurs chargée", "${s.knownServers} serveurs connus.")
-            else HealthPoint("list", HealthLevel.FIX, "Aucun serveur connu", "La liste des serveurs est vide : mets-la à jour.", action = HealthAction.UPDATE_SERVER_LIST)
-            val link = s.server
-            p += when {
-                link != null -> HealthPoint(
-                    "server", HealthLevel.GOOD, "Connecté à un serveur",
-                    "${link.server.name}, ${link.users} utilisateurs" + if (s.secondary.isEmpty()) "." else ", et ${s.secondary.size} serveur(s) en plus.",
-                    s.serverLine(),
-                )
-                s.connecting != null || early -> HealthPoint("server", HealthLevel.INFO, "Connexion à un serveur en cours", "Cela prend en général moins d'une minute.", s.serverLine())
-                else -> HealthPoint(
-                    "server", HealthLevel.FIX, "Aucun serveur connecté", "eMule n'arrive à joindre aucun serveur. Kad continue de chercher des sources.",
-                    action = if (i.portActions) HealthAction.RECONNECT else if (s.knownServers == 0) HealthAction.UPDATE_SERVER_LIST else null,
-                )
-            }
-            if (link != null) p += if (link.highId) HealthPoint("id", HealthLevel.GOOD, "ID haute", HIGH_ID)
-            else HealthPoint("id", HealthLevel.INFO, "ID basse", LOW_ID + if (i.onMobileData) " $CGNAT" else "", action = portFix(i))
+        if (i.serversOn) p += servers(i, s, early)
+        if (i.kadOn) p += kad(i, s, early)
+        p += portsPoint(i, s)
+        p += portTest(i)
+        p += ipFilter(i)
+        p += upload(i)
+        clock(i)?.let { p += it }
+        return p + storage(i)
+    }
+
+    /** Allowed here, and running. */
+    private fun engine(i: HealthInput, s: Ed2kState?): HealthPoint = when {
+        !i.enabled -> HealthPoint("allowed", HealthLevel.INFO, "eMule est coupé", "Les serveurs eD2k et Kad sont tous les deux désactivés dans les réglages.", action = HealthAction.RECOMMENDED)
+
+        i.pausedReason != null -> HealthPoint(
+            "allowed", HealthLevel.FIX, "eMule est en pause", "eMule ne tourne pas ici : ${i.pausedReason}.",
+            action = pausedAction(i),
+        )
+
+        s == null || !s.running -> HealthPoint("running", HealthLevel.FIX, "eMule ne tourne pas", "Le moteur eMule n'est pas démarré.", action = HealthAction.START)
+
+        else -> HealthPoint("running", HealthLevel.GOOD, "eMule tourne", "Le moteur eMule est démarré" + if (i.viaVpn) ", par le VPN." else ".")
+    }
+
+    private fun pausedAction(i: HealthInput): HealthAction? = when {
+        i.pausedForMobile -> HealthAction.ALLOW_MOBILE
+        i.viaVpn -> HealthAction.VPN_HELP
+        else -> null
+    }
+
+    private fun servers(i: HealthInput, s: Ed2kState, early: Boolean): List<HealthPoint> {
+        val p = mutableListOf<HealthPoint>()
+        p += if (s.knownServers > 0) {
+            HealthPoint("list", HealthLevel.GOOD, "Liste des serveurs chargée", "${s.knownServers} serveurs connus.")
+        } else {
+            HealthPoint("list", HealthLevel.FIX, "Aucun serveur connu", "La liste des serveurs est vide : mets-la à jour.", action = HealthAction.UPDATE_SERVER_LIST)
         }
-        // Kad
-        if (i.kadOn) {
-            val k = s.kad
-            p += when {
-                k == null -> HealthPoint("kad", HealthLevel.INFO, "Kad démarre", KAD)
-                k.contacts == 0 && early -> HealthPoint("kad", HealthLevel.INFO, "Kad se remplit", "Kad cherche ses premiers contacts. $KAD", s.kadLine())
-                k.contacts == 0 -> HealthPoint("kad", HealthLevel.FIX, "Kad n'a aucun contact", "Kad ne joint personne pour l'instant. $KAD", s.kadLine(), HealthAction.RELOAD_KAD)
-                k.firewalled -> HealthPoint("kad", HealthLevel.INFO, "Kad marche, derrière un pare-feu", "${k.contacts} contacts. Les autres passent par un relais (buddy) pour te joindre. $KAD", s.kadLine(), portFix(i))
-                else -> HealthPoint("kad", HealthLevel.GOOD, "Kad marche", "${k.contacts} contacts, et les autres peuvent te joindre.", s.kadLine())
-            }
-        }
-        // ports
-        val mapping = s.portMapping
+        val link = s.server
         p += when {
-            i.onMobileData && !i.viaVpn -> HealthPoint("ports", HealthLevel.INFO, "Ports en données mobiles", CGNAT, ports(s), if (i.viaVpn) null else HealthAction.VPN_HELP)
+            link != null -> HealthPoint(
+                "server", HealthLevel.GOOD, "Connecté à un serveur",
+                "${link.server.name}, ${link.users} utilisateurs" + if (s.secondary.isEmpty()) "." else ", et ${s.secondary.size} serveur(s) en plus.",
+                s.serverLine(),
+            )
+
+            s.connecting != null || early -> HealthPoint("server", HealthLevel.INFO, "Connexion à un serveur en cours", "Cela prend en général moins d'une minute.", s.serverLine())
+
+            else -> HealthPoint(
+                "server", HealthLevel.FIX, "Aucun serveur connecté", "eMule n'arrive à joindre aucun serveur. Kad continue de chercher des sources.",
+                action = noServerAction(i, s),
+            )
+        }
+        if (link != null) {
+            p += if (link.highId) {
+                HealthPoint("id", HealthLevel.GOOD, "ID haute", HIGH_ID)
+            } else {
+                HealthPoint("id", HealthLevel.INFO, "ID basse", LOW_ID + if (i.onMobileData) " $CGNAT" else "", action = portFix(i))
+            }
+        }
+        return p
+    }
+
+    private fun noServerAction(i: HealthInput, s: Ed2kState): HealthAction? = when {
+        i.portActions -> HealthAction.RECONNECT
+        s.knownServers == 0 -> HealthAction.UPDATE_SERVER_LIST
+        else -> null
+    }
+
+    private fun kad(i: HealthInput, s: Ed2kState, early: Boolean): HealthPoint {
+        val k = s.kad
+        return when {
+            k == null -> HealthPoint("kad", HealthLevel.INFO, "Kad démarre", KAD)
+
+            k.contacts == 0 && early -> HealthPoint("kad", HealthLevel.INFO, "Kad se remplit", "Kad cherche ses premiers contacts. $KAD", s.kadLine())
+
+            k.contacts == 0 -> HealthPoint("kad", HealthLevel.FIX, "Kad n'a aucun contact", "Kad ne joint personne pour l'instant. $KAD", s.kadLine(), HealthAction.RELOAD_KAD)
+
+            k.firewalled -> HealthPoint(
+                "kad", HealthLevel.INFO, "Kad marche, derrière un pare-feu",
+                "${k.contacts} contacts. Les autres passent par un relais (buddy) pour te joindre. $KAD", s.kadLine(), portFix(i),
+            )
+
+            else -> HealthPoint("kad", HealthLevel.GOOD, "Kad marche", "${k.contacts} contacts, et les autres peuvent te joindre.", s.kadLine())
+        }
+    }
+
+    private fun portsPoint(i: HealthInput, s: Ed2kState): HealthPoint {
+        val mapping = s.portMapping
+        return when {
+            i.onMobileData && !i.viaVpn -> HealthPoint("ports", HealthLevel.INFO, "Ports en données mobiles", CGNAT, ports(s), HealthAction.VPN_HELP)
+
             mapping == null -> HealthPoint("ports", HealthLevel.INFO, "Ouverture des ports en cours", "L'appli demande à ta box de laisser entrer les autres clients.", ports(s))
+
             // the engine's note (Ed2kEngine.mappingNote); the connection specification adds a structured status later
-            mapping.startsWith("Ports ouverts sur la box") -> HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients.", ports(s) + " · " + mapping)
+            mapping.startsWith("Ports ouverts sur la box") -> HealthPoint(
+                "ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients.", ports(s) + " · " + mapping,
+            )
+
             mapping.startsWith("Ports ouverts en partie") -> HealthPoint(
                 "ports", HealthLevel.INFO, "Ports ouverts en partie", "Ta box a ouvert une partie des ports seulement : eMule marche, avec un peu moins de sources.",
                 ports(s) + " · " + mapping, portFix(i),
             )
+
             else -> HealthPoint(
                 "ports", HealthLevel.INFO, "Ports pas ouverts sur la box",
                 "Ta box n'a pas accepté l'ouverture automatique (UPnP, NAT-PMP ou PCP désactivé, ou box trop ancienne). Tu peux l'activer dans la box ou y rediriger les ports à la main.",
                 ports(s) + " · " + mapping, portFix(i),
             )
         }
-        i.lastPortTest?.let { t ->
-            p += when (t.tcpOpen) {
-                true -> HealthPoint("portTest", HealthLevel.GOOD, "Test du port : ouvert", "Ton port est joignable depuis Internet.", t.tcpDetail, HealthAction.TEST_PORTS)
-                false -> HealthPoint("portTest", HealthLevel.INFO, "Test du port : fermé", "Ton port n'est pas joignable depuis Internet. " + if (i.onMobileData || t.cgnat) CGNAT else "Active UPnP sur la box, ou redirige le port à la main.", t.tcpDetail, HealthAction.TEST_PORTS)
-                null -> HealthPoint("portTest", HealthLevel.INFO, "Test du port impossible", "Le service de test n'a pas répondu ; réessaie plus tard.", t.tcpDetail, HealthAction.TEST_PORTS)
-            }
-        } ?: run { p += HealthPoint("portTest", HealthLevel.INFO, "Port pas encore testé", "Un test dit si les autres peuvent te joindre.", action = HealthAction.TEST_PORTS) }
-        // IP filter
-        p += when {
-            !i.ipFilterOn -> HealthPoint("ipFilter", HealthLevel.INFO, "Filtre IP coupé", "Les adresses des listes anti-espions ne sont pas bloquées.", action = HealthAction.RECOMMENDED)
-            i.ipFilterRanges > 0 -> HealthPoint("ipFilter", HealthLevel.GOOD, "Filtre IP chargé", "${i.ipFilterRanges} plages d'adresses bloquées.")
-            else -> HealthPoint("ipFilter", HealthLevel.FIX, "Filtre IP vide", "Le filtre IP est activé mais sa liste n'est pas chargée.", action = HealthAction.UPDATE_IP_FILTER)
-        }
-        // upload
-        p += if (i.uploadOn) HealthPoint("upload", HealthLevel.GOOD, "Envoi activé", "Envoyer te donne des crédits : tu passes devant dans les files des autres.")
-        else HealthPoint("upload", HealthLevel.INFO, "Envoi coupé", "Sans envoi, tu n'as pas de crédits et ton rang chez les autres baisse.", action = HealthAction.ENABLE_UPLOAD)
-        // clock
-        i.clockSkewSeconds?.let { d ->
-            if (kotlin.math.abs(d) > CLOCK_SKEW_S) p += HealthPoint(
-                "clock", HealthLevel.FIX, "Heure du téléphone décalée",
-                "L'heure du téléphone a ${kotlin.math.abs(d) / 60} min d'écart avec Internet : active « Date et heure automatiques » dans les réglages d'Android.",
+    }
+
+    private fun portTest(i: HealthInput): HealthPoint {
+        val t = i.lastPortTest
+            ?: return HealthPoint("portTest", HealthLevel.INFO, "Port pas encore testé", "Un test dit si les autres peuvent te joindre.", action = HealthAction.TEST_PORTS)
+        return when (t.tcpOpen) {
+            true -> HealthPoint("portTest", HealthLevel.GOOD, "Test du port : ouvert", "Ton port est joignable depuis Internet.", t.tcpDetail, HealthAction.TEST_PORTS)
+
+            false -> HealthPoint(
+                "portTest", HealthLevel.INFO, "Test du port : fermé",
+                "Ton port n'est pas joignable depuis Internet. " + if (i.onMobileData || t.cgnat) CGNAT else "Active UPnP sur la box, ou redirige le port à la main.",
+                t.tcpDetail, HealthAction.TEST_PORTS,
             )
-            else p += HealthPoint("clock", HealthLevel.GOOD, "Heure du téléphone juste", "Moins de 5 min d'écart avec Internet.")
+
+            null -> HealthPoint("portTest", HealthLevel.INFO, "Test du port impossible", "Le service de test n'a pas répondu ; réessaie plus tard.", t.tcpDetail, HealthAction.TEST_PORTS)
         }
-        return p + storage(i)
+    }
+
+    private fun ipFilter(i: HealthInput): HealthPoint = when {
+        !i.ipFilterOn -> HealthPoint("ipFilter", HealthLevel.INFO, "Filtre IP coupé", "Les adresses des listes anti-espions ne sont pas bloquées.", action = HealthAction.RECOMMENDED)
+        i.ipFilterRanges > 0 -> HealthPoint("ipFilter", HealthLevel.GOOD, "Filtre IP chargé", "${i.ipFilterRanges} plages d'adresses bloquées.")
+        else -> HealthPoint("ipFilter", HealthLevel.FIX, "Filtre IP vide", "Le filtre IP est activé mais sa liste n'est pas chargée.", action = HealthAction.UPDATE_IP_FILTER)
+    }
+
+    private fun upload(i: HealthInput): HealthPoint = if (i.uploadOn) {
+        HealthPoint("upload", HealthLevel.GOOD, "Envoi activé", "Envoyer te donne des crédits : tu passes devant dans les files des autres.")
+    } else {
+        HealthPoint("upload", HealthLevel.INFO, "Envoi coupé", "Sans envoi, tu n'as pas de crédits et ton rang chez les autres baisse.", action = HealthAction.ENABLE_UPLOAD)
+    }
+
+    private fun clock(i: HealthInput): HealthPoint? {
+        val d = i.clockSkewSeconds ?: return null
+        val gap = kotlin.math.abs(d)
+        return if (gap > CLOCK_SKEW_S) {
+            HealthPoint(
+                "clock", HealthLevel.FIX, "Heure du téléphone décalée",
+                "L'heure du téléphone a ${gap / 60} min d'écart avec Internet : active « Date et heure automatiques » dans les réglages d'Android.",
+            )
+        } else {
+            HealthPoint("clock", HealthLevel.GOOD, "Heure du téléphone juste", "Moins de 5 min d'écart avec Internet.")
+        }
     }
 
     private fun storage(i: HealthInput): List<HealthPoint> = listOf(
         when {
-            !i.folderWritable -> HealthPoint("folder", HealthLevel.FIX, "Dossier des téléchargements inaccessible", "L'appli ne peut plus écrire dans le dossier choisi : choisis-le à nouveau.", action = HealthAction.PICK_FOLDER)
-            i.freeBytes < i.minFreeBytes -> HealthPoint("folder", HealthLevel.FIX, "Espace presque plein", "Il reste ${i.freeBytes / 1_048_576} Mo : les téléchargements sont en pause. Libère de la place ou choisis un autre dossier.", action = HealthAction.PICK_FOLDER)
-            else -> HealthPoint("folder", HealthLevel.GOOD, "Dossier des téléchargements prêt", if (i.freeBytes == Long.MAX_VALUE) "Accessible." else "Accessible, ${i.freeBytes / 1_073_741_824} Go libres.")
+            !i.folderWritable -> HealthPoint(
+                "folder", HealthLevel.FIX, "Dossier des téléchargements inaccessible",
+                "L'appli ne peut plus écrire dans le dossier choisi : choisis-le à nouveau.", action = HealthAction.PICK_FOLDER,
+            )
+
+            i.freeBytes < i.minFreeBytes -> HealthPoint(
+                "folder", HealthLevel.FIX, "Espace presque plein",
+                "Il reste ${i.freeBytes / 1_048_576} Mo : les téléchargements sont en pause. Libère de la place ou choisis un autre dossier.", action = HealthAction.PICK_FOLDER,
+            )
+
+            else -> HealthPoint(
+                "folder", HealthLevel.GOOD, "Dossier des téléchargements prêt",
+                if (i.freeBytes == Long.MAX_VALUE) "Accessible." else "Accessible, ${i.freeBytes / 1_073_741_824} Go libres.",
+            )
         },
     )
 
@@ -188,17 +266,22 @@ object EmuleHealth {
     /** EM-12: one sentence for the top of the screen and the banner. */
     fun summary(i: HealthInput, points: List<HealthPoint> = check(i)): HealthSummary {
         val s = i.state
-        val worst = points.maxOfOrNull { it.level.ordinal }?.let { HealthLevel.entries[it] } ?: HealthLevel.GOOD
+        val fix = points.any { it.level == HealthLevel.FIX }
         return when {
             !i.enabled -> HealthSummary(HealthLevel.INFO, "eMule est coupé")
             i.pausedReason != null -> HealthSummary(HealthLevel.FIX, "eMule est en pause : ${i.pausedReason}")
             s == null || !s.running -> HealthSummary(HealthLevel.FIX, "eMule est arrêté")
-            s.server == null && (s.kad?.contacts ?: 0) == 0 && i.sinceStartMs in 0 until CONNECTING_MS -> HealthSummary(HealthLevel.INFO, "eMule se connecte…")
-            s.server == null && (s.kad?.contacts ?: 0) == 0 -> HealthSummary(HealthLevel.FIX, "eMule ne trouve aucun serveur")
-            s.reachability == Reachability.OPEN -> HealthSummary(if (worst == HealthLevel.FIX) HealthLevel.FIX else HealthLevel.GOOD, if (worst == HealthLevel.FIX) "eMule marche, avec un point à corriger" else "eMule marche bien")
-            else -> HealthSummary(if (worst == HealthLevel.FIX) HealthLevel.FIX else HealthLevel.INFO, "eMule marche, avec moins de sources (ID basse)")
+            isolated(s) -> isolatedSummary(i)
+            s.reachability == Reachability.OPEN -> if (fix) HealthSummary(HealthLevel.FIX, "eMule marche, avec un point à corriger") else HealthSummary(HealthLevel.GOOD, "eMule marche bien")
+            else -> HealthSummary(if (fix) HealthLevel.FIX else HealthLevel.INFO, "eMule marche, avec moins de sources (ID basse)")
         }
     }
+
+    /** Neither a server nor a Kad contact. */
+    private fun isolated(s: Ed2kState) = s.server == null && (s.kad?.contacts ?: 0) == 0
+
+    private fun isolatedSummary(i: HealthInput) =
+        if (i.sinceStartMs in 0 until CONNECTING_MS) HealthSummary(HealthLevel.INFO, "eMule se connecte…") else HealthSummary(HealthLevel.FIX, "eMule ne trouve aucun serveur")
 
     private val IPV4 = Regex("""\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b""")
     private val IPV6 = Regex("""\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\b""")
@@ -240,19 +323,25 @@ class EmuleSelfRepair(private val minGapMs: Long = 10 * 60_000L) {
 
     /** Repairs due at [now] for [state]; the caller runs them and writes them to the journal. */
     fun due(now: Long, state: Ed2kState, serversOn: Boolean, kadOn: Boolean): List<Repair> {
-        if (!state.running) { noServerSince = -1; noKadSince = -1; return emptyList() }
+        if (!state.running) {
+            noServerSince = -1
+            noKadSince = -1
+            return emptyList()
+        }
         val out = mutableListOf<Repair>()
-        if (serversOn && state.server == null && state.knownServers > 0) {
-            if (noServerSince < 0) noServerSince = now
-            if (now - noServerSince >= 3 * 60_000L && ready(Repair.RECONNECT, now)) out += Repair.RECONNECT
-        } else noServerSince = -1
-        val k = state.kad
-        if (kadOn && k != null && k.contacts == 0) {
-            if (noKadSince < 0) noKadSince = now
-            if (now - noKadSince >= 2 * 60_000L && ready(Repair.RELOAD_KAD, now)) out += Repair.RELOAD_KAD
-        } else noKadSince = -1
+        noServerSince = since(serversOn && state.server == null && state.knownServers > 0, noServerSince, now)
+        if (noServerSince >= 0 && now - noServerSince >= 3 * 60_000L && ready(Repair.RECONNECT, now)) out += Repair.RECONNECT
+        noKadSince = since(kadOn && state.kad?.contacts == 0, noKadSince, now)
+        if (noKadSince >= 0 && now - noKadSince >= 2 * 60_000L && ready(Repair.RELOAD_KAD, now)) out += Repair.RELOAD_KAD
         out.forEach { last[it] = now }
         return out
+    }
+
+    /** When the problem started: kept while it lasts, -1 once it is gone. */
+    private fun since(problem: Boolean, start: Long, now: Long) = when {
+        !problem -> -1L
+        start < 0 -> now
+        else -> start
     }
 
     private fun ready(r: Repair, now: Long) = last[r]?.let { now - it >= minGapMs } ?: true

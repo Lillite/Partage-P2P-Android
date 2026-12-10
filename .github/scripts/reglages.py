@@ -216,8 +216,14 @@ def catalogue_bt():
 def catalogue_emule():
     """Libellé, aide et genre (technique, personnel, interne) de chaque réglage eMule (EM-36)."""
     genres = {"T": "technique", "P": "personnel", "I": "interne"}
-    rx = re.compile(r'\bs\("(\w+)",\s*([TPI]),\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"')
-    return {m.group(1): (m.group(3), m.group(4).replace('\\"', '"'), genres[m.group(2)]) for m in rx.finditer(lire(CATALOGUE_EMULE))}
+    # l'aide peut être coupée en plusieurs chaînes « "…" + "…" » pour les lignes longues
+    chaine = r'"(?:[^"\\]|\\.)*"'
+    rx = re.compile(r'\bs\(\s*"(\w+)",\s*([TPI]),\s*"((?:[^"\\]|\\.)*)",\s*((?:' + chaine + r'\s*\+\s*)*' + chaine + ')')
+
+    def aide(m):
+        return "".join(p[1:-1] for p in re.findall(chaine, m.group(4))).replace('\\"', '"')
+
+    return {m.group(1): (m.group(3), aide(m), genres[m.group(2)]) for m in rx.finditer(lire(CATALOGUE_EMULE))}
 
 
 def profils_bt():

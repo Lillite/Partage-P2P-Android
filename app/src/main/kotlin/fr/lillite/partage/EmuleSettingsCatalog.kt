@@ -59,12 +59,27 @@ object EmuleSettingsCatalog {
 
     init {
         // ---- Connection ----
-        s("onMobile", P, "eMule en données mobiles", "eMule tourne aussi en 4G/5G. En données mobiles l'opérateur partage presque toujours ton adresse avec d'autres abonnés (CGNAT) : tu auras une ID basse, ce n'est pas grave, tu télécharges quand même. Consomme du forfait.")
-        s("tcpPort", P, "Port TCP", "La porte par laquelle les autres clients et les serveurs te contactent. Choisie au hasard au premier démarrage puis gardée, pour qu'une redirection faite sur ta box reste valable.", zero = "Choisi au premier démarrage")
+        s(
+            "onMobile", P, "eMule en données mobiles",
+            "eMule tourne aussi en 4G/5G. En données mobiles l'opérateur partage presque toujours ton adresse avec d'autres abonnés (CGNAT) : tu auras une ID basse, ce n'est pas grave, tu télécharges quand même. Consomme du forfait.",
+        )
+        s(
+            "tcpPort", P, "Port TCP",
+            "La porte par laquelle les autres clients et les serveurs te contactent. Choisie au hasard au premier démarrage puis gardée, pour qu'une redirection faite sur ta box reste valable.",
+            zero = "Choisi au premier démarrage",
+        )
         s("udpPort", P, "Port UDP", "Sert à Kad, aux sources UDP et à la recherche globale. 0 : le port TCP + 10.", zero = "TCP + 10")
         s("portMapping", T, "Ouvrir les ports sur la box", "L'appli demande à ta box (UPnP, NAT-PMP ou PCP) de laisser entrer les autres clients : c'est ce qui donne l'ID haute, donc plus de sources. Sans effet en données mobiles (CGNAT).")
-        s("networkMode", P, "Réseau utilisé", "Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement.", choices = listOf("Wi-Fi et données mobiles", "Wi-Fi seulement", "Données mobiles seulement"))
-        s("maxConnections", T, "Connexions max.", "Nombre de connexions ouvertes en même temps, vers les sources, les serveurs et Kad. Plus il y en a, plus de sources travaillent à la fois. Seul vrai garde-fou : la mémoire du téléphone et le routeur de l'opérateur. Aucune source n'est perdue au-delà : elle attend son tour.")
+        s(
+            "networkMode", P, "Réseau utilisé",
+            "Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement.",
+            choices = listOf("Wi-Fi et données mobiles", "Wi-Fi seulement", "Données mobiles seulement"),
+        )
+        s(
+            "maxConnections", T, "Connexions max.",
+            "Nombre de connexions ouvertes en même temps, vers les sources, les serveurs et Kad. Plus il y en a, plus de sources travaillent à la fois. " +
+                "Seul vrai garde-fou : la mémoire du téléphone et le routeur de l'opérateur. Aucune source n'est perdue au-delà : elle attend son tour.",
+        )
         s("newConnectionsPer5s", T, "Nouvelles connexions par 5 s", "Vitesse à laquelle eMule ouvre de nouvelles connexions. Trop d'un coup peut saturer une vieille box ; 100 convient aux box et téléphones récents (eMule : 20).")
         s("halfOpen", T, "Connexions semi-ouvertes max.", "Connexions en cours d'ouverture à la fois (le client d'en face n'a pas encore répondu).")
         s("connectTimeout", T, "Délai d'ouverture d'une connexion", "Secondes d'attente avant d'abandonner un client qui ne répond pas.", unit = " s", screen = "Délais")
@@ -95,7 +110,11 @@ object EmuleSettingsCatalog {
         s("hashOnlyCharging", T, "Hacher seulement sur chargeur", "Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché.")
         s("uploadEnabled", T, "Envoi activé", "Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite.")
         s("uploadOnMobile", P, "Envoi en données mobiles", "Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé.")
-        s("uploadLimitWifi", T, "Limite d'envoi en Wi-Fi", "Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide.", unit = KIB, zero = NO_LIMIT, screen = "Limite d'envoi automatique en Wi-Fi")
+        s(
+            "uploadLimitWifi", T, "Limite d'envoi en Wi-Fi",
+            "Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide.",
+            unit = KIB, zero = NO_LIMIT, screen = "Limite d'envoi automatique en Wi-Fi",
+        )
         s("lineDownKb", P, "Capacité de la ligne en réception", "Débit de ta ligne, si tu le connais. 0 : celui mesuré par le test de débit.", unit = KIB, zero = "Mesurée", screen = "Capacité de la ligne")
         s("lineUpKb", P, "Capacité de la ligne en envoi", "Débit d'envoi de ta ligne. 0 : celui mesuré.", unit = KIB, zero = "Mesurée", screen = "Capacité de la ligne")
         s("uploadLimitMobile", P, "Limite d'envoi en données mobiles", "Débit d'envoi maximal en 4G/5G, pour ménager ton forfait.", unit = KIB, zero = NO_LIMIT)
@@ -135,7 +154,11 @@ object EmuleSettingsCatalog {
         s("ipFilterLastUpdate", I, "Dernière mise à jour du filtre", "Date du dernier téléchargement de la liste.")
         s("filterServers", T, "Filtrer aussi les serveurs", "Les serveurs dont l'adresse est dans la liste ne sont jamais contactés.")
         s("secureIdent", T, "Identification sécurisée", "Prouve par signature qui est qui : personne ne peut voler les crédits que les autres t'ont donnés.")
-        s("obfuscation", T, "Obfuscation du protocole", "Chiffre les échanges pour que le fournisseur d'accès ne les reconnaisse pas. « Demandée » : chiffré avec ceux qui savent, en clair avec les autres, aucune source perdue.", choices = listOf("Coupée", "Acceptée", "Demandée", "Exigée"))
+        s(
+            "obfuscation", T, "Obfuscation du protocole",
+            "Chiffre les échanges pour que le fournisseur d'accès ne les reconnaisse pas. « Demandée » : chiffré avec ceux qui savent, en clair avec les autres, aucune source perdue.",
+            choices = listOf("Coupée", "Acceptée", "Demandée", "Exigée"),
+        )
         s("aich", T, "AICH (réparation des parties corrompues)", "Seuls les petits blocs abîmés sont retéléchargés au lieu de la partie entière.")
         s("corruptBanHours", T, "Bannir l'envoyeur de données corrompues", "Heures pendant lesquelles un client qui a envoyé des données fausses est ignoré (0 : jamais).", unit = " h", zero = "Jamais")
         s("antiLeech", T, "Détecter les leechers", "Refuse l'envoi aux mods de profiteurs connus et aux faux clients. Tu peux toujours télécharger chez eux.")
@@ -315,21 +338,37 @@ object EmuleSettingsCatalog {
 
     private fun show(entry: Entry, v: JsonElement?): String = when (v) {
         null, JsonNull -> "—"
-        is JsonArray -> if (v.isEmpty()) "Aucun" else v.joinToString(", ") { (it as? JsonPrimitive)?.content ?: it.toString() }.let { if (it.length > 80) it.take(77) + "…" else it }
+        is JsonArray -> showList(v)
         is JsonObject -> "${v.size} élément(s)"
-        is JsonPrimitive -> {
-            val b = v.booleanOrNull.takeIf { !v.isString }
-            val n = v.longOrNull.takeIf { !v.isString }
-            when {
-                b != null -> if (b) "Activé" else "Désactivé"
-                entry.key == "uploadLimitWifi" && v.intOrNull == AUTO_LIMIT -> "Automatique"
-                n != null && entry.choices != null -> entry.choices.getOrElse(n.toInt()) { n.toString() }
-                n != null && n == 0L && entry.zero != null -> entry.zero
-                n != null -> "$n${entry.unit}"
-                entry.key == "profile" -> EmuleProfile.of(v.content).label
-                entry.key == "proxyPassword" -> if (v.content.isEmpty()) "Aucun" else "••••••"
-                else -> v.content.ifEmpty { "—" }
-            }
+        is JsonPrimitive -> showPrimitive(entry, v)
+    }
+
+    private fun showList(v: JsonArray): String {
+        if (v.isEmpty()) return "Aucun"
+        val all = v.joinToString(", ") { (it as? JsonPrimitive)?.content ?: it.toString() }
+        return if (all.length > 80) all.take(77) + "…" else all
+    }
+
+    private fun showPrimitive(entry: Entry, v: JsonPrimitive): String {
+        val b = v.booleanOrNull.takeIf { !v.isString }
+        val n = v.longOrNull.takeIf { !v.isString }
+        return when {
+            b != null -> if (b) "Activé" else "Désactivé"
+            entry.key == "uploadLimitWifi" && v.intOrNull == AUTO_LIMIT -> "Automatique"
+            n != null -> showNumber(entry, n)
+            else -> showText(entry, v.content)
         }
+    }
+
+    private fun showNumber(entry: Entry, n: Long): String = when {
+        entry.choices != null -> entry.choices.getOrElse(n.toInt()) { n.toString() }
+        n == 0L && entry.zero != null -> entry.zero
+        else -> "$n${entry.unit}"
+    }
+
+    private fun showText(entry: Entry, text: String): String = when (entry.key) {
+        "profile" -> EmuleProfile.of(text).label
+        "proxyPassword" -> if (text.isEmpty()) "Aucun" else "••••••"
+        else -> text.ifEmpty { "—" }
     }
 }

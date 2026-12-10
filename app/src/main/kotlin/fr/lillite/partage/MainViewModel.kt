@@ -419,28 +419,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = settings.value
         val e = s.emule
         val st = engines.ed2k.state.value
-        val status = engines.ed2kStatus.value
         val mobile = app.link.value == Link.MOBILE
         val pausedForMobile = s.ed2k && !e.runsOnMobile() && mobile && !st.running
-        val paused = when {
-            st.running -> null
-            pausedForMobile -> "coupé en données mobiles pour ménager ton forfait"
-            status.headline.endsWith("en pause") -> status.details.firstOrNull() ?: "en pause"
-            else -> null
-        }
+        val paused = emulePausedReason(st.running, pausedForMobile, engines.ed2kStatus.value)
         val dir = runCatching { engines.ed2k.downloadFolders().first() }.getOrNull()
-        val finishedOk = e.finishedFolder.isEmpty() || app.contentResolver.persistedUriPermissions.any { it.uri.toString() == e.finishedFolder && it.isWritePermission }
         return fr.lillite.partage.ed2k.HealthInput(
             enabled = s.ed2k || s.kad, serversOn = s.ed2k && e.servers, kadOn = s.kad,
             pausedReason = paused, pausedForMobile = pausedForMobile, onMobileData = mobile, viaVpn = e.vpnOnly,
             state = st, sinceStartMs = EmuleHealthWatch.sinceStart(),
             lastPortTest = _portTest.value,
             ipFilterOn = e.ipFilter, ipFilterRanges = runCatching { ipFilterInfo().ranges }.getOrDefault(0),
-            folderWritable = (dir?.let { it.isDirectory && it.canWrite() } ?: false) && finishedOk,
+            folderWritable = emuleFoldersWritable(dir, e.finishedFolder),
             freeBytes = dir?.usableSpace ?: Long.MAX_VALUE, minFreeBytes = e.minFreeMb.toLong() * 1_048_576,
             uploadOn = e.uploadEnabled, clockSkewSeconds = clockSkew,
             portActions = false,
         )
+    }
+
+    private fun emulePausedReason(running: Boolean, pausedForMobile: Boolean, status: fr.lillite.partage.core.EngineStatus): String? = when {
+        running -> null
+        pausedForMobile -> "coupé en données mobiles pour ménager ton forfait"
+        status.headline.endsWith("en pause") -> status.details.firstOrNull() ?: "en pause"
+        else -> null
+    }
+
+    /** The download folder, and the folder for finished files when one is chosen, can still be written. */
+    private fun emuleFoldersWritable(dir: java.io.File?, finished: String): Boolean {
+        val downloads = dir != null && dir.isDirectory && dir.canWrite()
+        val finishedOk = finished.isEmpty() || app.contentResolver.persistedUriPermissions.any { it.uri.toString() == finished && it.isWritePermission }
+        return downloads && finishedOk
     }
 
     /** EM-11: phone clock minus Cloudflare's, in seconds (null when unreachable); asked only from « État d'eMule ». */

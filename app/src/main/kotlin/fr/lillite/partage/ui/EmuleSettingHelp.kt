@@ -81,6 +81,7 @@ private fun SettingHelpDialog(title: String, entries: List<EmuleSettingsCatalog.
                                 " (profil automatique de ce téléphone : tout au maximum, sauf les vrais garde-fous du téléphone)",
                             style = MaterialTheme.typography.bodySmall,
                         )
+
                         else -> Text(
                             "Réglage personnel : « Réglages recommandés » n'y touche jamais.",
                             style = MaterialTheme.typography.bodySmall,
