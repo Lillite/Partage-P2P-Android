@@ -62,6 +62,13 @@
 - Avant de partager un torrent privé, un avertissement rappelle que ta clé personnelle est dedans.
 - Envoi direct vers ta seedbox d'un appui : qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 et Synology, avec dossier, catégorie, pause et ordre des morceaux au choix. Identifiants chiffrés sur le téléphone, guide pour les obtenir (Réglages › Seedbox).
 
+# Barre du bas à ton goût et onglet Flux
+- Nouvel onglet Flux : tes flux RSS et le téléchargement automatique, à un appui (aussi toujours dans les Réglages).
+- La barre du bas montre 5 pages de ton choix, plus un bouton « Plus » qui ouvre toutes les autres (Réglages, Mes fichiers, Transferts…).
+- Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
+- Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
+- Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
+
 ## 2026-12-10
 # Créer un torrent en un geste
 - « Créer un torrent » est dans le bouton « + » de l'onglet Torrents, comme le « + » d'eMule. Réglages › Outils le propose toujours.
