@@ -318,7 +318,7 @@ object EmuleSettingsCatalog {
         val a = obj(before)
         val b = obj(after)
         return entries.filter { it.kind != Kind.INTERNAL && a[it.key] != b[it.key] }.map { e ->
-            Change(e.key, e.label, show(e, a[e.key]), show(e, b[e.key]))
+            Change(e.key, e.label, ValueText.show(e, a[e.key]), ValueText.show(e, b[e.key]))
         }
     }
 
@@ -334,9 +334,12 @@ object EmuleSettingsCatalog {
     }
 
     /** The value of [key] in [e], as the screens show it. */
-    fun value(key: String, e: EmuleSettings): String = byKey[key]?.let { show(it, obj(e)[key]) } ?: ""
+    fun value(key: String, e: EmuleSettings): String = byKey[key]?.let { ValueText.show(it, obj(e)[key]) } ?: ""
+}
 
-    private fun show(entry: Entry, v: JsonElement?): String = when (v) {
+/** How the screens write a setting's value. */
+private object ValueText {
+    fun show(entry: EmuleSettingsCatalog.Entry, v: JsonElement?): String = when (v) {
         null, JsonNull -> "—"
         is JsonArray -> showList(v)
         is JsonObject -> "${v.size} élément(s)"
@@ -349,7 +352,7 @@ object EmuleSettingsCatalog {
         return if (all.length > 80) all.take(77) + "…" else all
     }
 
-    private fun showPrimitive(entry: Entry, v: JsonPrimitive): String {
+    private fun showPrimitive(entry: EmuleSettingsCatalog.Entry, v: JsonPrimitive): String {
         val b = v.booleanOrNull.takeIf { !v.isString }
         val n = v.longOrNull.takeIf { !v.isString }
         return when {
@@ -360,13 +363,13 @@ object EmuleSettingsCatalog {
         }
     }
 
-    private fun showNumber(entry: Entry, n: Long): String = when {
+    private fun showNumber(entry: EmuleSettingsCatalog.Entry, n: Long): String = when {
         entry.choices != null -> entry.choices.getOrElse(n.toInt()) { n.toString() }
         n == 0L && entry.zero != null -> entry.zero
         else -> "$n${entry.unit}"
     }
 
-    private fun showText(entry: Entry, text: String): String = when (entry.key) {
+    private fun showText(entry: EmuleSettingsCatalog.Entry, text: String): String = when (entry.key) {
         "profile" -> EmuleProfile.of(text).label
         "proxyPassword" -> if (text.isEmpty()) "Aucun" else "••••••"
         else -> text.ifEmpty { "—" }
