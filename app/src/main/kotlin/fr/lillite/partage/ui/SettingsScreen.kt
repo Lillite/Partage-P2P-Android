@@ -46,6 +46,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtProfile
@@ -251,8 +254,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
 private fun Entry(title: String, summary: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        // AF-10: « Masquer les descriptions »
-        Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // AF-10: « Masquer les descriptions » ; TalkBack still reads the description
+        val shown = Display.summary(LocalDisplay.current, summary)
+        if (shown != null) Text(shown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (summary.isNotBlank()) Spacer(Modifier.semantics { contentDescription = summary })
     }
 }
 

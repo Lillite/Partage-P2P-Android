@@ -62,24 +62,35 @@ class DisplayTest {
         assertEquals(0.8f, Display.uiFactor(d.copy(uiScale = 80), 300f), 0.001f)
         // a wide screen takes the full 130 %
         assertEquals(1.3f, Display.uiFactor(d.copy(uiScale = 130), 600f), 0.001f)
+        // the limit shown on the page stays on the 5 % steps
+        assertEquals(110, Display.maxUiPercent(360f))
+        assertEquals(100, Display.maxUiPercent(300f))
+        // width not measured yet: the asked scale, the theme then uses the configuration's width
+        assertEquals(1.3f, Display.uiFactor(d.copy(uiScale = 130), 0f), 0.001f)
     }
 
     @Test fun af6PresetsSetEverySizeAtOnceAndAreRecognised() {
-        val compact = Display.Preset.COMPACT.apply(d)
+        val compact = Display.Preset.COMPACT.settings(d)
         assertEquals(listOf(90, 90, "small", "tight", "selected"), listOf(compact.textScale, compact.uiScale, compact.buttons, compact.rows, compact.barLabels))
-        val minimal = Display.Preset.MINIMAL.apply(d)
+        val minimal = Display.Preset.MINIMAL.settings(d)
         assertTrue(minimal.hideSummaries)
         assertEquals("never", minimal.barLabels)
         assertEquals(Display.Preset.STANDARD, Display.presetOf(d))
-        Display.Preset.entries.forEach { p -> assertEquals(p, Display.presetOf(p.apply(d.copy(accent = 0xFF1E88E5.toInt(), font = "serif")))) }
+        Display.Preset.entries.forEach { p -> assertEquals(p, Display.presetOf(p.settings(d.copy(accent = 0xFF1E88E5.toInt(), font = "serif")))) }
         assertNull(Display.presetOf(d.copy(textScale = 105)))
+        // text independent of the phone is not « Standard »
+        assertNull(Display.presetOf(d.copy(textIndependent = true)))
+        assertFalse(Display.Preset.COMPACT.settings(d.copy(textIndependent = true)).textIndependent)
         // a preset keeps the colours and the font
-        assertEquals("serif", Display.Preset.COMPACT.apply(d.copy(font = "serif")).font)
+        assertEquals("serif", Display.Preset.COMPACT.settings(d.copy(font = "serif")).font)
     }
 
     @Test fun af7ButtonSizeSetsTheTouchAreaAndTheLabels() {
         assertEquals(listOf(40, 48, 56), listOf("small", "normal", "large").map { Display.touchTargetDp(d.copy(buttons = it)) })
         assertEquals(listOf(0.9f, 1f, 1.15f), listOf("small", "normal", "large").map { Display.buttonLabelFactor(d.copy(buttons = it)) })
+        // at 100 % the touch area is the chosen one
+        assertEquals(40, Display.touchTargetDp(d.copy(buttons = "small"), 1f))
+        assertEquals(56, Display.touchTargetDp(d.copy(buttons = "large"), 1.2f))
     }
 
     @Test fun af8RowHeightSetsTheVerticalMargins() {
@@ -126,6 +137,8 @@ class DisplayTest {
     }
 
     @Test fun af13AnyHueCanBeChosen() {
+        assertEquals(Display.hueOf(Display.hueColor(350)), Display.hueOf(Display.hueColor(-10)))
+        assertEquals(Display.hueOf(Display.hueColor(20)), Display.hueOf(Display.hueColor(380)))
         listOf(0, 90, 200, 359).forEach { h ->
             val c = Display.hueColor(h)
             val back = Display.hueOf(c)
@@ -206,6 +219,10 @@ class DisplayTest {
         assertTrue(Display.needsConfirm(d, d.copy(textScale = 110)))
         assertTrue(Display.needsConfirm(d, d.copy(textIndependent = true)))
         assertFalse(Display.needsConfirm(d, d.copy(accent = 0xFF43A047.toInt())))
+        // several changes in a row go back to the display before the first one
+        val first = d.copy(uiScale = 90)
+        assertEquals(first, Display.revertTarget(first, d.copy(uiScale = 80)))
+        assertEquals(d, Display.revertTarget(null, d))
         assertEquals(15, Display.secondsLeft(1_000, 1_000))
         assertEquals(5, Display.secondsLeft(1_000, 11_000))
         assertEquals(0, Display.secondsLeft(1_000, 60_000))
@@ -213,14 +230,18 @@ class DisplayTest {
 
     @Test fun af23UndoGoesBackToTheLookAtOpening() {
         val opening = Display.Look("dark", false, d.copy(uiScale = 90))
-        val now = opening.copy(theme = "light", display = d.copy(uiScale = 120, pureBlack = true))
-        assertNotEquals(opening, now)
-        assertEquals(opening, opening.copy())
+        assertFalse(Display.canUndo(opening, opening))
+        assertTrue(Display.canUndo(opening.copy(theme = "light"), opening))
+        assertTrue(Display.canUndo(opening.copy(display = d.copy(uiScale = 90, pureBlack = true)), opening))
+        assertTrue(Display.canUndo(opening.copy(dynamicColor = true), opening))
     }
 
     @Test fun af24ResetGivesTheLookOfAFreshInstall() {
         assertEquals(Display.Look("system", true, DisplaySettings()), Display.DEFAULT_LOOK)
         assertEquals(DisplaySettings(), DisplaySettings().normalized())
+        assertFalse(Display.canReset(Display.DEFAULT_LOOK))
+        assertTrue(Display.canReset(Display.DEFAULT_LOOK.copy(theme = "dark")))
+        assertTrue(Display.canReset(Display.DEFAULT_LOOK.copy(display = d.copy(font = "mono"))))
     }
 
     @Test fun af25TheIconOffersTheDefaultDisplayOnceItChanged() {
@@ -234,6 +255,11 @@ class DisplayTest {
         assertEquals(Display.SWATCHES.size, Display.SWATCHES.map { it.second }.toSet().size)
         assertTrue(Display.SWATCHES.all { it.second.isNotBlank() })
         assertTrue(listOf("small", "normal", "large").all { Display.touchTargetDp(d.copy(buttons = it)) >= 40 })
+        // a shrunk interface keeps at least 40 dp of the phone to touch: 80 % → 50 scaled dp
+        listOf(0.7f, 0.8f, 0.9f, 1f, 1.3f).forEach { f ->
+            listOf("small", "normal", "large").forEach { b -> assertTrue(Display.touchTargetDp(d.copy(buttons = b), f) * f >= 40f - 0.01f) }
+        }
+        assertEquals(50, Display.touchTargetDp(d.copy(buttons = "small"), 0.8f))
     }
 
     @Test fun af27OldAndDamagedSettingsAreRead() {
@@ -241,6 +267,8 @@ class DisplayTest {
         val odd = json.decodeFromString(DisplaySettings.serializer(), """{"uiScale":10,"buttons":"géants","futur":true}""").normalized()
         assertEquals(70, odd.uiScale)
         assertEquals("normal", odd.buttons)
+        // normalising twice changes nothing
+        assertEquals(odd, odd.normalized())
         val s = d.copy(textScale = 85, accent = 0xFF00897B.toInt(), pureBlack = true)
         assertEquals(s, json.decodeFromString(DisplaySettings.serializer(), json.encodeToString(DisplaySettings.serializer(), s)))
     }

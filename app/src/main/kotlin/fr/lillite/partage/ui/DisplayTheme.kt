@@ -25,12 +25,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import fr.lillite.partage.Display
@@ -127,9 +131,12 @@ fun DisplayTheme(mode: String, dynamic: Boolean, display: DisplaySettings, conte
     val s = remember(display) { display.normalized() }
     val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
-    val contrast = Display.contrastLevel(s, systemContrast(ctx))
     val base = when {
-        Display.usesAccent(s) -> remember(s, dark, contrast) { accentColorScheme(s, dark, contrast) }
+        Display.usesAccent(s) -> {
+            // AF-16: Android's contrast is read only when an accent colour uses it
+            val contrast = Display.contrastLevel(s, if (s.contrast == "system") systemContrast(ctx) else null)
+            remember(s, dark, contrast) { accentColorScheme(s, dark, contrast) }
+        }
         dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> darkColorScheme()
         else -> lightColorScheme()
@@ -147,15 +154,48 @@ fun DisplayTheme(mode: String, dynamic: Boolean, display: DisplaySettings, conte
 fun DisplaySizes(s: DisplaySettings, content: @Composable () -> Unit) {
     // the phone's own density, also inside the live preview, which nests a second DisplaySizes (AF-21)
     val phone = LocalPhoneDensity.current ?: LocalDensity.current
-    val widthDp = LocalWindowInfo.current.containerSize.width / phone.density
+    val widthDp = phoneWidthDp(phone)
     val sizes = Display.density(s, phone.density, phone.fontScale, widthDp)
-    val touch = Display.touchTargetDp(s)
+    val touch = Display.touchTargetDp(s, Display.uiFactor(s, widthDp))
     val provided = buildList<ProvidedValue<*>> {
         add(LocalDisplay provides s)
         add(LocalPhoneDensity provides phone)
         // the very same Density object at the defaults: Android 14's non-linear font scaling stays (AF-28)
-        add(LocalDensity provides (sizes?.let { Density(it.first, it.second) } ?: phone))
+        add(LocalDensity provides (sizes?.let { scaledDensity(it.first, it.second) } ?: phone))
         add(LocalMinimumInteractiveComponentSize provides touch.dp)
     }
     CompositionLocalProvider(*provided.toTypedArray(), content = content)
+}
+
+/**
+ * The window width in the phone's dp (AF-5). Before the first measure the window size is still 0:
+ * the screen width of the configuration stands in, so the width guard holds from the first frame.
+ */
+@Composable
+@ReadOnlyComposable
+fun phoneWidthDp(phone: Density): Float {
+    val measured = LocalWindowInfo.current.containerSize.width
+    return if (measured > 0) measured / phone.density else LocalConfiguration.current.screenWidthDp.toFloat()
+}
+
+/**
+ * AF-2 to AF-4: a density with its own scales. From Android 14, large text sizes grow less than
+ * small ones (non-linear font scaling): the same curve is kept for the chosen size, as Android does.
+ */
+fun scaledDensity(density: Float, fontScale: Float): Density {
+    val curve = if (Build.VERSION.SDK_INT >= 34) runCatching { android.content.res.FontScaleConverterFactory.forScale(fontScale) }.getOrNull() else null
+    return if (curve == null) Density(density, fontScale) else CurvedDensity(density, fontScale, curve)
+}
+
+/** A density whose sp to dp conversion follows Android's non-linear font curve (API 34 and later). */
+private class CurvedDensity(
+    override val density: Float,
+    override val fontScale: Float,
+    private val curve: android.content.res.FontScaleConverter,
+) : Density {
+    override fun Dp.toSp(): TextUnit = curve.convertDpToSp(value).sp
+    override fun TextUnit.toDp(): Dp {
+        check(type == TextUnitType.Sp) { "Only Sp can convert to Px" }
+        return Dp(curve.convertSpToDp(value))
+    }
 }

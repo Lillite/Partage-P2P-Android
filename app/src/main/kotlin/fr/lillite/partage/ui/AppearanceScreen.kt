@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,10 +65,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -96,9 +100,8 @@ fun AppearanceScreen(vm: MainViewModel) {
     // AF-21: the slider being dragged and its value
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragValue by remember { mutableStateOf<Int?>(null) }
-    // AF-22: the display to go back to, and when the change was made
-    var keepFrom by remember { mutableStateOf<DisplaySettings?>(null) }
-    var keepStart by remember { mutableLongStateOf(0L) }
+    // AF-22: kept by the view model, so that a rotation or leaving the page keeps the way back
+    val keep by vm.displayKeep.collectAsState()
     var resetAsk by remember { mutableStateOf(false) }
 
     fun set(change: (DisplaySettings) -> DisplaySettings) {
@@ -106,10 +109,7 @@ fun AppearanceScreen(vm: MainViewModel) {
         val after = change(before).normalized()
         if (after == before) return
         vm.update { it.copy(display = after) }
-        if (Display.needsConfirm(before, after)) {
-            keepFrom = keepFrom ?: before
-            keepStart = System.currentTimeMillis()
-        }
+        if (Display.needsConfirm(before, after)) vm.askKeepDisplay(before)
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -127,7 +127,7 @@ fun AppearanceScreen(vm: MainViewModel) {
             item {
                 Heading("Taille et densité")
                 Label("Préréglages")
-                Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.apply(it) } }
+                Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.settings(it) } }
                 Percent(
                     "Taille du texte", if (dragKey == "text") dragValue ?: s.textScale else s.textScale, Display.TEXT_RANGE,
                     { dragKey = "text"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(textScale = v) } },
@@ -138,10 +138,9 @@ fun AppearanceScreen(vm: MainViewModel) {
                     { dragKey = "ui"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(uiScale = v) } },
                 )
                 // AF-5: say when the width guard applies
-                val phone = LocalPhoneDensity.current
-                val widthDp = phone?.let { LocalWindowInfo.current.containerSize.width / it.density } ?: 0f
-                val max = (Display.maxUiFactor(widthDp) * 100).toInt()
-                if (widthDp > 0f && s.uiScale > max) {
+                val widthDp = phoneWidthDp(LocalPhoneDensity.current ?: LocalDensity.current)
+                val max = Display.maxUiPercent(widthDp)
+                if (s.uiScale > max) {
                     Text(
                         "Limitée à $max % sur cet écran, pour garder assez de place à l'affichage",
                         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
@@ -187,11 +186,11 @@ fun AppearanceScreen(vm: MainViewModel) {
 
                 Heading("Revenir en arrière")
                 val now = Display.Look(prefs.theme, prefs.dynamicColor, prefs.display)
-                Entry("Annuler les changements", "Revenir à l'affichage qu'il y avait en ouvrant cette page", enabled = now != opening) {
+                Entry("Annuler les changements", "Revenir à l'affichage qu'il y avait en ouvrant cette page", enabled = Display.canUndo(now, opening)) {
+                    vm.forgetKeepDisplay()
                     vm.update { it.copy(theme = opening.theme, dynamicColor = opening.dynamicColor, display = opening.display) }
-                    keepFrom = null
                 }
-                Entry("Réinitialiser l'affichage", "Tout revient comme à l'installation : taille, échelle, couleurs, thème et police", enabled = now != Display.DEFAULT_LOOK) { resetAsk = true }
+                Entry("Réinitialiser l'affichage", "Tout revient comme à l'installation : taille, échelle, couleurs, thème et police", enabled = Display.canReset(now)) { resetAsk = true }
                 Text(
                     "Si l'appli devient difficile à lire : appui long sur son icône, puis « Affichage par défaut ».",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -201,23 +200,21 @@ fun AppearanceScreen(vm: MainViewModel) {
     }
 
     // AF-22: « Garder cet affichage ? », back to the previous display after 15 s
-    keepFrom?.let { previous ->
-        var nowMs by remember(keepStart) { mutableLongStateOf(System.currentTimeMillis()) }
-        val left = Display.secondsLeft(keepStart, nowMs)
-        LaunchedEffect(keepStart) {
-            while (Display.secondsLeft(keepStart, System.currentTimeMillis()) > 0) {
+    keep?.let { (_, start) ->
+        // the count only shows the time left: the view model goes back on its own
+        var nowMs by remember(start) { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(start) {
+            while (Display.secondsLeft(start, System.currentTimeMillis()) > 0) {
                 delay(250)
                 nowMs = System.currentTimeMillis()
             }
-            vm.update { it.copy(display = previous) }
-            keepFrom = null
         }
         AlertDialog(
             onDismissRequest = {},
             title = { Text("Garder cet affichage ?") },
-            text = { Text("Sans réponse, l'affichage d'avant revient dans $left s.") },
-            confirmButton = { TextButton({ keepFrom = null }) { Text("Garder") } },
-            dismissButton = { TextButton({ vm.update { it.copy(display = previous) }; keepFrom = null }) { Text("Revenir") } },
+            text = { Text("Sans réponse, l'affichage d'avant revient dans ${Display.secondsLeft(start, nowMs)} s.") },
+            confirmButton = { TextButton({ vm.keepDisplay(true) }) { Text("Garder") } },
+            dismissButton = { TextButton({ vm.keepDisplay(false) }) { Text("Revenir") } },
         )
     }
     if (resetAsk) {
@@ -228,8 +225,8 @@ fun AppearanceScreen(vm: MainViewModel) {
             confirmButton = {
                 TextButton({
                     val d = Display.DEFAULT_LOOK
+                    vm.forgetKeepDisplay()
                     vm.update { it.copy(theme = d.theme, dynamicColor = d.dynamicColor, display = d.display) }
-                    keepFrom = null
                     resetAsk = false
                 }) { Text("Réinitialiser") }
             },
@@ -262,7 +259,8 @@ private fun Preview(p: DisplaySettings) {
                     FilterChip(true, {}, { Text("eMule") })
                     FilterChip(false, {}, { Text("BitTorrent") })
                 }
-                NavigationBar {
+                // no system inset inside the card: the real bottom bar takes it
+                NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
                     listOf(Icons.Default.Home to "Accueil", Icons.Default.Search to "Recherche", Icons.Default.Download to "Torrents", Icons.Default.Settings to "Réglages")
                         .forEachIndexed { i, (icon, label) ->
                             NavigationBarItem(
@@ -285,7 +283,7 @@ private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) ->
         Text("$title : ${Display.percentLabel(v)}", style = MaterialTheme.typography.titleMedium)
         Slider(
             v.toFloat(), { f -> v = (f / Display.STEP).roundToInt() * Display.STEP; moving(v) },
-            Modifier.semantics { stateDescription = Display.percentLabel(v) },
+            Modifier.semantics { contentDescription = title; stateDescription = Display.percentLabel(v) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = (range.last - range.first) / Display.STEP - 1,
             onValueChangeFinished = { done(v) },
@@ -301,12 +299,16 @@ private fun Swatches(current: Int, pick: (Int) -> Unit) {
         Display.SWATCHES.forEach { (c, name) ->
             val selected = current == c
             Box(
-                Modifier.size(40.dp).background(Color(c), CircleShape)
-                    .border(if (selected) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    .clickable { pick(c) }
-                    .semantics { contentDescription = name; this.selected = selected },
+                Modifier.minimumInteractiveComponentSize()
+                    .selectable(selected, role = Role.RadioButton) { pick(c) }
+                    .semantics { contentDescription = name }
+                    .size(40.dp).background(Color(c), CircleShape)
+                    .border(if (selected) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { if (selected) Icon(Icons.Default.Check, null, tint = Color.White) }
+            ) {
+                // the check mark stays readable on light swatches (yellow) as on dark ones
+                if (selected) Icon(Icons.Default.Check, null, tint = if (Color(c).luminance() > 0.5f) Color.Black else Color.White)
+            }
         }
     }
 }
@@ -320,7 +322,7 @@ private fun HueSlider(accent: Int, pick: (Int) -> Unit) {
         Spacer(Modifier.width(8.dp))
         Slider(
             hue.toFloat(), { hue = it.roundToInt() },
-            Modifier.weight(1f).semantics { stateDescription = "$hue degrés" },
+            Modifier.weight(1f).semantics { contentDescription = "Teinte libre"; stateDescription = "$hue degrés" },
             valueRange = 0f..359f,
             onValueChangeFinished = { pick(Display.hueColor(hue)) },
         )

@@ -129,7 +129,10 @@ fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open:
                 label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
             )
         }
-        NavigationRailItem(false, customize, { Icon(Icons.Default.DragHandle, null) }, label = { Text("Ordre") })
+        NavigationRailItem(
+            false, customize, { Icon(Icons.Default.DragHandle, null) }, barLabelModifier("Ordre"),
+            label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
+        )
     }
 }
 

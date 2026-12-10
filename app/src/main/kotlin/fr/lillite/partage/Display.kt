@@ -108,6 +108,9 @@ object Display {
     /** AF-28: only these settings touch the density; at their default the phone's own is kept untouched. */
     fun changesDensity(s: DisplaySettings) = s.textScale != 100 || s.textIndependent || s.uiScale != 100
 
+    /** AF-5: the largest scale (percent, on the 5 % steps) allowed on a screen [widthDp] wide. */
+    fun maxUiPercent(widthDp: Float): Int = (Math.floor(maxUiFactor(widthDp) * 100.0 / STEP).toInt() * STEP).coerceAtLeast(100)
+
     /** AF-5: the largest interface scale (as a factor) that keeps [MIN_WIDTH_DP] on a screen [widthDp] wide. */
     fun maxUiFactor(widthDp: Float): Float = maxOf(1f, widthDp / MIN_WIDTH_DP)
 
@@ -127,6 +130,16 @@ object Display {
 
     /** AF-7: minimum touch area (dp). */
     fun touchTargetDp(s: DisplaySettings) = when (s.buttons) { "small" -> 40; "large" -> 56; else -> 48 }
+
+    /** Smallest touch area on the screen, in the phone's dp, whatever the scale (AF-26). */
+    const val MIN_TOUCH_DP = 40
+
+    /**
+     * AF-7, AF-26: touch area in the scaled dp of the interface ([uiFactor]): never under
+     * [MIN_TOUCH_DP] of the phone, so a shrunk interface keeps buttons easy to hit.
+     */
+    fun touchTargetDp(s: DisplaySettings, uiFactor: Float): Int =
+        maxOf(touchTargetDp(s), Math.ceil(MIN_TOUCH_DP / uiFactor.coerceAtLeast(0.1f).toDouble()).toInt())
 
     /** AF-7: size factor of the button labels. */
     fun buttonLabelFactor(s: DisplaySettings) = when (s.buttons) { "small" -> 0.9f; "large" -> 1.15f; else -> 1f }
@@ -232,15 +245,15 @@ object Display {
     }
 
     /** AF-6: the presets, by id, with their label and what they set. */
-    enum class Preset(val label: String, val apply: (DisplaySettings) -> DisplaySettings) {
-        STANDARD("Standard", { it.copy(textScale = 100, uiScale = 100, buttons = "normal", rows = "normal", barLabels = "always", hideSummaries = false) }),
-        COMPACT("Compact", { it.copy(textScale = 90, uiScale = 90, buttons = "small", rows = "tight", barLabels = "selected", hideSummaries = false) }),
-        MINIMAL("Très compact", { it.copy(textScale = 85, uiScale = 80, buttons = "small", rows = "tight", barLabels = "never", hideSummaries = true) }),
-        COMFORT("Grand confort", { it.copy(textScale = 120, uiScale = 110, buttons = "large", rows = "airy", barLabels = "always", hideSummaries = false) }),
+    enum class Preset(val label: String, val settings: (DisplaySettings) -> DisplaySettings) {
+        STANDARD("Standard", { it.copy(textScale = 100, textIndependent = false, uiScale = 100, buttons = "normal", rows = "normal", barLabels = "always", hideSummaries = false) }),
+        COMPACT("Compact", { it.copy(textScale = 90, textIndependent = false, uiScale = 90, buttons = "small", rows = "tight", barLabels = "selected", hideSummaries = false) }),
+        MINIMAL("Très compact", { it.copy(textScale = 85, textIndependent = false, uiScale = 80, buttons = "small", rows = "tight", barLabels = "never", hideSummaries = true) }),
+        COMFORT("Grand confort", { it.copy(textScale = 120, textIndependent = false, uiScale = 110, buttons = "large", rows = "airy", barLabels = "always", hideSummaries = false) }),
     }
 
     /** AF-6: the preset that matches [s] (the other settings, colours or font, do not count), or null. */
-    fun presetOf(s: DisplaySettings): Preset? = Preset.entries.firstOrNull { it.apply(s) == s }
+    fun presetOf(s: DisplaySettings): Preset? = Preset.entries.firstOrNull { it.settings(s) == s }
 
     /** AF-22: the size settings whose change asks « Garder cet affichage ? ». */
     fun needsConfirm(before: DisplaySettings, after: DisplaySettings) =
@@ -272,6 +285,15 @@ object Display {
         val q = plain(query)
         return q.length >= 3 && SEARCH_WORDS.any { plain(it).startsWith(q) || q.startsWith(plain(it)) }
     }
+
+    /** AF-22: the display a pending « Garder cet affichage ? » goes back to: the first one, when changes pile up. */
+    fun revertTarget(pending: DisplaySettings?, before: DisplaySettings) = pending ?: before
+
+    /** AF-23: « Annuler les changements » has something to undo. */
+    fun canUndo(now: Look, opening: Look) = now != opening
+
+    /** AF-24: « Réinitialiser l'affichage » has something to reset. */
+    fun canReset(now: Look) = now.theme != DEFAULT_LOOK.theme || now.dynamicColor != DEFAULT_LOOK.dynamicColor || now.display.normalized() != DisplaySettings()
 
     /** AF-22: seconds left before going back, from the moment [startMs] the change was made. */
     fun secondsLeft(startMs: Long, nowMs: Long): Int =

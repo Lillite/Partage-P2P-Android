@@ -1285,6 +1285,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Saves what only the screens use (recent and favourite folders): no engine is reconfigured. */
     fun updateUiOnly(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
 
+    /** AF-22: the display to go back to and when the change was made, while « Garder cet affichage ? » waits. */
+    private val _displayKeep = MutableStateFlow<Pair<DisplaySettings, Long>?>(null)
+    val displayKeep: StateFlow<Pair<DisplaySettings, Long>?> = _displayKeep.asStateFlow()
+    private var displayKeepJob: Job? = null
+
+    /**
+     * AF-22: a size changed; without « Garder » within [Display.CONFIRM_SECONDS] s the display
+     * before it comes back. Kept here, not in the page, so a rotation or leaving the page does not
+     * lose the way back.
+     */
+    fun askKeepDisplay(before: DisplaySettings) {
+        val target = Display.revertTarget(_displayKeep.value?.first, before)
+        _displayKeep.value = target to System.currentTimeMillis()
+        displayKeepJob?.cancel()
+        displayKeepJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(Display.CONFIRM_SECONDS * 1000L)
+            update { it.copy(display = target) }
+            _displayKeep.value = null
+        }
+    }
+
+    /** AF-22: « Garder » ([keep]) or « Revenir ». */
+    fun keepDisplay(keep: Boolean) {
+        displayKeepJob?.cancel()
+        val pending = _displayKeep.value
+        _displayKeep.value = null
+        if (!keep && pending != null) update { it.copy(display = pending.first) }
+    }
+
+    /** AF-23, AF-24: the display goes elsewhere; nothing left to confirm. */
+    fun forgetKeepDisplay() { displayKeepJob?.cancel(); _displayKeep.value = null }
+
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)
         app.io.launch { runCatching { engines.applySettings() }.onFailure { fr.lillite.partage.core.Journal.e("Réglages", "Application des réglages", it) } }
