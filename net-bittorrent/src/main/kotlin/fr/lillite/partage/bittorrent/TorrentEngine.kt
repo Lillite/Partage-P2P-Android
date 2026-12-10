@@ -144,6 +144,9 @@ class TorrentEngine(
     /** Every useful alert to the log, by category, and the session counters once a minute (diagnostics only). */
     private val alertJournal = AlertJournal { _torrents.value.isNotEmpty() }
 
+    /** Counters, DHT, listen sockets, port openings and torrent errors, for the BitTorrent tab (lot 1a). */
+    val insights = BtInsights()
+
     /** CF-82: the public addresses (IPv4, IPv6) the other BitTorrent clients report seeing. */
     val externalIps: Collection<String> get() = alertJournal.externalIps.values
 
@@ -266,6 +269,9 @@ class TorrentEngine(
         }
         session.addListener(listener)
         session.addListener(alertJournal)
+        // once only, even after a restart of the session (stop() keeps its own listeners)
+        session.removeListener(insights)
+        session.addListener(insights)
         session.start(sp)
         Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque ${if (settings.diskIo == DiskIo.PREAD) "pread multi-fils" else "mono-fil"})")
         session.applySettings(effectivePack())
@@ -1304,6 +1310,82 @@ class TorrentEngine(
     }
 
     fun magnetOf(id: String): String? = withHandle(id) { it.makeMagnetUri() }
+
+    // ---- BitTorrent tab (lot 1a) ----
+
+    /** Asks libtorrent for the DHT's routing table, lookups and live nodes (LA-12): answers arrive in [insights]. */
+    fun requestDhtStats() = synchronized(sessionLock) {
+        if (!session.isRunning) return@synchronized
+        runCatching { session.postDhtStats() }
+        insights.nodeIds.forEach { nid -> runCatching { session.swig().dht_live_nodes(nid) } }
+    }
+
+    /** The port libtorrent listens on (0 when stopped). */
+    fun listenPort(): Int = synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().listen_port() }.getOrDefault(0) else 0 }
+
+    /** Whether the DHT runs right now. */
+    fun dhtRunning(): Boolean = synchronized(sessionLock) { session.isRunning && runCatching { session.isDhtRunning }.getOrDefault(false) }
+
+    /**
+     * Every connected peer of every torrent (LA-5, BU-47), web seeds included, at most [max]:
+     * read on demand while the « Pairs et envois » screen is open.
+     */
+    fun allPeers(max: Int = 5_000): List<GlobalPeer> = synchronized(sessionLock) {
+        if (!session.isRunning) return emptyList()
+        val names = _torrents.value.associate { it.id to (it.name to it.isPrivate) }
+        val out = ArrayList<GlobalPeer>()
+        forEachHandle { h ->
+            if (out.size >= max) return@forEachHandle
+            val id = idOf(h)
+            val (name, private) = names[id] ?: (id to false)
+            runCatching { h.peerInfo() }.getOrDefault(emptyList()).forEach { p ->
+                if (out.size >= max) return@forEach
+                val src = p.source().toInt() and 0xff
+                val web = p.connectionType() == org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED || p.connectionType() == org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED
+                out += GlobalPeer(
+                    torrentId = id, torrentName = name, privateTorrent = private,
+                    address = p.ip(), client = p.client().ifBlank { "?" },
+                    flags = PeerFlags.of(p.flags(), src), source = PeerFlags.source(src),
+                    connection = if (web) "web seed" else PeerFlags.transport(p.flags()),
+                    encryption = if (web) "" else PeerFlags.encryption(p.flags()),
+                    progress = p.progress(), downRate = p.downSpeed(), upRate = p.upSpeed(),
+                    downloaded = p.totalDownload(), uploaded = p.totalUpload(),
+                )
+            }
+        }
+        out
+    }
+
+    /**
+     * Per tracker host: torrents that use it, how many announce fine and how many fail (LA-9).
+     * Read on demand while the statistics screen is open.
+     */
+    fun trackerTallies(): Map<String, TrackerTally> = synchronized(sessionLock) {
+        if (!session.isRunning) return emptyMap()
+        val out = HashMap<String, TrackerTally>()
+        forEachHandle { h ->
+            runCatching { h.trackers() }.getOrDefault(emptyList()).forEach { t ->
+                val host = runCatching { URI(t.url()).host }.getOrNull() ?: return@forEach
+                val eps = runCatching { t.endpoints() }.getOrDefault(emptyList())
+                val working = eps.any { e -> runCatching { e.infohashV1().isWorking || e.infohashV2().isWorking }.getOrDefault(false) }
+                val failing = !working && eps.any { e -> runCatching { maxOf(e.infohashV1().fails().toInt(), e.infohashV2().fails().toInt()) > 0 }.getOrDefault(false) }
+                val cur = out[host] ?: TrackerTally(host)
+                out[host] = cur.copy(torrents = cur.torrents + 1, working = cur.working + if (working) 1 else 0, failing = cur.failing + if (failing) 1 else 0)
+            }
+        }
+        out
+    }
+
+    /**
+     * The pieces of one torrent squeezed into [cells] cells (share of each cell already here),
+     * for the piece bar of a row (LA-15); null when the metadata is not known yet.
+     */
+    fun pieceStrip(id: String, cells: Int = 64): FloatArray? = withHandle(id) { h ->
+        val n = runCatching { h.torrentFile()?.numPieces() }.getOrNull() ?: return@withHandle null
+        if (n <= 0) return@withHandle null
+        val have = runCatching { h.status(TorrentHandle.QUERY_PIECES).pieces() }.getOrNull() ?: return@withHandle null
+        PieceStrip.squeeze(n, cells.coerceIn(1, n)) { p -> p < have.size() && have.getBit(p) }
+    }
 
     /** Runs [f] on a torrent under sessionLock, so stop() cannot free the session in the middle. */
     private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }

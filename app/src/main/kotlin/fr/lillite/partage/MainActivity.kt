@@ -342,7 +342,7 @@ private fun Root(vm: MainViewModel) {
                 when (shown) {
                     Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
                     Tabs.SEARCH -> SearchScreen(vm, m)
-                    Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                    Tabs.TORRENTS -> fr.lillite.partage.ui.BitTorrentScreen(vm, m) // LA-1: sub-tabs, the list stays the first one
                     Tabs.EMULE -> EmuleScreen(vm, m)
                     Tabs.FEED -> fr.lillite.partage.ui.FeedScreen(vm, m)
                     Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }

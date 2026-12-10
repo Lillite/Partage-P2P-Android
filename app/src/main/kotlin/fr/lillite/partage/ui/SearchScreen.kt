@@ -592,6 +592,8 @@ private fun HitRow(
         val release = remember(hit.title) { Classifier.classify(hit.title) }
         FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
+            // LA-17: a result reachable on I2P says so; public results keep their usual look
+            remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
             if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }

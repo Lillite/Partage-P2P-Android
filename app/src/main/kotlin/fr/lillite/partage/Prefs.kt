@@ -523,6 +523,8 @@ data class UserSettings(
     val autoDownloadUpdate: Boolean = true,
     /** What happens to finished files (lot F). */
     val files: FilesSettings = FilesSettings(),
+    /** The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). */
+    val btTab: BtTabSettings = BtTabSettings(),
     /**
      * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
      * ([maxed]); 2 once the DHT routers added that day were given to them.
@@ -750,3 +752,38 @@ fun keepUnknownKeys(old: String?, encoded: String): String {
         merge(Json.parseToJsonElement(old), Json.parseToJsonElement(encoded)).toString()
     }.getOrDefault(encoded)
 }
+
+/** How the BitTorrent tab looks and what it tells (lot 1a). Defaults keep the list as it was. */
+@Serializable
+data class BtTabSettings(
+    /** LA-14: « COMFORTABLE » (the historical rows), « COMPACT » (two lines) or « DETAILED » (piece bar, folder, trackers). */
+    val density: String = "COMFORTABLE",
+    /** LA-14: what the rows show. */
+    val showRates: Boolean = true,
+    val showPeers: Boolean = true,
+    val showRatio: Boolean = true,
+    val showEta: Boolean = true,
+    val showLabels: Boolean = true,
+    val showQueue: Boolean = true,
+    val showSize: Boolean = true,
+    /** LA-16: progress bars and states coloured by state. */
+    val stateColors: Boolean = true,
+    /** LA-17: the Public / I2P / I2P + public badge on rows and results. */
+    val networkBadge: Boolean = true,
+    /** LA-18: swipe a row sideways to pause or resume. */
+    val swipeToPause: Boolean = true,
+    /** LA-21: « CLASSIC » (Ko, Mo by 1 024, as before), « IEC » (Kio, Mio) or « SI » (ko, Mo by 1 000). */
+    val sizeUnits: String = "CLASSIC",
+    /** LA-21: rates in bits per second (kbit/s, Mbit/s). */
+    val bitRates: Boolean = false,
+    /** LA-21: refresh of the list and of the tab's screens, in seconds (1 to 10). */
+    val refreshSeconds: Int = 1,
+    /** LA-4: a notification when a torrent finishes. */
+    val notifyFinished: Boolean = true,
+    /** LA-4: a notification when a torrent stops on an error (disk, file, tracker refusal). */
+    val notifyError: Boolean = true,
+    /** LA-4: a notification when downloads stop because the storage is full. */
+    val notifyDiskFull: Boolean = true,
+    /** LA-8: the graphs keep 30 days of history; off, nothing is recorded. */
+    val keepGraphs: Boolean = true,
+)
