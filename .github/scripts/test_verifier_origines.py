@@ -124,6 +124,27 @@ class TestOrigines(DepotFactice):
         self.assertIn("CF-77", sortie)
 
 
+class TestCorrectifsEtAdr(DepotFactice):
+    def test_correctif_sans_section_bloque(self):
+        ecrire(self.r, "native/patches/libtorrent/0001-exemple.patch", "diff\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("0001-exemple", sortie)
+        ecrire(self.r, "docs/CORRECTIFS.md", "# C\n\n### 0001-exemple\n\ntexte\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_adr_incomplete_bloque(self):
+        ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n## Contexte\n\n## Décision\n\n## Conséquences\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Options écartées", sortie)
+        ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
+        ecrire(self.r, "docs/adr/README.md", "# index sans rubriques\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+
 class TestConfidentialite(DepotFactice):
     def test_doc_propre_passe(self):
         ecrire(self.r, "docs/a.md", "Les trackers privés sont pris en charge (Cardigann). Exemple : 192.0.2.10, 10.0.0.1, 239.255.77.84, i2pd 3.0.0.1.\n")
@@ -239,7 +260,7 @@ class TestConfidentialite(DepotFactice):
 
     def test_ip_version_resolveur_et_ipv6(self):
         ecrire(self.r, "native/versions.properties", "libtorrent=2.1.3\ni2pd=5.6.7.8\n")
-        ecrire(self.r, "docs/a.md", "i2pd 5.6.7.8, DNS 1.1.1.1 et 9.9.9.9, doc 2001:db8::1, lien fe80::1, heure 12:30:00\n")
+        ecrire(self.r, "docs/a.md", "i2pd 5.6.7.8, DNS 1.1.1.1 et 9.9.9.9, doc 2001:db8::1, lien fe80::1, heure 12:30:00, plage 200::/7\n")
         code, sortie = self.lancer(confid.verifier)
         self.assertEqual(code, 0, sortie)
         for texte in ("pair 8.8.4.5", "pair 5.9.1.2", "pair 2a00:1450:4007:80b::200e"):
@@ -255,6 +276,54 @@ class TestConfidentialite(DepotFactice):
         ecrire(self.r, "app/src/main/assets/nouveautes.txt", "# Nouveau\nSiteprive-exemple pris en charge\n")
         code, _ = self.lancer(confid.verifier)
         self.assertEqual(code, 1)
+
+
+reglages = charger("reglages", "reglages.py")
+
+
+class TestReglages(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ancienne = reglages.RACINE
+        reglages.RACINE = self.tmp.name
+        ecrire(self.tmp.name, "A.kt", """
+@Serializable
+data class Exemple(
+    // ---- Réseau ----
+    /** Port TCP ; 0 = au hasard. Idriss's rule. */
+    val port: Int = 0,
+    val liste: List<String> = listOf("a, b", "c"),
+    /**
+     * Sur plusieurs lignes,
+     * avec Idriss.
+     */
+    val nom: String = "x",
+    val obligatoire: Boolean,
+) {
+    fun f() = 1
+}
+""")
+
+    def tearDown(self):
+        reglages.RACINE = self.ancienne
+        self.tmp.cleanup()
+
+    def test_champs_defauts_commentaires_et_sections(self):
+        c = reglages.champs("Exemple", "A.kt")
+        self.assertEqual([x["nom"] for x in c], ["port", "liste", "nom", "obligatoire"])
+        self.assertEqual(c[1]["defaut"], 'listOf("a, b", "c")')  # virgule dans une chaîne : un seul champ
+        self.assertEqual(c[3]["defaut"], "(obligatoire)")
+        self.assertEqual(c[0]["section"], "Réseau")
+        self.assertIn("Sur plusieurs lignes, avec the maintainer.", c[2]["doc"])
+        self.assertNotIn("Idriss", c[0]["doc"] + c[2]["doc"])
+
+    def test_vrai_depot_a_jour(self):
+        reglages.RACINE = self.ancienne
+        attendu = reglages.generer()
+        with open(os.path.join(self.ancienne, reglages.DOC), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), attendu, "lancer reglages.py --ecrire")
+        self.assertNotIn("Idriss", attendu)
+        self.assertGreater(attendu.count("\n| `"), 400)
 
 
 class TestFormulaires(unittest.TestCase):

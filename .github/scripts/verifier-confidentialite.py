@@ -236,6 +236,8 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
             ip_trouvee = False
             for rx in (IPV4_RE, IPV6_RE):
                 for m in rx.finditer(ligne):
+                    if ligne[m.end():m.end() + 1] == "/":
+                        continue  # plage d'adresses (« 200::/7 ») : décrit un réseau, pas une personne
                     if ip_publique(m.group(1), ligne[:m.start()], composants):
                         trouves.append((chemin, n, "adresse IP publique réelle (utiliser 192.0.2.x, 198.51.100.x, 203.0.113.x ou 2001:db8::)"))
                         ip_trouvee = True

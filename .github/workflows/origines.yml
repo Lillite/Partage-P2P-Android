@@ -1,6 +1,8 @@
 # Documentation des origines et confidentialité (docs/README.md) :
 #  - chaque identifiant de cahier cité dans le code a sa ligne dans docs/ORIGINES.md ;
 #  - chaque dépendance, action, image Docker et composant natif est cité dans docs/PROJETS.md ;
+#  - chaque correctif natif a sa section dans docs/CORRECTIFS.md, chaque ADR ses quatre rubriques ;
+#  - docs/REGLAGES.md correspond aux réglages du code ;
 #  - la documentation publique ne contient rien des communautés privées (domaines et noms de
 #    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues.
 # Chaque semaine (et à la demande), les liens de PROJETS.md sont aussi vérifiés.
@@ -32,6 +34,8 @@ jobs:
         run: python3 .github/scripts/verifier-origines.py
       - name: Rien de privé dans la documentation
         run: python3 .github/scripts/verifier-confidentialite.py
+      - name: Réglages documentés (docs/REGLAGES.md généré depuis le code)
+        run: python3 .github/scripts/reglages.py
   liens:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
