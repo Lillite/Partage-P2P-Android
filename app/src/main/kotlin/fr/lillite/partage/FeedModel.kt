@@ -49,6 +49,14 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     /** Items kept and bytes on disk (FX-16). */
     val stats: StateFlow<Pair<Int, Long>> = _stats.asStateFlow()
 
+    // Lot 3: the rules of the Flux (FX-18 to FX-23)
+    private val rulesBook get() = app.engines.fluxRules
+    private val _rules = MutableStateFlow(fr.lillite.partage.core.feed.RuleSettings())
+    val rules: StateFlow<fr.lillite.partage.core.feed.RuleSettings> = _rules.asStateFlow()
+    private val _journal = MutableStateFlow<List<fr.lillite.partage.core.feed.DecisionEntry>>(emptyList())
+    /** The decision log, newest first (FX-23). */
+    val journal: StateFlow<List<fr.lillite.partage.core.feed.DecisionEntry>> = _journal.asStateFlow()
+
     private var shownVersion = -1L
     private var shownQuery: Pair<FeedFilter, FeedSort>? = null
     private var shownMuted: Set<String> = emptySet()
@@ -67,6 +75,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         val store = hub.store
         val query = _filter.value to _sort.value
         _settings.value = hub.book.settings
+        _rules.value = rulesBook.settings
+        _journal.value = rulesBook.journal()
         // the feeds themselves (added, paused, imported) change without a new item: read each time
         _sources.value = hub.sources()
         val muted = _settings.value.mutedSources
@@ -175,6 +185,46 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearHistory() = work { hub.store.clear() }
+
+    /** FX-18: saves a rule (a new one when its id is 0). */
+    fun saveRule(rule: fr.lillite.partage.core.feed.FluxRule) = work { rulesBook.save(rule) }
+    fun removeRule(id: Long) = work { rulesBook.remove(id) }
+    fun setRuleEnabled(id: Long, on: Boolean) = work { rulesBook.update { s -> s.copy(rules = s.rules.map { if (it.id == id) it.copy(enabled = on) else it }) } }
+    /** FX-19 */
+    fun saveProfile(p: fr.lillite.partage.core.feed.QualityProfile) = work { rulesBook.saveProfile(p) }
+    fun removeProfile(name: String) = work { rulesBook.removeProfile(name) }
+    fun clearJournal() = work { rulesBook.clearJournal() }
+
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * FX-21: what [rule] would take or refuse among the items already received, and why
+     * (most recent first, [limit] at most). Nothing is downloaded nor written to the log.
+     */
+    fun previewRule(rule: fr.lillite.partage.core.feed.FluxRule, limit: Int = 200, done: (List<Pair<FeedItem, fr.lillite.partage.core.feed.RuleDecision>>) -> Unit) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(250) // typing: only the last state is worked out
+            val have = app.engines.fluxHave()
+            val r = rulesBook.preview(rule, hub.store.query(FeedFilter(), FeedSort.DATE), have).take(limit)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { done(r) }
+        }
+    }
+
+    /** FX-10 + FX-18: a rule of the Flux drafted from an item: its name and quality. */
+    private val _ruleDraft = MutableStateFlow<fr.lillite.partage.core.feed.FluxRule?>(null)
+    /** The rule open in the editor (FX-18), null when none. */
+    val ruleDraft: StateFlow<fr.lillite.partage.core.feed.FluxRule?> = _ruleDraft.asStateFlow()
+    fun editRule(rule: fr.lillite.partage.core.feed.FluxRule?) { _ruleDraft.value = rule }
+
+    fun draftFrom(item: FeedItem): fr.lillite.partage.core.feed.FluxRule {
+        val info = fr.lillite.partage.core.feed.ReleaseInfo.parse(item.title)
+        val base = baseTitle(item.title).ifBlank { item.title.take(60) }
+        return fr.lillite.partage.core.feed.FluxRule(
+            id = 0, name = base.take(60), accept = "\"$base\"",
+            resolutions = setOfNotNull(info.resolution), networks = setOf(item.network),
+        )
+    }
 
     /** Reads the feeds now (their anti-overload rules still apply) and takes the new items in. */
     fun refresh() = viewModelScope.launch(Dispatchers.IO) {
