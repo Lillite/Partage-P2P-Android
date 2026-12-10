@@ -70,11 +70,16 @@ class PremierLancementTest {
 
     @Test
     fun chaqueEtapeSOuvreJusquAuBout() {
-        // « Suivant » sur chaque étape (réseaux, dossier, autorisations, port), puis « Commencer ».
-        repeat(4) {
+        // « Suivant » sur chaque étape (réseaux, dossier, autorisations, port, puis eMule quand eMule
+        // est activé : EM-20), puis « Commencer ». L'étape eMule démarre eMule : on attend le bouton.
+        var etapes = 0
+        while (compose.onAllNodesWithText("Commencer").fetchSemanticsNodes().isEmpty()) {
+            assertTrue("trop d'étapes dans l'assistant", etapes++ < 8)
+            compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Suivant").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Suivant").performClick()
             compose.waitForIdle()
         }
+        assertTrue("au moins les 4 étapes de base", etapes >= 4)
         compose.onNodeWithText("Commencer").performClick()
         compose.waitForIdle()
         assertTrue("« Commencer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
