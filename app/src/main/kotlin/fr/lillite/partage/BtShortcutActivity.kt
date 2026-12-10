@@ -25,7 +25,7 @@ class BtShortcutActivity : Activity() {
         when (intent?.action) {
             ACTION_MAGNET -> {
                 BtRequests.paste.value = true
-                startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(openList(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
             ACTION_PAUSE, ACTION_RESUME -> {
@@ -50,5 +50,9 @@ class BtShortcutActivity : Activity() {
         const val ACTION_MAGNET = "fr.lillite.partage.bt.MAGNET"
         const val ACTION_PAUSE = "fr.lillite.partage.bt.PAUSE"
         const val ACTION_RESUME = "fr.lillite.partage.bt.RESUME"
+
+        /** Opens the app on the BitTorrent tab, where the list shows the paste window asked for. */
+        fun openList(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS)
     }
 }

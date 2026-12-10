@@ -130,6 +130,16 @@ singe() { # graine, nombre de gestes
     grep -iA150 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | head -220
     echo "--- Pile complète (journal des plantages d'Android) ---"
     adb logcat -b crash -d | tail -150 || true
+    if grep -q '// NOT RESPONDING' "$sortie"; then
+      # Gel (ANR) : la pile du fil principal dit ce qui l'attendait (verrou, disque…). Android
+      # l'écrit dans /data/anr, lisible seulement en root (images d'émulateur sans Play Store).
+      echo "--- Piles au moment du gel (/data/anr) ---"
+      adb root >/dev/null 2>&1 && adb wait-for-device >/dev/null 2>&1 || true
+      adb shell 'f=$(ls -t /data/anr/anr_* /data/anr/traces.txt 2>/dev/null | head -1); [ -n "$f" ] && cat "$f"' \
+        > "emulateur/anr-${graine}.txt" 2>/dev/null || true
+      awk '/^"main"/{p=1} p{print} p&&/^$/{exit}' "emulateur/anr-${graine}.txt" | head -80
+      grep -E '^"|waiting to lock|held by|- locked' "emulateur/anr-${graine}.txt" | head -60 || true
+    fi
     status=1
   elif grep -q 'System appears to have crashed' "$sortie"; then
     # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.

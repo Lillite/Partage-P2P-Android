@@ -1,6 +1,5 @@
 package fr.lillite.partage
 
-import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -18,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,6 +52,13 @@ class OngletBitTorrentTest {
     private fun sousOnglet(nom: String): SemanticsNodeInteraction =
         compose.onNode(hasText(nom) and isSelectable() and hasAnyAncestor(hasTestTag("sous-onglets-bittorrent")))
 
+    /** Sub-tabs scroll sideways on a narrow screen: the last ones must be brought into view first. */
+    private fun choisir(nom: String) {
+        sousOnglet(nom).performScrollTo().performClick()
+        compose.waitForIdle()
+        sousOnglet(nom).assertIsSelected()
+    }
+
     private fun ouvrir() {
         onglet("Torrents").performClick()
         compose.waitForIdle()
@@ -72,25 +79,20 @@ class OngletBitTorrentTest {
         listOf("light" to "clair", "dark" to "sombre").forEach { (theme, nom) ->
             app.prefs.update { it.copy(theme = theme) }
             BT_SUB_TABS.forEachIndexed { i, sous ->
-                sousOnglet(sous).performClick()
-                compose.waitForIdle()
-                sousOnglet(sous).assertIsSelected()
+                choisir(sous)
                 capturer("bittorrent-${i + 1}-$nom")
             }
         }
         // retour sur la liste : elle est toujours le premier sous-onglet
-        sousOnglet("Torrents").performClick()
-        compose.waitForIdle()
-        sousOnglet("Torrents").assertIsSelected()
+        choisir("Torrents")
         compose.onAllNodes(hasContentDescription("Ajouter un torrent")).onFirst().assertExists()
     }
 
     @Test
     fun la14FenetreAffichageDeLaListe() {
         ouvrir()
-        sousOnglet("Outils").performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText("Affichage de la liste").onFirst().performClick()
+        choisir("Outils")
+        compose.onNode(hasText("Affichage de la liste") and hasAnyAncestor(hasTestTag("outils-bittorrent"))).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("affichage-liste-bt").assertExists()
         capturer("bittorrent-affichage-liste")
@@ -109,11 +111,24 @@ class OngletBitTorrentTest {
     fun la20RaccourcisDeLIcone() {
         Shortcuts.update(app, emptyList(), false)
         val ids = ShortcutManagerCompat.getDynamicShortcuts(app).map { it.id }
-        assertTrue(ids.toString(), ids.containsAll(listOf("bt-magnet", "bt-pause", "bt-reprendre")))
-        // « Ajouter un magnet » ouvre la liste avec la fenêtre de collage
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        ctx.startActivity(Intent(ctx, BtShortcutActivity::class.java).setAction(BtShortcutActivity.ACTION_MAGNET).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val max = ShortcutManagerCompat.getMaxShortcutCountPerActivity(app)
+        // the existing shortcuts come first and are never pushed out (CT-5, LA-20)
+        val avant = listOf("onglet-search", "onglet-torrents", "onglet-emule", "onglet-feed", "creer-torrent")
+        assertTrue("$ids (max $max)", ids.containsAll(avant.take(max)))
+        // the three BitTorrent ones follow, wherever Android leaves room for them
+        val bt = listOf("bt-magnet", "bt-pause", "bt-reprendre")
+        assertTrue("$ids (max $max)", ids.containsAll(bt.take((max - avant.size).coerceAtLeast(0))))
+        // the shortcut target exists and only the app may start it
+        val cible = app.packageManager.getActivityInfo(android.content.ComponentName(app, BtShortcutActivity::class.java), 0)
+        assertTrue("BtShortcutActivity ne doit pas être exportée", !cible.exported)
+        // « Ajouter un magnet » does what BtShortcutActivity does: asks the list for its paste
+        // window, then opens the app on the BitTorrent tab (same intent, delivered to this window)
+        compose.runOnUiThread {
+            BtRequests.paste.value = true
+            compose.activity.startActivity(BtShortcutActivity.openList(compose.activity))
+        }
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Ajouter des liens").fetchSemanticsNodes().isNotEmpty() }
         onglet("Torrents").assertIsSelected()
+        sousOnglet("Torrents").assertIsSelected()
     }
 }
