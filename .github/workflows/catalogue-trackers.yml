@@ -1,0 +1,101 @@
+# Catalogue des trackers publics (cahier des charges du 9 déc. 2026,
+# https://claude.ai/artifact/DPbobt2AVZ3YgWq6XPDAgW). Chaque jour, ce robot lit toutes les listes
+# publiques de trackers (core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt)
+# avec leurs miroirs, applique les listes noires, teste chaque tracker une fois (annonce d'un
+# torrent aléatoire puis arrêt : un tracker qui donne des pairs pour un torrent inexistant les
+# invente) et publie le résultat sur la branche « donnees-trackers ». Les téléphones lisent
+# catalogue-app.json ; la compilation de l'APK y prend son catalogue de secours.
+# Les tests passent aussi par I2P : un routeur i2pd tourne pendant l'exécution.
+# La branche ne garde que le dernier catalogue (un seul commit, remplacé chaque jour) : le dépôt
+# ne grossit pas. Un ticket est ouvert si une liste disparaît ou perd la moitié de ses entrées.
+name: Catalogue des trackers publics
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: catalogue-trackers
+  cancel-in-progress: false
+jobs:
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - name: Catalogue précédent (mémoire des tests)
+        run: |
+          if git fetch -q --depth 1 origin donnees-trackers 2>/dev/null; then
+            git show FETCH_HEAD:catalogue.json > "$RUNNER_TEMP/precedent.json" && echo "Catalogue précédent récupéré."
+          else
+            echo "Première exécution : pas de catalogue précédent."
+          fi
+      # Routeur I2P pour tester les trackers I2P (proxy HTTP sur 127.0.0.1:4444). Les tunnels
+      # mettent quelques minutes à se construire : on attend qu'un site I2P réponde.
+      - name: Routeur I2P (i2pd)
+        run: |
+          docker run -d --name i2pd -p 127.0.0.1:4444:4444 purplei2p/i2pd:latest \
+            --httpproxy.address=0.0.0.0 --httpproxy.port=4444 --bandwidth=P --notransit
+          for i in $(seq 1 40); do
+            if curl -s -o /dev/null -m 30 -x http://127.0.0.1:4444 http://reg.i2p/; then
+              echo "I2P prêt après $((i * 15)) s"; echo "I2P_HTTP_PROXY=127.0.0.1:4444" >> "$GITHUB_ENV"; exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::I2P pas prêt après 10 minutes : les trackers I2P ne sont pas testés aujourd'hui."
+      - name: Construire et tester le catalogue
+        run: |
+          prev="$RUNNER_TEMP/precedent.json"; [ -f "$prev" ] || prev=-
+          ./gradlew :core:catalogueTrackers -ProbotArgs="$RUNNER_TEMP/catalogue $prev"
+          cat "$RUNNER_TEMP/catalogue/rapport.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Arrêter I2P
+        if: always()
+        run: docker rm -f i2pd || true
+      - name: Publier sur la branche donnees-trackers
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/publication"
+          git worktree add --detach "$dir"
+          cd "$dir"
+          git checkout --orphan donnees-trackers-neuf
+          git rm -rfq . >/dev/null
+          cp "$RUNNER_TEMP"/catalogue/*.json "$RUNNER_TEMP"/catalogue/*.txt "$RUNNER_TEMP"/catalogue/rapport.md .
+          rm -f problems.txt
+          cat > README.md <<'EOF'
+          # Catalogue des trackers publics de Partage P2P
+
+          Généré chaque jour par le robot `.github/workflows/catalogue-trackers.yml` de la branche
+          principale. Ne pas modifier à la main : la branche est remplacée à chaque exécution.
+
+          - `catalogue-app.json` : ce que lit l'appli (trackers utilisables et trackers à refuser).
+          - `catalogue.json` : la mémoire complète du robot (historique des tests).
+          - `catalogue.txt` et les fichiers par famille (`udp.txt`, `http.txt`, `https.txt`,
+            `webtorrent.txt`, `i2p.txt`, `yggdrasil.txt`, `ipv6.txt`) : une adresse par ligne,
+            les meilleures d'abord, utilisables par n'importe quel client BitTorrent.
+          - `rapport.md` : le résumé du jour.
+          EOF
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Catalogue des trackers publics du $(date -u +%Y-%m-%d)"
+          git push -f origin HEAD:refs/heads/donnees-trackers
+      - name: Ouvrir un ticket en cas de problème
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/catalogue/problems.txt"
+          [ -s "$f" ] || { echo "Aucun problème."; exit 0; }
+          title="Catalogue des trackers : une liste pose problème"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
+          [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
+          gh issue create --title "$title" --body "$(cat "$f")
+
+          Les adresses des listes sont dans \`core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt\`. Une liste qui a déménagé : corriger son adresse ; une liste fermée : la garder (ses trackers restent en mémoire) et le noter.
+
+          _Ouvert par le robot « Catalogue des trackers publics »._"

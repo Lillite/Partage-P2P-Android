@@ -126,7 +126,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         }
                         req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-                        OutlinedTextField(savePath, { savePath = it }, label = { Text("Dossier de destination") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                        FolderField(vm, "Dossier de destination", savePath, { savePath = it }, Modifier.padding(top = 12.dp))
                         OutlinedTextField(category, { category = it }, label = { Text("Catégorie") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         if (categories.isNotEmpty()) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

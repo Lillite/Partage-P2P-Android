@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         result.forEach { (p, ok) -> fr.lillite.partage.core.Journal.i("Permissions", "${p.substringAfterLast('.')} : " + if (ok) "accordée" else "refusée") }
         if (result[LocalNetwork.PERMISSION] == true) vm.onLocalNetworkGranted()
         vm.refreshLocalNetwork()
+        vm.refreshFolders()
     }
 
     private var clipboardAsked = false
@@ -80,6 +81,8 @@ class MainActivity : ComponentActivity() {
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             if (LocalNetwork.required()) add(LocalNetwork.PERMISSION)
+            // Android 9 and 10: writing to the public Download folder needs this permission
+            if (Build.VERSION.SDK_INT < 30) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         // After a rotation or a theme change: no second permission prompt, and the same link is not handled twice.
         if (savedInstanceState == null) {
@@ -95,6 +98,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refreshLocalNetwork() // the user may have changed it in the system settings
+        vm.refreshFolders() // all files access may just have been granted
         window.decorView.post { fr.lillite.partage.diag.AppWatch.firstFrame() }
     }
 
@@ -134,7 +138,7 @@ class MainActivity : ComponentActivity() {
         // Never start a transfer on another app's behalf: always ask first.
         when (uri.scheme) {
             // The add screen is itself the confirmation: nothing starts until "Ajouter".
-            "magnet" -> vm.openAddLink(uri.toString())
+            "magnet" -> vm.openAddLink(uri.toString(), originDetail = "ouvert depuis une autre application")
             "ed2k" -> {
                 val label = fr.lillite.partage.core.Links.parse(uri.toString()).let {
                     when (it) {

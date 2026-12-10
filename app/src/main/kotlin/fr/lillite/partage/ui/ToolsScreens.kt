@@ -52,6 +52,7 @@ import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.bittorrent.TorrentVersion
 import fr.lillite.partage.core.Format
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Whether the app may read any folder of shared storage (needed to share files from anywhere). */
@@ -82,13 +83,14 @@ fun CreateTorrentScreen(vm: MainViewModel) {
     var version by rememberSaveable { mutableStateOf(TorrentVersion.HYBRID) }
     var pieceSize by rememberSaveable { mutableIntStateOf(0) }
     var seed by rememberSaveable { mutableStateOf(true) }
+    var publicTrackers by rememberSaveable { mutableStateOf(true) }
     var pieceMenu by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri -> uri?.let { vm.saveCreated(it) } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Fichier ou dossier à partager", style = MaterialTheme.typography.titleSmall)
-        Text(source ?: "Aucun choisi", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        Row { OutlinedButton({ browsing = true }) { Text("Choisir…") } }
+        Text(source?.let(::displayPath) ?: "Aucun choisi", style = MaterialTheme.typography.bodyMedium)
+        Row { OutlinedButton({ browsing = true }) { Text("Parcourir…") } }
         AllFilesAccessButton()
 
         Text("Version", style = MaterialTheme.typography.titleSmall)
@@ -111,6 +113,7 @@ fun CreateTorrentScreen(vm: MainViewModel) {
         OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text("Web seeds (un par ligne)") })
         OutlinedTextField(comment, { comment = it }, Modifier.fillMaxWidth(), label = { Text("Commentaire") })
         Check("Torrent privé (DHT, PEX et LSD désactivés pour lui)", private) { private = it }
+        if (!private) Check("Ajouter tous les trackers publics en service (un par niveau)", publicTrackers) { publicTrackers = it }
         Check("Partager tout de suite depuis cet emplacement", seed) { seed = it }
 
         if (state.running) {
@@ -129,6 +132,7 @@ fun CreateTorrentScreen(vm: MainViewModel) {
                             isPrivate = private,
                             version = version,
                             pieceSize = pieceSize,
+                            addPublicTrackers = publicTrackers,
                         ),
                         seed,
                     )
@@ -145,7 +149,11 @@ fun CreateTorrentScreen(vm: MainViewModel) {
             }
         }
     }
-    if (browsing) FolderPicker(vm, pickFiles = true, close = { browsing = false }) { source = it.absolutePath; browsing = false }
+    if (browsing) {
+        FolderBrowserDialog(vm, "Fichier ou dossier à partager", source ?: vm.defaultSavePath(), close = { browsing = false }, pickFiles = true) {
+            source = it.absolutePath; browsing = false
+        }
+    }
     if (pieceMenu) AlertDialog(
         onDismissRequest = { pieceMenu = false },
         title = { Text("Taille des pièces") },
@@ -167,40 +175,6 @@ private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         Checkbox(value, onChange)
         Text(label)
     }
-}
-
-/** A plain file browser over real paths: libtorrent reads files by path, not through content:// addresses. */
-@Composable
-fun FolderPicker(vm: MainViewModel, pickFiles: Boolean, close: () -> Unit, pick: (File) -> Unit) {
-    val roots = buildList {
-        add(File(vm.defaultSavePath()).parentFile ?: File(vm.defaultSavePath()))
-        if (hasAllFilesAccess()) add(Environment.getExternalStorageDirectory())
-    }
-    var dir by remember { mutableStateOf<File?>(null) }
-    val entries = dir?.listFiles()?.filter { !it.name.startsWith(".") && (pickFiles || it.isDirectory) }
-        ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() })) ?: emptyList()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(dir?.path ?: "Emplacements") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                if (dir == null) {
-                    items(roots) { r -> Text(r.path, Modifier.fillMaxWidth().clickable { dir = r }.padding(10.dp)) }
-                } else {
-                    item { Text("⬆ Dossier parent", Modifier.fillMaxWidth().clickable { dir = dir?.parentFile?.takeIf { it.canRead() } }.padding(10.dp)) }
-                    items(entries, key = { it.path }) { f ->
-                        Row(Modifier.fillMaxWidth().clickable { if (f.isDirectory) dir = f else pick(f) }.padding(10.dp)) {
-                            Text((if (f.isDirectory) "📁 " else "📄 ") + f.name, Modifier.weight(1f))
-                            if (!f.isDirectory) Text(Format.size(f.length()), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (entries.isEmpty()) item { Text("Dossier vide ou illisible.", Modifier.padding(10.dp)) }
-                }
-            }
-        },
-        confirmButton = { dir?.let { d -> TextButton({ pick(d) }) { Text("Choisir ce dossier") } } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
-    )
 }
 
 // ---- IP filter ----
@@ -320,6 +294,7 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Pairs connectés", s.peers.toString())
         Stat("Nœuds DHT", s.dhtNodes.toString())
         Stat("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
+        Stat("Trafic des trackers (session)", "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
         HorizontalDivider()
         Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
@@ -335,5 +310,54 @@ private fun Stat(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(label, Modifier.weight(1f))
         Text(value, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** The public trackers the app adds to public torrents: where the list comes from, how many, a refresh button. */
+@Composable
+fun PublicTrackersScreen(vm: MainViewModel) {
+    var status by remember { mutableStateOf<fr.lillite.partage.bittorrent.PublicTrackers.Status?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.bt.publicTrackersStatus() }.getOrNull() }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Chaque torrent public reçoit dès son ajout tous les trackers publics en service : toutes les listes publiques " +
+                "(ngosang, newTrackon, XIU2, adysec et les autres), réunies et vérifiées chaque jour par notre robot, puis par le téléphone. " +
+                "Un torrent privé n'en reçoit jamais.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val s = status
+        if (s == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+            val date = if (s.generatedAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(s.generatedAt * 1000)) else "inconnue"
+            Stat("Liste", when (s.origin) { "robot" -> "vérifiée par le robot du projet"; "telephone" -> "listes publiques lues par le téléphone"; "vide" -> "aucune"; else -> "intégrée à l'appli" })
+            Stat("Mise à jour", date)
+            Stat("Trackers utilisés", s.usable.toString())
+            Stat("Trackers connus", s.known.toString())
+            Stat("Écartés (morts, faux pairs, nuisibles…)", s.refused.toString())
+            if (s.listsRead > 0) Stat("Listes lues", s.listsRead.toString() + if (s.listsFailed.isNotEmpty()) " (${s.listsFailed.size} injoignable(s))" else "")
+            Stat("Trackers récoltés", "${s.harvestedAlive} en service sur ${s.harvested}")
+            Stat("En pause sur ce téléphone", s.paused.toString())
+            val st by vm.stats.collectAsState()
+            Stat("Trafic des trackers (session)", "↓ ${Format.size(st.trackerReceived)} · ↑ ${Format.size(st.trackerSent)}")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                {
+                    busy = true
+                    scope.launch {
+                        status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.bt.refreshPublicTrackers() }.getOrNull() } ?: status
+                        busy = false
+                    }
+                },
+                enabled = !busy,
+            ) { Text(if (busy) "Actualisation…" else "Actualiser maintenant") }
+        }
+        Text(
+            "Les familles (HTTP, I2P, IPv6, Yggdrasil, WebTorrent), la mise au repos et la récolte se règlent dans Découverte de pairs.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

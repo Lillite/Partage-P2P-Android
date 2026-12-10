@@ -1,0 +1,47 @@
+diff --git a/include/libtorrent/aux_/set_socket_buffer.hpp b/include/libtorrent/aux_/set_socket_buffer.hpp
+index 55b744ada..d1c2a4e2f 100644
+--- a/include/libtorrent/aux_/set_socket_buffer.hpp
++++ b/include/libtorrent/aux_/set_socket_buffer.hpp
+@@ -17,6 +17,22 @@ see LICENSE file.
+ 
+ namespace libtorrent::aux {
+ 
++	// One UDP socket carries every uTP connection (and the DHT). The usual system default
++	// receive buffer (about 200 kB) overflows under load and uTP then takes the losses as
++	// congestion. When no size is configured, ask for at least this much (the kernel caps it).
++	constexpr int min_udp_receive_buffer = 2 * 1024 * 1024;
++
++	template <class Socket>
++	void set_udp_receive_buffer_floor(Socket& s, session_settings const& sett)
++	{
++		if (sett.get_int(settings_pack::recv_socket_buffer_size) != 0) return;
++		error_code ec;
++		typename Socket::receive_buffer_size cur;
++		s.get_option(cur, ec);
++		if (ec || cur.value() >= min_udp_receive_buffer) return;
++		s.set_option(typename Socket::receive_buffer_size(min_udp_receive_buffer), ec);
++	}
++
+ 	template <class Socket>
+ 	void set_socket_buffer_size(Socket& s, session_settings const& sett, error_code& ec)
+ 	{
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 5d26aceee..3226ad563 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -1965,6 +1965,7 @@ retry:
+ 
+ 		error_code err;
+ 		set_socket_buffer_size(ret->udp_sock->sock, m_settings, err);
++		set_udp_receive_buffer_floor(ret->udp_sock->sock, m_settings);
+ 		if (err)
+ 		{
+ 			if (m_alerts.should_post<udp_error_alert>())
+@@ -6850,6 +6851,7 @@ retry:
+ 		{
+ 			error_code ec;
+ 			set_socket_buffer_size(l->udp_sock->sock, m_settings, ec);
++			set_udp_receive_buffer_floor(l->udp_sock->sock, m_settings);
+ #ifndef TORRENT_DISABLE_LOGGING
+ 			if (ec && should_log())
+ 			{

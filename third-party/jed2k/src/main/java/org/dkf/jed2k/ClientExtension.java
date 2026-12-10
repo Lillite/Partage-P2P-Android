@@ -23,6 +23,12 @@ public interface ClientExtension {
     default java.util.List<org.dkf.jed2k.protocol.tag.Tag> extraHelloTags() { return java.util.Collections.emptyList(); }
 
     /**
+     * Our own Hello tags for this connection. When answering, [c].remote() holds the other
+     * side's Hello; when we speak first it is still empty.
+     */
+    default java.util.List<org.dkf.jed2k.protocol.tag.Tag> extraHelloTags(PeerConnection c) { return extraHelloTags(); }
+
+    /**
      * A Kad source of [t]; [extra] holds its string-named tags (our extensions). Return true
      * when the application reaches it itself (IPv6, NAT traversal): jed2k then skips it.
      * [sourceType] is eMule's (1/4 open, 3/5 firewalled with buddy, 6 direct callback).
@@ -30,6 +36,15 @@ public interface ClientExtension {
     default boolean onKadSource(Transfer t, org.dkf.jed2k.protocol.Hash userHash, int ip, int tcpPort, int udpPort, int sourceType,
                                 org.dkf.jed2k.protocol.Endpoint buddy, org.dkf.jed2k.protocol.kad.KadId buddyId,
                                 java.util.Map<String, org.dkf.jed2k.protocol.tag.Tag> extra) { return false; }
+
+    /**
+     * A firewalled Kad source with a buddy (types 3 and 5), before jed2k asks the buddy for a
+     * callback. [cryptOptions] is its TAG_ENCRYPTION (eMuleAI sets 0x80 for uTP NAT traversal).
+     * Return true when the application reaches it itself (eMuleAI rendezvous): jed2k skips it.
+     */
+    default boolean onFirewalledKadSource(Transfer t, org.dkf.jed2k.protocol.Hash userHash, int ip, int tcpPort, int udpPort,
+                                          org.dkf.jed2k.protocol.Endpoint buddy, org.dkf.jed2k.protocol.kad.KadId buddyId,
+                                          int cryptOptions) { return false; }
 
     /**
      * A downloaded piece failed its MD4 check. Return true to take over (AICH): the data stays

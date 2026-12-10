@@ -1,0 +1,119 @@
+package fr.lillite.partage.bittorrent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.libtorrent4j.SessionManager
+import org.libtorrent4j.SessionParams
+import org.libtorrent4j.SettingsPack
+
+/**
+ * Proof that each setting of the screens really changes the engine: changed alone, it must
+ * change libtorrent's settings, and a running session must keep the value it was given.
+ * The few settings the app applies itself (not through the settings pack) are listed with where.
+ */
+class EverySettingActsTest {
+    /** Settings applied by the app, not by the settings pack, and where. */
+    private val appliedByTheApp = mapOf(
+        "autoUploadLimit" to "TorrentEngine.autoUploadStep : limite d'envoi selon le délai",
+        "limitLanPeers" to "TorrentEngine.applyPeerClasses : filtre des classes de pairs",
+        "firstLastPiecesFirst" to "TorrentEngine.applyFirstLast : priorité des morceaux",
+        "randomPortOnStart" to "TorrentEngine.start : port tiré au hasard",
+        "showNatErrors" to "notifications de l'appli",
+        "connectionsPerTorrent" to "TorrentEngine.addParamsRaw / applyPerTorrent",
+        "uploadSlotsPerTorrent" to "TorrentEngine.addParamsRaw / applyPerTorrent",
+        "dhtIndexer" to "TorrentEngine : explorateur DHT",
+        "dhtIndexerOnMobile" to "Engines.torrentSettings",
+        "dhtReadOnlyOnMobile" to "Engines.torrentSettings",
+        "pex" to "TorrentEngine.addParamsRaw : drapeau disable_pex par torrent",
+        "addFallbackTrackers" to "TorrentEngine.addPublicTrackers",
+        "fallbackTrackersUrl" to "TorrentEngine.trackerLoop : Trackers.load",
+        "publicTrackersHttp" to "TorrentEngine.familyChoice",
+        "publicTrackersI2p" to "TorrentEngine.familyChoice",
+        "publicTrackersIpv6" to "TorrentEngine.familyChoice",
+        "publicTrackersYggdrasil" to "TorrentEngine.familyChoice",
+        "publicTrackersRest" to "TorrentEngine.onTrackerReply : TrackerRest",
+        "harvestTrackers" to "TorrentEngine.harvest / trackerLoop",
+        "publicTrackersOnCreate" to "TorrentEngine.createTorrent",
+        "boostBelowPeers" to "TorrentEngine.boostIfStarving",
+        "boostIntervalMinutes" to "TorrentEngine.boostIfStarving",
+        "schedule" to "TorrentEngine.effectivePack : horaires du débit réduit",
+        "altSpeed" to "TorrentEngine.effectivePack",
+        "altDownloadLimit" to "TorrentEngine.effectivePack",
+        "altUploadLimit" to "TorrentEngine.effectivePack",
+        "diskIo" to "TorrentEngine.start : constructeur du disque",
+        "preallocate" to "TorrentEngine.addParamsRaw : storage_mode",
+        "resumeSaveIntervalMinutes" to "TorrentEngine.tick",
+        "recheckOnCompletion" to "TorrentEngine : alerte torrent_finished",
+        "checkFreeSpace" to "TorrentEngine.checkFreeSpace",
+        "minFreeSpaceMiB" to "TorrentEngine.checkFreeSpace",
+        "i2pBandwidthKBps" to "service du routeur I2P intégré (I2pService)",
+        "i2pSharePercent" to "service du routeur I2P intégré (I2pService)",
+        "i2pTransit" to "service du routeur I2P intégré (I2pService)",
+        "i2pDht" to "TorrentEngine.syncI2pDht : sous-sessions SAM et DHT I2P (I2pDhtService)",
+        "banOverDownloaders" to "TorrentEngine.checkOverDownloaders",
+        "addWebTorrentTrackers" to "TorrentEngine.familyChoice (WebTorrent)",
+        "ipFilterEnabled" to "TorrentEngine.applyIpFilter",
+        "ipFilterUrl" to "TorrentEngine.applyIpFilter",
+    )
+
+    private fun dump(p: SettingsPack) = RawSettings.all.associate { it.name to RawSettings.valueOf(p, it) }
+
+    private fun changed(item: SettingItem, base: BtSettings): BtSettings = when (item) {
+        is SettingItem.Bool -> item.set(base, !item.get(base))
+        is SettingItem.Number -> item.set(base, if (item.get(base) == item.max) item.min else (item.get(base) + item.max) / 2)
+        is SettingItem.Choice -> item.set(base, (item.get(base) + 1) % item.options.size)
+        is SettingItem.Text -> item.set(base, "10.1.2.3:4567")
+    }
+
+    /** Settings that only act together with another one: changed with it. */
+    private fun withPrerequisite(key: String, s: BtSettings): BtSettings = when {
+        key.startsWith("proxy") && key != "proxyType" -> s.copy(proxyType = ProxyType.SOCKS5, proxyHost = "10.0.0.1", proxyPort = 1080)
+        key == "i2pBuiltIn" -> s
+        key.startsWith("i2p") -> s.copy(proxyType = ProxyType.I2P, proxyHost = "127.0.0.1", proxyPort = 7656)
+        key == "outgoingPortCount" -> s.copy(outgoingPortMin = 40000)
+        key in setOf("activeDownloads", "activeSeeds", "activeLimit") -> s.copy(queueing = true)
+        key in setOf("webtorrentOffers") -> s.copy(webtorrent = true)
+        else -> s
+    }
+
+    @Test fun eachSettingChangesTheSettingsPack() {
+        val silent = mutableListOf<String>()
+        for (item in BtSettingsCatalog.items) {
+            if (item.key in appliedByTheApp) continue
+            val base = withPrerequisite(item.key, BtSettings())
+            val before = dump(base.toSettingsPack())
+            val after = dump(changed(item, base).toSettingsPack())
+            if (before == after) silent += item.key
+        }
+        assertEquals("Réglages sans effet sur libtorrent : $silent", emptyList<String>(), silent)
+    }
+
+    @Test fun aRunningSessionKeepsEveryValue() {
+        val s = SessionManager(false)
+        val sp = SessionParams()
+        sp.settings = BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false).toSettingsPack()
+        s.start(sp)
+        try {
+            val rejected = mutableListOf<String>()
+            for (item in BtSettingsCatalog.items) {
+                if (item.key in appliedByTheApp || item.key in setOf("listenPort", "networkInterface", "ipVersion", "proxyType", "dht", "upnp", "natpmp", "lsd")) continue
+                val base = withPrerequisite(item.key, BtSettings(dht = false, lsd = false, upnp = false, natpmp = false))
+                val want = changed(item, base).toSettingsPack()
+                s.applySettings(base.toSettingsPack())
+                s.applySettings(want)
+                val got = dump(s.settings())
+                val before = dump(base.toSettingsPack())
+                // Only what this setting changed: those values must be the session's now.
+                val diff = dump(want).filter { (k, v) -> v != before[k] && got[k] != v && k !in volatileKeys }
+                if (diff.isNotEmpty()) rejected += "${item.key} → ${diff.keys}"
+            }
+            assertTrue("Valeurs refusées par la session : $rejected", rejected.isEmpty())
+        } finally {
+            s.stop()
+        }
+    }
+
+    /** Values libtorrent rewrites on purpose (listen sockets, peer fingerprint). */
+    private val volatileKeys = setOf("listen_interfaces", "peer_fingerprint", "user_agent", "handshake_client_version", "alert_mask")
+}

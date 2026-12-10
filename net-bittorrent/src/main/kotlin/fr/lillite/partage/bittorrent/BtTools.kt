@@ -139,6 +139,11 @@ data class CreateRequest(
     val pieceSize: Int = 0,
     val includeModificationTimes: Boolean = false,
     val skipHidden: Boolean = true,
+    /**
+     * Adds every working public tracker, one per tier, after the ones above (public torrents only,
+     * and only when the "public trackers in created torrents" setting is on).
+     */
+    val addPublicTrackers: Boolean = true,
 )
 
 object TorrentCreator {
@@ -206,6 +211,9 @@ data class BtStats(
     val diskReadQueue: Long = 0,
     val diskWriteQueue: Long = 0,
     val altSpeedActive: Boolean = false,
+    /** Bytes exchanged with trackers this session (announces, scrapes): the cost of the public trackers. */
+    val trackerSent: Long = 0,
+    val trackerReceived: Long = 0,
 ) {
     val allTimeRatio: Double get() = if (allTimeDownload == 0L) 0.0 else allTimeUpload.toDouble() / allTimeDownload
 }

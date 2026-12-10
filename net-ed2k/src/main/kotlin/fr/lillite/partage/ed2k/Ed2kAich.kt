@@ -381,8 +381,13 @@ class ClientExtensions(private val all: List<ClientExtension>) : ClientExtension
     override fun onDisconnect(c: PeerConnection) = all.forEach { it.onDisconnect(c) }
     override fun onPieceCorrupted(t: Transfer, pieceIndex: Int, writers: Array<Endpoint?>): Boolean = all.any { it.onPieceCorrupted(t, pieceIndex, writers) }
     override fun extraHelloTags(): List<org.dkf.jed2k.protocol.tag.Tag> = all.flatMap { it.extraHelloTags() }
+    override fun extraHelloTags(c: PeerConnection): List<org.dkf.jed2k.protocol.tag.Tag> = all.flatMap { it.extraHelloTags(c) }
     override fun onKadSource(
         t: Transfer, userHash: org.dkf.jed2k.protocol.Hash, ip: Int, tcpPort: Int, udpPort: Int, sourceType: Int,
         buddy: Endpoint?, buddyId: org.dkf.jed2k.protocol.kad.KadId?, extra: Map<String, org.dkf.jed2k.protocol.tag.Tag>,
     ): Boolean = all.any { it.onKadSource(t, userHash, ip, tcpPort, udpPort, sourceType, buddy, buddyId, extra) }
+    override fun onFirewalledKadSource(
+        t: Transfer, userHash: org.dkf.jed2k.protocol.Hash, ip: Int, tcpPort: Int, udpPort: Int,
+        buddy: Endpoint?, buddyId: org.dkf.jed2k.protocol.kad.KadId?, cryptOptions: Int,
+    ): Boolean = all.any { it.onFirewalledKadSource(t, userHash, ip, tcpPort, udpPort, buddy, buddyId, cryptOptions) }
 }
