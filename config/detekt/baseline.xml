@@ -12,9 +12,11 @@
     <ID>BackingPropertyNaming:Community.kt:Community$_chats</ID>
     <ID>BackingPropertyNaming:Ed2kEngine.kt:Ed2kEngine$_rates</ID>
     <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_kad</ID>
+    <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_leak</ID>
     <ID>BlankLineBetweenWhenConditions:AddTorrentScreen.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:AlertJournal.kt:AlertJournal$ </ID>
     <ID>BlankLineBetweenWhenConditions:AniDb.kt:AniDbUdp$ </ID>
+    <ID>BlankLineBetweenWhenConditions:AppLockUi.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:AutoUpload.kt:AutoUpload$ </ID>
     <ID>BlankLineBetweenWhenConditions:Bencode.kt:Bencode$ </ID>
     <ID>BlankLineBetweenWhenConditions:Bencode.kt:Bencode.Parser$ </ID>
@@ -162,7 +164,7 @@
     <ID>ComplexCondition:EmuleKadTab.kt:p.sources &gt; 0 &amp;&amp; p.sourcesPublished == 0 &amp;&amp; d.tcpFirewalled != false &amp;&amp; d.buddy.ourBuddy == null</ID>
     <ID>ComplexCondition:Engines.kt:Engines$!force &amp;&amp; ed2k.geoIp.size &gt; 0 &amp;&amp; ed2k.geoIp.hasV6 &amp;&amp; System.currentTimeMillis() - ed2k.geoIp.updated &lt; 35 * 24 * 3_600_000L</ID>
     <ID>ComplexCondition:Engines.kt:Engines$!force &amp;&amp; ed2k.geoIp.size &gt; 0 &amp;&amp; ed2k.geoIp.hasV6 &amp;&amp; age &lt; 35 * 24 * 3_600_000L</ID>
-    <ID>ComplexCondition:Engines.kt:Engines$cur != null &amp;&amp; (!want || cur.port != s.webUiPort || webUiKeys != s.webUiPassword + "\u0000" + s.webUiGuestPassword)</ID>
+    <ID>ComplexCondition:Engines.kt:Engines$cur != null &amp;&amp; (!want || cur.port != s.webUiPort || webUiKeys != keys)</ID>
     <ID>ComplexCondition:Engines.kt:Engines$want &amp;&amp; i2pConnection == null &amp;&amp; i2pProcessAlive() &amp;&amp; System.currentTimeMillis() - i2pStoppedAt &lt; I2P_STOP_WAIT_MS</ID>
     <ID>ComplexCondition:FakeCheck.kt:FakeCheck$ext in EXECUTABLE &amp;&amp; UnifiedSearch.categoryOf("x.$inner").let { it == Category.VIDEO || it == Category.AUDIO || it == Category.DOCUMENT || it == Category.IMAGE }</ID>
     <ID>ComplexCondition:FakeCheck.kt:FakeCheck$links.any { it.id is ContentId.Ed2kHash } &amp;&amp; kinds.size &gt; 1 &amp;&amp; (Category.PROGRAM in kinds || kinds.size &gt; 2)</ID>
@@ -240,6 +242,7 @@
     <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
     <ID>CyclomaticComplexMethod:CatalogBuilder.kt:CatalogBuilder$fun applyProbe: TrackerEntry</ID>
     <ID>CyclomaticComplexMethod:CatalogBuilder.kt:CatalogBuilder$fun build: TrackerCatalog</ID>
+    <ID>CyclomaticComplexMethod:ChatStore.kt:ChatStore$fun load: List&lt;Conversation&gt;</ID>
     <ID>CyclomaticComplexMethod:Classifier.kt:Classifier$private fun compute: ReleaseInfo</ID>
     <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun binary: Ed2kCollection</ID>
     <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun readTag: Tag</ID>
@@ -316,6 +319,8 @@
     <ID>CyclomaticComplexMethod:Journal.kt:Journal.Category.Companion$private fun guess: Category</ID>
     <ID>CyclomaticComplexMethod:KadPeerBootstrap.kt:KadPeerBootstrap$override fun onHelloDone</ID>
     <ID>CyclomaticComplexMethod:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
+    <ID>CyclomaticComplexMethod:LeakCheck.kt:LeakCheck$fun judge: Verdict</ID>
+    <ID>CyclomaticComplexMethod:LeakTest.kt:LeakTest$suspend fun run: Report</ID>
     <ID>CyclomaticComplexMethod:Library.kt:Library$fun leftovers: List&lt;Leftover&gt;</ID>
     <ID>CyclomaticComplexMethod:Library.kt:Library$fun scan: List&lt;Item&gt;</ID>
     <ID>CyclomaticComplexMethod:Links.kt:Links$fun parseEd2k: ParsedLink?</ID>
@@ -428,6 +433,7 @@
     <ID>EmptyElseBlock:MessagingTest.kt:MessagingTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:PartageLinksTest.kt:PartageLinksTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:PerformanceTest.kt:PerformanceTest$if (condition()) return</ID>
+    <ID>EmptyElseBlock:PrivateStore.kt:PrivateStore$if (r &lt; 0) break</ID>
     <ID>EmptyElseBlock:PrivateTorrentTest.kt:PrivateTorrentTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:ProxyTest.kt:ProxyTest$if (ok()) return</ID>
     <ID>EmptyElseBlock:PublicTrackersEngineTest.kt:PublicTrackersEngineTest$if (ok()) return</ID>
@@ -451,6 +457,7 @@
     <ID>ImportOrdering:AmuleKadTest.kt:import</ID>
     <ID>ImportOrdering:AmuleQueueTest.kt:import</ID>
     <ID>ImportOrdering:AmuleSxTest.kt:import</ID>
+    <ID>ImportOrdering:AppLockUi.kt:import</ID>
     <ID>ImportOrdering:ArchiveRecoveryTest.kt:import</ID>
     <ID>ImportOrdering:CaptchaTest.kt:import</ID>
     <ID>ImportOrdering:CardigannSource.kt:import</ID>
@@ -511,6 +518,7 @@
     <ID>Indentation:MediaFree.kt:GoogleBooksDb$ </ID>
     <ID>Indentation:MediaKeyed.kt:IgdbDb$ </ID>
     <ID>Indentation:MediaKeyed.kt:TvdbDb$ </ID>
+    <ID>Indentation:Messaging.kt: </ID>
     <ID>Indentation:RssAutomation.kt:RssAutomation$ </ID>
     <ID>Indentation:ServerUdpTest.kt:ServerUdpTest$ </ID>
     <ID>Indentation:SettingsScreen.kt: </ID>
@@ -526,6 +534,7 @@
     <ID>Kdoc:PeerBridge.kt:PeerBridge$/**</ID>
     <ID>Kdoc:Prefs.kt:/**</ID>
     <ID>Kdoc:TorrentEngine.kt:TorrentEngine$/**</ID>
+    <ID>Kdoc:WebUiServer.kt:WebUiServer$/**</ID>
     <ID>LargeClass:Community.kt:Community : ClientExtension</ID>
     <ID>LargeClass:Ed2kEngine.kt:Ed2kEngine : TransferEngine</ID>
     <ID>LargeClass:Ed2kUploads.kt:Ed2kUploads : UploadHandler</ID>
@@ -618,6 +627,7 @@
     <ID>LoopWithTooManyJumpStatements:Utp.kt:UtpConnection$while</ID>
     <ID>LoopWithTooManyJumpStatements:WebUiServer.kt:WebUiServer$while</ID>
     <ID>LoopWithTooManyJumpStatements:Wishes.kt:Wishes$for</ID>
+    <ID>MatchingDeclarationName:AppLockUi.kt:LockState</ID>
     <ID>MatchingDeclarationName:EmuleProfiles.kt:EmuleProfile</ID>
     <ID>MatchingDeclarationName:FirstLastPieces.kt:FileSpan</ID>
     <ID>MatchingDeclarationName:Help.kt:Glossary</ID>
@@ -693,6 +703,7 @@
     <ID>MaxLineLength:SeedboxUi.kt:"3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films). Le certificat auto-signé livré avec DSM est refusé : installez un certificat valide (Let's Encrypt, dans DSM) ou utilisez l'adresse http:// du réseau local."</ID>
     <ID>MaxLineLength:SettingsScreen.kt:Text(forced ?: RawSettings.valueOf(pack, e), style = MaterialTheme.typography.bodySmall, color = if (forced != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
     <ID>MaxLineLength:SettingsScreen.kt:Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -&gt; vm.update { it.copy(keepAwake = v) } }</ID>
+    <ID>MaxLineLength:TorrentHistory.kt:TorrentHistory$}</ID>
     <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastRss &gt;= 60_000 &amp;&amp; rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } }</ID>
     <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastSaved &gt;= 60_000 &amp;&amp; savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } }</ID>
     <ID>MaxLineLength:WebUiServer.kt:WebUiServer$link.startsWith("https://") || link.startsWith("http://") -&gt; engine.addTorrentBytesEx(engine.fetchTorrent(link), AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty())).id</ID>
@@ -721,6 +732,8 @@
     <ID>MultilineLoop:ModNameTest.kt:ModNameTest$assertFalse</ID>
     <ID>MultilineLoop:ModNameTest.kt:ModNameTest$assertTrue</ID>
     <ID>MultilineLoop:NatTraversal.kt:UdpStream$if</ID>
+    <ID>MultilineLoop:SpecExamplesTest.kt:SpecExamplesTest$for</ID>
+    <ID>MultilineLoop:SpecExamplesTest.kt:SpecExamplesTest$if</ID>
     <ID>MultilineLoop:Template.kt:Template$when</ID>
     <ID>MultilineLoop:TorrentEngine.kt:TorrentEngine$if</ID>
     <ID>MultilineLoop:UnifiedSearch.kt:UnifiedSearch$launch</ID>
@@ -826,6 +839,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:AlertJournal.kt:AlertJournal$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:AniDb.kt:AniDbTitles$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:AntiLeech.kt:AntiLeech$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AppLockUi.kt:LockState$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:AppWatch.kt:AppWatch$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:AppWatch.kt:AppWatch.Watchdog$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Bencode.kt:@</ID>
@@ -950,6 +964,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Slot$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:EmuleAiNatT.kt:EmuleAiNatT.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:Engines$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:LiveSearch$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:NumberedPager$/**</ID>
@@ -1173,6 +1188,7 @@
     <ID>StringShouldBeRawString:KeyGuides.kt:KeyGuides$"href=[\"']([^\"']+)[\"']"</ID>
     <ID>StringShouldBeRawString:Library.kt:Library$"(?i)\\.(7z\\.\\d{3}|r\\d{2}|part\\d+\\.rar)$"</ID>
     <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
+    <ID>StringShouldBeRawString:LoginLog.kt:LoginEvent$"$at\t$address\t${outcome.name}\t${if (guest) 1 else 0}"</ID>
     <ID>StringShouldBeRawString:MainActivity.kt:MainActivity$"(magnet:\\?\\S+|ed2k://\\S+)"</ID>
     <ID>StringShouldBeRawString:MainViewModel.kt:MainViewModel.Companion$"(magnet:\\?[^\\s&lt;&gt;\"]+|ed2k://\\|[^\\s&lt;&gt;\"]+)"</ID>
     <ID>StringShouldBeRawString:MediaDbsTest.kt:MediaDbsTest$"tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres\n" + "tt1375666\tmovie\tInception\tInception\t0\t2010\t\\N\t148\tAction\n" + "tt0944947\ttvSeries\tGame of Thrones\tGame of Thrones\t0\t2011\t2019\t57\tDrama\n" + "tt1480055\ttvEpisode\tWinter Is Coming\tWinter Is Coming\t0\t2011\t\\N\t62\tDrama\n" + "tt0211915\tmovie\tAmélie\tLe fabuleux destin d'Amélie Poulain\t0\t2001\t\\N\t122\tComedy\n"</ID>
@@ -1193,6 +1209,7 @@
     <ID>StringShouldBeRawString:PortTest.kt:PortTest$"\"reachable\"\\s*:\\s*(true|false)"</ID>
     <ID>StringShouldBeRawString:PortTest.kt:PortTest$"\"status\"\\s*:\\s*\"([^\"]*)\""</ID>
     <ID>StringShouldBeRawString:PrivateTrackers.kt:PrivateTrackers$"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?(\\[[^\\]]+]|[^:/?#\\s]+)"</ID>
+    <ID>StringShouldBeRawString:ProtectionScreen.kt:"1. Sur un autre appareil, ouvre une appli d'authentification : Aegis, 2FAS, Google Authenticator, Microsoft Authenticator ou celle de ton gestionnaire de mots de passe.\n" + "2. Choisis « Ajouter » puis « Scanner un QR code », et vise ce code.\n" + "3. Sans appareil photo : choisis « Saisir une clé » et tape la clé ci-dessous (type « basé sur le temps »).\n" + "4. Sur la page de connexion de l'interface web, tape le code à 6 chiffres que l'appli affiche."</ID>
     <ID>StringShouldBeRawString:PublicSources.kt:RssParser$"&lt;ttl&gt;\\s*(\\d{1,5})\\s*&lt;/ttl&gt;"</ID>
     <ID>StringShouldBeRawString:PublicSourcesTest.kt:PublicSourcesTest$"\"query\":\"film\""</ID>
     <ID>StringShouldBeRawString:Published.kt:Published$"(?i)^(?:il y a\\s+)?(\\d+|an?|une?)\\s*(sec|second|seconde|min|minute|h|hr|hour|heure|d|day|jour|w|week|semaine|mo|month|mois|y|yr|year|an|année)s?\\.?(?:\\s+ago)?$"</ID>
@@ -1428,6 +1445,7 @@
     <ID>TrailingCommaOnCallSite:Journal.kt:Journal$)</ID>
     <ID>TrailingCommaOnCallSite:JournalTest.kt:JournalTest$)</ID>
     <ID>TrailingCommaOnCallSite:KeystoreSealer.kt:KeystoreSealer$ </ID>
+    <ID>TrailingCommaOnCallSite:LeakTest.kt:LeakTest$ </ID>
     <ID>TrailingCommaOnCallSite:LocalHostsTest.kt:LocalHostsTest$)</ID>
     <ID>TrailingCommaOnCallSite:MediaFree.kt:WikidataDb$)</ID>
     <ID>TrailingCommaOnCallSite:MediaInfo.kt:MediaInfoStore.Companion$)</ID>
