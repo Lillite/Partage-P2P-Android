@@ -50,7 +50,8 @@ class Mesures {
             add(MemoryUsageMetric(MemoryUsageMetric.Mode.Last))
             // Les étapes du lancement du processus n'existent qu'au démarrage à froid.
             if (startup == StartupMode.COLD) SECTIONS_PROCESSUS.forEach { add(TraceSectionMetric(it, TraceSectionMetric.Mode.First)) }
-            add(TraceSectionMetric(SECTION_ACTIVITE, TraceSectionMetric.Mode.First))
+            // Au démarrage chaud, l'écran n'est pas recréé : son étape n'a pas lieu.
+            if (startup != StartupMode.HOT) add(TraceSectionMetric(SECTION_ACTIVITE, TraceSectionMetric.Mode.First))
         },
         compilationMode = mode,
         startupMode = startup,
@@ -85,7 +86,7 @@ class Mesures {
         /** Médiane de 10 passages : l'émulateur de la CI est bruyant (cahier PF-H2). */
         const val ITERATIONS = 10
 
-        /** Mêmes noms que fr.lillite.partage.diag.Sections dans l'appli (vérifié par SectionsTest). */
+        /** Mêmes noms que fr.lillite.partage.diag.Sections dans l'appli (vérifié par VersionOptimiseeTest.etapesMesurees). */
         val SECTIONS_PROCESSUS = listOf("Partage.lancement", "Partage.journal", "Partage.reglages", "Partage.moteurs")
         const val SECTION_ACTIVITE = "Partage.activite"
     }

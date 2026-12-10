@@ -110,6 +110,16 @@ class VerifierRelease(unittest.TestCase):
         self.assertFalse(verif.profileable_shell(arbre.replace("=true", "=false")))
         self.assertFalse(verif.profileable_shell("    E: activity (line=62)\n"))
 
+    def test_profil_fusionne(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(verif.profil_fusionne(d))
+            dossier = pathlib.Path(d, "merged_art_profile", "release", "mergeReleaseArtProfile")
+            dossier.mkdir(parents=True)
+            (dossier / "baseline-prof.txt").write_text("HSPLandroidx/compose/X;->a()V\nLfr/lillite/partage/PartageApp;\n")
+            texte = verif.profil_fusionne(d)
+            self.assertTrue(verif.profil_de_l_appli(texte))
+            self.assertFalse(verif.profil_de_l_appli("HSPLandroidx/compose/X;->a()V\n"))
+
     def test_certificat(self):
         self.assertEqual("ab12", verif.certificat("Signer #1 certificate DN: CN=x\nSigner #1 certificate SHA-256 digest: ab12\n"))
         self.assertIsNone(verif.certificat("DOES NOT VERIFY"))

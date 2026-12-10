@@ -15,8 +15,10 @@
 # ---- Version optimisée (cahier PF-A2) : rien ne doit changer de comportement après R8 ----
 # Noms des classes de l'appli et des moteurs gardés : le Journal, le diagnostic, les rapports de
 # plantage et quelques libellés affichent des noms de classes (exceptions, événements, liens).
-# R8 continue de retirer le code inutile et d'optimiser ; seuls les noms restent lisibles.
--keepnames class fr.lillite.partage.** { *; }
+# Seulement les noms des classes, pas leurs membres : R8 garde toute liberté d'optimiser
+# (inlining, fusion, arguments inutiles) ; les piles restent lisibles par les numéros de ligne
+# et la correspondance R8.
+-keepnames class fr.lillite.partage.**
 # Piles d'appels des rapports de plantage : fichier et numéro de ligne gardés.
 -keepattributes SourceFile,LineNumberTable
 # Gestionnaire global des erreurs de coroutines (JR-29), trouvé par ServiceLoader dans

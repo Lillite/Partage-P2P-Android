@@ -62,8 +62,6 @@ jobs:
         run: net-bittorrent/interop/i2psnark.sh
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
-      - name: Tests des scripts de la version optimisée et des mesures
-        run: python3 -m unittest discover -s .github/scripts/tests -v
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
@@ -119,35 +117,6 @@ jobs:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
         run: ./gradlew :app:assembleDebug :extension-rar:assembleDebug
-      # Profil de démarrage produit par performances.yml sur main (branche donnees-profil), contrôlé
-      # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
-      - name: Profil de démarrage du dernier passage de main
-        run: |
-          d="$RUNNER_TEMP/profil"; mkdir -p "$d"
-          if git fetch -q --depth 1 origin donnees-profil 2>/dev/null \
-            && git show FETCH_HEAD:baseline-prof.txt > "$d/baseline-prof.txt" \
-            && python3 -I .github/scripts/profil-valide.py "$d/baseline-prof.txt"; then
-            mkdir -p app/src/release/generated/baselineProfiles
-            cp "$d/baseline-prof.txt" app/src/release/generated/baselineProfiles/
-            if git show FETCH_HEAD:startup-prof.txt > "$d/startup-prof.txt" && python3 -I .github/scripts/profil-valide.py "$d/startup-prof.txt"; then
-              cp "$d/startup-prof.txt" app/src/release/generated/baselineProfiles/
-            fi
-          else
-            echo "Pas encore de profil publié : version optimisée compilée sans profil."
-          fi
-      # Version optimisée (R8, non débogable), compilée et vérifiée à chaque passage, sans être publiée
-      # tant que la parité avec le débogage n'est pas prouvée (cahier PF-A1 à A15). Mêmes clé,
-      # versionCode et versionName que l'APK de débogage du même passage.
-      - name: Version optimisée (R8)
-        env:
-          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
-        run: ./gradlew :app:assembleRelease
-      - name: Contrôles de la version optimisée (bloquants)
-        run: |
-          python3 -I .github/scripts/verifier-release.py app/build/outputs/apk/debug app/build/outputs/apk/release app/build/outputs \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Relecture d'une pile de plantage de la version optimisée
-        run: .github/scripts/verifier-retrace.sh
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
@@ -182,6 +151,96 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: extension-rar
+          path: extension-rar/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  # Version optimisée (R8, non débogable), compilée et vérifiée à chaque passage à côté de l'APK de
+  # débogage, sans être publiée tant que la parité n'est pas prouvée (cahier PF-A1 à A15). Job à
+  # part : un échec ici ne retarde jamais la publication de l'APK de débogage ; il reste bloquant
+  # pour fusionner une PR de ce chantier (règle des fils).
+  optimisee:
+    needs: moteur
+    name: Version optimisée (R8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 # zizmor: ignore[cache-poisoning]
+        with:
+          cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - name: Tests des scripts de la version optimisée et des mesures
+        run: python3 -m unittest discover -s .github/scripts/tests -v
+      # Même clé que build : la version optimisée doit porter exactement le même certificat.
+      - name: Clé de signature de l'appli
+        env:
+          KEYSTORE_B64: ${{ secrets.PARTAGE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PARTAGE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "Pas de clé (PR) : les deux versions sont signées avec la clé de débogage de la machine."
+            exit 0
+          fi
+          ks="$RUNNER_TEMP/partage.p12"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          {
+            echo "PARTAGE_KEYSTORE=$ks"
+            echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "PARTAGE_KEY_ALIAS=partage"
+          } >> "$GITHUB_ENV"
+      - name: APK de débogage (référence de comparaison)
+        env:
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+        run: ./gradlew :app:assembleDebug
+      # Profil de démarrage produit par performances.yml sur main (branche donnees-profil), contrôlé
+      # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
+      - name: Profil de démarrage du dernier passage de main
+        run: |
+          d="$RUNNER_TEMP/profil"; mkdir -p "$d"
+          if git fetch -q --depth 1 origin donnees-profil 2>/dev/null \
+            && git show FETCH_HEAD:baseline-prof.txt > "$d/baseline-prof.txt" \
+            && python3 -I .github/scripts/profil-valide.py "$d/baseline-prof.txt"; then
+            mkdir -p app/src/release/generated/baselineProfiles
+            cp "$d/baseline-prof.txt" app/src/release/generated/baselineProfiles/
+            if git show FETCH_HEAD:startup-prof.txt > "$d/startup-prof.txt" && python3 -I .github/scripts/profil-valide.py "$d/startup-prof.txt"; then
+              cp "$d/startup-prof.txt" app/src/release/generated/baselineProfiles/
+            fi
+          else
+            echo "Pas encore de profil publié : version optimisée compilée sans profil."
+          fi
+      # Version optimisée (R8, non débogable), compilée et vérifiée à chaque passage, sans être publiée
+      # tant que la parité avec le débogage n'est pas prouvée (cahier PF-A1 à A15). Mêmes clé,
+      # versionCode et versionName que l'APK de débogage du même passage.
+      - name: Version optimisée (R8)
+        env:
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+        run: ./gradlew :app:assembleRelease
+      - name: Contrôles de la version optimisée (bloquants)
+        shell: bash
+        run: |
+          python3 -I .github/scripts/verifier-release.py app/build/outputs/apk/debug app/build/outputs/apk/release app/build/outputs \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Relecture d'une pile de plantage de la version optimisée
+        run: .github/scripts/verifier-retrace.sh
+      - name: Effacer la clé du disque
+        if: always()
+        run: rm -f "$RUNNER_TEMP/partage.p12"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: apk-optimise
           path: app/build/outputs/apk/release/*.apk
           retention-days: 14
@@ -204,6 +263,7 @@ jobs:
           restore-keys: optimisee-main-
       - name: Taille et code retiré, comparés à main
         continue-on-error: true
+        shell: bash
         run: |
           new=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)
           python3 -I .github/scripts/taille-apk.py "$new" "$(ls optimisee-main/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -219,11 +279,6 @@ jobs:
         with:
           path: optimisee-main
           key: optimisee-main-${{ github.run_id }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extension-rar
-          path: extension-rar/build/outputs/apk/debug/*.apk
-          retention-days: 14
 
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
   # une version à chaque étiquette v* (par ex. v1.0.0).

@@ -78,6 +78,18 @@ def a_profil(apk: str) -> bool:
         return "assets/dexopt/baseline.prof" in z.namelist()
 
 
+def profil_fusionne(intermediaires: str) -> str | None:
+    """Profil de démarrage fusionné par AGP pour release (texte), ou None s'il est introuvable."""
+    for f in glob.glob(os.path.join(intermediaires, "merged_art_profile", "release", "**", "baseline-prof.txt"), recursive=True):
+        return open(f, encoding="utf-8", errors="replace").read()
+    return None
+
+
+def profil_de_l_appli(texte: str) -> bool:
+    """Vrai si le profil fusionné contient des règles du code de l'appli (pas seulement d'AndroidX)."""
+    return "Lfr/lillite/partage/" in texte
+
+
 def badging(texte: str) -> dict:
     """Paquet, versionCode, versionName et débogable, d'après « aapt2 dump badging »."""
     m = re.search(r"package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'", texte)
@@ -102,7 +114,9 @@ def certificat(texte: str) -> str | None:
 
 def outil(nom: str) -> str:
     racine = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
-    trouves = sorted(glob.glob(os.path.join(racine, "build-tools", "*", nom)))
+    # Tri par numéro de version (« 9.0.0 » avant « 36.0.0 »), pas par ordre alphabétique.
+    trouves = sorted(glob.glob(os.path.join(racine, "build-tools", "*", nom)),
+                     key=lambda f: tuple(int(x) for x in re.findall(r"\d+", os.path.basename(os.path.dirname(f)))))
     if not trouves:
         raise SystemExit(f"::error::Outil {nom} introuvable dans {racine}/build-tools")
     return trouves[-1]
@@ -148,8 +162,9 @@ def main() -> int:
         if cd is None or cd != cr:
             ici.append(f"certificat différent ou absent ({cd} / {cr})")
         ici += controle_zip(r)
-        if profil_attendu and not a_profil(r):
-            ici.append("profil de démarrage absent de l'APK")
+        # assets/dexopt/baseline.prof existe toujours (profils d'AndroidX) : présence seulement.
+        if not a_profil(r):
+            ici.append("aucun profil (assets/dexopt/baseline.prof) dans l'APK")
         td, tr = os.path.getsize(d), os.path.getsize(r)
         print(f"| {abi} | {td / 1048576:.1f} Mo | {tr / 1048576:.1f} Mo | {(tr - td) / td:+.0%} | {'ok' if not ici else '; '.join(ici)} |")
         erreurs += [f"{abi} : {e}" for e in ici]
@@ -159,7 +174,19 @@ def main() -> int:
             erreurs.append("fichier de correspondance R8 (mapping.txt) absent")
         symboles = glob.glob(os.path.join(sorties, "native-debug-symbols", "release", "*.zip"))
         print(f"\nCorrespondance R8 : {'présente' if os.path.isfile(mapping) else 'absente'} ; "
-              f"symboles natifs à part : {'présents' if symboles else 'aucun (bibliothèques déjà sans symboles)'}.")
+              f"symboles natifs à part : {'présents' if symboles else 'aucun'}.")
+        if not symboles:
+            print("::warning::Pas d'archive de symboles natifs : les bibliothèques fournies étaient déjà "
+                  "dépouillées, un plantage natif de la version optimisée sera moins lisible.", file=sys.stderr)
+        # Profil de l'appli réellement fusionné (cahier PF-B10), lu dans les fichiers intermédiaires d'AGP.
+        if profil_attendu:
+            fusion = profil_fusionne(os.path.join(os.path.dirname(sorties), "intermediates"))
+            if fusion is None:
+                print("::warning::Profil fusionné d'AGP introuvable : intégration du profil non vérifiée.", file=sys.stderr)
+            elif not profil_de_l_appli(fusion):
+                erreurs.append("le profil de démarrage de l'appli n'a pas été fusionné dans la version optimisée")
+            else:
+                print("Profil de démarrage de l'appli fusionné dans la version optimisée.")
     print(f"\nProfil de démarrage dans le dépôt : {'oui' if profil_attendu else 'pas encore (produit par performances.yml)'}.")
     for e in erreurs:
         print(f"::error::Version optimisée : {e}", file=sys.stderr)

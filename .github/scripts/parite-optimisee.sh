@@ -96,7 +96,8 @@ adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
 sleep 2
 
 # Plantage enregistré par Android pendant le parcours (même si l'appli a été relancée depuis).
-if adb logcat -b crash -d | grep -q "$pkg"; then
+crashs=$(adb logcat -b crash -d 2>/dev/null || true)
+if grep -q "$pkg" <<< "$crashs"; then
   echo "::error::Android a enregistré un plantage de la version optimisée pendant le parcours :"
   adb logcat -b crash -d | grep -A60 "$pkg" | head -150
   status=1

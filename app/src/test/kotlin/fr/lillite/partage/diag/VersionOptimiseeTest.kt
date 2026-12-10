@@ -15,11 +15,13 @@ class VersionOptimiseeTest {
 
     /** PF-A2 : chaque règle qui protège une fonction de l'appli est là. */
     @Test fun reglesR8() {
+        // Noms des classes seulement : garder les membres empêcherait R8 d'optimiser le code de l'appli.
+        assertTrue("-keepnames class fr.lillite.partage.** {" !in regles)
         listOf(
             "-keep class org.libtorrent4j.** { *; }",
             "-keep class fr.lillite.partage.i2p.I2pdNative { *; }",
             "-keep class org.dkf.jed2k.** { *; }",
-            "-keepnames class fr.lillite.partage.** { *; }",
+            "-keepnames class fr.lillite.partage.**",
             "-keepattributes SourceFile,LineNumberTable",
             "-keep class fr.lillite.partage.diag.CoroutineErrors { <init>(); *; }",
             "-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*",
