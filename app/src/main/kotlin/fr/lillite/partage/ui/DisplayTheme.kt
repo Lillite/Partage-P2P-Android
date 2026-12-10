@@ -156,12 +156,14 @@ fun DisplaySizes(s: DisplaySettings, content: @Composable () -> Unit) {
     val phone = LocalPhoneDensity.current ?: LocalDensity.current
     val widthDp = phoneWidthDp(phone)
     val sizes = Display.density(s, phone.density, phone.fontScale, widthDp)
+    val ctx = LocalContext.current
+    val scaled = remember(sizes, ctx) { sizes?.let { scaledDensity(ctx, it.first, it.second) } }
     val touch = Display.touchTargetDp(s, Display.uiFactor(s, widthDp))
     val provided = buildList<ProvidedValue<*>> {
         add(LocalDisplay provides s)
         add(LocalPhoneDensity provides phone)
         // the very same Density object at the defaults: Android 14's non-linear font scaling stays (AF-28)
-        add(LocalDensity provides (sizes?.let { scaledDensity(it.first, it.second) } ?: phone))
+        add(LocalDensity provides (scaled ?: phone))
         add(LocalMinimumInteractiveComponentSize provides touch.dp)
     }
     CompositionLocalProvider(*provided.toTypedArray(), content = content)
@@ -180,22 +182,29 @@ fun phoneWidthDp(phone: Density): Float {
 
 /**
  * AF-2 to AF-4: a density with its own scales. From Android 14, large text sizes grow less than
- * small ones (non-linear font scaling): the same curve is kept for the chosen size, as Android does.
+ * small ones (non-linear font scaling): the same curve is kept for the chosen size, read through
+ * the public TypedValue conversions of a configuration that has this font scale.
  */
-fun scaledDensity(density: Float, fontScale: Float): Density {
-    val curve = if (Build.VERSION.SDK_INT >= 34) runCatching { android.content.res.FontScaleConverterFactory.forScale(fontScale) }.getOrNull() else null
-    return if (curve == null) Density(density, fontScale) else CurvedDensity(density, fontScale, curve)
+fun scaledDensity(context: android.content.Context, density: Float, fontScale: Float): Density {
+    if (Build.VERSION.SDK_INT < 34) return Density(density, fontScale)
+    val metrics = runCatching {
+        val config = android.content.res.Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
+        context.createConfigurationContext(config).resources.displayMetrics
+    }.getOrNull() ?: return Density(density, fontScale)
+    return CurvedDensity(density, fontScale, metrics)
 }
 
-/** A density whose sp to dp conversion follows Android's non-linear font curve (API 34 and later). */
+/** A density whose sp to dp conversion follows Android's own font curve (API 34 and later). */
+@androidx.annotation.RequiresApi(34)
 private class CurvedDensity(
     override val density: Float,
     override val fontScale: Float,
-    private val curve: android.content.res.FontScaleConverter,
+    private val metrics: android.util.DisplayMetrics,
 ) : Density {
-    override fun Dp.toSp(): TextUnit = curve.convertDpToSp(value).sp
+    override fun Dp.toSp(): TextUnit =
+        android.util.TypedValue.deriveDimension(android.util.TypedValue.COMPLEX_UNIT_SP, value * metrics.density, metrics).sp
     override fun TextUnit.toDp(): Dp {
         check(type == TextUnitType.Sp) { "Only Sp can convert to Px" }
-        return Dp(curve.convertSpToDp(value))
+        return Dp(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, value, metrics) / metrics.density)
     }
 }
