@@ -24,8 +24,10 @@ import okhttp3.OkHttpClient
 class InternetArchiveSource(
     private val client: OkHttpClient = Http.client,
     private val baseUrl: String = "https://archive.org",
-) : PagedSearchSource {
+) : PagedSearchSource, fr.lillite.partage.core.RecentSource {
     override val name = "Internet Archive"
+    override val feedOrigin = fr.lillite.partage.core.FeedOrigin.ARCHIVE
+    override val recentEveryMillis = fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
     override val network = NetworkId.BITTORRENT
 
     override fun pager(query: SearchQuery): SearchPager = NumberedPager { page -> fetch(query, page + 1) }
@@ -47,6 +49,21 @@ class InternetArchiveSource(
             .addQueryParameter("fl[]", "downloads")
             .addQueryParameter("rows", "100")
             .addQueryParameter("page", page.toString())
+            .addQueryParameter("output", "json")
+            .build()
+        return parse(Http.get(client, url.toString()))
+    }
+
+    /** The latest items added, all kinds of media. */
+    override suspend fun recent(): List<SearchHit> {
+        val url = "$baseUrl/advancedsearch.php".toHttpUrl().newBuilder()
+            .addQueryParameter("q", "mediatype:(movies OR audio OR etree OR texts OR software OR image)")
+            .addQueryParameter("fl[]", "identifier")
+            .addQueryParameter("fl[]", "title")
+            .addQueryParameter("fl[]", "item_size")
+            .addQueryParameter("sort[]", "addeddate desc")
+            .addQueryParameter("rows", "50")
+            .addQueryParameter("page", "1")
             .addQueryParameter("output", "json")
             .build()
         return parse(Http.get(client, url.toString()))

@@ -678,6 +678,10 @@ public class NodeImpl implements ReqDispatcher {
             if (index != null && address != null) {
                 index.addKeyword(p.getKeywordId(), kse, Time.currentTime());
                 count++;
+                java.util.function.Consumer<KadSearchEntry> listener = tracker.publishListener;
+                if (listener != null) {
+                    try { listener.accept(kse); } catch (RuntimeException e) { log.debug("[node] publish listener {}", e.toString()); }
+                }
             } else {
                 log.debug("[node] not added {}", kse);
             }

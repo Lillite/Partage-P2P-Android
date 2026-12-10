@@ -49,8 +49,13 @@ class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.searc
      * RSS key…). Login fields are not asked: the user signs in on the site itself, in the app's page.
      */
     override val requiredFields: List<String> by lazy {
+        // A public site works without anything typed: its text settings are filters (uploader, languages,
+        // an optional key). Elsewhere, a field the site calls optional, or a search filter, is not asked either.
+        if (type == "public") return@lazy emptyList()
         val used = (search.toString() + download.toString() + login.toString())
         settings.filter { s ->
+            val label = str(s["label"]).orEmpty()
+            if (OPTIONAL.containsMatchIn(label) || str(s["name"]).orEmpty().lowercase().let { n -> n.contains("uploader") || n.endsWith("_lang") }) return@filter false
             val n = str(s["name"]) ?: return@filter false
             str(s["type"]).orEmpty().lowercase() in setOf("text", "password") && n.lowercase() !in LOGIN_FIELDS &&
                 str(s["default"]).isNullOrBlank() && Regex("\\.Config\\.${Regex.escape(n)}\\b").containsMatchIn(used)
@@ -75,15 +80,39 @@ class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.searc
 
     companion object {
         /** Filled by signing in on the site, never typed in the app. */
-        val LOGIN_FIELDS = setOf("username", "password", "cookie", "2facode", "useragent", "email", "pin")
+        val LOGIN_FIELDS = setOf("username", "password", "cookie", "2facode", "2fa_code", "alt2fatoken", "useragent", "email", "pin")
+        private val OPTIONAL = Regex("(?i)optional|facultati|filter by|search by")
         private val SLASH = Regex("""(?<!\\)((?:\\\\)*)\\/""")
 
+        /**
+         * YAML 1.2 plain scalars, as Prowlarr's reader (YamlDotNet) sees them. SnakeYAML speaks YAML 1.1,
+         * where `0_0` is the number 0 (underscores are digit separators), `1_2` is 12 and `yes`/`on`
+         * are booleans: Nyaa's category `0_0` became `0` and the site answered 400. Here only true
+         * numbers, true/false and null are typed; everything else stays text (« 08 » too: SnakeYAML would
+         * read a leading 0 as octal, and Prowlarr keeps such values as written).
+         */
+        private class Yaml12Resolver : org.yaml.snakeyaml.resolver.Resolver() {
+            override fun addImplicitResolvers() {
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.BOOL, Regex("^(?:true|True|TRUE|false|False|FALSE)$").toPattern(), "tTfF")
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.INT, Regex("^(?:[-+]?(?:0|[1-9][0-9]*)|0x[0-9a-fA-F]+)$").toPattern(), "-+0123456789")
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.FLOAT,
+                    Regex("^(?:[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$").toPattern(), "-+0123456789.")
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.NULL, Regex("^(?:~|null|Null|NULL|)$").toPattern(), "~nN\u0000")
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.NULL, Regex("^$").toPattern(), null)
+                addImplicitResolver(org.yaml.snakeyaml.nodes.Tag.MERGE, Regex("^(?:<<)$").toPattern(), "<")
+            }
+        }
+
+        private fun loader() = Yaml(SafeConstructor(LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 }),
+            org.yaml.snakeyaml.representer.Representer(org.yaml.snakeyaml.DumperOptions()), org.yaml.snakeyaml.DumperOptions(),
+            LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 }, Yaml12Resolver())
+
         fun parse(yaml: String): CardigannDefinition {
-            val loader = Yaml(SafeConstructor(LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 }))
+            val loader = loader()
             @Suppress("UNCHECKED_CAST")
             // "\/" is a valid escape in YAML 1.2 (Prowlarr's YamlDotNet) but not in YAML 1.1.
             val text = runCatching { loader.load<Any?>(yaml) }.getOrElse {
-                Yaml(SafeConstructor(LoaderOptions().apply { codePointLimit = 4 * 1024 * 1024 })).load<Any?>(SLASH.replace(yaml, "$1/"))
+                loader().load<Any?>(SLASH.replace(yaml, "$1/"))
             }
             val root = text as? Map<String, Any?> ?: error("Définition illisible")
             return CardigannDefinition(root)

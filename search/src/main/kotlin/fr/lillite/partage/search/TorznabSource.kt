@@ -34,7 +34,7 @@ class TorznabSource(
         val url = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("t", "search")
             .addQueryParameter("q", query.text)
-            .addQueryParameter("apikey", apiKey)
+            .apply { if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey) }
             .apply { categoryIds(query.category)?.let { addQueryParameter("cat", it) } }
             .addQueryParameter("limit", PAGE.toString())
             .apply { if (page > 0) addQueryParameter("offset", (page * PAGE).toString()) }

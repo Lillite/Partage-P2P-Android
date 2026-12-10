@@ -78,6 +78,16 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         s.copy(enabled = set)
     }
 
+    /** Several sites at once (« Tout cocher », « Tout décocher »): one change, one write. */
+    fun setEnabledMany(ids: Collection<String>, on: Boolean) = update { s ->
+        val set = enabledIds(s).toMutableSet()
+        if (on) set += ids.filter { it !in BLOCKED } else set -= ids.toSet()
+        s.copy(enabled = set)
+    }
+
+    /** Whether the site can be searched as it is on the phone (its definition is here, or it is coded in the app). */
+    fun hasDefinition(id: String): Boolean = id in BUILTIN || NativeTrackers.get(id) != null || File(defsDir, "$id.yml").exists()
+
     fun setMirror(id: String, link: String?) = update { s ->
         s.copy(mirrors = if (link == null) s.mirrors - id else s.mirrors + (id to link))
     }
@@ -158,6 +168,15 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             val d = definition(id) ?: return@mapNotNull null
             runCatching { CardigannSource(d, s.config[id].orEmpty() + _secrets.value[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
         }
+    }
+
+    /** The source of one enabled site (its latest uploads feed an RSS « site:<id> »); null when off or unknown. */
+    fun sourceFor(id: String): fr.lillite.partage.core.PagedSearchSource? {
+        val s = _state.value
+        if (id !in enabledIds(s) || id in BLOCKED) return null
+        NativeTrackers.get(id)?.let { t -> return t.source((s.config[t.id].orEmpty() + _secrets.value[t.id].orEmpty()), s.mirrors[t.id], client) }
+        val d = definition(id) ?: return null
+        return runCatching { CardigannSource(d, s.config[id].orEmpty() + _secrets.value[id].orEmpty(), s.mirrors[id]?.takeIf { m -> d.links.any { it.trimEnd('/') == m.trimEnd('/') } }, client) }.getOrNull()
     }
 
     // ---- network ----
@@ -284,7 +303,8 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             "magnetcat", "magnetdownload", "megapeer", "mikan", "nekobt", "newstudio", "nipponsei", "noname-club", "nyaasi",
             "pandacd", "pctorrent", "rutor", "shanaproject", "tokyotosho", "torrentby", "torrentbyte", "torrentdownload",
             "torrentkitty", "torrentproject2", "torrentsome", "torrenttip", "uindex", "world-torrent", "zamundalife",
-            "mactorrentsdownload", "mixtapetorrent", "blueroms",
+            // MixtapeTorrent is left out: it only works in plain HTTP (its HTTPS is broken), refused outside the home network
+            "mactorrentsdownload", "blueroms",
             // Jackett only
             "therarbg", "anirena", "rutracker-ru",
             // ours

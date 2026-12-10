@@ -76,14 +76,18 @@ abstract class NativeTracker : SiteInfo {
             request(url, "JSON", listOf("" to json), headers)
 
         private suspend fun request(url: String, method: String, form: List<Pair<String, String>>, headers: Map<String, String>): String {
-            SitePolicy.pace(tracker.id, tracker.name, tracker.type != "public", tracker.delayMs)
-            val (body, finalUrl) = try {
-                if (method == "JSON") Http.postJsonWith(client, url, form.single().second, headers) to url
-                else Http.fetch(client, url, method, form, headers)
-            } catch (e: java.io.IOException) {
-                SitePolicy.failed(tracker.id, tracker.type != "public", e)
-                if (tracker.needsSession && (e.message.orEmpty().startsWith("HTTP 401") || e.message.orEmpty().startsWith("HTTP 403"))) sessionLost()
-                throw e
+            val careful = tracker.type != "public"
+            // One request at a time per site with an account (search, live feed and RSS included).
+            val (body, finalUrl) = SitePolicy.exclusive(tracker.id, careful) {
+                SitePolicy.pace(tracker.id, tracker.name, careful, tracker.delayMs)
+                try {
+                    (if (method == "JSON") Http.postJsonWith(client, url, form.single().second, headers) to url
+                    else Http.fetch(client, url, method, form, headers)).also { SitePolicy.succeeded(tracker.id) }
+                } catch (e: java.io.IOException) {
+                    SitePolicy.failed(tracker.id, careful, e)
+                    if (tracker.needsSession && (e.message.orEmpty().startsWith("HTTP 401") || e.message.orEmpty().startsWith("HTTP 403"))) sessionLost()
+                    throw e
+                }
             }
             if (tracker.needsSession && finalUrl != url && finalUrl.substringBefore('?').endsWith(tracker.loginPath.substringBefore('?'))) sessionLost()
             return body
@@ -162,9 +166,14 @@ abstract class NativeTracker : SiteInfo {
 
 /** A [NativeTracker] as a search source, with the user's settings. */
 class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirror: String?, private val client: OkHttpClient) :
-    PagedSearchSource, DownloadSource {
+    PagedSearchSource, DownloadSource, fr.lillite.partage.core.RecentSource {
     override val name = tracker.name
     override val network = NetworkId.BITTORRENT
+    override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.CAREFUL_MS
+    override val feedOrigin = fr.lillite.partage.core.FeedOrigin.ACCOUNTS
+    override val recentEveryMillis = fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS
+    /** The site's latest uploads: its search without words (Prowlarr's RSS sync). */
+    override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0, recent = true)
     private val config = tracker.defaultConfig().mapValues { it.value?.toString().orEmpty() } + config
     val site: String = (mirror?.takeIf { m -> tracker.links.any { it.trimEnd('/') == m.trimEnd('/') } } ?: tracker.links.first())
         .let { if (it.endsWith("/")) it else "$it/" }
@@ -173,7 +182,7 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
     override fun pager(query: SearchQuery): SearchPager =
         NumberedPager(maxPages = if (tracker.pageable) SitePolicy.CAREFUL_PAGES else 1) { page -> fetch(query, page) }
 
-    private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
+    private suspend fun fetch(query: SearchQuery, page: Int, recent: Boolean = false): List<SearchHit> {
         val missing = tracker.requiredFields.filter { config[it].isNullOrBlank() }
         if (missing.isNotEmpty()) {
             val labels = tracker.settings.filter { it["name"] in missing }.map { it["label"].toString() }
@@ -181,7 +190,7 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
         }
         if (tracker.needsSession && SiteAccess.pass(NativeTracker.host(site)) == null)
             throw NeedsVerification(site + tracker.loginPath, "${tracker.name} demande un compte : ouvrez le site et connectez-vous")
-        if (query.plainText.isBlank()) return emptyList()
+        if (query.plainText.isBlank() && !recent) return emptyList()
         val key = "${tracker.id}\u0000${query.plainText}\u0000${query.category}\u0000$page\u0000${config.hashCode()}"
         SitePolicy.cached(key)?.let { return it }
         val hits = tracker.search(ctx, query, page)

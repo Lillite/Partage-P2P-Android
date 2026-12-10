@@ -17,6 +17,7 @@ import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
+import fr.lillite.partage.bittorrent.toHit
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
@@ -26,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -846,6 +848,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }.getOrDefault(0L)
 
     /**
+     * New files seen on every network the phone is on (the live feed): torrents our DHT crawler
+     * adds, files other eMule clients publish at our Kad node, and the sites' latest uploads.
+     */
+    val feed = fr.lillite.partage.core.LiveFeed()
+
+    init {
+        scope.launch { feed.pump() }
+        torrent.onDhtFound = { e -> e.toHit("DHT")?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) } }
+        ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+    }
+
+    /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
+    fun feedSources(): List<fr.lillite.partage.core.RecentSource> {
+        val s = prefs.settings.value
+        val list = mutableListOf<fr.lillite.partage.core.RecentSource>()
+        if (s.internetArchive) list += InternetArchiveSource()
+        if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }.filterIsInstance<fr.lillite.partage.core.RecentSource>()
+        s.indexers.filter { it.enabled && it.kind == "peertube" }.forEach { list += fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/')) }
+        return list
+    }
+
+    /**
      * Sources for one search. [emule] and [bittorrent] are the network selector; [mode] picks the
      * eMule search ("all", "server", "global", "kad"). A hash or ed2k link asks Kad for that file
      * only; a related search (related::md4) goes to the servers only.
@@ -1035,6 +1059,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    /** The searches typed (files and works), on the phone only; off when the user asks. */
+    val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
+
+    init {
+        // Right away (a search at start-up), then at each change.
+        searchHistory.enabled = !prefs.settings.value.searchHistoryOff
+        scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
+    }
+
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
     val savedSearches = SavedSearches(context, File(context.filesDir, "recherches.json"))
 
@@ -1060,16 +1093,129 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    // ---- Media databases (works search: TMDB, TVmaze, AniList, AniDB…) ----
+
+    private val mediaDir = File(context.filesDir, "medias")
+    /** Keys of the media databases, sealed by the Keystore. */
+    val mediaKeys = fr.lillite.partage.search.media.MediaKeys(File(mediaDir, "cles-medias.bin"))
+    private val wikidata = fr.lillite.partage.search.media.WikidataDb()
+    val mediaSearch = fr.lillite.partage.search.media.MediaSearch(wikidata)
+    /** IMDb's files on the phone (option, Wi-Fi only). */
+    val imdbFiles = fr.lillite.partage.search.media.ImdbDataset(File(mediaDir, "imdb"))
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            runCatching { KeystoreSealer("partage-cles-medias") }.getOrNull()?.let { k -> mediaKeys.init(k::seal, k::open) }
+        }
+    }
+
+    /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
+    fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
+        val st = prefs.settings.value
+        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
+        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
+        // TheTVDB's tokens) is not thrown away at each search.
+        val keys = mediaKeys.keys.value
+        val dbs = synchronized(mediaDbCache) {
+            if (mediaDbCache.size > 64) mediaDbCache.clear()
+            built.map { db ->
+                val sig = db.javaClass.name + "|" + keys.hashCode()
+                mediaDbCache.getOrPut(sig) { db }
+            }
+        }
+        return dbs to ("wikidata" in on)
+    }
+
+    /** Fetches IMDb's files when the option is on, the phone is on Wi-Fi and the copy is a week old. */
+    suspend fun refreshImdbFiles(onWifi: Boolean, force: Boolean = false): Boolean {
+        if (!prefs.settings.value.imdbFiles || !onWifi) return false
+        if (!force && !imdbFiles.needsRefresh()) return false
+        return runCatching { imdbFiles.refresh(force) }.onFailure { Journal.w("Médias", "Fichiers IMDb : ${it.message}") }.getOrDefault(false)
+    }
+
+    private val mediaDbCache = HashMap<String, fr.lillite.partage.core.MediaDb>()
+
+    @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
+
+    /** AniDB's file identification, with the user's account; null until they entered it. */
+    fun aniDbUdp(): fr.lillite.partage.search.media.AniDbUdp? {
+        val k = mediaKeys
+        val user = k["anidbudp.user"] ?: return null
+        val pass = k["anidbudp.password"] ?: return null
+        val apiKey = k["anidbudp.apikey"]
+        val client = k["anidbudp.client"] ?: "partagep2p"
+        val version = k["anidbudp.clientver"]?.toIntOrNull() ?: 1
+        val sig = listOf(user, pass, apiKey, client, version).joinToString("\u0000").hashCode().toString()
+        aniDb?.let { (s, a) -> if (s == sig) return a }
+        val a = fr.lillite.partage.search.media.AniDbUdp(user, pass, apiKey, client, version, File(mediaDir, "anidb/fichiers.tsv"))
+        aniDb?.second?.let { old -> scope.launch { runCatching { old.logout() } } }
+        aniDb = sig to a
+        // AniDB asks for a logout after 30 idle minutes
+        scope.launch { while (aniDb?.second === a) { kotlinx.coroutines.delay(5 * 60_000L); runCatching { a.logoutIfIdle() } } }
+        return a
+    }
+
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 
+    init {
+        // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
+        scope.launch(Dispatchers.IO) {
+            runCatching { KeystoreSealer("partage-flux-prives") }.getOrNull()?.let { k -> rss.initSecrets(k::seal, k::open) }
+            // A tracker's own feed shares its turn and its pauses with the search of that tracker.
+            rss.siteIdForHost = { host ->
+                val h = host.removePrefix("www.")
+                sites.sites().firstOrNull { s -> s.links.any { it.substringAfter("://").substringBefore('/').removePrefix("www.") == h } }?.id
+            }
+            // Pauses asked by the sites (429, 503) survive a restart of the app.
+            fr.lillite.partage.search.SitePolicy.persistTo(File(context.filesDir, "pauses-sites.tsv"))
+        }
+    }
+
+    /** Activities on screen (the app is « open »). */
+    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
+    val appVisible: Boolean get() = visibleActivities.get() > 0
+
+    init {
+        (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { visibleActivities.incrementAndGet() }
+            override fun onActivityStopped(a: android.app.Activity) { visibleActivities.updateAndGet { maxOf(0, it - 1) } }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
+            override fun onActivityResumed(a: android.app.Activity) = Unit
+            override fun onActivityPaused(a: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(a: android.app.Activity) = Unit
+        })
+    }
+
+    /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
+    suspend fun siteRecent(id: String): List<fr.lillite.partage.search.RssItem>? {
+        val source = sites.sourceFor(id) as? fr.lillite.partage.core.RecentSource ?: return null
+        return source.recent().map { h ->
+            val magnet = h.link.takeIf { it.startsWith("magnet:") }
+            fr.lillite.partage.search.RssItem(
+                title = h.title, guid = h.id?.key ?: h.link, magnet = magnet,
+                torrentUrl = h.link.takeIf { magnet == null && (it.startsWith("https://") || it.startsWith("http://")) },
+                infoHash = (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex, size = h.size,
+                seeders = h.sources, leechers = 0, page = h.pageUrl, published = null,
+            )
+        }
+    }
+
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
-    suspend fun checkRss(force: Boolean = false): List<String> {
+    suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
+
+    /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
+    private val rssLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun checkRssNow(force: Boolean): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            rss.refresh(force = force).also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+            rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
+                .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
         }
         for (m in matches) {
             val link = m.link ?: continue
@@ -1081,6 +1227,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching {
                 ensureStarted()
                 if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
+                else if (fr.lillite.partage.search.SearchDownloads.handles(link)) {
+                    // A site's result (details page, cookies or key needed): through the site's own download rules.
+                    when (val r = fr.lillite.partage.search.SearchDownloads.resolve(link)) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> torrent.addMagnet(r.uri, opts)
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> torrent.addTorrentBytesEx(r.bytes, opts)
+                    }
+                }
                 else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
             }.onSuccess {
                 kotlinx.coroutines.withContext(Dispatchers.IO) { rss.markDone(m) }

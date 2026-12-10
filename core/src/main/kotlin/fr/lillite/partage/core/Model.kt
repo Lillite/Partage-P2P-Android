@@ -47,6 +47,16 @@ data class SearchQuery(
     val codec: String? = null,
     val minBitrate: Int = 0,
     val minDuration: Int = 0,
+    /**
+     * The work searched for, when known (from a media database): sites that take these identifiers
+     * get them along with the words, which gives far more exact results.
+     */
+    val ids: WorkIds = WorkIds(),
+    /** A season and an episode, for a series (0 = all). */
+    val season: Int = 0,
+    val episode: Int = 0,
+    /** No words: a site's latest uploads (live feed), never typed by the user. */
+    val recent: Boolean = false,
 ) {
     /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
     val expr: SearchExpr = SearchExpr.parse(text)
@@ -59,14 +69,34 @@ data class SearchQuery(
     /** The text without operators, for catalogues that only take words (BitTorrent sites…). */
     val plainText: String = if (advanced) terms.joinToString(" ") else text
 
-    init { require(text.isNotBlank()) { "Recherche vide" } }
+    init { require(text.isNotBlank() || recent) { "Recherche vide" } }
 
     companion object {
+        /** A site's latest uploads, without words. */
+        val RECENT by lazy { SearchQuery("", recent = true) }
+
         /** A link or a related/hash request rather than words: never matched against titles. */
         fun isLinkQuery(text: String): Boolean = text.trim().let {
             it.startsWith("ed2k:", true) || it.startsWith("related::", true) || it.startsWith("magnet:", true)
         }
     }
+}
+
+/** Identifiers of a work in the media databases (empty when unknown). IMDb with its « tt ». */
+data class WorkIds(
+    val imdb: String? = null,
+    val tmdb: Int? = null,
+    val tvdb: Int? = null,
+    val tvmaze: Int? = null,
+    val trakt: Int? = null,
+    val douban: String? = null,
+    val anilist: Int? = null,
+    val mal: Int? = null,
+    val anidb: Int? = null,
+    val musicbrainz: String? = null,
+    val year: Int? = null,
+) {
+    val isEmpty: Boolean get() = this == WorkIds()
 }
 
 /** Audio/video and community details some networks give with a result (eD2k servers, Kad). */

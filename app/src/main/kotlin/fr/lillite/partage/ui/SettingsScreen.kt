@@ -98,6 +98,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 if (report) BugReportDialog(vm, null) { report = false }
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
+            // Private trackers: the sites list, those with an account first; closing it goes back.
+            "trackers" -> SitesDialog(vm, accountsFirst = true) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
@@ -124,6 +126,7 @@ private fun pageTitle(p: String) = when (p) {
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
+    "trackers" -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
@@ -180,6 +183,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
