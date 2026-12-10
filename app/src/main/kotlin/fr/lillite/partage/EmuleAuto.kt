@@ -18,8 +18,11 @@ data class DeviceClass(
  * Plain Kotlin (no Android), tested on the JVM.
  */
 object EmuleAuto {
-    /** Below this, thousands of connections and big disk buffers put the phone at risk. */
-    const val MIN_MEMORY_MB = 3_072L
+    /**
+     * Below this, thousands of connections and big disk buffers put the phone at risk. A phone
+     * sold with 3 GB reports about 2.7 to 2.9 GB to apps, so it is not « small ».
+     */
+    const val MIN_MEMORY_MB = 2_560L
     const val MIN_CORES = 4
 
     data class Choice(val profile: EmuleProfile, val reason: String)
@@ -37,11 +40,20 @@ object EmuleAuto {
 
     /**
      * [profile] applied by the automatic choice: like [EmuleProfile.applyTo], except the user's own
-     * privacy choices that some profiles also set (who sees the shared files, who may write), which
-     * the app never changes on its own.
+     * privacy choices that some profiles also set (who sees the shared files, who may write, whether
+     * the address is shown to other users of the app or used as a relay), which
+     * the app never changes on its own, and Kad searches always at their maximum: a small phone
+     * only gets fewer connections and smaller buffers, never fewer searches.
      */
     fun applyAuto(profile: EmuleProfile, e: EmuleSettings): EmuleSettings =
-        profile.applyTo(e).copy(showShared = e.showShared, messagesFriendsOnly = e.messagesFriendsOnly, spamFilter = e.spamFilter)
+        profile.applyTo(e).copy(
+            showShared = e.showShared, messagesFriendsOnly = e.messagesFriendsOnly, spamFilter = e.spamFilter,
+            linkIpv6 = e.linkIpv6, linkNatTraversal = e.linkNatTraversal, kadServeBuddy = e.kadServeBuddy,
+            kadParallel = MAX_KAD_PARALLEL,
+        )
+
+    /** Kad searches run at once in « Vitesse maximale ». */
+    private val MAX_KAD_PARALLEL = EmuleProfile.MAX_SPEED.applyTo(EmuleSettings()).kadParallel
 
     /** True when [e] holds the values its profile sets (nothing changed by hand since). */
     fun matchesProfile(e: EmuleSettings): Boolean =
@@ -49,14 +61,18 @@ object EmuleAuto {
 
     /**
      * [e] after the automatic choice [choice]: unchanged when the user decided (profile picked
-     * or a profile setting changed by hand); otherwise the chosen profile applied.
+     * or a profile setting changed by hand); otherwise the chosen profile applied. [newInstall]:
+     * the first-launch assistant is not done yet (nothing chosen by the user so far).
      */
-    fun reconcile(e: EmuleSettings, choice: Choice): EmuleSettings {
+    fun reconcile(e: EmuleSettings, choice: Choice, newInstall: Boolean = true): EmuleSettings {
         var s = e
         if (!s.profileAutoChecked) {
-            // EM-4: an install that kept the factory profile untouched becomes automatic; any
-            // other one keeps exactly what it has.
-            s = s.copy(profileAutoChecked = true, profileAuto = s.profileAuto && s.profile == FACTORY.name && matchesProfile(s))
+            // EM-4: a new install becomes automatic. An older install that kept the factory
+            // profile untouched does too, but only when that changes nothing today: nobody's
+            // eMule is lowered behind their back (a small phone that had « Vitesse maximale »
+            // keeps it). Any other install keeps exactly what it has.
+            val untouched = s.profile == FACTORY.name && matchesProfile(s) && (newInstall || applyAuto(choice.profile, s) == s)
+            s = s.copy(profileAutoChecked = true, profileAuto = s.profileAuto && untouched)
         }
         if (!s.profileAuto) return s
         // EM-3: a setting changed by hand since the last automatic choice ends the automatic mode

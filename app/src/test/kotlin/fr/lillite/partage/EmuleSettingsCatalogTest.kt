@@ -30,7 +30,8 @@ class EmuleSettingsCatalogTest {
     /** What profiles set is technical, except the user's privacy choices (EM-3). */
     @Test fun profileValuesAreTechnical() {
         val base = EmuleSettings()
-        val privacy = setOf("showShared", "messagesFriendsOnly", "spamFilter")
+        // privacy choices: who sees the shared files, who may write, and how much of the address is shown
+        val privacy = setOf("showShared", "messagesFriendsOnly", "spamFilter", "linkIpv6", "linkNatTraversal", "kadServeBuddy")
         for (p in EmuleProfile.entries) {
             val changed = EmuleSettingsCatalog.changes(base, p.applyTo(base)).map { it.key }
             for (k in changed) {

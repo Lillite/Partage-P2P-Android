@@ -420,7 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val e = s.emule
         val st = engines.ed2k.state.value
         val mobile = app.link.value == Link.MOBILE
-        val pausedForMobile = s.ed2k && !e.runsOnMobile() && mobile && !st.running
+        val pausedForMobile = emulePausedForMobile(s, mobile, st.running)
         val paused = emulePausedReason(st.running, pausedForMobile, engines.ed2kStatus.value)
         val dir = runCatching { engines.ed2k.downloadFolders().first() }.getOrNull()
         return fr.lillite.partage.ed2k.HealthInput(
@@ -435,6 +435,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             portActions = false,
         )
     }
+
+    /** eMule (servers or Kad) is off only because mobile data is not allowed for it. */
+    private fun emulePausedForMobile(s: UserSettings, mobile: Boolean, running: Boolean): Boolean =
+        (s.ed2k || s.kad) && !s.emule.runsOnMobile() && mobile && !running
 
     private fun emulePausedReason(running: Boolean, pausedForMobile: Boolean, status: fr.lillite.partage.core.EngineStatus): String? = when {
         running -> null

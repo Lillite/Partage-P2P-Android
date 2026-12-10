@@ -43,6 +43,8 @@ class EmuleAutoTest {
         assertEquals(EmuleProfile.BALANCED.name, first.profile)
         assertTrue(first.profileAuto)
         assertEquals(300, first.maxConnections)
+        // a small phone gets fewer connections, never fewer Kad searches
+        assertEquals(EmuleProfile.MAX_SPEED.applyTo(EmuleSettings()).kadParallel, first.kadParallel)
         val back = EmuleAuto.reconcile(first, EmuleAuto.choose(recent, false))
         assertEquals(EmuleProfile.MAX_SPEED.name, back.profile)
         assertEquals(2_000, back.maxConnections)
@@ -85,13 +87,20 @@ class EmuleAutoTest {
     /** EM-4: an older install becomes automatic only if it kept the factory values. */
     @Test fun olderInstalls() {
         val untouched = EmuleSettings(profileAutoChecked = false)
-        assertTrue(EmuleAuto.reconcile(untouched, EmuleAuto.choose(recent, false)).profileAuto)
+        assertTrue(EmuleAuto.reconcile(untouched, EmuleAuto.choose(recent, false), newInstall = false).profileAuto)
+        // a small phone that already ran « Vitesse maximale » keeps it: nothing lowered behind its back
+        val smallKept = EmuleAuto.reconcile(untouched, EmuleAuto.choose(small, false), newInstall = false)
+        assertFalse(smallKept.profileAuto)
+        assertEquals(EmuleProfile.MAX_SPEED.name, smallKept.profile)
+        assertEquals(2_000, smallKept.maxConnections)
+        // a new install on the same phone gets the automatic choice
+        assertEquals(EmuleProfile.BALANCED.name, EmuleAuto.reconcile(untouched, EmuleAuto.choose(small, false), newInstall = true).profile)
         val tuned = EmuleSettings(profileAutoChecked = false, maxConnections = 800)
-        val kept = EmuleAuto.reconcile(tuned, EmuleAuto.choose(small, false))
+        val kept = EmuleAuto.reconcile(tuned, EmuleAuto.choose(small, false), newInstall = false)
         assertFalse(kept.profileAuto)
         assertEquals(800, kept.maxConnections)
         val otherProfile = EmuleProfile.BALANCED.applyTo(EmuleSettings(profileAutoChecked = false))
-        val stays = EmuleAuto.reconcile(otherProfile, EmuleAuto.choose(recent, false))
+        val stays = EmuleAuto.reconcile(otherProfile, EmuleAuto.choose(recent, false), newInstall = false)
         assertFalse(stays.profileAuto)
         assertEquals(EmuleProfile.BALANCED.name, stays.profile)
     }

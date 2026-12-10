@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +68,11 @@ fun EmuleHealthScreen(vm: MainViewModel, close: () -> Unit) {
     // EM-10: worked out again every 2 s while the screen is shown
     WhileVisible { while (true) { kotlinx.coroutines.delay(2_000); tick++ } }
     LaunchedEffect(Unit) { clock = vm.emuleClockSkew() }
-    val input = remember(tick, state, settings, portTest, clock) { vm.emuleHealthInput(clock) }
+    // read off the main thread: it looks at the download folder and the IP filter
+    val produced by produceState<fr.lillite.partage.ed2k.HealthInput?>(null, tick, state, settings, portTest, clock) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.emuleHealthInput(clock) }.getOrNull() } ?: value
+    }
+    val input = produced ?: return
     val points = remember(input) { EmuleHealth.check(input) }
     val summary = remember(input, points) { EmuleHealth.summary(input, points) }
 

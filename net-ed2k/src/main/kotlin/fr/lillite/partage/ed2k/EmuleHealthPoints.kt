@@ -119,10 +119,6 @@ internal object ConnectionPoints {
         }
     }
 
-
-
-
-
     private fun portFix(i: HealthInput): HealthAction? = when {
         i.onMobileData && !i.viaVpn -> HealthAction.VPN_HELP
         i.portActions -> HealthAction.RETRY_PORTS

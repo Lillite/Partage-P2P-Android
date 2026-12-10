@@ -87,7 +87,7 @@ object EmuleSettingsCatalog {
         // ---- Servers ----
         s("servers", T, "Connexion aux serveurs", "Se connecter aux serveurs eD2k : ils donnent des sources et des résultats de recherche. Désactivé, eMule n'utilise que Kad.")
         s("autoConnect", T, "Connexion automatique", "Se connecter à un serveur au démarrage et après une coupure, sans rien toucher.")
-        s("favoritesOnly", T, "Serveurs favoris seulement", "N'utiliser que les serveurs marqués comme favoris (statiques). Utile seulement si tu as choisi tes serveurs toi-même.")
+        s("favoritesOnly", P, "Serveurs favoris seulement", "N'utiliser que les serveurs marqués comme favoris (statiques). Utile seulement si tu as choisi tes serveurs toi-même.")
         s("secondaryWifi", T, "Serveurs secondaires en Wi-Fi", "Connexions à d'autres serveurs en plus du principal : plus de sources et des rappels d'ID basse par chacun.")
         s("secondaryMobile", T, "Serveurs secondaires en données mobiles", "Pareil en données mobiles. Chaque connexion garde la radio un peu plus éveillée.")
         s("globalSearch", T, "Recherche globale UDP", "Chaque recherche interroge tous les serveurs connus, pas seulement celui où tu es connecté : beaucoup plus de résultats.")
@@ -104,10 +104,10 @@ object EmuleSettingsCatalog {
         s("mobileFavorites", P, "Serveurs préférés en données mobiles", "Serveurs essayés en premier en données mobiles.")
         // ---- Sharing and upload ----
         s("shareFolders", P, "Dossiers partagés", "Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien).")
-        s("shareSubfolders", T, "Sous-dossiers", "Partager aussi le contenu des sous-dossiers des dossiers partagés.")
+        s("shareSubfolders", P, "Sous-dossiers", "Partager aussi le contenu des sous-dossiers des dossiers partagés.")
         s("shareExclude", P, "Fichiers exclus", "Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus.")
-        s("shareIncomplete", T, "Partager les fichiers en cours", "Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler.")
-        s("hashOnlyCharging", T, "Hacher seulement sur chargeur", "Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché.")
+        s("shareIncomplete", P, "Partager les fichiers en cours", "Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler.")
+        s("hashOnlyCharging", P, "Hacher seulement sur chargeur", "Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché.")
         s("uploadEnabled", T, "Envoi activé", "Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite.")
         s("uploadOnMobile", P, "Envoi en données mobiles", "Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé.")
         s(
@@ -118,7 +118,7 @@ object EmuleSettingsCatalog {
         s("lineDownKb", P, "Capacité de la ligne en réception", "Débit de ta ligne, si tu le connais. 0 : celui mesuré par le test de débit.", unit = KIB, zero = "Mesurée", screen = "Capacité de la ligne")
         s("lineUpKb", P, "Capacité de la ligne en envoi", "Débit d'envoi de ta ligne. 0 : celui mesuré.", unit = KIB, zero = "Mesurée", screen = "Capacité de la ligne")
         s("uploadLimitMobile", P, "Limite d'envoi en données mobiles", "Débit d'envoi maximal en 4G/5G, pour ménager ton forfait.", unit = KIB, zero = NO_LIMIT)
-        s("downloadLimitWifi", T, "Limite de réception en Wi-Fi", "Débit de réception maximal en Wi-Fi.", unit = KIB, zero = NO_LIMIT)
+        s("downloadLimitWifi", P, "Limite de réception en Wi-Fi", "Débit de réception maximal en Wi-Fi.", unit = KIB, zero = NO_LIMIT)
         s("downloadLimitMobile", P, "Limite de réception en données mobiles", "Débit de réception maximal en 4G/5G, pour ménager ton forfait.", unit = KIB, zero = NO_LIMIT)
         s("crossLimits", T, "Limites croisées (1:3, 1:4)", "Règle d'eMule : avec un petit débit d'envoi, la réception est limitée à 3 ou 4 fois l'envoi. Coupé : ta réception n'est jamais freinée.")
         s("schedule", P, "Planificateur", "Tes règles horaires (débits, pause) : jour, heure et ce qui change.")
@@ -231,13 +231,13 @@ object EmuleSettingsCatalog {
         s("vpnFixedTcp", P, "Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone.", zero = "À indiquer")
         s("vpnFixedUdp", P, "Port redirigé (UDP)", "0 : le même que TCP.", zero = "Le même que TCP")
         // ---- Between Partage P2P apps ----
-        s("linkIpv6", T, "Par IPv6", "Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6.")
-        s("linkNatTraversal", T, "Traversée de NAT (UDP)", "Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble.")
+        s("linkIpv6", P, "Par IPv6", "Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6.")
+        s("linkNatTraversal", P, "Traversée de NAT (UDP)", "Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble.")
         s("linkNatPort", P, "Port UDP de la traversée", "0 : port TCP + 3.", zero = "Automatique")
         s("stunServers", P, "Serveurs STUN", "Serveurs qui disent à l'appli son adresse publique ; vide : ceux intégrés.")
         // ---- Kad ----
-        s("kadPublish", T, "Publier mes fichiers dans Kad", "Tes fichiers sont trouvables par Kad : mots-clés, sources, notes.")
-        s("kadServeBuddy", T, "Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé.")
+        s("kadPublish", P, "Publier mes fichiers dans Kad", "Tes fichiers sont trouvables par Kad : mots-clés, sources, notes.")
+        s("kadServeBuddy", P, "Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé.")
         s("kadMaxResults", T, "Réponses max. par recherche Kad", "0 : toutes les réponses sont gardées (eMule s'arrête à 300).", zero = "Toutes")
         s("kadParallel", T, "Recherches Kad simultanées", "Recherches Kad menées en même temps.")
         s("kadPerSubnet", T, "Contacts max. par sous-réseau /24", "Protège la table Kad contre l'empoisonnement (eMule : 2).")
@@ -246,7 +246,7 @@ object EmuleSettingsCatalog {
         s("localIndex", T, "Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne.")
         // ---- Downloads and sources ----
         s("maxActiveDownloads", T, "Téléchargements simultanés", "0 : tous en même temps, comme eMule.", zero = "Tous")
-        s("addPaused", T, "Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances.")
+        s("addPaused", P, "Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances.")
         s("startNextInCategory", T, "Suivant de la même catégorie", "Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord.")
         s("autoPriority", T, "Priorité automatique", "Haute quand le fichier a peu de sources, basse quand il en a beaucoup.")
         s("firstLastFirst", T, "Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt.")
@@ -304,7 +304,7 @@ object EmuleSettingsCatalog {
 
     /** The recommended settings: [current] with every technical value from [choice] (EM-30). */
     fun recommended(current: EmuleSettings, choice: EmuleAuto.Choice): EmuleSettings {
-        val rec = obj(choice.profile.applyTo(EmuleSettings()).copy(profileAuto = true))
+        val rec = obj(EmuleAuto.applyAuto(choice.profile, EmuleSettings()).copy(profileAuto = true))
         val cur = obj(current)
         val merged = cur.mapValues { (k, v) -> if (byKey[k]?.kind == Kind.TECHNICAL) rec[k] ?: v else v }
         return json.decodeFromJsonElement(EmuleSettings.serializer(), JsonObject(merged)).copy(profileAutoChecked = true)

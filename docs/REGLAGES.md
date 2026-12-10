@@ -134,7 +134,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `idleTimeout` | `Int` | `40` | technique | Délai d'inactivité | Secondes de silence avant de fermer une connexion qui ne sert plus. |
 | `servers` | `Boolean` | `true` | technique | Connexion aux serveurs | Se connecter aux serveurs eD2k : ils donnent des sources et des résultats de recherche. Désactivé, eMule n'utilise que Kad. |
 | `autoConnect` | `Boolean` | `true` | technique | Connexion automatique | Se connecter à un serveur au démarrage et après une coupure, sans rien toucher. |
-| `favoritesOnly` | `Boolean` | `false` | technique | Serveurs favoris seulement | N'utiliser que les serveurs marqués comme favoris (statiques). Utile seulement si tu as choisi tes serveurs toi-même. |
+| `favoritesOnly` | `Boolean` | `false` | personnel | Serveurs favoris seulement | N'utiliser que les serveurs marqués comme favoris (statiques). Utile seulement si tu as choisi tes serveurs toi-même. |
 | `secondaryWifi` | `Int` | `3` | technique | Serveurs secondaires en Wi-Fi | Connexions à d'autres serveurs en plus du principal : plus de sources et des rappels d'ID basse par chacun. |
 | `secondaryMobile` | `Int` | `3` | technique | Serveurs secondaires en données mobiles | Pareil en données mobiles. Chaque connexion garde la radio un peu plus éveillée. |
 | `globalSearch` | `Boolean` | `true` | technique | Recherche globale UDP | Chaque recherche interroge tous les serveurs connus, pas seulement celui où tu es connecté : beaucoup plus de résultats. |
@@ -151,17 +151,17 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `mobileFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en données mobiles | Serveurs essayés en premier en données mobiles. |
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
-| `shareSubfolders` | `Boolean` | `true` | technique | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
+| `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
 | `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
-| `shareIncomplete` | `Boolean` | `true` | technique | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
-| `hashOnlyCharging` | `Boolean` | `false` | technique | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
+| `shareIncomplete` | `Boolean` | `true` | personnel | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
+| `hashOnlyCharging` | `Boolean` | `false` | personnel | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
 | `uploadEnabled` | `Boolean` | `true` | technique | Envoi activé | Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite. |
 | `uploadOnMobile` | `Boolean` | `true` | personnel | Envoi en données mobiles | Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé. |
 | `uploadLimitWifi` | `Int` | `AUTO_LIMIT` | technique | Limite d'envoi en Wi-Fi | Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide. |
 | `lineDownKb` | `Int` | `0` | personnel | Capacité de la ligne en réception | Débit de ta ligne, si tu le connais. 0 : celui mesuré par le test de débit. |
 | `lineUpKb` | `Int` | `0` | personnel | Capacité de la ligne en envoi | Débit d'envoi de ta ligne. 0 : celui mesuré. |
 | `uploadLimitMobile` | `Int` | `0` | personnel | Limite d'envoi en données mobiles | Débit d'envoi maximal en 4G/5G, pour ménager ton forfait. |
-| `downloadLimitWifi` | `Int` | `0` | technique | Limite de réception en Wi-Fi | Débit de réception maximal en Wi-Fi. |
+| `downloadLimitWifi` | `Int` | `0` | personnel | Limite de réception en Wi-Fi | Débit de réception maximal en Wi-Fi. |
 | `downloadLimitMobile` | `Int` | `0` | personnel | Limite de réception en données mobiles | Débit de réception maximal en 4G/5G, pour ménager ton forfait. |
 | `crossLimits` | `Boolean` | `false` | technique | Limites croisées (1:3, 1:4) | Règle d'eMule : avec un petit débit d'envoi, la réception est limitée à 3 ou 4 fois l'envoi. Coupé : ta réception n'est jamais freinée. |
 | `schedule` | `List<String>` | `emptyList()` | personnel | Planificateur | Tes règles horaires (débits, pause) : jour, heure et ce qui change. |
@@ -273,13 +273,13 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `vpnFixedTcp` | `Int` | `0` | personnel | Port redirigé (TCP) | Le port que ton VPN redirige vers ce téléphone. |
 | `vpnFixedUdp` | `Int` | `0` | personnel | Port redirigé (UDP) | 0 : le même que TCP. |
 | **Between Partage P2P apps** | | | | | |
-| `linkIpv6` | `Boolean` | `true` | technique | Par IPv6 | Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6. |
-| `linkNatTraversal` | `Boolean` | `true` | technique | Traversée de NAT (UDP) | Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble. |
+| `linkIpv6` | `Boolean` | `true` | personnel | Par IPv6 | Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6. |
+| `linkNatTraversal` | `Boolean` | `true` | personnel | Traversée de NAT (UDP) | Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble. |
 | `linkNatPort` | `Int` | `0` | personnel | Port UDP de la traversée | 0 : port TCP + 3. |
 | `stunServers` | `List<String>` | `emptyList()` | personnel | Serveurs STUN | Serveurs qui disent à l'appli son adresse publique ; vide : ceux intégrés. |
 | **Kad** | | | | | |
-| `kadPublish` | `Boolean` | `true` | technique | Publier mes fichiers dans Kad | Tes fichiers sont trouvables par Kad : mots-clés, sources, notes. |
-| `kadServeBuddy` | `Boolean` | `true` | technique | Servir de buddy aux ID basses | Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé. |
+| `kadPublish` | `Boolean` | `true` | personnel | Publier mes fichiers dans Kad | Tes fichiers sont trouvables par Kad : mots-clés, sources, notes. |
+| `kadServeBuddy` | `Boolean` | `true` | personnel | Servir de buddy aux ID basses | Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé. |
 | `kadMaxResults` | `Int` | `0` | technique | Réponses max. par recherche Kad | 0 : toutes les réponses sont gardées (eMule s'arrête à 300). |
 | `kadParallel` | `Int` | `5` | technique | Recherches Kad simultanées | Recherches Kad menées en même temps. |
 | `kadPerSubnet` | `Int` | `2` | technique | Contacts max. par sous-réseau /24 | Protège la table Kad contre l'empoisonnement (eMule : 2). |
@@ -288,7 +288,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `localIndex` | `Boolean` | `true` | technique | Index Kad local | Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne. |
 | **Downloads and sources** | | | | | |
 | `maxActiveDownloads` | `Int` | `0` | technique | Téléchargements simultanés | 0 : tous en même temps, comme eMule. |
-| `addPaused` | `Boolean` | `false` | technique | Ajouter en pause | Les nouveaux téléchargements attendent que tu les lances. |
+| `addPaused` | `Boolean` | `false` | personnel | Ajouter en pause | Les nouveaux téléchargements attendent que tu les lances. |
 | `startNextInCategory` | `Boolean` | `true` | technique | Suivant de la même catégorie | Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord. |
 | `autoPriority` | `Boolean` | `true` | technique | Priorité automatique | Haute quand le fichier a peu de sources, basse quand il en a beaucoup. |
 | `firstLastFirst` | `Boolean` | `true` | technique | Première et dernière parties d'abord | L'aperçu des vidéos et des archives marche plus tôt. |

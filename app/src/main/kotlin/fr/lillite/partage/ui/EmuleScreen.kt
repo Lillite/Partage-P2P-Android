@@ -1,20 +1,16 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.FilterChip
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +20,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,11 +33,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +54,7 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Reachability
+import kotlinx.coroutines.launch
 
 private val SUB_TABS = listOf("Transferts", "Partagés", "Envois", "Serveurs", "Kad", "Clients", "Statistiques")
 
@@ -71,7 +72,12 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         val status by vm.ed2kStatus.collectAsState()
         // EM-12, EM-17: the banner says the health check's sentence and opens « État d'eMule »
         val portTest by vm.portTest.collectAsState()
-        val health = remember(state, settings, link, status, portTest) { runCatching { fr.lillite.partage.ed2k.EmuleHealth.summary(vm.emuleHealthInput()) }.getOrNull() }
+        // read off the main thread: the check looks at the download folder and the IP filter
+        val health by produceState<fr.lillite.partage.ed2k.HealthSummary?>(null, state, settings, link, status, portTest) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { fr.lillite.partage.ed2k.EmuleHealth.summary(vm.emuleHealthInput()) }.getOrNull()
+            }
+        }
         StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
             allowMobile = { vm.allowEmuleOnMobile() }, health = health) { diagnostic = true }
         val tabs = if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS
