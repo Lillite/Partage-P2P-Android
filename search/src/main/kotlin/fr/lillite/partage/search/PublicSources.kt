@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.search.Published
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NumberedPager
@@ -51,12 +52,12 @@ object PublicSources {
     internal fun JsonObject.long(k: String): Long = str(k)?.toLongOrNull() ?: str(k)?.toDoubleOrNull()?.toLong() ?: 0
     internal fun JsonObject.int(k: String): Int = long(k).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
-    internal fun hit(origin: String, title: String, hash: String?, size: Long, seeders: Int, leechers: Int, link: String? = null, page: String? = null): SearchHit? {
+    internal fun hit(origin: String, title: String, hash: String?, size: Long, seeders: Int, leechers: Int, link: String? = null, page: String? = null, published: Long? = null): SearchHit? {
         val id = hash?.let { Links.btih(it) }
         val l = link?.takeIf { Links.parse(it) != null } ?: id?.let { magnet(it.hex, title) } ?: return null
         return SearchHit(
             title = title, size = size, link = l, network = NetworkId.BITTORRENT, origin = origin, id = id,
-            sources = seeders + leechers, completeSources = seeders, pageUrl = page,
+            sources = seeders + leechers, completeSources = seeders, pageUrl = page, published = published,
         )
     }
 
@@ -95,7 +96,7 @@ class ApiBaySource(
             if (o.str("id") == "0") return@mapNotNull null // "No results returned"
             val id = o.str("id")
             hit(name, o.str("name") ?: return@mapNotNull null, o.str("info_hash"), o.long("size"), o.int("seeders"), o.int("leechers"),
-                page = id?.let { "https://thepiratebay.org/description.php?id=$it" })
+                page = id?.let { "https://thepiratebay.org/description.php?id=$it" }, published = Published.parse(o.str("added")))
         }
     }
 
@@ -145,7 +146,7 @@ class KnabenSource(
             val title = o.str("title") ?: return@mapNotNull null
             val tracker = o.str("tracker")
             hit(if (tracker.isNullOrBlank()) name else "Knaben · $tracker", title, o.str("hash"), o.long("bytes"), o.int("seeders"), o.int("peers"),
-                link = o.str("magnetUrl") ?: o.str("link"), page = o.str("details"))
+                link = o.str("magnetUrl") ?: o.str("link"), page = o.str("details"), published = Published.parse(o.str("date")))
         }
     }
 }
@@ -203,7 +204,8 @@ class YtsSource(
                 val to = t as? JsonObject ?: return@mapNotNull null
                 val label = listOfNotNull(title, to.str("quality"), to.str("type"), to.str("video_codec")).joinToString(" ")
                 val size = to.long("size_bytes").takeIf { it > 0 } ?: parseSize(to.str("size"))
-                hit(name, label, to.str("hash"), size, to.int("seeds"), to.int("peers"), page = mo.str("url"))
+                hit(name, label, to.str("hash"), size, to.int("seeds"), to.int("peers"), page = mo.str("url"),
+                    published = Published.parse(to.str("date_uploaded_unix") ?: to.str("date_uploaded")))
             }
         }
     }
@@ -254,7 +256,8 @@ class TorrentsCsvSource(
         val list = (root as? JsonArray) ?: ((root as? JsonObject)?.get("torrents") as? JsonArray) ?: return emptyList<SearchHit>() to null
         list.mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
-            hit(name, o.str("name") ?: return@mapNotNull null, o.str("infohash"), o.long("size_bytes"), o.int("seeders"), o.int("leechers"))
+            hit(name, o.str("name") ?: return@mapNotNull null, o.str("infohash"), o.long("size_bytes"), o.int("seeders"), o.int("leechers"),
+                published = Published.parse(o.str("created_unix")))
         } to next
     }
 }
@@ -281,7 +284,8 @@ class RssSearchSource(
     }
 
     fun parse(xml: String): List<SearchHit> = RssParser.parse(xml).mapNotNull { i ->
-        PublicSources.hit(name, i.title, i.infoHash, i.size, i.seeders, i.leechers, link = i.magnet ?: i.torrentUrl, page = i.page)
+        PublicSources.hit(name, i.title, i.infoHash, i.size, i.seeders, i.leechers, link = i.magnet ?: i.torrentUrl, page = i.page,
+            published = Published.parse(i.published))
     }
 
     companion object {
