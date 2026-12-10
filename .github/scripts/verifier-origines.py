@@ -3,7 +3,7 @@
 
 1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
    (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, SE-19, MOD-30, BT-01,
-   RE-10, SB-2, OUT-5) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
+   RE-10, SB-2, OUT-5, RS-8) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
    T-n (trackers publics) et PR-n (fonctions sans cahier) ne sont pas cherchées
    dans le code : « T-4 » ou « PR-3 » y désignent trop souvent autre chose.
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants

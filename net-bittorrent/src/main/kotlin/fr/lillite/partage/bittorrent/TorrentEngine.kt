@@ -966,11 +966,13 @@ class TorrentEngine(
     }
 
     private fun onLiveNodes(a: org.libtorrent4j.alerts.DhtLiveNodesAlert) {
+        if (!settings.dhtIndexer) return
         val added = synchronized(crawlNodes) {
             a.nodes().count { p ->
                 val ep = p.second
                 val key = ep.address().toString() + ":" + ep.port()
-                if (crawlNodes.size < 5000 && key !in crawlAsked) { crawlNodes.add(ep.address().toString() to ep.port()); true } else false
+                val n = ep.address().toString() to ep.port()
+                if (crawlNodes.size < 5000 && key !in crawlAsked && n !in crawlNodes) { crawlNodes.add(n); true } else false
             }
         }
         liveNodesSeen.addAndGet(added.toLong())
@@ -981,10 +983,10 @@ class TorrentEngine(
 
     private fun bootstrapCrawl() {
         val now = System.currentTimeMillis()
-        if (now - liveNodesAskedAt > 30_000) {
-            liveNodesAskedAt = now
-            synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
-        }
+        // Routing table and routers at most every 30 s (no DNS lookup each second while the queue is empty).
+        if (now - liveNodesAskedAt <= 30_000) return
+        liveNodesAskedAt = now
+        synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
         val targets = bootstrapTargets(settings.dhtBootstrapNodes.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
             runCatching { java.net.InetAddress.getAllByName(h).toList() }.getOrDefault(emptyList())
         }
