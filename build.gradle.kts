@@ -16,10 +16,97 @@ buildscript {
     }
 }
 
+// Même chose pour les configurations des modules (lint, outils d'AGP, Detekt…) qui tirent ces
+// bibliothèques hors du classpath ci-dessus : une version trop ancienne est relevée au minimum
+// corrigé, jamais abaissée, dans toutes les configurations de tous les modules.
+val versionsMinimales = mapOf(
+    "org.bouncycastle:bcprov-jdk18on" to "1.87",
+    "org.bouncycastle:bcpkix-jdk18on" to "1.87",
+    "org.bouncycastle:bcutil-jdk18on" to "1.87",
+    "com.google.guava:guava" to "33.8.0",
+    "org.apache.commons:commons-lang3" to "3.22.0",
+    "org.apache.httpcomponents:httpclient" to "4.5.14",
+    "org.bitbucket.b_c:jose4j" to "0.9.6",
+    "org.jdom:jdom2" to "2.0.6.1",
+)
+
+fun plusAncienne(version: String, minimum: String): Boolean {
+    fun parties(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val a = parties(version)
+    val b = parties(minimum)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x < y
+    }
+    return false
+}
+
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            val minimum = versionsMinimales["${requested.group}:${requested.name}"] ?: return@eachDependency
+            val demandee = requested.version ?: return@eachDependency
+            if (plusAncienne(demandee, minimum)) {
+                // Guava garde sa variante (-jre ou -android) : seul le numéro change. Sans variante
+                // demandée (lint d'AGP), -jre : Guava n'est publié qu'avec un suffixe.
+                val variante = "-" + demandee.substringAfter('-', "").ifEmpty { "jre" }
+                useVersion(if (requested.name == "guava") "$minimum$variante" else minimum)
+                because("version corrigée d'une faille signalée par Dependabot (outil de compilation)")
+            }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.android.test) apply false
+    alias(libs.plugins.baselineprofile) apply false
+    alias(libs.plugins.kover) apply false
+    alias(libs.plugins.test.retry) apply false
+    alias(libs.plugins.detekt)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Garde-fous du code (workflow qualite.yml). Rien de tout ceci n'entre dans l'APK.
+
+// Detekt : erreurs Kotlin courantes, code trop complexe, et le style ktlint (règles ktlint
+// exécutées par detekt). Les défauts déjà présents sont rangés dans config/detekt/baseline.xml
+// (ligne de base) : seuls les NOUVEAUX défauts sont signalés.
+// Commandes : ./gradlew detekt (contrôle), ./gradlew detektBaseline (refaire la ligne de base).
+val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "extension-rar", "extension-rar-contrat", "net-i2p")
+    .flatMap { m -> listOf("main", "test", "androidTest").map { "$m/src/$it/kotlin" } }
+    .filter { file(it).isDirectory }
+detekt {
+    buildUponDefaultConfig = true
+    parallel = true
+    config.setFrom("config/detekt/detekt.yml")
+    baseline = file("config/detekt/baseline.xml")
+    basePath = layout.projectDirectory
+    source.setFrom(kotlinSources)
+}
+dependencies { detektPlugins(libs.detekt.ktlint) }
+tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+    reports {
+        sarif.required = true
+        html.required = true
+        markdown.required = false
+        checkstyle.required = false
+    }
+}
+
+// Couverture des tests (Kover) : seulement quand on la demande (./gradlew -Pcouverture
+// koverHtmlReport koverXmlReport), pour ne jamais ralentir ni changer la compilation habituelle.
+if (providers.gradleProperty("couverture").isPresent) {
+    val covered = listOf(":core", ":search", ":net-bittorrent", ":net-ed2k", ":third-party:jed2k")
+    apply(plugin = "org.jetbrains.kotlinx.kover")
+    covered.forEach { project(it).apply(plugin = "org.jetbrains.kotlinx.kover") }
+    dependencies { covered.forEach { add("kover", project(it)) } }
+    // Les tests sont déjà exigés par le job build ; ici on mesure seulement. L'instrumentation de
+    // Kover ralentit les tests d'interopérabilité avec aMule (délais), sans changer le code testé.
+    covered.forEach { project(it).tasks.withType<Test>().configureEach { ignoreFailures = true } }
 }

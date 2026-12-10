@@ -144,6 +144,12 @@ class TorrentEngine(
     /** Every useful alert to the log, by category, and the session counters once a minute (diagnostics only). */
     private val alertJournal = AlertJournal { _torrents.value.isNotEmpty() }
 
+    /** CF-82: the public addresses (IPv4, IPv6) the other BitTorrent clients report seeing. */
+    val externalIps: Collection<String> get() = alertJournal.externalIps.values
+
+    /** The VPN came or went: the addresses learnt before are forgotten (no false « leak »). */
+    fun forgetExternalIps() = alertJournal.forgetExternalIps()
+
     private val listener = object : AlertListener {
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),
@@ -543,7 +549,7 @@ class TorrentEngine(
     private fun onPingAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
         val sent = pingSent.remove(a.userdata()) ?: return
         // A timeout comes back as an empty answer: no round trip to count.
-        if (runCatching { a.response().swig().dict_size() }.getOrDefault(0) == 0) return
+        if (!isAnswer(a.response().swig())) return
         val now = System.nanoTime() / 1_000_000
         pingTimes.addLast(now to (now - sent).toInt())
         pingAnswers++
@@ -2206,3 +2212,11 @@ private val LOCAL_RANGES = listOf(
     "169.254.0.0" to "169.254.255.255", "127.0.0.0" to "127.255.255.255",
     "fc00::" to "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "fe80::" to "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "::1" to "::1",
 )
+
+/**
+ * Whether a DHT direct response holds an answer. A timed-out request gives a default node (type
+ * none): dict_size() on it reads a null token table in native code and kills the process (SIGSEGV,
+ * seen on the real DHT by the RS bench), so the type is checked first.
+ */
+internal fun isAnswer(n: org.libtorrent4j.swig.bdecode_node): Boolean =
+    n.type() == org.libtorrent4j.swig.bdecode_node.type_t.dict_t && n.dict_size() > 0

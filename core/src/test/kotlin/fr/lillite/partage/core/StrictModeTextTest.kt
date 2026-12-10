@@ -1,0 +1,65 @@
+package fr.lillite.partage.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** DG-7 : le trafic pair-à-pair en clair est attendu, seul le web en clair est une anomalie. */
+class StrictModeTextTest {
+    private fun dump(bytes: String) = "Detected cleartext network traffic from UID 1 to /192.0.2.1\n" +
+        bytes.trim().split(Regex("\\s+")).chunked(16).mapIndexed { i, c -> "0x%08x ".format(i * 16) + c.joinToString(" ") + " ...." }.joinToString("\n")
+
+    @Test fun udpDhtIsExpected() {
+        // IPv4 + UDP to port 6881 (0x1AE1).
+        val p = StrictModeText.packet(dump("45 00 00 8B 21 A9 40 00 40 11 6C A0 C0 00 02 05 C6 33 64 07 F4 DF 1A E1 00 77 AC A1 64 31 3A 61"))
+        assertEquals(StrictModeText.Packet("UDP", 6881), p)
+        assertFalse(StrictModeText.isPlainWeb(p))
+    }
+
+    @Test fun ssdpIsExpected() {
+        val p = StrictModeText.packet(dump("45 00 00 80 F6 04 40 00 01 11 D3 6B C0 00 00 02 EF FF FF FA CB 43 07 6C 00 6C B0 7A"))
+        assertEquals(StrictModeText.Packet("UDP", 1900), p)
+    }
+
+    @Test fun tcpHttpIsPlainWeb() {
+        val p = StrictModeText.packet(dump("45 00 00 3C 00 00 40 00 40 06 00 00 C0 00 02 05 C0 00 02 06 C3 50 00 50 00 00 00 00"))
+        assertEquals(StrictModeText.Packet("TCP", 80), p)
+        assertTrue(StrictModeText.isPlainWeb(p))
+    }
+
+    @Test fun ipv6Udp() {
+        val header = "60 00 00 00 00 20 11 40 " + "20 01 0D B8 " + "00 ".repeat(11) + "01 " + "20 01 0D B8 " + "00 ".repeat(11) + "02 "
+        val p = StrictModeText.packet(dump(header + "C3 50 11 A3 00 20 00 00"))
+        assertEquals(StrictModeText.Packet("UDP", 4515), p)
+    }
+
+    @Test fun noDump() {
+        assertNull(StrictModeText.packet(null))
+        assertNull(StrictModeText.packet("Detected cleartext network traffic"))
+    }
+
+    @Test fun labelsFitTheViolation() {
+        assertEquals("ressource non fermée ou fuite", StrictModeText.meaning("LeakedClosableViolation"))
+        assertEquals("trafic web non chiffré", StrictModeText.meaning("CleartextNetworkViolation"))
+        assertEquals("mauvaise pratique signalée par Android", StrictModeText.meaning("QuelqueChoseViolation"))
+    }
+
+    @Test fun randomPeerPortsShareOneLine() {
+        assertEquals("UDP/6881", StrictModeText.throttleKey(StrictModeText.Packet("UDP", 6881)))
+        assertEquals("UDP/autre", StrictModeText.throttleKey(StrictModeText.Packet("UDP", 51234)))
+        assertEquals(StrictModeText.throttleKey(StrictModeText.Packet("UDP", 40001)), StrictModeText.throttleKey(StrictModeText.Packet("UDP", 60002)))
+        assertEquals("?", StrictModeText.throttleKey(null))
+    }
+
+    @Test fun throttleOncePerMinute() {
+        var now = 0L
+        val t = StrictModeText.Throttle(60_000) { now }
+        assertTrue(t.allow("UDP/6881"))
+        assertFalse(t.allow("UDP/6881"))
+        assertTrue(t.allow("UDP/1900"))
+        now = 60_000
+        assertTrue(t.allow("UDP/6881"))
+    }
+}

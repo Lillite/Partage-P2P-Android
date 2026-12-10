@@ -1,6 +1,8 @@
 # Décisions d'architecture (ADR)
 
-Chaque grand choix technique déjà fait, au format ADR : contexte, décision, conséquences, options écartées. Une nouvelle décision prend le numéro suivant ; une décision remplacée garde son fichier avec le statut « remplacée par ADR n ». Le contrôle `verifier-origines.py` vérifie les quatre rubriques.
+*English version: [README.en.md](README.en.md).*
+
+Chaque grand choix technique déjà fait, au format ADR : contexte, décision, conséquences, options écartées. Une nouvelle décision prend le numéro suivant ; une décision remplacée garde son fichier avec le statut « remplacée par ADR n ». Le contrôle `verifier-origines.py` vérifie les quatre rubriques (`## Context`, `## Decision`, `## Consequences`, `## Rejected options` dans la version anglaise `.en.md`, exigée à côté de chaque décision).
 
 | ADR | Décision |
 |---|---|

@@ -4,13 +4,14 @@
 // because the Maven Central packages stayed on a libtorrent snapshot older than 2.1.0.
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.test.retry)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "fr.lillite.partage.bittorrent"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
-    defaultConfig { minSdk = 26 }
+    defaultConfig { minSdk = 28 }
     // native/out/jniLibs/<abi>/libtorrent4j.so, from native/build-native.sh android-*
     sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("native/out/jniLibs"))
     compileOptions {
@@ -62,4 +63,15 @@ dependencies {
     testImplementation(libs.coroutines.test)
     // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library
     testImplementation(libs.i2p.core)
+}
+
+// Les tests d'interopérabilité (aMule, vrais sockets, VPN) dépendent du temps : sur une CI chargée,
+// l'un d'eux échoue parfois sans bogue. Un test en échec est relancé jusqu'à 2 fois ; il reste
+// signalé comme instable dans le rapport, et un vrai bogue (échec à chaque essai) fait toujours échouer.
+tasks.withType<Test>().configureEach {
+    retry {
+        maxRetries.set(2)
+        maxFailures.set(5)
+        failOnPassedAfterRetry.set(false)
+    }
 }

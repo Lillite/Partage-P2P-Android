@@ -11,18 +11,25 @@
 3. Les liens de PROJETS.md doivent être chiffrés (https) ou relatifs au dépôt.
 4. Chaque correctif de native/patches/ a sa section « ### <nom> » dans docs/CORRECTIFS.md.
 5. Chaque décision d'architecture de docs/adr/ (NNNN-*.md) a ses quatre rubriques :
-   Contexte, Décision, Conséquences, Options écartées.
+   Contexte, Décision, Conséquences, Options écartées (en anglais dans NNNN-*.en.md :
+   Context, Decision, Consequences, Rejected options).
+6. Chaque extension maison du protocole a sa spécification dans docs/specs/.
+7. Chaque document français de docs/ (et de docs/adr/, docs/specs/) a sa version anglaise
+   « .en.md » à côté de lui et un lien vers elle ; chaque « .en.md » a son original
+   français. Exceptions : DOCS_SANS_TRADUCTION.
+8. Chaque lien relatif d'un document de docs/ mène à un fichier ou un dossier qui existe, et son
+   ancre (« #titre ») à un titre de ce document tel que GitHub le transforme en ancre.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
 Sortie : 0 si tout va bien, 1 sinon, avec la liste exacte de ce qui manque.
 """
-import os, re, sys, urllib.request
+import os, re, sys, urllib.parse, urllib.request
 
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|AF|SE|MOD|BT|RE|SB|OUT|CT)-(\d{1,3})(?!\d|\.\d)")
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|CT|DG|AF)-(\d{1,3})(?!\d|\.\d)")
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.
@@ -140,6 +147,7 @@ def correctifs_manquants(racine):
 
 
 RUBRIQUES_ADR = ["Contexte", "Décision", "Conséquences", "Options écartées"]
+RUBRIQUES_ADR_EN = ["Context", "Decision", "Consequences", "Rejected options"]
 
 
 def adr_incompletes(racine):
@@ -153,7 +161,7 @@ def adr_incompletes(racine):
         with open(os.path.join(dossier, f), encoding="utf-8") as fh:
             texte = fh.read()
         titres = set(re.findall(r"^## (.+?)\s*$", texte, re.M))
-        for r in RUBRIQUES_ADR:
+        for r in (RUBRIQUES_ADR_EN if f.endswith(".en.md") else RUBRIQUES_ADR):
             if r not in titres:
                 erreurs.append("Décision docs/adr/%s sans rubrique « ## %s »" % (f, r))
     return erreurs
@@ -210,6 +218,131 @@ def specs_manquantes(racine):
             if not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte, re.I if nom.startswith("0x") else 0)]
 
 
+# Documents sans version anglaise séparée : INTERDITS.md est déjà bilingue (français puis
+# anglais dans le même fichier) ; serveurs-emule.md est un instantané de données (tableaux
+# d'adresses) produit à part.
+DOCS_SANS_TRADUCTION = {"INTERDITS.md", "serveurs-emule.md"}
+DOSSIERS_DOCS = [os.path.join("docs"), os.path.join("docs", "adr"), os.path.join("docs", "specs")]
+
+
+def documents(racine):
+    for d in DOSSIERS_DOCS:
+        dossier = os.path.join(racine, d)
+        if os.path.isdir(dossier):
+            for f in sorted(os.listdir(dossier)):
+                if f.endswith(".md") and os.path.isfile(os.path.join(dossier, f)):
+                    yield d, f
+
+
+def sans_code(texte, en_ligne=True):
+    """Retire le code (blocs ``` ou ~~~, blocs indentés, `…`), qui peut contenir des crochets qui ne
+    sont pas des liens."""
+    sortie, clotures = [], None
+    precedente_vide = True
+    for ligne in texte.split("\n"):
+        m = re.match(r"\s{0,3}(`{3,}|~{3,})", ligne)
+        if clotures is None and m:
+            clotures = m.group(1)
+            continue
+        if clotures is not None:
+            if re.match(r"\s{0,3}%s%s*\s*$" % (re.escape(clotures), re.escape(clotures[0])), ligne):
+                clotures = None
+            continue
+        if precedente_vide and re.match(r"( {4}|\t)", ligne):
+            continue  # bloc de code indenté (après une ligne vide) ; les listes imbriquées restent lues
+        precedente_vide = not ligne.strip()
+        sortie.append(ligne)
+    texte = "\n".join(sortie)
+    return re.sub(r"(`+)(?:(?!\1).)+?\1", "", texte) if en_ligne else texte
+
+
+# Liens et images : « [texte](cible) », « [texte](cible "titre") », « [texte](<cible>) »,
+# cible avec un niveau de parenthèses, et définitions de liens de référence « [nom]: cible ».
+LIEN_MD = re.compile(r"\]\(\s*(?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
+LIEN_REF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?", re.M)
+
+
+def cibles(texte):
+    texte = sans_code(texte)
+    for a, b in LIEN_MD.findall(texte):
+        yield a or b
+    for c in LIEN_REF.findall(texte):
+        yield c
+
+
+def lien_vers(texte, nom):
+    return any(urllib.parse.unquote(c.split("#", 1)[0]) == nom for c in cibles(texte))
+
+
+def versions_anglaises_manquantes(racine):
+    erreurs = []
+    for d, f in documents(racine):
+        chemin = os.path.join(d, f).replace(os.sep, "/")
+        with open(os.path.join(racine, d, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        if f.endswith(".en.md"):
+            fr = f[:-len(".en.md")] + ".md"
+            if not os.path.isfile(os.path.join(racine, d, fr)):
+                erreurs.append("Version anglaise %s sans document français du même nom" % chemin)
+            elif not lien_vers(texte, fr):
+                erreurs.append("Version anglaise %s sans lien vers son original français %s" % (chemin, fr))
+            continue
+        if f in DOCS_SANS_TRADUCTION:
+            continue
+        en = f[:-len(".md")] + ".en.md"
+        if not os.path.isfile(os.path.join(racine, d, en)):
+            erreurs.append("Document %s sans version anglaise %s (règle 3 de docs/README.md)" % (chemin, en))
+        elif not lien_vers(texte, en):
+            erreurs.append("Document %s sans lien vers sa version anglaise %s" % (chemin, en))
+    return erreurs
+
+
+def ancres(chemin, cache):
+    """Ancres qu'affiche GitHub pour un document Markdown : titres (minuscules, ponctuation
+    retirée sauf « - » et « _ », espaces en « - », suffixe -1, -2… pour les doublons) et
+    balises id/name explicites."""
+    if chemin not in cache:
+        with open(chemin, encoding="utf-8") as fh:
+            texte = sans_code(fh.read(), en_ligne=False)
+        vues, trouvees = {}, set()
+        for titre in re.findall(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", texte, re.M):
+            titre = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", titre)  # lien : son texte seul
+            titre = re.sub(r"<[^>]+>", "", titre)
+            base = re.sub(r"[^\w\- ]", "", titre.lower()).replace(" ", "-")
+            n = vues.get(base, 0)
+            vues[base] = n + 1
+            trouvees.add(base if n == 0 else "%s-%d" % (base, n))
+        trouvees.update(re.findall(r"<a\s+(?:id|name)=\"([^\"]+)\"", texte))
+        cache[chemin] = trouvees
+    return cache[chemin]
+
+
+def liens_internes_casses(racine):
+    erreurs, cache = [], {}
+    for d, f in documents(racine):
+        source = os.path.join(racine, d, f)
+        with open(source, encoding="utf-8") as fh:
+            texte = fh.read()
+        nom = os.path.join(d, f).replace(os.sep, "/")
+        for cible in cibles(texte):
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", cible) or cible.startswith("//"):
+                continue
+            fichier, _, ancre = cible.partition("#")
+            fichier = urllib.parse.unquote(fichier)
+            if not fichier:
+                chemin = source
+            elif fichier.startswith("/"):
+                chemin = os.path.normpath(os.path.join(racine, fichier.lstrip("/")))
+            else:
+                chemin = os.path.normpath(os.path.join(racine, d, fichier))
+            if not os.path.exists(chemin):
+                erreurs.append("Lien cassé dans %s : %s" % (nom, cible))
+            elif ancre and chemin.endswith(".md") and os.path.isfile(chemin) \
+                    and urllib.parse.unquote(ancre).lower() not in ancres(chemin, cache):
+                erreurs.append("Ancre absente dans %s : %s (titre renommé ou traduit ?)" % (nom, cible))
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -227,6 +360,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
     erreurs += specs_manquantes(racine)
+    erreurs += versions_anglaises_manquantes(racine)
+    erreurs += liens_internes_casses(racine)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):

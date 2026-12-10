@@ -1,5 +1,7 @@
 # ADR 0003 : Partir de jed2k pour le moteur eD2k et Kad
 
+*English version: [0003-partir-de-jed2k-pour-le-moteur-ed2k-et-kad.en.md](0003-partir-de-jed2k-pour-le-moteur-ed2k-et-kad.en.md).*
+
 - Date : 8 déc. 2026
 - Statut : acceptée
 

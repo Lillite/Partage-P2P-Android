@@ -22,15 +22,17 @@ class SpecExamplesTest {
     private val specs: File = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "docs/specs") }.first { it.isDirectory }
 
-    private val examples: Map<String, String> by lazy {
+    /** Examples of each document (French and English): name → hex. */
+    private val examples: Map<String, Map<String, String>> by lazy {
         val re = Regex("""<!-- exemple: ([a-z0-9-]+) -->\s*```text\s*([0-9a-f ]+?)\s*```""")
-        specs.listFiles { f -> f.name.endsWith(".md") }!!.flatMap { f -> re.findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList() }
-            .also { l -> assertEquals("exemple en double", l.size, l.map { it.first }.toSet().size) }.toMap()
-            .also { found ->
-                // a marker whose block is not a lowercase hex text block would silently escape the comparison
-                val markers = specs.listFiles { f -> f.name.endsWith(".md") }!!.sumOf { f -> Regex("<!-- exemple: [a-z0-9-]+ -->").findAll(f.readText()).count() }
-                assertEquals("marqueur d'exemple sans bloc hexadécimal lisible", markers, found.size)
-            }
+        specs.listFiles { f -> f.name.endsWith(".md") }!!.associate { f ->
+            val text = f.readText()
+            val list = re.findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toList()
+            assertEquals("exemple en double dans ${f.name}", list.size, list.map { it.first }.toSet().size)
+            // a marker whose block is not a lowercase hex text block would silently escape the comparison
+            assertEquals("marqueur d'exemple sans bloc hexadécimal lisible dans ${f.name}", Regex("<!-- exemple: [a-z0-9-]+ -->").findAll(text).count(), list.size)
+            f.name to list.toMap()
+        }
     }
 
     private fun hex(b: ByteArray) = b.joinToString(" ") { "%02x".format(it) }
@@ -77,8 +79,14 @@ class SpecExamplesTest {
 
     @Test fun everyExampleIsTheOutputOfTheRealCodec() {
         val b = built()
-        assertEquals("exemples des spécifications sans test, ou tests sans exemple", b.keys, examples.keys)
-        for ((name, expected) in examples) assertEquals("exemple « $name »", b.getValue(name), expected.trim().replace(Regex("\\s+"), " "))
+        assertEquals("exemples des spécifications sans test, ou tests sans exemple", b.keys, examples.values.flatMap { it.keys }.toSet())
+        for ((file, list) in examples) for ((name, expected) in list) {
+            assertEquals("exemple « $name » de $file", b.getValue(name), expected.trim().replace(Regex("\\s+"), " "))
+        }
+        // the English version of a specification carries the same examples as the French one
+        for ((file, list) in examples) if (file.endsWith(".en.md")) {
+            assertEquals("exemples de $file", examples[file.removeSuffix(".en.md") + ".md"]?.keys, list.keys)
+        }
     }
 
     @Test fun examplesDecodeBack() {

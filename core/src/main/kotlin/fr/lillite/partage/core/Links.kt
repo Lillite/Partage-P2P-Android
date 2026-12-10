@@ -296,8 +296,10 @@ object Links {
         return ipv6Literal(t)
     }
 
+    // decode(String, String) and not decode(String, Charset): the Charset overload exists on
+    // Android only from 13 (API 33); before, every ed2k link crashed (found by the emulator tests).
     private fun decode(s: String): String = try {
-        URLDecoder.decode(s.replace("+", "%2B"), Charsets.UTF_8)
+        URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
     } catch (_: IllegalArgumentException) {
         s
     }

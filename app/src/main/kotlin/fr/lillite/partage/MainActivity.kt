@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
@@ -33,7 +34,8 @@ import fr.lillite.partage.ui.SearchScreen
 import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity): the app lock's fingerprint and code window needs it (CF-78).
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private val feedModel: FeedModel by viewModels()
 
@@ -60,9 +62,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.startOnOpen()
+        // CF-78: back after the chosen delay, the lock is asked again
+        vm.settings.value.let { s -> fr.lillite.partage.security.LockState.onStart(fr.lillite.partage.core.security.LockMode.of(s.appLock), s.appLockDelayS) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A rotation is not « away »: the lock is not asked again for it.
+        if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val wanted = buildList {
@@ -78,7 +89,16 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by vm.settings.collectAsState()
-            Theme(prefs.theme, prefs.dynamicColor, prefs.display) { Root(vm) }
+            // CF-79: screenshots and the recent apps' preview, as chosen
+            androidx.compose.runtime.LaunchedEffect(prefs.secureScreen) { fr.lillite.partage.security.applySecureScreen(this@MainActivity, prefs.secureScreen) }
+            val lockMode = fr.lillite.partage.core.security.LockMode.of(prefs.appLock)
+            androidx.compose.runtime.LaunchedEffect(lockMode) { if (lockMode == fr.lillite.partage.core.security.LockMode.OFF) fr.lillite.partage.security.LockState.turnedOff() }
+            Theme(prefs.theme, prefs.dynamicColor, prefs.display) {
+                androidx.compose.runtime.CompositionLocalProvider(fr.lillite.partage.security.LocalLockMode provides lockMode) {
+                    // CF-78: the whole app behind the lock (mode « À l'ouverture »)
+                    fr.lillite.partage.security.LockGate(messages = false) { Root(vm) }
+                }
+            }
         }
     }
 
@@ -221,7 +241,9 @@ private fun Root(vm: MainViewModel) {
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
     LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
-    pending?.let { p ->
+    // The windows below (dialogs) wait until the app has started: see startupDone().
+    val started = startupDone()
+    if (started) pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
             title = { Text("Ajouter ce téléchargement ?") },
@@ -231,17 +253,17 @@ private fun Root(vm: MainViewModel) {
         )
     }
     val addRequest by vm.addRequest.collectAsState()
-    addRequest?.let { AddTorrentScreen(vm, it) }
+    if (started) addRequest?.let { AddTorrentScreen(vm, it) }
     val verify by vm.verify.collectAsState()
-    verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
+    if (started) verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
     val siteSettings by vm.siteSettings.collectAsState()
-    siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
+    if (started) siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
     val openChat by vm.openChat.collectAsState()
-    openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
+    if (started) openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
     val shareTo by vm.shareToFriend.collectAsState()
-    if (shareTo.isNotEmpty()) fr.lillite.partage.ui.ShareToFriendDialog(vm, shareTo)
+    if (started && shareTo.isNotEmpty()) fr.lillite.partage.ui.ShareToFriendDialog(vm, shareTo)
     val webLink by vm.webLink.collectAsState()
-    webLink?.let { w ->
+    if (started) webLink?.let { w ->
         val ctx = LocalContext.current
         androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::closeWebLink,
@@ -257,15 +279,19 @@ private fun Root(vm: MainViewModel) {
         )
     }
     val clip by vm.clipLink.collectAsState()
-    clip?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
+    if (started) clip?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
     val conversations by vm.conversations.collectAsState()
     val unread = conversations.sumOf { it.unread }
     val transfers by vm.transfers.collectAsState()
     // badges (CF-57): unread messages on eMule, transfers in error on their network
     val btErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.state == fr.lillite.partage.core.TransferState.ERROR }
     val ed2kErrors = transfers.count { it.network == fr.lillite.partage.core.NetworkId.ED2K && it.state == fr.lillite.partage.core.TransferState.ERROR }
-    if (!prefs.onboardingDone) fr.lillite.partage.ui.OnboardingScreen(vm)
-    else {
+    if (!prefs.onboardingDone) {
+        // Full screen in the app's own window (not a dialog), in place of the tabs until it is done.
+        fr.lillite.partage.ui.OnboardingScreen(vm)
+        return
+    }
+    if (started) {
         fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
@@ -323,4 +349,33 @@ private fun Root(vm: MainViewModel) {
             }
         }
     }
+}
+
+/**
+ * True once the app has started: its first screen is drawn and the main thread is idle.
+ *
+ * A Compose dialog window that receives a key (keyboard, remote, trackball) before its first
+ * layout crashes Compose (« Cannot obtain node coordinator », Android 9, found by the monkey test).
+ * While the app starts, the main thread is busy for a long time, so a dialog shown at once (a
+ * magnet link that opened the app, « Nouveautés », a copied link…) stays in that state long enough
+ * to be hit. Shown once the thread is idle, it is laid out within a frame. Recomputed after each
+ * recreation (rotation…), which rebuilds the dialog windows too.
+ */
+@Composable
+private fun startupDone(): Boolean {
+    var done by remember { mutableStateOf(false) }
+    if (!done) LaunchedEffect(Unit) {
+        withFrameNanos { } // first frame drawn
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c ->
+            val queue = android.os.Looper.myQueue()
+            val idle = android.os.MessageQueue.IdleHandler {
+                c.resumeWith(Result.success(Unit))
+                false
+            }
+            queue.addIdleHandler(idle)
+            c.invokeOnCancellation { queue.removeIdleHandler(idle) }
+        }
+        done = true
+    }
+    return done
 }

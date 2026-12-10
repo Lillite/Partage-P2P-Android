@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +104,7 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
     val bar = Tabs.bar(order)
     val more = Tabs.more(order)
     val look = LocalDisplay.current
-    NavigationBar {
+    NavigationBar(Modifier.testTag("navigation")) {
         bar.forEach { id ->
             NavigationBarItem(
                 current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
@@ -122,7 +123,7 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
 /** On a tablet or a wide screen (BB-7): a side rail showing every page, no « Plus » needed. */
 @Composable
 fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit) {
-    NavigationRail(Modifier.verticalScroll(rememberScrollState())) {
+    NavigationRail(Modifier.testTag("navigation").verticalScroll(rememberScrollState())) {
         Tabs.order(order).forEach { id ->
             NavigationRailItem(
                 current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
