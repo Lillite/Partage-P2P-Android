@@ -1,0 +1,76 @@
+# Security and privacy
+
+*Version française : [SECURITE.md](SECURITE.md).*
+
+This document describes what the app protects, how, and what it does not protect yet. To report a
+vulnerability: GitHub's **private reporting** (the repository's "Security" tab, "Report a
+vulnerability"), never a public issue.
+
+## Principles
+
+1. **Nothing leaves without the user's consent.** Every function that writes to others or sends to
+   an outside service (away message, VirusTotal, shared spam list, IRC rooms, directory, local
+   network announcement, index sharing) is off by default.
+2. **Protect communities.** Private trackers and their rules (ratio, no peer discovery outside the
+   tracker) are respected by design; see below.
+3. **No private information in the public repository**: no name of a private tracker or discreet
+   community, no passkey, no personal information. A CI check enforces it
+   ([ROBOTS.en.md](ROBOTS.en.md), "Origins and privacy").
+4. **Absolute prohibitions**: cheating, impersonation, harming a network ([INTERDITS.md](INTERDITS.md)).
+
+## Private torrents and trackers
+
+| Protection | Detail | Evidence |
+|---|---|---|
+| Recognition | `private` flag (BEP 27) **or** tracker present in the list of known private trackers (`core/…/trackers-prives.txt`, whose changes are flagged by a weekly robot) | `PrivateTorrentTest` |
+| No peer leak | DHT, PEX, LSD, holepunch (libtorrent patch 0005) and adding trackers are off for these torrents | `PrivateTorrentTest` |
+| Search only | logging in to a private tracker in the search starts no download | `PrivateTrackersSafetyTest` |
+| Read-only RSS | automatic download off by default for a private feed, can be turned on feed by feed; 30 min minimum interval, `<ttl>` respected, "Refresh" does not bypass it | `PrivateTrackersSafetyTest` |
+| Politeness | one request at a time per site with an account; pause on 429 and 503 doubled from 30 min to 24 h, kept on disk | `PrivateTrackersSafetyTest` |
+| Passkeys | private feed addresses and credentials sealed by the Android keystore, private guids hashed | see "Secrets" |
+
+These rules aim to never make the app the cause of a ban (ADR 0008); they cannot guarantee each
+site's behaviour.
+
+## Secrets
+
+| Data | Storage |
+|---|---|
+| Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
+| Torznab indexer API key, proxy and web interface passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
+| Log | recognised secrets (keys, passkeys, passwords) are masked when written |
+
+## Bug reports and diagnostics
+
+- `ReportScrubber` removes from a report: keys, passkeys, passwords, IP addresses, file names,
+  hashes, nicknames, friend identifiers, message contents. Leak tests (`ReportScrubberTest`) check
+  each category.
+- Each submission asks for the user's consent after a preview. The report goes through a
+  Cloudflare Worker relay and becomes a public GitHub issue; no telemetry service (ADR 0007). No
+  token in the APK.
+
+## Network
+
+| Protection | Detail |
+|---|---|
+| IP filter | lists in eMule format (`ipfilter.dat`), static ranges, allow list; bans |
+| Anti-leecher | detections (nickname theft, fake mods, source exchange abuse) that only stop **our** upload, never a download |
+| VPN | eMule can be bound to the VPN interface; VPN Guard checks the country of the public address (Cloudflare `cdn-cgi/trace`); IPv6 extensions and NAT traversal are off under VPN |
+| Obfuscation | eMule protocol encryption; MSE/PE for BitTorrent |
+| Partage P2P extensions | sent to recognised clients ([specs](specs/README.en.md)); recognition does not authenticate, and two gaps are open (room sends without re-checking, IPv6 outside the IP filter) |
+
+## App and updates
+
+- **Fixed signature**: every APK is signed with the same key; the built-in update refuses an APK
+  signed with another key and checks the fingerprint (ADR 0011).
+- **RAR extension**: separate APK (UnRAR licence), signature permission, password never logged,
+  the app creates each file (path guards) (ADR 0006).
+- **Supply chain**: native sources checked by SHA-256 or commit, pinned actions, dependency
+  review, CodeQL, Scorecard, MobSF audit of the APK ([ROBOTS.en.md](ROBOTS.en.md)).
+
+## Known and explained alerts
+
+| Alert | Explanation |
+|---|---|
+| CodeQL: SHA-1 in the fingerprint tool | hash computed at the user's request (comparison with a site), not a protection |
+| CodeQL: no certificate pinning in the updater | security comes from checking the APK signature; pinning GitHub's certificates would break updates when they are renewed |
