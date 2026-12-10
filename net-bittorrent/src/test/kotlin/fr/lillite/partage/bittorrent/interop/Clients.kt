@@ -45,9 +45,13 @@ abstract class ClientExterne(val travail: File, val image: String) : AutoCloseab
     protected fun nouveauNom() = "interop-$cle-${UUID.randomUUID().toString().take(8)}"
 
     /** Container logs (last lines), for the failure message. */
-    fun dernieresLignes(n: Int = 25): String = conteneurs.joinToString("\n") { c ->
-        docker("logs", "--tail", n.toString(), c, delaiS = 30).second.trim()
-    }.takeLast(4000)
+    fun dernieresLignes(n: Int = 25): String {
+        val conteneur = conteneurs.joinToString("\n") { c -> docker("logs", "--tail", n.toString(), c, delaiS = 30).second.trim() }
+        // Clients that write their own log file in the work folder (rTorrent).
+        val fichiers = travail.listFiles { f -> f.isFile && f.name.endsWith(".log") }.orEmpty()
+            .joinToString("\n") { f -> "== ${f.name}\n" + f.readLines().takeLast(n).joinToString("\n") }
+        return (conteneur + "\n" + fichiers).trim().takeLast(4000)
+    }
 
     override fun close() {
         conteneurs.forEach { c ->
@@ -94,8 +98,9 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
             val r = Outils.requete("POST", "$base/auth/login", "username=admin&password=$motDePasse".toByteArray(),
                 mapOf("Content-Type" to "application/x-www-form-urlencoded", "Referer" to "http://127.0.0.1:$webPort"),
             )
-            cookie = r.headers().allValues("set-cookie").firstOrNull { it.startsWith("SID=") }?.substringBefore(';').orEmpty()
-            r.statusCode() == 200 && cookie.isNotEmpty()
+            // 5.x answers 204 and names the cookie per port (QBT_SID_<port>); older ones 200 and « SID ».
+            cookie = r.headers().allValues("set-cookie").firstOrNull { "SID=" in it.substringBefore(';') }?.substringBefore(';').orEmpty()
+            r.statusCode() in 200..299 && cookie.isNotEmpty()
         }
         val prefs = """{"listen_port":$port,"random_port":false,"upnp":false,"dht":false,"pex":false,"lsd":false,
             "encryption":${if (chiffrementExige) 1 else 0},"bittorrent_protocol":0,"anonymous_mode":false,
@@ -219,6 +224,9 @@ class Rtorrent(travail: File, image: String) : ClientExterne(travail, image) {
             protocol.encryption.set = $chiffrement
             pieces.hash.on_completion.set = no
             system.daemon.set = true
+            log.open_file = "journal", /w/rtorrent.log
+            log.add_output = "info", "journal"
+            log.add_output = "tracker_info", "journal"
             schedule2 = watch_directory, 1, 1, ((load.start, (cat, "/w/watch/*.torrent")))
         """.trimIndent() + "\n")
         lancerConteneur(nouveauNom(), "--user", "${Outils.uid()}:${Outils.gid()}", "-e", "HOME=/w", "-e", "TERM=dumb",

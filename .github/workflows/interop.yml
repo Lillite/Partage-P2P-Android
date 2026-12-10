@@ -60,6 +60,7 @@ jobs:
         id: clients
         env:
           DEMANDE: ${{ inputs.clients || 'tous' }}
+          INTEROP_RESULTATS: ${{ runner.temp }}/resultats
         run: net-bittorrent/interop/preparer-clients.sh "$RUNNER_TEMP/images.json" "$DEMANDE"
       - name: Échanges réels avec chaque client
         env:
@@ -69,6 +70,13 @@ jobs:
         run: |
           if [ -z "$INTEROP_CLIENTS" ]; then echo "::error::Aucun client BitTorrent n'a pu être préparé."; exit 1; fi
           ./gradlew :net-bittorrent:testDebugUnitTest --tests '*ClientsExternesInteropTest*'
+      - name: Clients impossibles à préparer
+        if: always() && steps.clients.outputs.manquants != '' && steps.clients.outputs.manquants != '0'
+        env:
+          MANQUANTS: ${{ steps.clients.outputs.manquants }}
+        run: |
+          echo "::error::$MANQUANTS client(s) n'ont pas pu être préparés : cases « Préparation du client » en échec."
+          exit 1
       - name: Résultats
         if: always()
         run: |

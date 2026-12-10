@@ -122,6 +122,14 @@ class Interop(unittest.TestCase):
             b = json.loads((data / "badge.json").read_text())
             self.assertEqual(b["message"], "2/4")  # 3 cases aMule du rapport JUnit + la case en échec
 
+    # IO-2 : un client impossible à préparer reste dans le tableau, en échec et signalé
+    def test_io2_client_non_prepare(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = case("WebTorrent", "preparation", "echec", message="construction de l'image impossible")
+            self.lancer(d, self.preparer(d, [c]))
+            data = pathlib.Path(d) / "data" / "interop"
+            self.assertIn("WebTorrent", (data / "regression.txt").read_text())
+
     # TC-6 : aucune adresse IP réelle ni passkey dans un message publié
     def test_tc6_messages_nettoyes(self):
         m = T.nettoyer("pair 52.168.10.4:6881 et 127.0.0.1:80, v6 2001:db8:85a3::8a2e:370:7334, "

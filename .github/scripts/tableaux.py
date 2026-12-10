@@ -238,7 +238,7 @@ def interop(args) -> int:
     # Régression : case réussie la veille en échec ce soir, ou job entier tombé sans résultat
     # (case « execution » écrite par interop.yml : ses vraies cases ont disparu).
     regressions = [c for c in cases if c["statut"] == "echec"
-                   and (precedent.get(cle_case(c)) in ("reussi", "reussi_relance") or c.get("scenario") == "execution")]
+                   and (precedent.get(cle_case(c)) in ("reussi", "reussi_relance") or c.get("scenario") in ("execution", "preparation"))]
     entree = {
         "date": args.date or maintenant(), "commit": args.commit or "", "execution": args.execution or "",
         "versions": versions, "cases": cases,

@@ -74,6 +74,8 @@ class ClientsExternesInteropTest {
             for (s in scenarios) {
                 val r = jouerCase(cle, s) { version = it }
                 println("Interop ${r.nom} ${s.id} : ${r.statut}${if (r.message.isNotBlank()) " — ${r.message.lineSequence().first()}" else ""}")
+                // Whole message (client log included) in the job log: the cell's diagnosis without the artifacts.
+                if (r.statut == "echec") r.message.lineSequence().drop(1).take(60).forEach { println("        $it") }
                 if (r.statut == "echec") echecs += "${r.nom} ${s.id} : ${r.message.lineSequence().first()}"
                 ecrire(cle, r.nom, version, s, r.statut, r.message, r.duree, r.debit)
             }
@@ -102,7 +104,8 @@ class ClientsExternesInteropTest {
             message = e.message.orEmpty()
         } catch (e: ClientNonDemarre) {
             statut = if (client?.experimental == true) "ignore" else "echec"
-            message = "client non démarré : ${e.message}"
+            val journal = client?.let { "\n--- journal du client ---\n" + runCatching { it.dernieresLignes() }.getOrDefault("") }
+            message = "client non démarré : ${e.message}" + journal.orEmpty()
         } catch (e: Throwable) {
             statut = "echec"
             val journal = client?.let { "\n--- journal du client ---\n" + runCatching { it.dernieresLignes() }.getOrDefault("") }
