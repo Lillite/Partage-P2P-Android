@@ -34,21 +34,16 @@ jobs:
         run: |
           f=core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt
           git diff --quiet -- "$f" && { echo "Liste à jour."; exit 0; }
-          added=$(git diff -U0 -- "$f" | grep -E '^\+[^+#]' | sed 's/^+//' | head -100)
-          removed=$(git diff -U0 -- "$f" | grep -E '^-[^-#]' | sed 's/^-//' | head -100)
+          # Seulement des nombres : un ticket est public, les noms des trackers privés n'y vont jamais
+          # (règle de confidentialité de la documentation, docs/README.md). Le détail s'obtient en
+          # relançant le script en local.
+          added=$(git diff -U0 -- "$f" | grep -cE '^\+[^+#]' || true)
+          removed=$(git diff -U0 -- "$f" | grep -cE '^-[^-#]' || true)
           title="Trackers privés : la liste de Prowlarr a changé"
           n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
           [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
-          gh issue create --title "$title" --body "La liste des trackers privés connus a changé chez Prowlarr.
+          gh issue create --title "$title" --body "La liste des trackers privés connus a changé chez Prowlarr : ${added} domaine(s) ajouté(s), ${removed} retiré(s).
 
-          **Ajoutés**
-          \`\`\`
-          ${added:-aucun}
-          \`\`\`
-          **Retirés**
-          \`\`\`
-          ${removed:-aucun}
-          \`\`\`
           Pour mettre à jour : relancer \`core/outils/trackers-prives.py\` comme dans \`.github/workflows/veille-trackers-prives.yml\` et proposer \`$f\` dans une PR. Un domaine retiré par Prowlarr peut rester (un tracker fermé ne gêne pas).
 
           _Ouvert par le robot « Veille trackers privés »._"

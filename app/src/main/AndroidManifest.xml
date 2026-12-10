@@ -39,6 +39,10 @@
 
     <queries>
         <package android:name="fr.lillite.partage.rar" />
+        <!-- Voice search (CF-41): Android's own speech recognition, if the phone has one -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <application
