@@ -141,8 +141,33 @@ val indexReglages = tasks.register<IndexReglages>("indexReglages") {
     sources.from(fileTree("src/main/kotlin/fr/lillite/partage/ui") { include("*.kt") })
 }
 
+// « Origines, projets et licences » (DOC-16): the documents of the repository, copied as they are
+// at each compilation, so the page in the app always says what docs/ says.
+abstract class DocsOrigines : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val dir = outputDir.get().asFile.resolve("documentation")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
+    }
+}
+
+val docsOrigines = tasks.register<DocsOrigines>("docsOrigines") {
+    sources.from(rootProject.files("docs/ORIGINES.md", "docs/PROJETS.md", "LICENSE"))
+}
+
 androidComponents {
-    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(indexReglages, IndexReglages::outputDir) }
+    onVariants { v ->
+        v.sources.assets?.addGeneratedSourceDirectory(indexReglages, IndexReglages::outputDir)
+        v.sources.assets?.addGeneratedSourceDirectory(docsOrigines, DocsOrigines::outputDir)
+    }
 }
 
 kotlin {

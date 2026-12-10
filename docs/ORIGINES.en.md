@@ -78,7 +78,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
-The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
+The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md). The `verifier-origines` check recounts them from the rows with the same categories as the app's "Origines" page: done = a status starting with Fait, Mesuré or Couvert; in progress = En cours, Partiel, Dans le moteur, Compilé, Caché or À afficher; planned = Prévu, À faire, Validé or Proposé; other = rejected, postponed, not done.
 
 ## Sections of ORIGINES.md
 

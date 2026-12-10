@@ -41,7 +41,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc. 2026) | 174 | 38 | 2 | 133 | 1 |
-| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
+| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 4 | 7 | 7 | 1 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
@@ -51,10 +51,12 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 26 | 0 | 0 | 0 |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
-| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
-| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
+| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 24 | 0 |
+| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 24 | 24 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **802** | **563** | **34** | **160** | **45** |
+| **Total** | | **804** | **581** | **31** | **184** | **8** |
+
+Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
