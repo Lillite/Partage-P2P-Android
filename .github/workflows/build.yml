@@ -161,7 +161,9 @@ jobs:
   # une version à chaque étiquette v* (par ex. v1.0.0).
   release:
     needs: build
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # Les étiquettes « -build. » sont celles des pré-versions (posées par cette CI ou par releases.yml lors
+    # d'une remise en ordre) : elles ne republient jamais d'APK.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-build.')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -210,16 +212,28 @@ jobs:
           ./gradlew --init-script "$RUNNER_TEMP/sbom.init.gradle.kts" :app:cyclonedxDirectBom
           cp app/build/reports/cyclonedx-direct/bom.json sbom.cdx.json
           echo "Composants dans le SBOM : $(python3 -c 'import json;print(len(json.load(open("sbom.cdx.json")).get("components",[])))')"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-rar
+          path: extension
       - name: Préparer les fichiers
         run: |
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="${GITHUB_REF_NAME}"; else tag="v${version}-build.${GITHUB_RUN_NUMBER}"; fi
+          # Même étiquette que « Publier la release » (5 chiffres, RL-1) : les noms des fichiers la reprennent.
+          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
           mkdir -p dist
           for f in apk/*.apk; do
             suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
             cp "$f" "dist/PartageP2P-${tag}${suffix:+-$suffix}.apk"
           done
           [ -f sbom.cdx.json ] && cp sbom.cdx.json "dist/PartageP2P-${tag}-sbom.cdx.json"
+          # Extension RAR (appli séparée, UnRAR) : un seul APK pour tous les téléphones. Son nom commence par
+          # « ExtensionRAR- » : la mise à jour intégrée ne la prend jamais pour une nouvelle version de l'appli.
+          # Rangée dans dist/ avant les attestations : elle a la sienne et part avec la release (dist/*).
+          for f in extension/*.apk; do
+            [ -f "$f" ] || continue
+            cp "$f" "dist/ExtensionRAR-${tag}.apk"
+          done
           ls -la dist
       - name: Attestation d'origine des APK
         continue-on-error: true
@@ -231,15 +245,14 @@ jobs:
         continue-on-error: true
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          subject-path: dist/*.apk
+          # Le SBOM décrit l'appli (debugRuntimeClasspath de :app), pas l'extension RAR.
+          subject-path: dist/PartageP2P-*.apk
           sbom-path: sbom.cdx.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: extension-rar
-          path: extension
       - name: Publier la release
         env:
           GH_TOKEN: ${{ github.token }}
+          # Noms privés à ne jamais publier dans les notes (secret facultatif, séparés par des virgules).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
         run: |
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -248,30 +261,17 @@ jobs:
             [[ "$tag" == *-* ]] && flags="--prerelease"
             title="Partage P2P ${tag}"
           else
-            tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+            # Numéro sur 5 chiffres (build.00460) : GitHub range les releases d'un même jour en comparant
+            # les noms comme du texte ; sans les zéros, « build.94 » passait devant « build.452 ».
+            tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
             flags="--prerelease"
             title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           fi
           # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal
           # one, renamed by « Préparer les fichiers », plus the SBOM.
-          files=(dist/*.apk)
-          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal one.
-          files=()
-          for f in apk/*.apk; do
-            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
-            out="PartageP2P-${tag}${suffix:+-$suffix}.apk"
-            cp "$f" "$out"
-            files+=("$out")
-          done
-          # Extension RAR (appli séparée, UnRAR) : un seul APK pour tous les téléphones. Son nom commence par
-          # « ExtensionRAR- » : la mise à jour intégrée ne la prend jamais pour une nouvelle version de l'appli.
-          for f in extension/*.apk; do
-            [ -f "$f" ] || continue
-            out="ExtensionRAR-${tag}.apk"
-            cp "$f" "$out"
-            files+=("$out")
-          done
-          ls -la "${files[@]}"
+          # L'extension RAR y est déjà, rangée par « Préparer les fichiers ».
+          files=(dist/PartageP2P-*.apk dist/ExtensionRAR-*.apk)
+          ls -la dist
           # Empreinte du certificat de signature : elle doit rester la même d'une version à l'autre.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
           certs=$([ -n "$apksigner" ] && "$apksigner" verify --print-certs "${files[0]}" 2>&1 || true)
@@ -295,10 +295,19 @@ jobs:
 
           Changements : voir les pull requests fusionnées dans ce commit.
           NOTES
+          # Notes complètes (cahier RL) : d'où on part, nouveautés FR/EN, pull requests, tous les commits,
+          # sans nom de tracker privé ni adresse. En cas d'échec, la release part avec les notes ci-dessus.
+          if timeout 300 python3 .github/scripts/releases.py notes --tag "$tag" --sha "$GITHUB_SHA" --sortie bloc.md && [ -s bloc.md ] \
+            && { cat bloc.md; printf '\n---\n\n'; cat notes.md; } > notes-completes.md \
+            && [ "$(wc -m < notes-completes.md)" -lt 125000 ]; then
+            mv notes-completes.md notes.md
+          else
+            echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
-            # --generate-notes ajoute le journal des changements (PR fusionnées depuis la version
-            # précédente, classées par .github/release.yml) sous nos notes.
-            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --generate-notes
+            # La liste des PR (classée par .github/release.yml) est déjà dans les notes complètes, passée
+            # au masque de releases.py : pas de liste brute de GitHub, qui citerait des noms (RL-25, RL-31).
+            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
