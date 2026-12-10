@@ -1,5 +1,7 @@
 # Projets utilisés, adaptés ou étudiés
 
+*English: [reader's guide](PROJETS.en.md).*
+
 Ce document recense **tous** les projets dont Partage P2P dépend ou s'inspire : le code intégré
 au dépôt, les moteurs compilés, les bibliothèques, les outils de compilation et de vérification,
 les vrais clients qui servent d'adversaires dans les tests, les sources de données et les

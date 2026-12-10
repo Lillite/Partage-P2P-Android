@@ -11,7 +11,13 @@
 3. Les liens de PROJETS.md doivent être chiffrés (https) ou relatifs au dépôt.
 4. Chaque correctif de native/patches/ a sa section « ### <nom> » dans docs/CORRECTIFS.md.
 5. Chaque décision d'architecture de docs/adr/ (NNNN-*.md) a ses quatre rubriques :
-   Contexte, Décision, Conséquences, Options écartées.
+   Contexte, Décision, Conséquences, Options écartées (en anglais dans NNNN-*.en.md :
+   Context, Decision, Consequences, Rejected options).
+6. Chaque extension maison du protocole a sa spécification dans docs/specs/.
+7. Chaque document français de docs/ (et de docs/adr/, docs/specs/) a sa version anglaise
+   « .en.md » à côté de lui et un lien vers elle ; chaque « .en.md » a son original
+   français. Exceptions : DOCS_SANS_TRADUCTION.
+8. Chaque lien relatif d'un document de docs/ mène à un fichier ou un dossier qui existe.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -140,6 +146,7 @@ def correctifs_manquants(racine):
 
 
 RUBRIQUES_ADR = ["Contexte", "Décision", "Conséquences", "Options écartées"]
+RUBRIQUES_ADR_EN = ["Context", "Decision", "Consequences", "Rejected options"]
 
 
 def adr_incompletes(racine):
@@ -153,7 +160,7 @@ def adr_incompletes(racine):
         with open(os.path.join(dossier, f), encoding="utf-8") as fh:
             texte = fh.read()
         titres = set(re.findall(r"^## (.+?)\s*$", texte, re.M))
-        for r in RUBRIQUES_ADR:
+        for r in (RUBRIQUES_ADR_EN if f.endswith(".en.md") else RUBRIQUES_ADR):
             if r not in titres:
                 erreurs.append("Décision docs/adr/%s sans rubrique « ## %s »" % (f, r))
     return erreurs
@@ -210,6 +217,64 @@ def specs_manquantes(racine):
             if not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte, re.I if nom.startswith("0x") else 0)]
 
 
+# Documents sans version anglaise séparée : INTERDITS.md est déjà bilingue (français puis
+# anglais dans le même fichier) ; serveurs-emule.md est un instantané de données (tableaux
+# d'adresses) produit à part.
+DOCS_SANS_TRADUCTION = {"INTERDITS.md", "serveurs-emule.md"}
+DOSSIERS_DOCS = [os.path.join("docs"), os.path.join("docs", "adr"), os.path.join("docs", "specs")]
+
+
+def documents(racine):
+    for d in DOSSIERS_DOCS:
+        dossier = os.path.join(racine, d)
+        if os.path.isdir(dossier):
+            for f in sorted(os.listdir(dossier)):
+                if f.endswith(".md") and os.path.isfile(os.path.join(dossier, f)):
+                    yield d, f
+
+
+def versions_anglaises_manquantes(racine):
+    erreurs = []
+    for d, f in documents(racine):
+        chemin = os.path.join(d, f).replace(os.sep, "/")
+        if f.endswith(".en.md"):
+            if not os.path.isfile(os.path.join(racine, d, f[:-len(".en.md")] + ".md")):
+                erreurs.append("Version anglaise %s sans document français du même nom" % chemin)
+            continue
+        if f in DOCS_SANS_TRADUCTION:
+            continue
+        en = f[:-len(".md")] + ".en.md"
+        if not os.path.isfile(os.path.join(racine, d, en)):
+            erreurs.append("Document %s sans version anglaise %s (règle 3 de docs/README.md)" % (chemin, en))
+            continue
+        with open(os.path.join(racine, d, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        if not re.search(r"\]\(%s(#[^)]*)?\)" % re.escape(en), texte):
+            erreurs.append("Document %s sans lien vers sa version anglaise %s" % (chemin, en))
+    return erreurs
+
+
+# Liens et images : « [texte](cible) » et « ![texte](cible) ».
+LIEN_MD = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def liens_internes_casses(racine):
+    erreurs = []
+    for d, f in documents(racine):
+        with open(os.path.join(racine, d, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        # Le code (blocs et `…`) peut contenir des crochets qui ne sont pas des liens.
+        texte = re.sub(r"```.*?```", "", texte, flags=re.S)
+        texte = re.sub(r"`[^`\n]*`", "", texte)
+        for cible in LIEN_MD.findall(texte):
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", cible) or cible.startswith("#"):
+                continue
+            fichier = cible.split("#", 1)[0]
+            if not os.path.exists(os.path.normpath(os.path.join(racine, d, fichier))):
+                erreurs.append("Lien cassé dans %s : %s" % (os.path.join(d, f).replace(os.sep, "/"), cible))
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -227,6 +292,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
     erreurs += specs_manquantes(racine)
+    erreurs += versions_anglaises_manquantes(racine)
+    erreurs += liens_internes_casses(racine)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):

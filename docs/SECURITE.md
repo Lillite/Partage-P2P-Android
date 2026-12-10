@@ -1,5 +1,7 @@
 # Sécurité et vie privée
 
+*English version: [SECURITE.en.md](SECURITE.en.md).*
+
 Ce document décrit ce que l'appli protège, comment, et ce qu'elle ne protège pas encore. Pour
 signaler une faille : le **signalement privé** de GitHub (onglet « Security » du dépôt,
 « Report a vulnerability »), jamais un ticket public.

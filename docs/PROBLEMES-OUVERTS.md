@@ -1,5 +1,7 @@
 # Problèmes ouverts
 
+*English version: [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md).*
+
 Problèmes connus, difficiles ou non résolus, et pistes. Une contribution sur l'un d'eux est très
 bienvenue ; ouvrez d'abord une discussion pour convenir de l'approche.
 

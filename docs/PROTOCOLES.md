@@ -1,5 +1,7 @@
 # Protocoles pris en charge
 
+*English version: [PROTOCOLES.en.md](PROTOCOLES.en.md).*
+
 Ce document dit quels protocoles l'appli parle, avec quel moteur, et où se trouve la preuve
 (test, correctif). L'état de chaque fonction fait foi dans [ORIGINES.md](ORIGINES.md) (colonne
 « Statut ») : ce document y renvoie par identifiant au lieu de le recopier. Les extensions propres

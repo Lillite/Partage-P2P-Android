@@ -1,5 +1,7 @@
 # ADR 0009 : Valeurs par défaut au maximum utile
 
+*English version: [0009-valeurs-par-defaut-au-maximum-utile.en.md](0009-valeurs-par-defaut-au-maximum-utile.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 

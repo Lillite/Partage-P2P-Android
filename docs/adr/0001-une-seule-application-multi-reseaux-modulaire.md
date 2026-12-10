@@ -1,5 +1,7 @@
 # ADR 0001 : Une seule application multi-réseaux modulaire
 
+*English version: [0001-une-seule-application-multi-reseaux-modulaire.en.md](0001-une-seule-application-multi-reseaux-modulaire.en.md).*
+
 - Date : 8 déc. 2026
 - Statut : acceptée
 

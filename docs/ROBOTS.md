@@ -1,5 +1,7 @@
 # Compiler, tester et les robots du dépôt
 
+*English version: [ROBOTS.en.md](ROBOTS.en.md).*
+
 ## Compiler en local
 
 Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 21,
@@ -71,7 +73,7 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Interopérabilité eMuleAI | `interop-emuleai.yml` | chaque mardi, PR qui touchent le NAT-T, uTP, le buddy, Kad de jed2k ou ce test | vrai eMuleAI 1.6 sous Wine : buddy Kad, rendez-vous relayé, uTP, téléchargement complet |
 | Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
 | Scorecard | `scorecard.yml` | push sur `main`, chaque lundi | pratiques de sécurité du dépôt (OpenSSF) |
-| Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs, ADR et extensions de protocole documentés, réglages à jour, rien de privé dans la documentation |
+| Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs, ADR et extensions de protocole documentés, version anglaise de chaque document, liens internes valides, réglages à jour, rien de privé dans la documentation |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
 | Veille moteur natif | `veille-natif.yml` | chaque lundi | ticket si libtorrent, Boost, OpenSSL, SWIG, le NDK, i2pd ou UnRAR ont une nouvelle version |

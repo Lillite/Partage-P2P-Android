@@ -1,5 +1,7 @@
 # Guide du contributeur
 
+*English version: [CONTRIBUER.en.md](CONTRIBUER.en.md).*
+
 Ce guide s'adresse aux développeurs qui veulent comprendre et modifier Partage P2P. Il complète
 [ARCHITECTURE.md](ARCHITECTURE.md) (la carte du code) et [ROBOTS.md](ROBOTS.md) (compiler,
 tester, CI). Les contributions interdites et leur sanction sont dans [INTERDITS.md](INTERDITS.md) :

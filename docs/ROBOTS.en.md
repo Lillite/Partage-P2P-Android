@@ -74,7 +74,7 @@ never a real failure.
 | eMuleAI interoperability | `interop-emuleai.yml` | every Tuesday, PRs touching NAT-T, uTP, the buddy, jed2k's Kad or this test | real eMuleAI 1.6 under Wine: Kad buddy, relayed rendezvous, uTP, full download |
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
 | Scorecard | `scorecard.yml` | push to `main`, every Monday | repository security practices (OpenSSF) |
-| Origins and privacy | `origines.yml` | push, PR; links every Monday | identifiers and dependencies documented, patches, ADRs and protocol extensions documented, settings up to date, nothing private in the documentation |
+| Origins and privacy | `origines.yml` | push, PR; links every Monday | identifiers and dependencies documented, patches, ADRs and protocol extensions documented, English version of every document, internal links valid, settings up to date, nothing private in the documentation |
 | Report relay | `relais.yml` | PRs touching `relais/` | Worker tests; deployment on `main` when the secrets exist |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Native engine watch | `veille-natif.yml` | every Monday | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version |

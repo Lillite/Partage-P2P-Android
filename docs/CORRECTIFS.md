@@ -1,5 +1,7 @@
 # Correctifs maison des moteurs natifs
 
+*English version: [CORRECTIFS.en.md](CORRECTIFS.en.md).*
+
 Partage P2P compile lui-même libtorrent 2.1.3 et i2pd 3.0.0.1 (`native/build-native.sh`,
 versions et empreintes dans `native/versions.properties`) et leur applique les correctifs de
 `native/patches/`. Ce document donne, pour chacun, le problème, ce que fait le correctif, ce qui

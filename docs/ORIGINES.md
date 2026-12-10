@@ -1,5 +1,7 @@
 # Origine de chaque fonction de Partage P2P
 
+*English: [reader's guide](ORIGINES.en.md).*
+
 Ce document dit, pour chaque fonction de Partage P2P, d'où elle vient : quel mod ou client eMule, quel client BitTorrent, quel outil ou service, quel protocole, quel moteur et quelle bibliothèque, et ce qui a été mélangé. Il sert à vérifier que l'application est complète et à signaler ce qui manquerait.
 
 > Il manque un mod, un client, une fonction ou une origine ? Ouvrez un ticket **« Fonction, mod ou client manquant »** : https://github.com/Lillite/Partage-P2P-Android/issues/new?template=4-origine-manquante.yml

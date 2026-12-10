@@ -1,5 +1,7 @@
 # ADR 0008 : Trackers privés : recherche seule et protections automatiques
 
+*English version: [0008-trackers-prives-recherche-seule-et-protections-automatiques.en.md](0008-trackers-prives-recherche-seule-et-protections-automatiques.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 

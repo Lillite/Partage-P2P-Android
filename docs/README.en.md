@@ -1,0 +1,53 @@
+# Partage P2P documentation
+
+*Version française : [README.md](README.md).*
+
+Index of the repository's documentation. It is written first for advanced developers and peer-to-peer specialists; beginners also find an entry point here. Every document exists in French and in English (`.en.md`), except the three single-source references (ORIGINES, PROJETS, REGLAGES), which have an English reader's guide, and the two documents that are already bilingual or language-neutral (INTERDITS, serveurs-emule).
+
+## Available
+
+| Document | Content |
+|---|---|
+| [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) | Every feature of the app (762 rows, one per specification identifier: ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) with its origin: eMule client or mod, BitTorrent client, engine, library, protocol, what was combined, licence and status. Rejected features with their reason, origins not found. |
+| [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)) | Every project used, vendored, compiled, tested against or studied: link, version or commit, licence, role. |
+| [INTERDITS.md](INTERDITS.md) | Forbidden contributions (cheating, impersonation, harm to networks and communities) and the sanction: permanent block. French and English in one file. |
+| [ARCHITECTURE.en.md](ARCHITECTURE.en.md) | Modules and their dependencies, processes, threads, data flows (search, download), persistence, native engines, security boundaries, where to add what. |
+| [adr/](adr/README.en.md) | Architecture decision records (ADR): context, decision, consequences, rejected options. |
+| [CORRECTIFS.en.md](CORRECTIFS.en.md) | Every libtorrent and i2pd patch: problem, fix, measurement or test that justifies it, upstreaming. |
+| [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)) | Every setting (more than 400), its type, default value and effect, generated from the code; BitTorrent profiles. |
+| [ROBOTS.en.md](ROBOTS.en.md) | Building and testing locally, interoperability opponents, known pitfalls, every CI robot and what it checks. |
+| [CONTRIBUER.en.md](CONTRIBUER.en.md) | Contributor guide: project rules, review and merge, conventions, recipes (source, setting, feature, network, dependency), first contributions. |
+| [FONCTIONS.en.md](FONCTIONS.en.md) | Features by network and by screen, pointing to the identifiers of ORIGINES.md. |
+| [PROTOCOLES.en.md](PROTOCOLES.en.md) | Protocols spoken (eD2k, Kad, BitTorrent and its BEPs, I2P, STUN…), engine and evidence for each. |
+| [specs/](specs/README.en.md) | Public byte-by-byte specifications of the Partage P2P protocol extensions (examples checked in CI). |
+| [SECURITE.en.md](SECURITE.en.md) | Security and privacy: private torrents and trackers, secrets, reports, network, updates, explained alerts. |
+| [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md) | Known hard problems, with leads. |
+| [serveurs-emule.md](serveurs-emule.md) | Census of public eD2k servers and Kad bootstrap sources (data tables with a short French introduction). |
+| [../native/README.md](../native/README.md) | Native engines (libtorrent, Boost, OpenSSL, i2pd), build and in-house patches. |
+| [../extension-rar/README.md](../extension-rar/README.md) | Separate RAR extension (UnRAR), licences. |
+| [../relais/README.md](../relais/README.md) | Bug-report relay (Cloudflare Worker). |
+
+## Planned (next documentation batches)
+
+- **Pull request template** with the « contribution complies with INTERDITS.md » checkbox and a reminder of the update rules below (added with the repository's shared template).
+- Nightly interoperability, performance table and reproducible builds: published by a dedicated piece of work; this index will link to their pages as soon as they exist.
+
+## Reporting something missing
+
+A feature, an eMule mod, a BitTorrent client or a project missing from these documents is reported with the « Fonction, mod ou client manquant » (missing feature, mod or client) issue form. An origin that cannot be found is never made up: it is listed in the « Origine non retrouvée » section of ORIGINES.md.
+
+## Update rules (for every pull request)
+
+1. Every feature added or changed has its row in [ORIGINES.md](ORIGINES.md), with its specification identifier. Every identifier cited in the code must appear there.
+2. Every dependency, GitHub Action, Docker image or native component added or upgraded is recorded in [PROJETS.md](PROJETS.md); every native patch in [CORRECTIFS.md](CORRECTIFS.md); every setting in [REGLAGES.md](REGLAGES.md) (regenerated); every major choice in an [ADR](adr/README.en.md); every protocol extension (`PP…` tag, private opcode, UDP packet) in [specs/](specs/README.en.md), with a hexadecimal example checked by `SpecExamplesTest`.
+3. Every French document has its English version (`.en.md`), kept up to date with it, except the single-source references and bilingual documents listed above.
+4. No information about private communities in the documentation: no name, domain, address, screenshot of an account, passkey or private result; examples use documentation IP addresses (192.0.2.x, 198.51.100.x, 203.0.113.x) and made-up nicknames and hashes.
+
+Automatic checks (workflow `.github/workflows/origines.yml`, on every pull request):
+
+```sh
+python3 .github/scripts/verifier-origines.py          # identifiers, dependencies, patches, ADRs, extensions, English versions and internal links
+python3 .github/scripts/verifier-confidentialite.py   # nothing private in the documentation
+python3 .github/scripts/reglages.py                   # REGLAGES.md up to date (--ecrire to regenerate it)
+python3 .github/scripts/verifier-origines.py --liens  # links in PROJETS.md (weekly robot)
+```

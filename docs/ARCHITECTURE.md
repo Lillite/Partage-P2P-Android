@@ -1,5 +1,7 @@
 # Architecture de Partage P2P
 
+*English version: [ARCHITECTURE.en.md](ARCHITECTURE.en.md).*
+
 Vue technique de l'application pour qui veut lire, modifier ou porter le code. Les choix
 structurants sont justifiés dans les [décisions d'architecture](adr/README.md) ; les correctifs
 des moteurs natifs dans [CORRECTIFS.md](CORRECTIFS.md) ; chaque réglage dans
