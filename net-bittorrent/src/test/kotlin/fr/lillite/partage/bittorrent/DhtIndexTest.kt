@@ -70,5 +70,10 @@ class DhtIndexTest {
         repeat(50) { idx.setSwarm(h(2), it, it) }
         assertTrue("fichier réécrit : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
         assertEquals(49, DhtIndex(f).get(h(2))!!.seeds)
+        // across restarts too: each run adds a few updates, the file is rewritten on load once too long
+        repeat(10) { run -> DhtIndex(f).setSwarm(h(1), run, run) }
+        DhtIndex(f)
+        assertTrue("après redémarrages : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
+        assertEquals(9, DhtIndex(f).get(h(1))!!.seeds)
     }
 }

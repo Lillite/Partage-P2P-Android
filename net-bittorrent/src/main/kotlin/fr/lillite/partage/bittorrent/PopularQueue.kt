@@ -28,12 +28,15 @@ class PopularQueue(private val capacity: Int = 1000, private val popularFirst: B
     @Synchronized
     fun offer(hash: String, score: Int = 0): Boolean {
         if (hash in items) return false
-        if (items.size >= capacity) order.pollLast()?.let { items.remove(it.hash) }
+        // Full: the least seen and oldest goes (in arrival order, the oldest, like the old queue).
+        val evicted = if (items.size < capacity) null else (if (popularFirst) order.pollLast() else order.pollFirst())
+        evicted?.let { items.remove(it.hash) }
         counter++
         val item = Item(hash, if (popularFirst) -counter else counter).also { it.score = if (popularFirst) score else 0 }
         items[hash] = item
         order.add(item)
-        tokens.trySend(Unit)
+        // One wake-up token per waiting hash: none more when one was pushed out for it.
+        if (evicted == null) tokens.trySend(Unit)
         return true
     }
 
@@ -48,13 +51,23 @@ class PopularQueue(private val capacity: Int = 1000, private val popularFirst: B
         return true
     }
 
+    /** Score of the hash [poll] gave last (the scraper tells a search's hashes from the others). */
+    @Volatile var lastScore = 0
+        private set
+
     @Synchronized
-    fun poll(): String? = order.pollFirst()?.also { items.remove(it.hash) }?.hash
+    fun poll(): String? = order.pollFirst()?.also {
+        items.remove(it.hash)
+        lastScore = it.score
+    }?.hash
 
     /** Waits for the next hash; null once [close]d. */
     suspend fun receive(): String? {
         while (true) {
-            poll()?.let { return it }
+            poll()?.let { h ->
+                tokens.tryReceive() // the token of that hash, so tokens never pile up
+                return h
+            }
             if (tokens.receiveCatching().isFailure) return null
         }
     }

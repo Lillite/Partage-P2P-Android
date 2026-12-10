@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: 'Minutes par variante (1 à 30 : au-delà, 4 passages dépassent la limite du job)'
+        description: 'Minutes par variante (1 à 30 ; les tours sont réduits pour tenir dans la limite du job)'
         required: false
         default: '15'
       tours:

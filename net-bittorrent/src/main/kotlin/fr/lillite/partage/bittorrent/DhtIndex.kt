@@ -111,10 +111,10 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
     /** RS-10: records the swarm of an entry (the newest line wins when the file is read again). */
     fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean {
         val h = hash.lowercase()
-        val (old, text) = entries[h] ?: return false
-        val entry = old.copy(seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at)
-        entries[h] = entry to text
         synchronized(this) {
+            val (old, text) = entries[h] ?: return false
+            val entry = old.copy(seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at)
+            entries[h] = entry to text
             file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
             // The file never grows past twice the index: rewritten once updates outnumber entries.
             if (++updates > entries.size) rewrite(entries.values.map { it.first })
@@ -126,12 +126,20 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
 
     private fun load() {
         if (!file.isFile) return
+        var lines = 0
         file.forEachLine { l ->
+            lines++
             runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { e ->
                 entries[e.hash] = e to norm(e.name + " " + e.paths.joinToString(" "))
             }
         }
-        if (entries.size > maxEntries) synchronized(this) { compact() }
+        // Lines left by swarm updates of earlier runs count too, so the file stays bounded across restarts.
+        updates = lines - entries.size
+        if (entries.size > maxEntries) {
+            synchronized(this) { compact() }
+        } else if (updates > entries.size) {
+            synchronized(this) { rewrite(entries.values.map { it.first }) }
+        }
     }
 
     /** Keeps the newest 90 % and rewrites the file. */

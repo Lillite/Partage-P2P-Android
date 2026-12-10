@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,7 +111,6 @@ class ScrapeLookup(
 
     fun onAnswer(node: DhtNode, nodes: List<DhtNode>, seeds: ByteArray?, peers: ByteArray?) {
         inFlight -= node.key
-        // An answer gives the node's real id (it may have been a starting point without one).
         answers += Answer(node, seeds, peers)
         add(nodes)
     }
@@ -127,9 +127,14 @@ class ScrapeLookup(
         return closest.all { it.key in asked }
     }
 
+    /**
+     * The merged estimate; a swarm of 0 (with nodes = 0) when nodes answered but none keeps peers
+     * for the torrent; null when nobody answered (unknown, not zero).
+     */
     fun result(): DhtSwarm? {
+        if (answers.isEmpty()) return null
         val withFilters = answers.filter { it.seeds != null || it.peers != null }.sortedWith(compareBy { dist(it.node) }).take(k)
-        if (withFilters.isEmpty()) return null
+        if (withFilters.isEmpty()) return DhtSwarm(0, 0, 0)
         return DhtSwarm(
             seeds = Bep33.estimate(Bep33.merge(withFilters.mapNotNull { it.seeds })),
             peers = Bep33.estimate(Bep33.merge(withFilters.mapNotNull { it.peers })),
@@ -193,8 +198,14 @@ class DhtScraper(
             scrapes.incrementAndGet()
             val lookup = ScrapeLookup(target)
             val wake = Channel<Unit>(Channel.UNLIMITED)
-            lookup.add(startNodes(target))
             val end = now() + deadlineMs
+            // Right after start our routing table may not be known yet: wait for it a little.
+            var start = startNodes(target)
+            while (start.isEmpty() && now() < end - deadlineMs / 2) {
+                delay(250)
+                start = startNodes(target)
+            }
+            lookup.add(start)
             try {
                 while (now() < end && !step(lookup, target, wake)) withTimeoutOrNull(250) { wake.receive() }
             } finally {
@@ -204,25 +215,26 @@ class DhtScraper(
         }
     }
 
-    /** Sends what may be sent, expires late questions; true once the lookup is over. */
+    /**
+     * Sends what may be sent, expires late questions; true once the lookup is over. The questions
+     * are chosen under the lookup's lock but sent outside it: sending takes the engine's session
+     * lock, and the alert thread takes the lookup's lock while the engine may wait for it.
+     */
     private fun step(lookup: ScrapeLookup, target: ByteArray, wake: Channel<Unit>): Boolean {
         val t = now()
         pending.entries.filter { it.value.lookup === lookup && t - it.value.at > questionTimeoutMs }.forEach { e ->
             if (pending.remove(e.key) != null) synchronized(lookup) { lookup.onTimeout(e.value.node) }
         }
-        synchronized(lookup) {
-            while (true) {
-                val n = lookup.next() ?: break
-                val s = seq.getAndIncrement()
-                pending[s] = Pending(lookup, n, t, wake)
-                questions.incrementAndGet()
-                if (!runCatching { send(n, target, s) }.getOrDefault(false)) {
-                    pending.remove(s)
-                    lookup.onTimeout(n)
-                }
+        val toAsk = synchronized(lookup) { generateSequence { lookup.next() }.toList() }
+        for (n in toAsk) {
+            val s = seq.getAndIncrement()
+            pending[s] = Pending(lookup, n, t, wake)
+            questions.incrementAndGet()
+            if (!runCatching { send(n, target, s) }.getOrDefault(false) && pending.remove(s) != null) {
+                synchronized(lookup) { lookup.onTimeout(n) }
             }
-            return lookup.finished()
         }
+        return synchronized(lookup) { lookup.finished() }
     }
 
     fun onAnswer(userdata: Long, nodes: List<DhtNode>, seeds: ByteArray?, peers: ByteArray?) {
@@ -240,7 +252,10 @@ class DhtScraper(
     private fun now() = System.nanoTime() / 1_000_000
 
     companion object {
-        /** Request numbers of scrapes start here, far from the pings' (which count from 0). */
-        const val SEQ_BASE = 1L shl 40
+        /**
+         * Request numbers of scrapes start here, far from the pings' (which count from 0). Below
+         * 2^31: libtorrent carries the number as a pointer, 32 bits wide on armeabi-v7a.
+         */
+        const val SEQ_BASE = 1L shl 30
     }
 }

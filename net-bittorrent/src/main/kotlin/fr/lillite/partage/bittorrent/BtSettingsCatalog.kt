@@ -113,7 +113,7 @@ object BtSettingsCatalog {
             { it.dhtCrawlBoost }, { b, v -> b.copy(dhtCrawlBoost = v) },
         )
         bool("dhtScrape", S.DISCOVERY, "Index DHT : nombre de sources",
-            "Demande à la DHT combien de sources ont les torrents de l'index (BEP 33), pour les afficher dans les résultats comme ceux d'un site. Une demande toutes les 2 secondes au plus.",
+            "Demande à la DHT combien de sources ont les torrents de l'index (BEP 33) et les affiche dans les résultats. Au plus une demande toutes les 2 s pour les résultats affichés, toutes les 10 s pour les nouveaux torrents.",
             { it.dhtScrape }, { b, v -> b.copy(dhtScrape = v) },
         )
         num("dhtUploadRateLimitKiB", S.DISCOVERY, "Débit maximal de la DHT",

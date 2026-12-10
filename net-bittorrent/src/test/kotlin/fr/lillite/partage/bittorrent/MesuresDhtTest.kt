@@ -48,7 +48,7 @@ class MesuresDhtTest {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
         assumeTrue("banc du lot 1 non demandé", wanted("lot1"))
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
-        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4)
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, BUDGET_MIN / (2 * (minutes + 2))))
         val rows = ArrayList<Row>()
         repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
         val out = File("build/mesures").apply { mkdirs() }
@@ -105,7 +105,8 @@ class MesuresDhtTest {
             }
             Thread.sleep(minutes * 60_000L)
             val c = e.crawl.value
-            val scrapes = if (variant != 'B') emptyList() else (probes + found.take(20)).map { h ->
+            val sample = synchronized(found) { found.take(20) }
+            val scrapes = if (variant != 'B') emptyList() else (probes + sample).map { h ->
                 (e.dhtScrape(h)?.total ?: 0) to e.dhtPeerCount(h)
             }
             Row2(variant.toString(), minutes, e.dhtIndex.size, e.metaTried.get(), c.fetched, c.sampled, first, scrapes)
@@ -116,7 +117,8 @@ class MesuresDhtTest {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
         assumeTrue("banc du lot 2 non demandé", wanted("lot2"))
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
-        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4)
+        // A round is 3 runs (minutes + 2 for the probes) and the scrapes of B (about 15 min): the job has 300 min.
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, BUDGET_MIN / (3 * (minutes + 2) + 15)))
         val rows = ArrayList<Row2>()
         val order = "BCD"
         repeat(rounds) { r -> order.indices.forEach { i -> rows += run2(order[(i + r) % order.length], minutes) } }
@@ -150,5 +152,10 @@ class MesuresDhtTest {
         }
         println(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private companion object {
+        /** Minutes each bench may take, so both fit in the job's 300 (with the build). */
+        const val BUDGET_MIN = 135
     }
 }

@@ -909,7 +909,9 @@ class TorrentEngine(
         a.samples().forEach { s ->
             val h = s.toHex()
             sampled.incrementAndGet()
-            if (!metaQueue.bump(h) && h !in dhtIndex && !triedHashes.testAndAdd(h) && metaQueue.offer(h)) fresh++
+            // Seen again while waiting: one more point (RS-11); otherwise queued if new.
+            val isNew = !metaQueue.bump(h) && h !in dhtIndex
+            if (isNew && !triedHashes.testAndAdd(h) && metaQueue.offer(h)) fresh++
         }
         if (fresh > 0) runCatching {
             val ep = a.endpoint()
@@ -1024,7 +1026,13 @@ class TorrentEngine(
         val nodes = runCatching {
             a.nodes().map { p -> DhtNode(hexBytes(p.first.toHex()), p.second.address().toString().substringBefore('%'), p.second.port()) }
         }.getOrDefault(emptyList())
-        synchronized(liveTable) { nodes.forEach { liveTable[it.key] = it } }
+        // Removed then put back, so a node seen again counts as new and the oldest seen goes first.
+        synchronized(liveTable) {
+            nodes.forEach {
+                liveTable.remove(it.key)
+                liveTable[it.key] = it
+            }
+        }
         if (nodes.isNotEmpty()) liveTableAt = System.currentTimeMillis()
     }
 
@@ -1055,7 +1063,10 @@ class TorrentEngine(
     /** Reads a scrape answer while the alert is alive (its nodes point into the alert's memory). */
     private fun onScrapeAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
         val seq = a.userdata()
-        val answer = readScrapeAnswer(a.response().swig())
+        val response = a.response()
+        val answer = readScrapeAnswer(response.swig())
+        // The nodes read above point into this object's memory: kept reachable until they are copied.
+        scrapeResponseHeld = response
         if (answer == null) scraper.onTimeout(seq) else scraper.onAnswer(seq, answer.nodes, answer.seeds, answer.peers)
     }
 
@@ -1074,6 +1085,8 @@ class TorrentEngine(
     internal fun dhtPeerCount(hash: String, seconds: Int = 30): Int = runCatching {
         if (!session.isRunning) 0 else session.dhtGetPeers(Sha1Hash.parseHex(hash), seconds).map { it.address().toString() }.toSet().size
     }.getOrDefault(0)
+
+    @Volatile private var scrapeResponseHeld: Any? = null
 
     /** Hashes waiting for a scrape: the ones a search shows go first (RS-11 order otherwise). */
     private val scrapeQueue = PopularQueue(500)
@@ -1095,10 +1108,12 @@ class TorrentEngine(
             while (isActive) {
                 val h = scrapeQueue.receive() ?: return@launch
                 if (!settings.dhtScrape || !settings.dht || !session.isRunning) continue
-                val swarm = runCatching { dhtScrape(h) }.getOrNull()
-                dhtIndex.setSwarm(h, swarm?.seeds ?: 0, swarm?.peers ?: 0)
-                // A scrape costs as much as a DHT search: never more than one every two seconds.
-                delay(SCRAPE_SPACING_MS)
+                val fromSearch = scrapeQueue.lastScore >= SEARCH_PRIORITY
+                // Unknown (nobody answered): nothing recorded, so a later search asks again.
+                runCatching { dhtScrape(h) }.getOrNull()?.let { dhtIndex.setSwarm(h, it.seeds, it.peers) }
+                // A scrape costs as much as a DHT search: one every 2 s for what a search shows,
+                // one every 10 s for the newly indexed torrents.
+                delay(if (fromSearch) SCRAPE_SPACING_MS else SCRAPE_BACKGROUND_SPACING_MS)
             }
         }
     }
@@ -2469,4 +2484,5 @@ private const val SCRAPE_START_NODES = 16
 /** RS-10: a swarm read less than 6 h ago is kept; scrapes at least 2 s apart; search results first. */
 internal const val SCRAPE_FRESH_MS = 6 * 3_600_000L
 private const val SCRAPE_SPACING_MS = 2_000L
+private const val SCRAPE_BACKGROUND_SPACING_MS = 10_000L
 private const val SEARCH_PRIORITY = 1000

@@ -127,7 +127,46 @@ class DhtScrapeTest {
         val q = PopularQueue(popularFirst = false)
         q.offer("a"); q.offer("b"); q.bump("b"); q.bump("b")
         assertEquals(listOf("a", "b"), List(2) { q.receive() })
+        // full, in arrival order: the oldest goes, like the queue before RS-11
+        val f = PopularQueue(capacity = 2, popularFirst = false)
+        f.offer("1"); f.offer("2"); f.offer("3")
+        assertEquals(listOf("2", "3"), List(2) { f.receive() })
         q.close()
         assertNull(q.receive())
+    }
+
+    @Test fun rs11WakeUpTokensDoNotPileUp() = runBlocking {
+        val q = PopularQueue(capacity = 10)
+        repeat(100_000) { q.offer("h$it") } // a saturated queue: only 10 waiting, 10 tokens
+        val got = List(10) { q.receive() }
+        assertEquals(10, got.toSet().size)
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(300) { q.receive() })
+    }
+
+    @Test fun rs10ScrapeNumbersFitIn32Bits() {
+        // libtorrent carries the request number as a pointer: 32 bits on armeabi-v7a
+        assertTrue(DhtScraper.SEQ_BASE + 1_000_000_000L < Int.MAX_VALUE.toLong())
+    }
+
+    @Test fun rs10NodesThatAnswerWithoutPeersMeanZeroNotUnknown() {
+        val target = ByteArray(20)
+        val l = ScrapeLookup(target)
+        assertNull(l.result())
+        val n = DhtNode(ByteArray(20) { 1 }, "10.9.9.9", 1)
+        l.add(listOf(n))
+        assertEquals(n, l.next())
+        l.onAnswer(n, emptyList(), null, null)
+        assertEquals(DhtSwarm(0, 0, 0), l.result())
+    }
+
+    @Test fun rs10ScrapeWaitsForTheRoutingTable() = runBlocking {
+        var calls = 0
+        lateinit var scraper: DhtScraper
+        scraper = DhtScraper(
+            send = { _, _, seq -> Thread { scraper.onAnswer(seq, emptyList(), null, null) }.start(); true },
+            startNodes = { if (++calls < 3) emptyList() else listOf(DhtNode(ByteArray(20), "10.3.3.3", 1)) },
+        )
+        assertEquals(DhtSwarm(0, 0, 0), scraper.scrape("22".repeat(20), deadlineMs = 4_000))
+        assertTrue(calls >= 3)
     }
 }
