@@ -46,11 +46,11 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
 | [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) | 90 | 59 | 9 | 21 | 1 |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) | 62 | 57 | 2 | 1 | 2 |
-| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 20 | 0 | 6 | 0 |
+| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 26 | 0 | 0 | 0 |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **762** | **517** | **34** | **166** | **45** |
+| **Total** | | **762** | **523** | **34** | **160** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -858,12 +858,12 @@ Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026).
 | FX-15 |État de santé de chaque flux | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-16 |Historique gardé pour toujours par défaut | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-17 |Sous-onglet Alertes | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
-| FX-18 |Règles enrichies, verbes accepter/refuser/exiger | autobrr, NZBGet, SABnzbd | — | — | autobrr, NZBGet, SABnzbd | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet + SABnzbd | Réimplémentation | Prévu, lot 3 du Flux |
-| FX-19 |Profils de qualité, PROPER/REPACK, attente d'une meilleure version | Sonarr, Radarr, Flexget | — | — | Sonarr, Radarr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Sonarr + Radarr + Flexget | Réimplémentation | Prévu, lot 3 du Flux |
-| FX-20 |Quotas par règle et anti-doublon multi-réseaux | autobrr, NZBGet | — | — | autobrr, NZBGet | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet | Réimplémentation | Prévu, lot 3 du Flux |
-| FX-21 |Aperçu en direct d'une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 3 du Flux |
-| FX-22 |Actions d'une règle | autobrr | — | — | autobrr | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 3 du Flux |
-| FX-23 |Journal des décisions | autobrr, Flexget | — | — | autobrr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + Flexget | Réimplémentation | Prévu, lot 3 du Flux |
+| FX-18 |Règles enrichies, verbes accepter/refuser/exiger | autobrr, NZBGet, SABnzbd | — | — | autobrr, NZBGet, SABnzbd | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet + SABnzbd | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-19 |Profils de qualité, PROPER/REPACK, attente d'une meilleure version | Sonarr, Radarr, Flexget | — | — | Sonarr, Radarr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Sonarr + Radarr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-20 |Quotas par règle et anti-doublon multi-réseaux | autobrr, NZBGet | — | — | autobrr, NZBGet | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-21 |Aperçu en direct d'une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-22 |Actions d'une règle | autobrr | — | — | autobrr | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-23 |Journal des décisions | autobrr, Flexget | — | — | autobrr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
 | FX-24 |Liens Recherche ↔ Flux | Conception Partage P2P | — | — | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-25 |Badge de non-lus, widget, raccourci | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-26 |Nouveautés en direct (DHT, Kad, sites) comme sources du Flux | Conception Partage P2P (reprend la recherche vivante de la PR 26) | — | — | — | DHT, Kad | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
