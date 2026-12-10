@@ -43,6 +43,18 @@ class PartageApp : Application() {
         Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
         crashes = CrashReports(this).also { it.install() }
         prefs = Prefs(this)
+        // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
+        runCatching {
+            val k = KeystoreSealer("partage-donnees-privees")
+            fr.lillite.partage.core.security.PrivateStore.sealer = object : fr.lillite.partage.core.security.PrivateStore.Sealer {
+                override fun seal(plain: ByteArray) = k.seal(plain)
+                override fun open(sealed: ByteArray) = k.open(sealed)
+            }
+        }.onFailure { Journal.w("Appli", "Coffre Android indisponible : données privées écrites en clair (${it.message})") }
+        fr.lillite.partage.core.security.PrivateStore.sealWrites = prefs.settings.value.encryptPrivate
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+            prefs.settings.map { it.encryptPrivate }.distinctUntilChanged().onEach { fr.lillite.partage.core.security.PrivateStore.sealWrites = it }.launchIn(scope)
+        }
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
         CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
@@ -71,7 +83,7 @@ class PartageApp : Application() {
         }
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
-            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.privateLockScreen }.distinctUntilChanged()) { c, d -> c to d }
+            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.discreetMessages }.distinctUntilChanged()) { c, d -> c to d }
                 .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
                 .launchIn(scope)
         }
