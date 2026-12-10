@@ -44,10 +44,10 @@ fun EmuleStep(vm: MainViewModel) {
     val e = s.emule
     // EM-21: eMule starts here, so that the user sees it connect
     LaunchedEffect(Unit) { if (!st.running) runCatching { vm.ensureRunning() } }
-    Title("eMule")
-    Explain("eMule est un vieux réseau de partage, idéal pour les fichiers anciens ou rares. Il a deux parties : des serveurs, et Kad, le réseau sans serveur.")
-    Explain("Tout est déjà réglé : l'appli se connecte seule, ouvre les ports de ta box si elle le permet, et choisit les réglages pour ton téléphone.")
-    Explain("Tu peux télécharger tout de suite ; les sources arrivent en quelques minutes.")
+    StepTitle("eMule")
+    StepText("eMule est un vieux réseau de partage, idéal pour les fichiers anciens ou rares. Il a deux parties : des serveurs, et Kad, le réseau sans serveur.")
+    StepText("Tout est déjà réglé : l'appli se connecte seule, ouvre les ports de ta box si elle le permet, et choisit les réglages pour ton téléphone.")
+    StepText("Tu peux télécharger tout de suite ; les sources arrivent en quelques minutes.")
     val choice = remember(e.profile, e.profileAuto) { vm.emuleAutoChoice() }
     val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
     Text(if (e.profileAuto) "Profil : Automatique (${profile.label})" else "Profil : ${profile.label}", fontWeight = FontWeight.SemiBold)
@@ -71,7 +71,7 @@ fun EmuleStep(vm: MainViewModel) {
     }
     TextButton({ health = true }) { Text("Voir l'état complet d'eMule") }
     // EM-22: on by default (maintainer's rule: everything at full)
-    Line(
+    StepSwitch(
         "eMule aussi en données mobiles",
         "Consomme du forfait. En 4G/5G l'opérateur partage ton adresse (CGNAT) : ID basse presque sûre, mais eMule marche.",
         e.onMobile,
