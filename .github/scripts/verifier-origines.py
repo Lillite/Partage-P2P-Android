@@ -9,6 +9,9 @@
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
    natifs, actions GitHub, images Docker) doit être citée dans docs/PROJETS.md.
 3. Les liens de PROJETS.md doivent être chiffrés (https) ou relatifs au dépôt.
+4. Chaque correctif de native/patches/ a sa section « ### <nom> » dans docs/CORRECTIFS.md.
+5. Chaque décision d'architecture de docs/adr/ (NNNN-*.md) a ses quatre rubriques :
+   Contexte, Décision, Conséquences, Options écartées.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -117,6 +120,45 @@ def liens(projets):
     return cibles
 
 
+def correctifs_manquants(racine):
+    manquants = []
+    dossier = os.path.join(racine, "native", "patches")
+    doc = os.path.join(racine, "docs", "CORRECTIFS.md")
+    texte = ""
+    if os.path.exists(doc):
+        with open(doc, encoding="utf-8") as fh:
+            texte = fh.read()
+    titres = set(re.findall(r"^### (\S+)\s*$", texte, re.M))
+    if os.path.isdir(dossier):
+        for moteur in sorted(os.listdir(dossier)):
+            if not os.path.isdir(os.path.join(dossier, moteur)):
+                continue
+            for f in sorted(os.listdir(os.path.join(dossier, moteur))):
+                if f.endswith(".patch") and f[:-len(".patch")] not in titres:
+                    manquants.append("Correctif native/patches/%s/%s sans section « ### %s » dans docs/CORRECTIFS.md" % (moteur, f, f[:-len(".patch")]))
+    return manquants
+
+
+RUBRIQUES_ADR = ["Contexte", "Décision", "Conséquences", "Options écartées"]
+
+
+def adr_incompletes(racine):
+    erreurs = []
+    dossier = os.path.join(racine, "docs", "adr")
+    if not os.path.isdir(dossier):
+        return erreurs
+    for f in sorted(os.listdir(dossier)):
+        if not re.match(r"\d{4}-.+\.md$", f):
+            continue
+        with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        titres = set(re.findall(r"^## (.+?)\s*$", texte, re.M))
+        for r in RUBRIQUES_ADR:
+            if r not in titres:
+                erreurs.append("Décision docs/adr/%s sans rubrique « ## %s »" % (f, r))
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -131,6 +173,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    erreurs += correctifs_manquants(racine)
+    erreurs += adr_incompletes(racine)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):

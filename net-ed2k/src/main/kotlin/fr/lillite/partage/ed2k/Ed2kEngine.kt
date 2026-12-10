@@ -913,6 +913,7 @@ class Ed2kEngine(
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
+        uploads.uploadBanned = { u -> bans.find(u, null, forUpload = true) != null }
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
         uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
