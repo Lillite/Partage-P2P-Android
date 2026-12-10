@@ -75,6 +75,30 @@ class TombstoneTextTest {
         assertEquals("Plantage natif · TorrentEngine.onPingAnswer", CrashSignature.title(d.crashText))
     }
 
+    /** A tombstone cut by the read limit still gives its signal and threads (they come first). */
+    @Test fun truncatedTombstoneStillDecodes() {
+        val full = tombstone()
+        val cut = full.copyOf(full.size - 10) // inside the log buffer, the last field
+        val d = TombstoneText.decode(cut)!!
+        assertTrue(d.text, d.text.contains("Fil en faute « SessionManager-alertsLoop »"))
+        assertEquals(CrashSignature.of(TombstoneText.decode(full)!!.crashText), CrashSignature.of(d.crashText))
+    }
+
+    /** The same crash run from the JIT cache or from compiled code signs the same. */
+    @Test fun managedFrameFileDoesNotChangeTheSignature() {
+        val a = TombstoneText.decode(tombstone())!!.crashText
+        val b = a.replace("[anon_shmem:dalvik-jit-code-cache]", "/data/app/~~z==/fr.lillite.partage-w==/oat/arm64/base.odex")
+        assertEquals(CrashSignature.of(a), CrashSignature.of(b))
+    }
+
+    /** Only code is listed as the app's libraries, never a mapped download. */
+    @Test fun onlyCodeMappingsAreListed() {
+        assertTrue(TombstoneText.isAppCode("/data/app/~~x==/fr.lillite.partage-y==/base.apk!libtorrent4j.so"))
+        assertTrue(TombstoneText.isAppCode("/data/app/~~x==/fr.lillite.partage-y==/oat/arm64/base.odex"))
+        assertFalse(TombstoneText.isAppCode("/storage/emulated/0/Android/data/fr.lillite.partage/files/Download/Vol.2 Film.mkv"))
+        assertFalse(TombstoneText.isAppCode("/data/user/0/fr.lillite.partage/files/ed2k/known.met"))
+    }
+
     @Test fun notATombstone() {
         assertNull(TombstoneText.decode("pas un tombstone du tout".toByteArray()))
         assertNull(TombstoneText.decode(ByteArray(0)))

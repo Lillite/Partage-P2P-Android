@@ -18,6 +18,10 @@ class ReportScrubberPublicTest {
         assertFalse(s.scrub("message « Salut, à demain »").contains("Salut"))
         assertFalse(s.scrub("fichier « Mon Film Secret »").contains("Mon Film Secret"))
         assertFalse(s.scrub("« autre mot »").contains("autre mot"))
+        // Names that only end like a Java type stay hidden.
+        assertFalse(s.scrub("« Trial.and.Error »").contains("Trial"))
+        assertFalse(s.scrub("« xX_KillerException »").contains("Killer"))
+        assertEquals("« android.os.strictmode.LeakedClosableViolation »", s.scrub("« android.os.strictmode.LeakedClosableViolation »"))
     }
 
     @Test fun buildIdsAreKeptOtherHashesNot() {

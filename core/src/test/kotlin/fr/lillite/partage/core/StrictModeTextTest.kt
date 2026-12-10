@@ -46,6 +46,13 @@ class StrictModeTextTest {
         assertEquals("mauvaise pratique signalée par Android", StrictModeText.meaning("QuelqueChoseViolation"))
     }
 
+    @Test fun randomPeerPortsShareOneLine() {
+        assertEquals("UDP/6881", StrictModeText.throttleKey(StrictModeText.Packet("UDP", 6881)))
+        assertEquals("UDP/autre", StrictModeText.throttleKey(StrictModeText.Packet("UDP", 51234)))
+        assertEquals(StrictModeText.throttleKey(StrictModeText.Packet("UDP", 40001)), StrictModeText.throttleKey(StrictModeText.Packet("UDP", 60002)))
+        assertEquals("?", StrictModeText.throttleKey(null))
+    }
+
     @Test fun throttleOncePerMinute() {
         var now = 0L
         val t = StrictModeText.Throttle(60_000) { now }

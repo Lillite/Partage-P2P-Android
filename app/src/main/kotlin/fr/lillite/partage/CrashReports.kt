@@ -124,7 +124,9 @@ class CrashReports(private val context: Context) {
                 ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
                 else -> null
             } ?: continue
-            val trace = runCatching { i.traceInputStream?.use { it.readUpTo(512 * 1024) } }.getOrNull()
+            // A native tombstone of a busy process (threads, mappings, log buffers) can pass 512 KiB.
+            val cap = if (i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) 4 * 1024 * 1024 else 512 * 1024
+            val trace = runCatching { i.traceInputStream?.use { it.readUpTo(cap) } }.getOrNull()
             // Native crash: the tombstone is a protobuf, decoded into the usual text (DG-2); the
             // signature is taken on the faulting thread only (DG-3). If it does not decode, the
             // readable runs of bytes are kept as before.

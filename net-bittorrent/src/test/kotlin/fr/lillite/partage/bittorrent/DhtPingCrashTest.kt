@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 class DhtPingCrashTest {
     @Test fun timedOutDhtAnswerIsNotRead() {
         assertFalse(isAnswer(org.libtorrent4j.swig.bdecode_node()))
-        val ok = org.libtorrent4j.BDecodeNode.bdecode("d1:rd2:id20:aaaaaaaaaaaaaaaaaaaaee1:t2:aa1:y1:re".toByteArray())
+        val ok = org.libtorrent4j.BDecodeNode.bdecode("d1:rd2:id20:aaaaaaaaaaaaaaaaaaaae1:t2:aa1:y1:re".toByteArray())
         assertTrue(isAnswer(ok.swig()))
     }
 }

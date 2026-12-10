@@ -116,7 +116,9 @@ class ReportScrubber(
         private val HEX_HASH = Regex("(?<![0-9A-Fa-f])(?<!BuildId: )[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
         private val PACKET_LINE = "0x[0-9A-Fa-f]{8}(?: {1,3}[0-9A-Fa-f]{2}){1,16}[^\\n]*"
         private val PACKET_DUMP = Regex("$PACKET_LINE(?:\\n$PACKET_LINE)*")
-        private val CLASS_NAME = Regex("[A-Za-z_$][\\w$.]{2,120}(?:Violation|Exception|Error)")
+        // A Java type, not a name that happens to end like one (« Trial.and.Error », « xX_KillerException »):
+        // one CamelCase word, or a lower-case package path then a CamelCase type.
+        private val CLASS_NAME = Regex("(?:[a-z][a-z0-9]*\\.)*[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)*(?:Violation|Exception|Error)")
         private val B32_HASH = Regex("(?<![A-Z2-7])[A-Z2-7]{32,}(?![A-Z2-7])")
         private val CLIENT_ID = Regex("(?i)\\b((?:client\\s?)?id(?:\\s(?:haute|basse|high|low))?\\s*[=:]?\\s*)(\\d{5,10})\\b")
         private val GUILLEMETS = Regex("«\\s*([^»\\n]{1,500}?)\\s*»")
@@ -182,7 +184,22 @@ object CrashSignature {
 
     private fun frames(lines: List<String>): List<String> = lines.mapNotNull { l ->
         JAVA_FRAME.find(l)?.groupValues?.get(1)?.let(::clean)
-            ?: NATIVE_FRAME.find(l)?.let { m -> m.groupValues[1].substringAfterLast('/') + (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { " $it" } ?: "") }
+            ?: NATIVE_FRAME.find(l)?.let { m -> nativeFrame(m.groupValues[1], m.groupValues[2].trim()) }
+    }
+
+    /**
+     * A native frame as signed (DG-3). The file of a managed frame depends on how the method ran
+     * that time (JIT cache, odex, vdex, interpreter), so with a function only the function counts;
+     * the app's own libraries keep their bare name (`libtorrent4j.so`, never the install path).
+     */
+    private fun nativeFrame(file: String, fn: String): String {
+        val lib = file.substringAfterLast('/').substringAfterLast('!')
+        val ours = lib.contains("libtorrent") || lib.contains("libpartage") || lib.contains("i2pd")
+        return when {
+            fn.isEmpty() -> lib
+            ours -> "$lib $fn"
+            else -> clean(fn)
+        }
     }
 
     /** Lambdas and synthetic classes change between builds: `Foo$bar$1$2` → `Foo$bar`. */

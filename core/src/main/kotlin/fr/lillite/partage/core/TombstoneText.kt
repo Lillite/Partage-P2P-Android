@@ -24,7 +24,9 @@ object TombstoneText {
     fun decode(bytes: ByteArray, otherThreadFrames: Int = 8, logLines: Int = 60): Decoded? = runCatching { decodeOrThrow(bytes, otherThreadFrames, logLines) }.getOrNull()
 
     private fun decodeOrThrow(bytes: ByteArray, otherThreadFrames: Int, logLines: Int): Decoded? {
-        val top = Msg.parse(bytes) ?: return null
+        // A long tombstone can be cut by the read limit: what was read before the cut (signal,
+        // causes, threads come first) is kept.
+        val top = Msg.parse(bytes, partial = true) ?: return null
         val pid = top.int(5)
         val tid = top.int(6)
         val threads = top.all(16).mapNotNull { entry ->
@@ -75,7 +77,8 @@ object TombstoneText {
             }
             val libs = top.all(17).mapNotNull(Msg::parse)
                 .mapNotNull { m -> m.string(7)?.let { n -> n to m.string(8).orEmpty() } }
-                .filter { (n, _) -> n.contains("fr.lillite") || n.contains("libtorrent") || n.contains("libpartage") || n.contains("i2pd") || n.contains("base.apk") }
+                // Code only (never a mapped download, whose name is the user's): app libraries and compiled code.
+                .filter { (n, _) -> isAppCode(n) }
                 .distinctBy { it.first }
             if (libs.isNotEmpty()) {
                 appendLine()
@@ -92,6 +95,13 @@ object TombstoneText {
         }
         return Decoded(text, head + "\n" + crashBlock)
     }
+
+    private val CODE_EXT = Regex("\\.(so|apk|oat|odex|vdex|art|dex)$")
+
+    /** An app library or compiled code (`…/base.apk!libtorrent4j.so`, `…/oat/arm64/base.odex`), never a data file. */
+    internal fun isAppCode(name: String): Boolean =
+        (name.contains("fr.lillite.partage") && name.startsWith("/data/app/") && (CODE_EXT.containsMatchIn(name) || name.contains(".apk!"))) ||
+            (CODE_EXT.containsMatchIn(name) && (name.contains("libtorrent") || name.contains("libpartage") || name.contains("i2pd")) && !name.contains("/storage/") && !name.contains("/files/"))
 
     private fun thread(t: Msg): Thread = Thread(
         id = t.int(1),
@@ -126,7 +136,8 @@ object TombstoneText {
 
         companion object {
             /** Null when the bytes are not a well-formed message. */
-            fun parse(b: ByteArray): Msg? {
+            /** [partial]: a message cut short keeps the fields read before the cut. */
+            fun parse(b: ByteArray, partial: Boolean = false): Msg? {
                 val out = HashMap<Int, MutableList<Any>>()
                 var i = 0
                 fun varint(): Long {
@@ -140,7 +151,8 @@ object TombstoneText {
                         shift += 7
                     }
                 }
-                return runCatching {
+                var complete = false
+                val ok = runCatching {
                     while (i < b.size) {
                         val key = varint()
                         val field = (key ushr 3).toInt()
@@ -158,8 +170,9 @@ object TombstoneText {
                             else -> error("type de fil inconnu")
                         }
                     }
-                    Msg(out)
-                }.getOrNull()
+                    complete = true
+                }.isSuccess
+                return if (ok && complete || partial && out.isNotEmpty()) Msg(out) else null
             }
         }
     }

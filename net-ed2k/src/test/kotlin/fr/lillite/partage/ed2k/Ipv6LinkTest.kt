@@ -21,9 +21,12 @@ class Ipv6LinkTest {
     private val v6Loopback = InetAddress.getByName("::1") as Inet6Address
 
     /** jed2k's listener: the wildcard, dual-stack as on the phone. Null when the machine has no IPv6. */
-    private fun dualStackListener(): ServerSocket? = runCatching {
-        ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName("::"), 0)) }
-    }.getOrNull()
+    private fun dualStackListener(): ServerSocket? {
+        // ::1 must exist too (some containers bind « :: » without an IPv6 loopback).
+        val loop = runCatching { ServerSocket().use { it.bind(InetSocketAddress(v6Loopback, 0)) } }.isSuccess
+        if (!loop) return null
+        return runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName("::"), 0)) } }.getOrNull()
+    }
 
     /** DG-9: the address is announced and outgoing IPv6 is allowed, eMule's own socket serving it. */
     @Test fun dualStackEmuleSocketServesIpv6() {

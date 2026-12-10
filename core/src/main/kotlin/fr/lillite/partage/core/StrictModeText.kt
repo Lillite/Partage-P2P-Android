@@ -29,6 +29,17 @@ object StrictModeText {
         return Packet(when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port)
     }
 
+    /**
+     * The throttle's key: peers use random ports, so only well-known ports (DHT 6881, SSDP 1900,
+     * NAT-PMP 5351, eD2k 4661-4672) keep their own line; every other port shares one per protocol.
+     */
+    fun throttleKey(p: Packet?): String = when {
+        p == null -> "?"
+        p.port in KNOWN_PORTS -> "${p.protocol}/${p.port}"
+        else -> "${p.protocol}/autre"
+    }
+    private val KNOWN_PORTS = setOf(6881, 1900, 5351, 4661, 4662, 4665, 4672, 25401, 42069)
+
     /** True for plain web traffic, the one kind of cleartext worth fixing. */
     fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS
     private val WEB_PORTS = setOf(80, 8080)

@@ -518,7 +518,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
                 // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
                 val bt = torrentSettings(link)
-                if (bt.dht) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
             }
             applyServerRules()
             if (ed2kAllowed()) {

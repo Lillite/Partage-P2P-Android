@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,7 @@ class DhtRoutersCheckTest {
         assertNull(DhtRoutersCheck.host("192.0.2.7:6881"))
         assertNull(DhtRoutersCheck.host("[2001:db8::1]:6881"))
         assertNull(DhtRoutersCheck.host(""))
+        assertNull(DhtRoutersCheck.host("2001:db8::1:6881"))
     }
 
     @Test fun deadHostsAreNamed() {
@@ -34,6 +36,15 @@ class DhtRoutersCheckTest {
         val r = DhtRoutersCheck.run(listOf("x.example:1", "y.example:2"), resolver(emptySet()))
         assertTrue(r.alive.isEmpty())
         assertTrue(Journal.anomalies.value.any { it.kind == "DHT sans amorçage" })
+    }
+
+    /** No DNS request beside a proxy, I2P or the anonymous mode (it would reveal BitTorrent to the resolver). */
+    @Test fun neverBesideAProxy() {
+        assertTrue(DhtRoutersCheck.allowed(BtSettings()))
+        assertFalse(DhtRoutersCheck.allowed(BtSettings(proxyType = ProxyType.SOCKS5)))
+        assertFalse(DhtRoutersCheck.allowed(BtSettings(i2pBuiltIn = true)))
+        assertFalse(DhtRoutersCheck.allowed(BtSettings(anonymousMode = true)))
+        assertFalse(DhtRoutersCheck.allowed(BtSettings(dht = false)))
     }
 
     @Test fun shippedListIsWellFormed() {

@@ -91,7 +91,7 @@ object AppWatch {
         if (name == "CleartextNetworkViolation") {
             val p = fr.lillite.partage.core.StrictModeText.packet(v.message)
             if (!fr.lillite.partage.core.StrictModeText.isPlainWeb(p)) {
-                val key = p?.let { "${it.protocol}/${it.port}" } ?: "?"
+                val key = fr.lillite.partage.core.StrictModeText.throttleKey(p)
                 if (cleartextThrottle.allow(key)) Journal.event(Journal.Level.DEBUG, "StrictMode",
                     "Trafic pair-à-pair non chiffré (attendu) : ${p?.protocol ?: "?"} vers le port ${p?.port ?: "?"}", "violation" to name)
                 return

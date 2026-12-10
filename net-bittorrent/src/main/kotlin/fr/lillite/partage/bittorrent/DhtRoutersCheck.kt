@@ -13,6 +13,12 @@ import java.net.InetAddress
 object DhtRoutersCheck {
     data class Result(val alive: List<String>, val dead: List<String>)
 
+    /**
+     * Only on a direct connection: behind a proxy, I2P or the anonymous mode, a DNS request beside
+     * them would tell the phone's resolver that BitTorrent runs (same rule as BtSettings.sideProxy).
+     */
+    fun allowed(s: BtSettings): Boolean = s.dht && s.proxyType == ProxyType.NONE && !s.i2pBuiltIn && !s.anonymousMode
+
     fun check(nodes: List<String>, resolve: (String) -> List<InetAddress> = { h -> InetAddress.getAllByName(h).toList() }): Result {
         val hosts = nodes.mapNotNull(::host).distinct()
         val (alive, dead) = hosts.partition { h -> runCatching { resolve(h).isNotEmpty() }.getOrDefault(false) }
@@ -24,7 +30,7 @@ object DhtRoutersCheck {
         val n = node.trim()
         if (n.isEmpty() || n.startsWith("[")) return null
         val h = n.substringBeforeLast(':', n).trim()
-        if (h.isEmpty() || h.all { it.isDigit() || it == '.' }) return null
+        if (h.isEmpty() || ':' in h || h.all { it.isDigit() || it == '.' }) return null
         return h.lowercase()
     }
 
