@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,7 +101,7 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
                 failed = e.message ?: e.javaClass.simpleName
             }
     }
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     // Each tab keeps its search, filters and scroll when another tab is shown or the screen turns.
     val saved = rememberSaveableStateHolder()
     Column(modifier.fillMaxSize().testTag("origines")) {
