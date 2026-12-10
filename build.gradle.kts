@@ -4,13 +4,13 @@
 buildscript {
     dependencies {
         constraints {
-            classpath("org.bouncycastle:bcprov-jdk18on:1.85")
-            classpath("org.bouncycastle:bcpkix-jdk18on:1.85")
-            classpath("org.bouncycastle:bcutil-jdk18on:1.85")
-            classpath("com.google.guava:guava:33.7.2-jre")
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87")
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87")
+            classpath("org.bouncycastle:bcutil-jdk18on:1.87")
+            classpath("com.google.guava:guava:33.8.0-jre")
             classpath("org.bitbucket.b_c:jose4j:0.9.6")
             classpath("org.jdom:jdom2:2.0.6.1")
-            classpath("org.apache.commons:commons-lang3:3.18.0")
+            classpath("org.apache.commons:commons-lang3:3.22.0")
             classpath("org.apache.httpcomponents:httpclient:4.5.14")
         }
     }
@@ -20,11 +20,11 @@ buildscript {
 // bibliothèques hors du classpath ci-dessus : une version trop ancienne est relevée au minimum
 // corrigé, jamais abaissée, dans toutes les configurations de tous les modules.
 val versionsMinimales = mapOf(
-    "org.bouncycastle:bcprov-jdk18on" to "1.85",
-    "org.bouncycastle:bcpkix-jdk18on" to "1.85",
-    "org.bouncycastle:bcutil-jdk18on" to "1.85",
-    "com.google.guava:guava" to "33.7.2",
-    "org.apache.commons:commons-lang3" to "3.18.0",
+    "org.bouncycastle:bcprov-jdk18on" to "1.87",
+    "org.bouncycastle:bcpkix-jdk18on" to "1.87",
+    "org.bouncycastle:bcutil-jdk18on" to "1.87",
+    "com.google.guava:guava" to "33.8.0",
+    "org.apache.commons:commons-lang3" to "3.22.0",
     "org.apache.httpcomponents:httpclient" to "4.5.14",
     "org.bitbucket.b_c:jose4j" to "0.9.6",
     "org.jdom:jdom2" to "2.0.6.1",
@@ -78,7 +78,7 @@ plugins {
 // exécutées par detekt). Les défauts déjà présents sont rangés dans config/detekt/baseline.xml
 // (ligne de base) : seuls les NOUVEAUX défauts sont signalés.
 // Commandes : ./gradlew detekt (contrôle), ./gradlew detektBaseline (refaire la ligne de base).
-val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "extension-rar", "extension-rar-contrat")
+val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "extension-rar", "extension-rar-contrat", "net-i2p")
     .flatMap { m -> listOf("main", "test", "androidTest").map { "$m/src/$it/kotlin" } }
     .filter { file(it).isDirectory }
 detekt {

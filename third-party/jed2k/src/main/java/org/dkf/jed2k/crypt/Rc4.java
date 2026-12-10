@@ -23,9 +23,18 @@ public final class Rc4 {
 
     /** RC4 keyed with MD5(material), 1024 bytes discarded (eMule's obfuscation). */
     public static Rc4 emule(byte[] material) {
+        Rc4 r = md5Keyed(material);
+        r.skip(1024);
+        return r;
+    }
+
+    /**
+     * RC4 keyed with MD5(material), nothing discarded (eMule's UDP obfuscation). MD5 is imposed by
+     * the eMule protocol (every client derives the same key): it only scrambles, it protects nothing.
+     */
+    public static Rc4 md5Keyed(byte[] material) {
         try {
             Rc4 r = new Rc4(MessageDigest.getInstance("MD5").digest(material));
-            r.skip(1024);
             return r;
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);

@@ -129,6 +129,86 @@ class PortMapperTest {
         assertTrue(calls.any { it.contains("DeletePortMapping") })
     }
 
+    /** IPv6 firewall (P-3): UPnP IGD 2 WANIPv6FirewallControl, then renewal and removal by UniqueID. */
+    @Test fun upnpOpensTheIpv6Firewall() {
+        val calls = CopyOnWriteArrayList<String>()
+        val http = HttpServer.create(InetSocketAddress(loopback, 0), 0)
+        closers += AutoCloseable { http.stop(0) }
+        val base = "http://127.0.0.1:${http.address.port}"
+        http.createContext("/desc.xml") { ex ->
+            val xml = """<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceList><device><serviceList>
+                <service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:2</serviceType><controlURL>/ctl/IPConn</controlURL></service>
+                <service><serviceType>urn:schemas-upnp-org:service:WANIPv6FirewallControl:1</serviceType><controlURL>/ctl/IP6FCtl</controlURL></service>
+                </serviceList></device></deviceList></device></root>""".toByteArray()
+            ex.sendResponseHeaders(200, xml.size.toLong()); ex.responseBody.use { it.write(xml) }
+        }
+        http.createContext("/ctl/IP6FCtl") { ex ->
+            val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+            calls += ex.requestHeaders.getFirst("SOAPAction") + " " + body
+            val ns = "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1"
+            val inner = when {
+                body.contains("GetFirewallStatus") -> "<u:GetFirewallStatusResponse xmlns:u=\"$ns\"><FirewallEnabled>1</FirewallEnabled><InboundPinholeAllowed>1</InboundPinholeAllowed></u:GetFirewallStatusResponse>"
+                body.contains("AddPinhole") -> "<u:AddPinholeResponse xmlns:u=\"$ns\"><UniqueID>42</UniqueID></u:AddPinholeResponse>"
+                else -> ""
+            }
+            val bytes = """<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>$inner</s:Body></s:Envelope>""".toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+        }
+        http.start()
+        val ssdp = udpServer { req ->
+            if (!String(req).startsWith("M-SEARCH")) null
+            else "HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:2\r\nLOCATION: $base/desc.xml\r\n\r\n".toByteArray()
+        }
+        val silentNat = udpServer { null }
+        val mapper = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = InetSocketAddress(loopback, ssdp))
+        val me = java.net.InetAddress.getByName("::1") as java.net.Inet6Address
+        val r = mapper.openPinhole(MapProtocol.TCP, me, 6881, lifetimeSeconds = 3600, gateway6 = InetAddress.getByName("::1"))
+        assertTrue(r.toString(), r is PinholeResult.Opened)
+        val h = (r as PinholeResult.Opened).pinhole
+        assertEquals(MapMethod.UPNP, h.method)
+        assertEquals("42", h.uniqueId)
+        assertEquals(3600L, h.lifetimeSeconds)
+        val add = calls.last { it.contains("AddPinhole") }
+        assertTrue(add.startsWith("\"urn:schemas-upnp-org:service:WANIPv6FirewallControl:1#AddPinhole\""))
+        assertTrue(add, add.contains("<InternalClient>0:0:0:0:0:0:0:1</InternalClient>") || add.contains("<InternalClient>::1</InternalClient>"))
+        assertTrue(add.contains("<InternalPort>6881</InternalPort>"))
+        assertTrue(add.contains("<Protocol>6</Protocol>"))
+        assertTrue(add.contains("<LeaseTime>3600</LeaseTime>"))
+        // Renewal reuses the hole; closing deletes it.
+        val again = mapper.openPinhole(MapProtocol.TCP, me, 6881, lifetimeSeconds = 3600, existing = h) as PinholeResult.Opened
+        assertEquals("42", again.pinhole.uniqueId)
+        assertTrue(calls.any { it.contains("UpdatePinhole") && it.contains("<UniqueID>42</UniqueID>") })
+        mapper.closePinhole(again.pinhole)
+        assertTrue(calls.any { it.contains("DeletePinhole") && it.contains("<UniqueID>42</UniqueID>") })
+    }
+
+    /** IPv6 firewall by PCP: a MAP whose suggested external address is our own address. */
+    @Test fun pcpOpensTheIpv6Firewall() {
+        val six = runCatching { DatagramSocket(0, InetAddress.getByName("::1")) }.getOrNull()
+        org.junit.Assume.assumeTrue("pas d'IPv6 sur cette machine", six != null)
+        six!!
+        closers += six
+        val requests = CopyOnWriteArrayList<ByteArray>()
+        thread(isDaemon = true) {
+            val buf = ByteArray(1500)
+            while (!six.isClosed) {
+                val p = DatagramPacket(buf, buf.size)
+                runCatching { six.receive(p) }.onFailure { return@thread }
+                val req = buf.copyOf(p.length); requests += req
+                val a = pcpAnswer(req).also { System.arraycopy(req, 44, it, 44, 16) }
+                six.send(DatagramPacket(a, a.size, p.socketAddress))
+            }
+        }
+        val me = InetAddress.getByName("::1") as java.net.Inet6Address
+        val r = PortMapper(gateway = { loopback }, natPort = six.localPort).openPinhole(MapProtocol.UDP, me, 4672, gateway6 = InetAddress.getByName("::1"))
+        assertTrue(r.toString(), r is PinholeResult.Opened)
+        assertEquals(MapMethod.PCP, (r as PinholeResult.Opened).pinhole.method)
+        val req = requests.first()
+        assertEquals(17, req[36].toInt()) // UDP
+        assertEquals(me.address.toList(), req.copyOfRange(8, 24).toList()) // client address
+        assertEquals(me.address.toList(), req.copyOfRange(44, 60).toList()) // suggested external = ourselves
+    }
+
     @Test fun upnpLocationOutsideTheLocalNetworkIsIgnored() {
         val ssdp = udpServer { "HTTP/1.1 200 OK\r\nLOCATION: http://93.184.216.34/desc.xml\r\n\r\n".toByteArray() }
         val silentNat = udpServer { null }

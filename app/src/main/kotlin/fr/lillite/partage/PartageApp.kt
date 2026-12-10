@@ -36,6 +36,8 @@ class PartageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
+        if (processName().endsWith(":i2p")) return
         // UsableSpace: the log only needs the space really free now, not clearable caches.
         @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
         Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
@@ -76,6 +78,10 @@ class PartageApp : Application() {
         watchNetwork()
     }
 
+    private fun processName(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+        else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrDefault("")
+
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */
     @Volatile private var lastVpn: Boolean? = null
 
@@ -101,6 +107,18 @@ class PartageApp : Application() {
                     _link.value = l
                     engines.applyLink(l)
                 }
+            }
+
+            private var lastAddresses: String? = null
+
+            /** A new network or new addresses on it (another Wi-Fi, a VPN, a new IPv6 prefix). */
+            override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                val addresses = "$network " + lp.linkAddresses.map { it.address.hostAddress }.sorted().joinToString(",")
+                if (lastAddresses != null && lastAddresses != addresses) {
+                    Journal.i("Connexion", "Adresses changées : BitTorrent rouvre ses connexions")
+                    engines.onNetworkChanged()
+                }
+                lastAddresses = addresses
             }
 
             override fun onLost(network: Network) {

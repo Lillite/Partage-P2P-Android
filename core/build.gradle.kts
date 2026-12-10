@@ -2,6 +2,7 @@
 // No Android dependency, so everything here runs in fast JVM unit tests.
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 java {
@@ -15,9 +16,32 @@ kotlin {
 
 dependencies {
     api(libs.coroutines.core)
+    implementation(libs.serialization.json)
     // Archives finished downloads are unpacked from (CF-34): zip, 7z, tar, gz, bz2, xz; xz brings LZMA for 7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }
+
+// The « catalogue des trackers » robot (.github/workflows/catalogue-trackers.yml): its own source
+// set, so that nothing of it (JDK-only WebSocket and DNS code) ships in the app.
+val robot: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+    runtimeClasspath += output + compileClasspath + sourceSets.main.get().runtimeClasspath
+}
+
+dependencies {
+    "robotImplementation"(libs.serialization.json)
+}
+
+tasks.register<JavaExec>("catalogueTrackers") {
+    description = "Construit le catalogue des trackers publics (args : -ProbotArgs=\"sortie [précédent] [listes hors ligne]\")."
+    classpath = robot.runtimeClasspath
+    mainClass.set("fr.lillite.partage.core.trackers.robot.CatalogueRobotKt")
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
+    args = (project.findProperty("robotArgs") as String?)?.split(' ')?.filter { it.isNotBlank() } ?: emptyList()
+}
+
+// The robot is compiled with the tests, so a change of the catalogue code cannot break it unseen.
+tasks.named("test") { dependsOn("compileRobotKotlin") }

@@ -151,6 +151,64 @@ public class PiecePicker extends BlocksEnumerator {
     /** First and last parts before the others (previews of videos and archives need them). */
     public volatile boolean firstLastFirst = false;
 
+    /**
+     * Intelligent Chunk Selection (eMuleAI): new parts are chosen to be finished, rare ones
+     * first, and not those other sources have started (see {@link #icsPick}).
+     */
+    public volatile boolean ics = false;
+    /** Connected sources that have started piece [i] without having it (OP_FILEINCSTATUS). */
+    private int[] incomplete;
+    private final Random random = new Random();
+
+    public void addIncomplete(org.dkf.jed2k.protocol.BitField bf) { changeIncomplete(bf, 1); }
+    public void removeIncomplete(org.dkf.jed2k.protocol.BitField bf) { changeIncomplete(bf, -1); }
+
+    private void changeIncomplete(org.dkf.jed2k.protocol.BitField bf, int delta) {
+        if (bf == null) return;
+        if (incomplete == null) incomplete = new int[pieceStatus.length];
+        for (int i = 0; i < incomplete.length && i < bf.size(); ++i) {
+            if (bf.getBit(i)) incomplete[i] = Math.max(0, incomplete[i] + delta);
+        }
+    }
+
+    private int incompleteOf(int i) { return incomplete == null ? 0 : incomplete[i]; }
+
+    /** We hold data of piece [i] (whole or not): what OP_FILEINCSTATUS tells others. */
+    public boolean isStarted(int i) {
+        if (pieceStatus[i] == PieceState.HAVE.value) return true;
+        DownloadingPiece dp = getDownloadingPiece(i);
+        return dp != null && dp.downloadedCount() > 0;
+    }
+
+    /**
+     * eMuleAI's GetNextRequestedBlockICS for a part nobody of ours has started. Mode from the
+     * rarest part's complete sources: RELEASE (10 or fewer) prefers parts few sources have whole,
+     * then few have started, then the smallest; SPREAD (25 or fewer) the smallest, then rare, then
+     * not started elsewhere; SHARE the smallest. Ties are broken at random.
+     */
+    private int icsPick(org.dkf.jed2k.protocol.BitField remote) {
+        final int n = pieceStatus.length;
+        int minSrc = Integer.MAX_VALUE;
+        for (int i = 0; i < n; ++i) minSrc = Math.min(minSrc, availabilityOf(i));
+        final int mode = minSrc <= 10 ? 1 : minSrc <= 25 ? 2 : 3;
+        int best = -1;
+        long bestPref = Long.MAX_VALUE;
+        int ties = 0;
+        for (int i = 0; i < n; ++i) {
+            if (pieceStatus[i] != PieceState.NONE.value || !remoteHas(remote, i)) continue;
+            long size = Math.min(((long) blocksInPiece(i) * Constants.BLOCK_SIZE + 0xff) >> 8, 0xFFFF);
+            long complete = mode == 3 ? 0 : Math.min(availabilityOf(i), 0xFF);
+            long started = mode == 3 ? 0 : Math.min(incompleteOf(i), mode == 1 ? 0xFF : 0x3F);
+            long pref;
+            if (mode == 1) pref = size | (started << 16) | (complete << 24);
+            else if (mode == 2) pref = (started << 2) | (complete << 8) | (size << 16);
+            else pref = size << 16;
+            if (pref < bestPref) { best = i; bestPref = pref; ties = 1; }
+            else if (pref == bestPref && random.nextInt(++ties) == 0) best = i;
+        }
+        return best;
+    }
+
     /** Number of connected sources that have piece [i]. */
     private int availabilityOf(int i) { return availability == null ? 0 : availability[i]; }
 
@@ -200,6 +258,12 @@ public class PiecePicker extends BlocksEnumerator {
         if (firstLastFirst) {
             if (pieceStatus[0] == PieceState.NONE.value && remoteHas(remote, 0)) best = 0;
             else if (pieceStatus[n - 1] == PieceState.NONE.value && remoteHas(remote, n - 1)) best = n - 1;
+        }
+        // ICS works on the middle of the file: eMuleAI takes the first and last parts first
+        if (best == -1 && ics && !sequential) {
+            if (pieceStatus[0] == PieceState.NONE.value && remoteHas(remote, 0)) best = 0;
+            else if (pieceStatus[n - 1] == PieceState.NONE.value && remoteHas(remote, n - 1)) best = n - 1;
+            else best = icsPick(remote);
         }
         if (best == -1) {
             for (int i = 0; i < n; ++i) {

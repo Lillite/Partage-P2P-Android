@@ -1,0 +1,79 @@
+diff --git a/libi2pd/Datagram.cpp b/libi2pd/Datagram.cpp
+index 4ddb9be..923a1cd 100644
+--- a/libi2pd/Datagram.cpp
++++ b/libi2pd/Datagram.cpp
+@@ -44,6 +44,14 @@ namespace datagram
+ 		FlushSendQueue (session);
+ 	}
+ 
++	void DatagramDestination::SendDatagramTo(const uint8_t * payload, size_t len, const i2p::data::IdentHash & identity,
++		uint16_t fromPort, uint16_t toPort, DatagramVersion version)
++	{
++		auto session = ObtainSession(identity);
++		SendDatagram (session, payload, len, fromPort, toPort, nullptr, version);
++		FlushSendQueue (session);
++	}
++
+ 	void DatagramDestination::SendRawDatagramTo(const uint8_t * payload, size_t len, const i2p::data::IdentHash & identity, uint16_t fromPort, uint16_t toPort)
+ 	{
+ 		auto session = ObtainSession(identity);
+@@ -58,11 +66,17 @@ namespace datagram
+ 
+ 	void DatagramDestination::SendDatagram (std::shared_ptr<DatagramSession> session, const uint8_t * payload, size_t len,
+ 		uint16_t fromPort, uint16_t toPort, const i2p::util::Mapping * options)
++	{
++		if (session) SendDatagram (session, payload, len, fromPort, toPort, options, session->GetVersion ());
++	}
++
++	void DatagramDestination::SendDatagram (std::shared_ptr<DatagramSession> session, const uint8_t * payload, size_t len,
++		uint16_t fromPort, uint16_t toPort, const i2p::util::Mapping * options, DatagramVersion version)
+ 	{
+ 		if (session)
+ 		{
+ 			std::shared_ptr<I2NPMessage>  msg;
+-			switch (session->GetVersion ())
++			switch (version)
+ 			{
+ 				case eDatagramV3:
+ 				{
+diff --git a/libi2pd/Datagram.h b/libi2pd/Datagram.h
+index 7b4b938..bfaacdd 100644
+--- a/libi2pd/Datagram.h
++++ b/libi2pd/Datagram.h
+@@ -145,12 +145,16 @@ namespace datagram
+ 			~DatagramDestination ();
+ 
+ 			void SendDatagramTo (const uint8_t * payload, size_t len, const i2p::data::IdentHash& ident, uint16_t fromPort = 0, uint16_t toPort = 0);
++			// with the datagram format of the sender (a SAM subsession), whatever the destination's default
++			void SendDatagramTo (const uint8_t * payload, size_t len, const i2p::data::IdentHash& ident, uint16_t fromPort, uint16_t toPort, DatagramVersion version);
+ 			void SendRawDatagramTo (const uint8_t * payload, size_t len, const i2p::data::IdentHash& ident, uint16_t fromPort = 0, uint16_t toPort = 0);
+ 			// TODO: implement calls from other thread from SAM
+ 
+ 			std::shared_ptr<DatagramSession> GetSession(const i2p::data::IdentHash & ident);
+ 			void SendDatagram (std::shared_ptr<DatagramSession> session, const uint8_t * payload, size_t len,
+ 				uint16_t fromPort, uint16_t toPort, const i2p::util::Mapping * options = nullptr);
++			void SendDatagram (std::shared_ptr<DatagramSession> session, const uint8_t * payload, size_t len,
++				uint16_t fromPort, uint16_t toPort, const i2p::util::Mapping * options, DatagramVersion version);
+ 			void SendRawDatagram (std::shared_ptr<DatagramSession> session, const uint8_t * payload, size_t len, uint16_t fromPort, uint16_t toPort);
+ 			void FlushSendQueue (std::shared_ptr<DatagramSession> session);
+ 
+diff --git a/libi2pd_client/SAM.cpp b/libi2pd_client/SAM.cpp
+index 38a07bf..efa17d0 100644
+--- a/libi2pd_client/SAM.cpp
++++ b/libi2pd_client/SAM.cpp
+@@ -1495,11 +1495,13 @@ namespace client
+ 			LogPrint (eLogError, "SAM: Datagram invalid destination ", destination);
+ 			return;
+ 		}
+-		auto sendTo = [datagramDest, type = Type, fromPort, toPort]
++		// subsessions of a MASTER session share one datagram destination: each sends with its
++		// own format (DATAGRAM, DATAGRAM2, DATAGRAM3), not the one of the first subsession
++		auto sendTo = [datagramDest, type = Type, version = DatagramVersion, fromPort, toPort]
+ 			(const uint8_t * p, size_t l, const i2p::data::IdentHash& ident)
+ 		{
+ 			if (type == SAMSessionType::eSAMSessionTypeDatagram)
+-				datagramDest->SendDatagramTo (p, l, ident, fromPort, toPort);
++				datagramDest->SendDatagramTo (p, l, ident, fromPort, toPort, version);
+ 			else if (type == SAMSessionType::eSAMSessionTypeRaw)
+ 				datagramDest->SendRawDatagramTo (p, l, ident, fromPort, toPort);
+ 			else

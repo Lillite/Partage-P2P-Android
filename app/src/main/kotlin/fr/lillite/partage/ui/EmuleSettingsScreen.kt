@@ -85,7 +85,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Heading("Connexion")
         Switch2(
             "eMule en données mobiles",
-            "Coupé par défaut : en 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
+            "Actif par défaut. En 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
             e.onMobile,
         ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
         Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
@@ -149,7 +149,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
         Heading("Envoi")
         Switch2("Envoi activé", "Désactivé : personne ne peut télécharger chez toi, et ton rang chez les autres baisse (crédits)", e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
-        Switch2("Envoi en données mobiles", "Coupé par défaut : l'envoi consomme le forfait en continu", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
+        Switch2("Envoi en données mobiles", "Actif par défaut : envoyer rapporte des crédits eMule, donc plus de vitesse ; consomme du forfait", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
         Switch2(
             "Limite d'envoi automatique en Wi-Fi",
             upAutoLabel(vm),
@@ -252,6 +252,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2("Suivant de la même catégorie", "Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord", e.startNextInCategory) { v -> vm.updateEmule { it.copy(startNextInCategory = v) } }
         Switch2("Priorité automatique", "Haute quand le fichier a peu de sources, basse quand il en a beaucoup (eMule)", e.autoPriority) { v -> vm.updateEmule { it.copy(autoPriority = v) } }
         Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+        Switch2(
+            "Sélection intelligente des parties (ICS)",
+            "Comme eMuleAI : finit les parties une à une, les plus rares d'abord, sans doubler les autres sources ; les parties commencées sont échangées avec les clients qui le gèrent",
+            e.ics,
+        ) { v -> vm.updateEmule { it.copy(ics = v) } }
         Clickable("Sources partagées entre fichiers (A4AF)", fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO }.label) { editing = "a4af" }
         Clickable(
             "Copier aussi les fichiers terminés dans…",
@@ -567,7 +572,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Demande de sources aux serveurs", "Toutes les ${e.serverSourcesMinutes} min par fichier (jamais moins de 14 : règle d'eMule)") { editing = "srvSrc" }
         Clickable("Échange de sources avec un client", "Toutes les ${e.clientSourcesMinutes} min (jamais moins de 40 : règle d'eMule)") { editing = "cliSrc" }
         Clickable("Pseudo affiché", e.nickname.ifBlank { "Partage P2P" }) { editing = "nick" }
-        Clickable("Mod affiché aux autres clients", e.modShown.ifBlank { "Partage P2P" }) { editing = "modShown" }
+        Clickable("Mod affiché aux autres clients", fr.lillite.partage.ed2k.ModName.shown(e.modShown)) { editing = "modShown" }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -712,10 +717,22 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "srvSrc" -> NumberEditor("Demande de sources aux serveurs", "Minutes, 14 au moins", e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
         "cliSrc" -> NumberEditor("Échange de sources avec un client", "Minutes, 40 au moins", e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
         "nick" -> TextEditor("Pseudo affiché", "Le nom que voient les autres clients (50 caractères au plus)", e.nickname, { editing = null }) { v -> vm.updateEmule { it.copy(nickname = v.trim().take(50)) } }
-        "modShown" -> TextEditor("Mod affiché", "Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est", e.modShown, { editing = null }) { v ->
-            val clean = v.trim().take(50)
-            if (!clean.contains("emule", ignoreCase = true)) vm.updateEmule { it.copy(modShown = clean) }
-        }
+        "modShown" -> TextEditor(
+            "Mod affiché",
+            "Lettres, chiffres, espaces, points et tirets, par exemple « Partage v1.2 ». Les anti-leechers d'eMuleAI et de nombreux mods " +
+                "bloquent les envois vers un mod au nom suspect (ponctuation, lettre collée après un chiffre comme dans « P2P »). Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est. " +
+                "Le nom commence toujours par « Partage » (« Partage MonMod ») : c'est ainsi que deux Partage P2P se reconnaissent",
+            fr.lillite.partage.ed2k.ModName.shown(e.modShown), { editing = null },
+            problem = { v ->
+                when {
+                    v.isEmpty() -> null
+                    v.length > 50 -> "50 caractères au plus"
+                    v.contains("emule", ignoreCase = true) -> "« eMule » est interdit"
+                    !fr.lillite.partage.ed2k.ModName.accepted(v) -> "Nom refusé par les anti-leechers : retire la ponctuation, ou sépare un chiffre de la lettre qui le suit"
+                    else -> null
+                }
+            },
+        ) { v -> vm.updateEmule { it.copy(modShown = v.ifEmpty { fr.lillite.partage.ed2k.ModName.DEFAULT }) } }
         "natPort" -> NumberEditor("Port UDP de la traversée", "0 = port TCP + 3", e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
         "stun" -> TextEditor("Serveurs STUN", "hôte:port séparés par des virgules ; vide = les serveurs intégrés", e.stunServers.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(stunServers = v.split(',', ' ', '\n').map { s -> s.trim() }.filter { s -> s.contains(':') }.take(8)) }
@@ -807,7 +824,7 @@ private fun SimpleEmuleSettings(
     finishedFolder: () -> Unit,
 ) {
     Heading("Connexion")
-    Switch2("eMule en données mobiles", "Coupé par défaut : ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+    Switch2("eMule en données mobiles", "Actif par défaut ; ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
     Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
     Clickable("Ports", "TCP ${e.tcpPort} · UDP " + (if (e.udpPort == 0) e.tcpPort + 10 else e.udpPort)) { open("tcpPort") }
     Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
@@ -922,18 +939,25 @@ private fun obfuscationLabel(m: Int) = when (m) {
 }
 
 @Composable
-private fun TextEditor(title: String, help: String, current: String, close: () -> Unit, save: (String) -> Unit) {
+private fun TextEditor(
+    title: String, help: String, current: String, close: () -> Unit,
+    problem: (String) -> String? = { null }, save: (String) -> Unit,
+) {
     var text by remember { mutableStateOf(current) }
+    val wrong = problem(text.trim())
     AlertDialog(
         onDismissRequest = close,
         title = { Text(title) },
         text = {
             Column {
                 Text(help, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true)
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    isError = wrong != null, supportingText = if (wrong != null) { { Text(wrong) } } else null,
+                )
             }
         },
-        confirmButton = { TextButton({ save(text.trim()); close() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ save(text.trim()); close() }, enabled = wrong == null) { Text("Enregistrer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
 }

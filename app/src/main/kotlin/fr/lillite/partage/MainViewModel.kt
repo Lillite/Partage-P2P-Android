@@ -170,7 +170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** "🇫🇷 " for an IPv4 address, or "" (flags off, no base, unknown address). */
+    /** "🇫🇷 " for an IPv4 or IPv6 address, or "" (flags off, no base, unknown address). */
     fun flag(ip: String?): String =
         if (!settings.value.emule.flags) "" else fr.lillite.partage.ed2k.GeoIp.flag(engines.ed2k.geoIp.country(ip)).let { if (it.isEmpty()) "" else "$it " }
 
@@ -362,7 +362,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kImportPart(met: android.net.Uri, part: android.net.Uri, opts: fr.lillite.partage.ed2k.AddOptions) {
         ensureRunning()
         app.io.launch {
-            val tmp = java.io.File(java.io.File(engines.downloadRoot, "eMule"), ".import-${System.currentTimeMillis()}.part")
+            val tmp = java.io.File(engines.ed2k.downloadDir, ".import-${System.currentTimeMillis()}.part")
             _message.value = runCatching {
                 val metBytes = app.contentResolver.openInputStream(met)!!.use { it.readUpTo(1 shl 20) }
                 tmp.parentFile?.mkdirs()
@@ -573,6 +573,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val preview: fr.lillite.partage.bittorrent.TorrentPreview? = null,
         val loading: Boolean = false,
         val error: String? = null,
+        /** Where it was found, kept in the BitTorrent history. */
+        val origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.LINK,
+        val originDetail: String = "",
     )
 
     private val _addRequest = MutableStateFlow<AddRequest?>(null)
@@ -580,7 +583,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var metadataJob: Job? = null
 
     /** Opens the add screen for a magnet or a .torrent address; the files appear once the metadata arrives. */
-    fun openAddLink(link: String, label: String? = null) {
+    fun openAddLink(
+        link: String,
+        label: String? = null,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.LINK,
+        originDetail: String = "",
+    ) {
         // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
         if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
             _message.value = "Lecture de la page du site…"
@@ -589,8 +597,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .onSuccess { r ->
                         _message.value = null
                         when (r) {
-                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label)
-                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes)
+                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
+                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
                         }
                     }
                     .onFailure { e ->
@@ -613,7 +621,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
         val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
-        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true)
+        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true, origin = origin, originDetail = originDetail)
         metadataJob?.cancel()
         metadataJob = viewModelScope.launch {
             val result = runCatching {
@@ -642,10 +650,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openAddFile(bytes: ByteArray) {
+    fun openAddFile(
+        bytes: ByteArray,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.FILE,
+        originDetail: String = "",
+    ) {
         ensureRunning()
         _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
-            { AddRequest(magnet = null, label = it.name, preview = it) },
+            { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail) },
             { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
         )
     }
@@ -655,8 +667,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _addRequest.value = null
     }
 
-    fun confirmAdd(opts: fr.lillite.partage.bittorrent.AddOptions) {
+    fun confirmAdd(choices: fr.lillite.partage.bittorrent.AddOptions) {
         val r = _addRequest.value ?: return
+        val opts = choices.copy(origin = r.origin, originDetail = r.originDetail)
         val pendingMeta = metadataJob
         _addRequest.value = null
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -678,8 +691,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val torrents get() = engines.torrent.torrents
+    /** Why transfers are held (battery, charger, Wi-Fi only); null = they are not. */
+    val held get() = engines.held
+    fun startAnyway() { engines.holdOverridden = true }
     val bt get() = engines.torrent
     fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
+
+    /** Default folders of new downloads, once storage access may have changed. */
+    fun refreshFolders() { app.io.launch { runCatching { engines.refreshFolders() } } }
     fun copyMessage(text: String) { _message.value = text }
 
     private val _message = MutableStateFlow<String?>(null)
@@ -899,7 +918,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun download(hit: MergedHit) = openAddLink(hit.best.link, hit.title)
+    fun download(hit: MergedHit) {
+        // The local DHT index and the Partage P2P directory are told apart from ordinary search sources.
+        val from = hit.best.origin
+        val origin = when {
+            from == fr.lillite.partage.bittorrent.DhtIndexSource.NAME -> fr.lillite.partage.bittorrent.TorrentOrigin.DHT
+            "Partage P2P" in from -> fr.lillite.partage.bittorrent.TorrentOrigin.DIRECTORY
+            else -> fr.lillite.partage.bittorrent.TorrentOrigin.SEARCH
+        }
+        openAddLink(hit.best.link, hit.title, origin, from)
+    }
+
+    private fun siteOrigin(o: fr.lillite.partage.bittorrent.TorrentOrigin) =
+        if (o == fr.lillite.partage.bittorrent.TorrentOrigin.LINK) fr.lillite.partage.bittorrent.TorrentOrigin.SITE else o
+
+    private fun hostOf(link: String): String = runCatching { java.net.URI(link.trim()).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
+    // ---- BitTorrent history ----
+
+    /** Every torrent ever added, most recent first (kept after removal). */
+    val btHistory get() = engines.torrent.history.entries
+
+    fun btHistoryRemove(id: String) = background { engines.torrent.history.remove(id) }
+    fun btHistoryClear() = background { engines.torrent.history.clear() }
+
+    /** Adds a torrent of the history again, with its kept .torrent when there is one. */
+    fun btHistoryAddAgain(id: String) {
+        // like every other add: the transfer service keeps the engines alive in the background
+        ensureRunning()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _message.value = runCatching {
+                if (!engines.started) engines.start()
+                engines.torrent.addFromHistory(id)
+            }.fold(
+                { if (it.duplicate) "Déjà présent dans les transferts" else "Ajouté de nouveau depuis l'historique" },
+                { "Échec : " + (it.message ?: "erreur") },
+            )
+        }
+    }
+
+    /** A short note at the bottom of the screen. */
+    fun say(text: String) { _message.value = text }
 
     fun download(link: String, label: String? = null) {
         ensureRunning()
@@ -987,6 +1046,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun background(action: () -> Unit) {
         app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }
     }
+
+    /** Saves what only the screens use (recent and favourite folders): no engine is reconfigured. */
+    fun updateUiOnly(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
 
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)

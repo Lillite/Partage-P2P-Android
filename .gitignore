@@ -7,6 +7,10 @@ local.properties
 captures/
 *.keystore
 *.jks
+
+# Moteur natif compilé (native/build-native.sh)
+native/work/
+native/out/
 fuzz/.cifuzz-corpus/
 
 # Caches Python (scripts de la CI)

@@ -5,6 +5,7 @@ import fr.lillite.partage.core.SearchQuery
 import org.dkf.jed2k.kad.IndexedImpl
 import org.dkf.jed2k.kad.KadGuard
 import org.dkf.jed2k.kad.KadSearchExpr
+import org.dkf.jed2k.kad.NodeImpl
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
@@ -33,6 +34,30 @@ class KadRulesTest {
         val b = ByteBuffer.allocate(r.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         r.put(b)
         return b.array()
+    }
+
+    /**
+     * eMule/eMuleAI refuse a serving buddy that they asked for a firewall check less than 180 s ago
+     * (CClientList::IsKadFirewallCheckIP): our answer waits for the end of that window when it can
+     * still pass their NAT.
+     */
+    @Test fun buddyAnswerWaitsForTheFirewallCheckWindow() {
+        val now = 1_000_000L
+        assertEquals(now, NodeImpl.buddyAnswerTime(null, now))
+        assertEquals(now, NodeImpl.buddyAnswerTime(now - NodeImpl.FIREWALL_COLLISION_MS, now))
+        // firewall check 90 s before the request: answered 92 s later, before their NAT forgets us
+        val fw = now - 90_000
+        assertEquals(fw + NodeImpl.FIREWALL_COLLISION_MS, NodeImpl.buddyAnswerTime(fw, now))
+        assertTrue(NodeImpl.buddyAnswerTime(fw, now) - now <= NodeImpl.ANSWER_DEADLINE_MS)
+        // eMuleAI case seen in the interop test (check at 73 s, request at 134 s): 121 s would be
+        // too late, as would a check just before the request
+        assertEquals(-1L, NodeImpl.buddyAnswerTime(now - 61_000, now))
+        assertEquals(-1L, NodeImpl.buddyAnswerTime(now - 1_000, now))
+    }
+
+    /** A node rechecking its port after 5 minutes (small network) must get its TCP test again. */
+    @Test fun tcpProbeLimitAllowsOurOwnRecheck() {
+        assertTrue(org.dkf.jed2k.kad.DhtTracker.PROBE_EVERY_MS < org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS)
     }
 
     @Test fun repairsDoubleEncodedText() {
@@ -132,5 +157,22 @@ class KadRulesTest {
         assertTrue(org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(enc[0]))
         assertEquals(plain.toList(), org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, hash, ip)!!.toList())
         assertEquals(null, org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(enc, enc.size, ByteArray(16), ip))
+    }
+    @Test
+    fun kadPacketKeyedWithOurKadIdIsDecoded() {
+        // vector built outside jed2k (Python, MD5 + RC4) from eMule's EncryptedDatagramSocket case 0:
+        // marker 0x40, random part 12 34, padding byte 0x32 (low nibble: 2 bytes), verify keys, KADEMLIA2_PING
+        val kadId = ByteArray(16) { it.toByte() }
+        val enc = intArrayOf(
+            0x40, 0x12, 0x34, 0x23, 0xE7, 0xDB, 0x85, 0x22, 0x92, 0x0F, 0x7B, 0xF8, 0xFC, 0x89, 0x0E,
+            0x93, 0x8C, 0xBE, 0x95, 0x7D, 0x01, 0x73,
+        ).map { it.toByte() }.toByteArray()
+        val plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(enc, enc.size, kadId)!!
+        assertEquals(listOf(0xE4, 0x21, 0x09, 0x08).map { it.toByte() }, plain.toList())
+        assertEquals(null, org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(enc, enc.size, ByteArray(16)))
+        val again = org.dkf.jed2k.crypt.UdpObfuscation.encryptKad(plain, kadId, java.util.Random(3))!!
+        assertTrue(org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(again[0]))
+        assertEquals(0, again[0].toInt() and 3)
+        assertEquals(plain.toList(), org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(again, again.size, kadId)!!.toList())
     }
 }

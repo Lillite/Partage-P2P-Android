@@ -41,7 +41,7 @@ jobs:
             [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; continue; }
             gh issue create --title "$title" --body "Nouvelle version stable de **$key** : **$latest** (https://github.com/$repo). Nous compilons **$ours**.
 
-          Pour mettre à jour : changer \`$key=$latest\` dans \`native/versions.properties\` dans une PR ; la CI recompile le moteur natif et lance les tests. Une montée de libtorrent peut demander de régénérer les liaisons SWIG (third-party/libtorrent4j).
+          Pour mettre à jour : changer \`$key=$latest\` dans \`native/versions.properties\` dans une PR ; la CI recompile le moteur natif et lance les tests. Mettre aussi à jour la somme ou le commit vérifié par build-native.sh (\`boost.sha256\`, \`openssl.sha256\`, \`ndk.sha256\`, \`libtorrent.commit\`, \`i2pd.commit\`), sinon la compilation s'arrête. Une montée de libtorrent peut demander de régénérer les liaisons SWIG (third-party/libtorrent4j).
 
           _Ouvert par le robot « Veille moteur natif »._"
           done <<'LIST'

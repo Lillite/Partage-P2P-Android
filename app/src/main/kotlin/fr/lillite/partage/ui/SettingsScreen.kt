@@ -86,6 +86,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "app" -> AppSettings(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
+            "trackers" -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
@@ -135,6 +136,7 @@ private fun pageTitle(p: String) = when (p) {
     "app" -> "Application, batterie et stockage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
+    "trackers" -> "Trackers publics"
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
@@ -175,6 +177,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
+            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
@@ -419,6 +422,7 @@ private fun AppSettings(vm: MainViewModel) {
             Entry("Ordre des onglets", fr.lillite.partage.Tabs.order(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) }) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
+            Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -> vm.update { it.copy(keepAwake = v) } }
             Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
             Entry(
                 "Pause sur batterie faible : " + if (s.lowBatteryPercent == 0) "jamais" else "sous ${s.lowBatteryPercent} %",
@@ -468,7 +472,21 @@ private fun AppSettings(vm: MainViewModel) {
                 )
             }
             HorizontalDivider()
-            Entry("Dossier par défaut", vm.defaultSavePath()) {}
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                FolderField(
+                    vm, "Téléchargements BitTorrent", s.btFolder, { v -> vm.update { it.copy(btFolder = v) } },
+                    emptyLabel = "Téléphone › Download (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                )
+                FolderField(
+                    vm, "Téléchargements eMule", s.emuleFolder, { v -> vm.update { it.copy(emuleFolder = v) } },
+                    emptyLabel = "Téléphone › Download › eMule (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                )
+                Text(
+                    "Les nouveaux téléchargements vont dans ces dossiers ; ceux déjà commencés restent où ils sont. " +
+                        "eMule partage tout ce que contient son dossier : il a donc son propre sous-dossier, pour ne pas partager le reste de Download.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text("Pour partager ou enregistrer n'importe où sur le téléphone :", style = MaterialTheme.typography.bodySmall)
                 AllFilesAccessButton()

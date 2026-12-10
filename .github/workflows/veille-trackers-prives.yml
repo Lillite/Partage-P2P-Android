@@ -1,0 +1,56 @@
+# Veille des trackers privés : l'appli reconnaît un torrent privé par son drapeau ou par son
+# tracker (core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt, voir
+# PrivateTrackers.kt). Chaque lundi, ce robot régénère la liste depuis les indexeurs privés de
+# Prowlarr (core/outils/trackers-prives.py) et ouvre un ticket si elle a changé.
+# Pour mettre à jour : lancer le script comme ci-dessous et proposer le fichier dans une PR.
+# Ticket plutôt que PR automatique : une PR ouverte par le jeton de la CI ne déclenche pas la CI.
+name: Veille trackers privés
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  veille:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Régénérer la liste
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Prowlarr/Indexers "$tmp/indexers"
+          git -C "$tmp/indexers" sparse-checkout set definitions
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Prowlarr/Prowlarr "$tmp/prowlarr"
+          git -C "$tmp/prowlarr" sparse-checkout set src/NzbDrone.Core/Indexers/Definitions
+          python3 -I core/outils/trackers-prives.py "$tmp/indexers/definitions" \
+            "$tmp/prowlarr/src/NzbDrone.Core/Indexers/Definitions" \
+            core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt
+      - name: Ouvrir un ticket si la liste a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt
+          git diff --quiet -- "$f" && { echo "Liste à jour."; exit 0; }
+          added=$(git diff -U0 -- "$f" | grep -E '^\+[^+#]' | sed 's/^+//' | head -100)
+          removed=$(git diff -U0 -- "$f" | grep -E '^-[^-#]' | sed 's/^-//' | head -100)
+          title="Trackers privés : la liste de Prowlarr a changé"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
+          [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
+          gh issue create --title "$title" --body "La liste des trackers privés connus a changé chez Prowlarr.
+
+          **Ajoutés**
+          \`\`\`
+          ${added:-aucun}
+          \`\`\`
+          **Retirés**
+          \`\`\`
+          ${removed:-aucun}
+          \`\`\`
+          Pour mettre à jour : relancer \`core/outils/trackers-prives.py\` comme dans \`.github/workflows/veille-trackers-prives.yml\` et proposer \`$f\` dans une PR. Un domaine retiré par Prowlarr peut rester (un tracker fermé ne gêne pas).
+
+          _Ouvert par le robot « Veille trackers privés »._"
