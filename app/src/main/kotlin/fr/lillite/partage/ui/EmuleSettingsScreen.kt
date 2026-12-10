@@ -71,6 +71,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         var health by remember { mutableStateOf(false) }
         Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
         if (health) EmuleHealthScreen(vm) { health = false }
+        // EM-23: the eMule step of the first-start assistant, alone
+        var wizard by remember { mutableStateOf(false) }
+        Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
+        if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
         // EM-1, EM-5: the automatic profile says which profile it chose and why

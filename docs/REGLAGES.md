@@ -30,7 +30,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 60 réglages)
+## Réglages généraux (`UserSettings`, 61 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -87,6 +87,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `tabOrder` | `List<String>` | `Tabs.ALL` | Order of the bottom tabs (CF-57); missing ones are added at the end. |
 | `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. |
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
+| `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |
 | **Notifications et Android** | | | |
 | `transferNotifications` | `Boolean` | `true` | One notification per running download, with progress, Pause and Open (CF-32). |
@@ -603,4 +604,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 439 réglages documentés.
+Total : 440 réglages documentés.

@@ -497,6 +497,8 @@ data class UserSettings(
     val barVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
+    /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
+    val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
     // ---- Lot N (notifications et Android) ----

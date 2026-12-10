@@ -48,10 +48,10 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) | 62 | 57 | 2 | 1 | 2 |
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 26 | 0 | 0 | 0 |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
-| [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) | 31 | 22 | 1 | 8 | 0 |
+| [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) | 31 | 28 | 1 | 2 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **793** | **545** | **35** | **168** | **45** |
+| **Total** | | **793** | **551** | **35** | **162** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -907,12 +907,12 @@ Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 dé
 | EM-16 |Copier le diagnostic eMule, IP et pseudo masqués | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
 | EM-17 |Bandeau de l'onglet eMule plus clair | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleScreen.kt) | — | Réimplémentation | Fait, lot 2 |
 | EM-18 |Réparation automatique douce (serveurs, Kad) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 |
-| EM-20 |Étape eMule de l'assistant de premier lancement | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Prévu, lot 3 |
-| EM-21 |Connexion eMule montrée en direct dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Prévu, lot 3 |
-| EM-22 |Interrupteur eMule en données mobiles dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Prévu, lot 3 |
-| EM-23 |Revoir l'assistant eMule depuis Réglages › eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Prévu, lot 3 |
-| EM-24 |Premiers pas dans l'onglet eMule vide | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Prévu, lot 3 |
-| EM-25 |Bulle du premier téléchargement eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Prévu, lot 3 |
+| EM-20 |Étape eMule de l'assistant de premier lancement | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-21 |Connexion eMule montrée en direct dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-22 |Interrupteur eMule en données mobiles dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-23 |Revoir l'assistant eMule depuis Réglages › eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
+| EM-24 |Premiers pas dans l'onglet eMule vide | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
+| EM-25 |Bulle du premier téléchargement eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
 | EM-30 |Bouton « Réglages recommandés » qui garde tout ce qui est personnel | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
 | EM-31 |Liste de ce qui va changer avant d'appliquer | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
 | EM-32 |Annuler les réglages recommandés pendant 30 s | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |

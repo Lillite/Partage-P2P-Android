@@ -28,9 +28,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,34 +49,40 @@ import fr.lillite.partage.LocalNetwork
 import fr.lillite.partage.MainViewModel
 import kotlinx.coroutines.delay
 
-private const val STEPS = 5
+/** The steps, in order; « eMule » (EM-20) only when eMule (servers or Kad) is on. */
+private enum class Step { NETWORKS, FOLDER, PERMISSIONS, PORT, EMULE, DONE }
 
 /**
  * First launch (CF-55): the networks to use, where files go, each permission explained in plain
- * words with its own button, and a port test. Every step can be skipped; nothing is forced.
+ * words with its own button, a port test, and eMule (EM-20) when it is on. Every step can be skipped; nothing is forced.
  * It comes back from Réglages › « Revoir l'assistant de démarrage ».
  */
 @Composable
 fun OnboardingScreen(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
+    val settings by vm.settings.collectAsState()
+    val steps = Step.entries.filter { it != Step.EMULE || settings.ed2k || settings.kad }
+    if (step >= steps.size) step = steps.size - 1
+    val last = steps.size - 1
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-                LinearProgressIndicator({ (step + 1f) / STEPS }, Modifier.fillMaxWidth())
+                LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (step) {
-                        0 -> NetworksStep(vm)
-                        1 -> FolderStep(vm)
-                        2 -> PermissionsStep()
-                        3 -> PortStep(vm)
-                        else -> DoneStep()
+                    when (steps[step]) {
+                        Step.NETWORKS -> NetworksStep(vm)
+                        Step.FOLDER -> FolderStep(vm)
+                        Step.PERMISSIONS -> PermissionsStep()
+                        Step.PORT -> PortStep(vm)
+                        Step.EMULE -> EmuleStep(vm)
+                        Step.DONE -> DoneStep()
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ vm.finishOnboarding() }) { Text("Passer") }
                     Spacer(Modifier.weight(1f))
                     if (step > 0) TextButton({ step-- }) { Text("Précédent") }
-                    Button({ if (step < STEPS - 1) step++ else vm.finishOnboarding() }) { Text(if (step < STEPS - 1) "Suivant" else "Commencer") }
+                    Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) "Suivant" else "Commencer") }
                 }
             }
         }
@@ -187,6 +196,83 @@ private fun PortStep(vm: MainViewModel) {
                 "Le port est fermé : tout marche quand même, avec moins de sources. Pour l'ouvrir, active l'UPnP dans les réglages de ta box, " +
                     "ou ouvre à la main le port ${ed2k.ports.tcp} (TCP) et ${ed2k.ports.udp} (UDP) vers ce téléphone.",
             )
+        }
+    }
+}
+
+/**
+ * EM-20 to EM-22: eMule in three sentences, the automatic profile already chosen (and why), eMule
+ * connecting live, and mobile data. Nothing blocks: « Suivant » works at any time.
+ */
+@Composable
+fun EmuleStep(vm: MainViewModel) {
+    val s by vm.settings.collectAsState()
+    val st by vm.ed2kState.collectAsState()
+    var profiles by remember { mutableStateOf(false) }
+    var health by remember { mutableStateOf(false) }
+    val e = s.emule
+    // EM-21: eMule starts here, so that the user sees it connect
+    LaunchedEffect(Unit) { if (!st.running) runCatching { vm.ensureRunning() } }
+    Title("eMule")
+    Explain("eMule est un vieux réseau de partage, idéal pour les fichiers anciens ou rares. Il a deux parties : des serveurs, et Kad, le réseau sans serveur.")
+    Explain("Tout est déjà réglé : l'appli se connecte seule, ouvre les ports de ta box si elle le permet, et choisit les réglages pour ton téléphone.")
+    Explain("Tu peux télécharger tout de suite ; les sources arrivent en quelques minutes.")
+    val choice = remember(e.profile, e.profileAuto) { vm.emuleAutoChoice() }
+    val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
+    Text(if (e.profileAuto) "Profil : Automatique (${profile.label})" else "Profil : ${profile.label}", fontWeight = FontWeight.SemiBold)
+    Text(if (e.profileAuto) choice.reason else profile.help, style = MaterialTheme.typography.bodySmall)
+    TextButton({ profiles = true }) { Text("Choisir un autre profil") }
+    // EM-21: live lines, with the plain words of the health check
+    Text("En direct", fontWeight = FontWeight.SemiBold)
+    Text(if (st.knownServers > 0) "Liste des serveurs chargée : ${st.knownServers} serveurs" else "Liste des serveurs : chargement…", style = MaterialTheme.typography.bodySmall)
+    if (s.ed2k) Text(
+        st.server?.let { "Connecté à ${it.server.name}" } ?: st.connecting?.let { "Connexion à ${it.name}…" } ?: if (st.running) "Recherche d'un serveur…" else "eMule démarre…",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (s.kad) Text(st.kad?.let { "Kad : ${it.contacts} contacts" + if (it.firewalled) ", derrière un pare-feu" else ", ouvert" } ?: "Kad démarre…", style = MaterialTheme.typography.bodySmall)
+    st.server?.let { link ->
+        Text(if (link.highId) "ID haute" else "ID basse", fontWeight = FontWeight.SemiBold)
+        Text(
+            if (link.highId) fr.lillite.partage.ed2k.EmuleHealth.HIGH_ID
+            else fr.lillite.partage.ed2k.EmuleHealth.LOW_ID + if (vm.link.value == fr.lillite.partage.Link.MOBILE) " " + fr.lillite.partage.ed2k.EmuleHealth.CGNAT else "",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    TextButton({ health = true }) { Text("Voir l'état complet d'eMule") }
+    // EM-22: on by default (maintainer's rule: everything at full)
+    Line(
+        "eMule aussi en données mobiles",
+        "Consomme du forfait. En 4G/5G l'opérateur partage ton adresse (CGNAT) : ID basse presque sûre, mais eMule marche.",
+        e.onMobile,
+    ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+    if (profiles) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { profiles = false },
+            title = { Text("Profil eMule") },
+            text = {
+                Column {
+                    TextButton({ vm.applyEmuleAuto(); profiles = false }) { Text("Automatique (conseillé) : " + choice.profile.label) }
+                    fr.lillite.partage.EmuleProfile.entries.forEach { p -> TextButton({ vm.applyEmuleProfile(p); profiles = false }) { Text(p.label) } }
+                }
+            },
+            confirmButton = { TextButton({ profiles = false }) { Text("Fermer") } },
+        )
+    }
+    if (health) EmuleHealthScreen(vm) { health = false }
+}
+
+/** EM-23: « Revoir l'assistant eMule » from Réglages › eMule: the eMule step alone. */
+@Composable
+fun EmuleOnboardingDialog(vm: MainViewModel, close: () -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { EmuleStep(vm) }
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.weight(1f))
+                    Button(close) { Text("Terminé") }
+                }
+            }
         }
     }
 }

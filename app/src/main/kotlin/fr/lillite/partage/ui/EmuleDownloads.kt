@@ -167,12 +167,24 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                     }
                 }
             }
+            // EM-25: one bubble, at the first eMule download, never again
+            val tipSeen by vm.settings.collectAsState()
+            if (all.isNotEmpty() && !tipSeen.emuleFirstDownloadTip) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.medium) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Les fichiers eMule démarrent parfois lentement : les sources arrivent en quelques minutes, c'est normal.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ vm.update { it.copy(emuleFirstDownloadTip = true) } }) { Text("Compris") }
+                    }
+                }
+            }
             if (list.isEmpty()) {
                 Text(
                     if (all.isEmpty()) "Aucun téléchargement eMule. Cherche un fichier dans l'onglet Recherche (filtre eMule) ou ajoute un lien ed2k avec le bouton +."
                     else "Aucun téléchargement avec ces filtres.",
                     Modifier.padding(16.dp),
                 )
+                // EM-24: three ways to start, while there is no eMule download at all
+                if (all.isEmpty()) EmuleFirstSteps(vm)
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { d ->
@@ -1211,4 +1223,19 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
             }
         },
     )
+}
+
+/** EM-24: the empty eMule Transfers tab says how to begin: search, paste an ed2k link, or import a collection. */
+@Composable
+private fun EmuleFirstSteps(vm: MainViewModel) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val collection = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.openCollection(it) }
+    }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("Pour commencer", style = MaterialTheme.typography.titleSmall)
+        TextButton({ vm.update { it.copy(searchEmule = true) }; vm.goTo(fr.lillite.partage.Tabs.SEARCH) }) { Text("Chercher un fichier sur eMule") }
+        TextButton({ vm.checkClipboard(clipboard.getText()?.text, force = true) }) { Text("Coller un lien ed2k copié") }
+        TextButton({ collection.launch(arrayOf("*/*")) }) { Text("Importer une collection eMule") }
+    }
 }
