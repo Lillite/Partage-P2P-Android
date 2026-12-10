@@ -102,7 +102,9 @@ fun BtPeersTab(vm: MainViewModel) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(shown.distinctBy { it.torrentId + "|" + it.address }, key = { it.torrentId + "|" + it.address }) { p ->
                 val flag = vm.flag(peerHost(p.address))
-                val desc = "${p.client}, ${p.address}, torrent ${p.torrentName}, ${p.connection}, ${p.encryption}, réception ${Format.rate(p.downRate.toLong())}, envoi ${Format.rate(p.upRate.toLong())}, ${(p.progress * 100).toInt()} pour cent. Appui long pour bannir."
+                val desc = "${p.client}, ${p.address}, torrent ${p.torrentName}, ${p.connection}, ${p.encryption}, " +
+                    "réception ${Format.rate(p.downRate.toLong())}, envoi ${Format.rate(p.upRate.toLong())}, " +
+                    "${(p.progress * 100).toInt()} pour cent. Appui long pour bannir."
                 Column(
                     Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { banning = p }).padding(horizontal = 16.dp, vertical = 8.dp)
                         .semantics(mergeDescendants = true) { contentDescription = desc },

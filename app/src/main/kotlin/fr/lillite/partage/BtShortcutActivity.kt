@@ -27,14 +27,17 @@ class BtShortcutActivity : Activity() {
                 BtRequests.paste.value = true
                 startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+
             ACTION_PAUSE, ACTION_RESUME -> {
                 val pause = intent.action == ACTION_PAUSE
                 val e = app.engines
                 val message = when {
                     // nothing runs: nothing to pause, and pausing must never start the engines
                     pause && !e.started -> "BitTorrent n'est pas démarré : rien à mettre en pause"
+
                     // resuming a stopped app starts it; its torrents start as usual
                     !pause && !e.started -> { TransferService.start(this); "Démarrage de BitTorrent" }
+
                     else -> { app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }; if (pause) "BitTorrent mis en pause" else "BitTorrent repris" }
                 }
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

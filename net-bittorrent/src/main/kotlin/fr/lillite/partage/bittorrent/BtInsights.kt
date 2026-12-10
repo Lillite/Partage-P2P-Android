@@ -64,6 +64,7 @@ class BtInsights : AlertListener {
     }
 
     private val _counters = MutableStateFlow<Map<String, Long>>(emptyMap())
+
     /** Every session counter by its libtorrent name (« peer.num_peers_connected »…), refreshed every 2 s. */
     val counters: StateFlow<Map<String, Long>> = _counters.asStateFlow()
 
@@ -71,17 +72,18 @@ class BtInsights : AlertListener {
     val listens: StateFlow<Map<String, Listen>> = _listens.asStateFlow()
 
     private val _mappings = MutableStateFlow<Map<String, Mapping>>(emptyMap())
+
     /** Last answer per transport and protocol (« UPnP TCP »…). */
     val mappings: StateFlow<Map<String, Mapping>> = _mappings.asStateFlow()
 
     private val _dht = MutableStateFlow<Map<String, DhtNode>>(emptyMap())
+
     /** One entry per DHT (IPv4, IPv6), after each [TorrentEngine.requestDhtStats]. */
     val dht: StateFlow<Map<String, DhtNode>> = _dht.asStateFlow()
 
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 64)
     val events: SharedFlow<Event> = _events.asSharedFlow()
 
-    /** Raw node ids of the DHTs, kept for the live-nodes request. */
     /** Our DHT node ids, as hex: the alert's own sha1_hash dies with the alert, so only a copy is kept. */
     @Volatile internal var nodeIds: List<String> = emptyList()
         private set
@@ -103,31 +105,40 @@ class BtInsights : AlertListener {
         runCatching {
             when (alert) {
                 is SessionStatsAlert -> _counters.value = metrics.associate { (n, i) -> n to runCatching { alert.value(i) }.getOrDefault(0L) }
+
                 is DhtStatsAlert -> dhtStats(alert)
+
                 is DhtLiveNodesAlert -> liveNodes(alert)
+
                 is ListenSucceededAlert -> {
                     val type = alert.socketType().name
                     val addr = alert.address().toString()
                     _listens.value = _listens.value + ("$type $addr" to Listen(addr, alert.port(), type, ok = true))
                 }
+
                 is ListenFailedAlert -> {
                     if (isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) return
                     val type = alert.socketType().name
                     val addr = runCatching { alert.address().toString() }.getOrDefault(alert.listenInterface())
                     _listens.value = _listens.value + ("$type $addr" to Listen(addr, alert.port(), type, ok = false, error = alert.error().message))
                 }
+
                 is PortmapAlert -> {
                     val key = transport(alert.mapTransport().name) + " " + alert.mapProtocol().name
                     _mappings.value = _mappings.value + (key to Mapping(transport(alert.mapTransport().name), alert.mapProtocol().name, alert.externalPort()))
                 }
+
                 is PortmapErrorAlert -> {
                     val t = transport(alert.mapTransport().name)
                     // the error says nothing of the protocol: it covers both until a success arrives
                     val keys = _mappings.value.keys.filter { it.startsWith("$t ") }.ifEmpty { listOf("$t TCP") }
                     _mappings.value = _mappings.value + keys.associateWith { Mapping(t, it.substringAfter(' '), 0, alert.error().message.ifBlank { "refusé" }) }
                 }
+
                 is TorrentErrorAlert -> _events.tryEmit(Event.TorrentError(idOf(alert), alert.error().message, runCatching { alert.filename() }.getOrDefault("")))
+
                 is FileErrorAlert -> _events.tryEmit(Event.TorrentError(idOf(alert), alert.error().message, runCatching { alert.filename() }.getOrDefault("")))
+
                 else -> Unit
             }
         }.onFailure { Journal.w(TAG, "Lecture d'une alerte impossible", it) }

@@ -22,6 +22,7 @@ data class GlobalPeer(
 ) {
     /** We are sending to it right now (flag U). */
     val uploading: Boolean get() = upRate > 0 || flags.split(' ').contains("U")
+
     /** It is sending to us right now (flag D). */
     val downloading: Boolean get() = downRate > 0 || flags.split(' ').contains("D")
     val i2p: Boolean get() = connection.startsWith("I2P") || address.endsWith(".i2p")
@@ -364,7 +365,9 @@ object BtReach {
         val out = ArrayList<String>()
         when (level(i)) {
             Level.OPEN -> out += "Le port ${i.listenPort} reçoit des connexions : les autres pairs peuvent te joindre, tu as accès à toutes les sources."
+
             Level.STOPPED, Level.PAUSED, Level.STARTING -> out += "Rien à vérifier tant que BitTorrent ne tourne pas."
+
             else -> {
                 if (i.vpn) out += "Avec un VPN, seule la redirection de port du fournisseur ouvre un port : active-la (Proton VPN : NAT-PMP ; AirVPN : port fixe), puis mets ce port dans Réglages › Connexion."
                 else if (i.cgnat) out += "Ton opérateur partage ton adresse (CGNAT) : aucun port ne peut s'ouvrir depuis le téléphone. Un VPN avec redirection de port ou une IPv4 dédiée demandée à l'opérateur règle le problème."
@@ -396,7 +399,8 @@ class FinishWatch {
         val out = ArrayList<BtTorrent>()
         for (t in list) {
             val before = known.put(t.id, t.completedAt)
-            if (before != null && before == 0L && t.completedAt > 0L && t.totalWanted > 0) out += t
+            val wasUnfinished = before == 0L // null: first sight, never announced
+            if (wasUnfinished && t.completedAt > 0L && t.totalWanted > 0) out += t
         }
         if (known.size > list.size * 2 + 64) known.keys.retainAll(list.map { it.id }.toSet())
         return out

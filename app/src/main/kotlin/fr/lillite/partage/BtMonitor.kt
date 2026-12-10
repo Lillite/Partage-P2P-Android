@@ -90,8 +90,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     fun save() {
         runCatching {
             // LA-8: the graphs survive a restart only if the user keeps them
-            if (settings.btTab.keepGraphs) { val tmp = File(historyFile.path + ".tmp"); tmp.writeText(history.toJson()); tmp.renameTo(historyFile) }
-            else historyFile.delete()
+            if (settings.btTab.keepGraphs) { val tmp = File(historyFile.path + ".tmp"); tmp.writeText(history.toJson()); tmp.renameTo(historyFile) } else historyFile.delete()
             val tmp2 = File(volumesFile.path + ".tmp"); tmp2.writeText(volumes.toJson()); tmp2.renameTo(volumesFile)
         }.onFailure { Journal.w(TAG, "Graphiques non enregistrés", it) }
     }
@@ -152,6 +151,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         private const val TAG = "BitTorrent"
         const val CHANNEL = "bittorrent"
         const val SAMPLE_MS = 10_000L
+
         // separate ranges; each id also uses id + 1 for its « Ouvrir » action
         const val ID_FINISHED = 3000
         const val ID_ERROR = 4100
