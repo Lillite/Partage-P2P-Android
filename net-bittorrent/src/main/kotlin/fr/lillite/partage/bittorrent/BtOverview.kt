@@ -383,3 +383,22 @@ object BtReach {
     /** « UPnP TCP : port 51413 » / « NAT-PMP UDP : refusé (…) ». */
     fun mappingLine(m: BtInsights.Mapping): String = "${m.transport} ${m.protocol} : " + if (m.ok) "port ${m.externalPort} ouvert sur la box" else "refusé (${m.error})"
 }
+
+/**
+ * Which torrents just finished (LA-4): those whose completion date appears during this run.
+ * A torrent already complete when first seen (restart, recheck, added complete) is never
+ * announced, whatever its progress does while it is being checked.
+ */
+class FinishWatch {
+    private val known = HashMap<String, Long>()
+
+    fun newlyFinished(list: List<BtTorrent>): List<BtTorrent> {
+        val out = ArrayList<BtTorrent>()
+        for (t in list) {
+            val before = known.put(t.id, t.completedAt)
+            if (before != null && before == 0L && t.completedAt > 0L && t.totalWanted > 0) out += t
+        }
+        if (known.size > list.size * 2 + 64) known.keys.retainAll(list.map { it.id }.toSet())
+        return out
+    }
+}

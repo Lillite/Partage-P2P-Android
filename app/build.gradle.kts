@@ -30,7 +30,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
-        // Captures d'écran des tests (AF-30) : écrites par TestStorage, rapatriées dans
+        // Captures d'écran des tests (LA-24) : écrites par TestStorage, rapatriées dans
         // app/build/outputs/connected_android_test_additional_output/.
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         targetSdk = 37

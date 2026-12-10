@@ -74,6 +74,10 @@ fun btToneColor(tone: BtTone): Color = when (tone) {
 /** Whether I2P can be used by the engine (built-in router or an external SAM bridge). */
 fun MainViewModel.i2pOn(): Boolean = (settings.value.bt ?: btSettings()).let { it.i2pBuiltIn || it.proxyType == ProxyType.I2P }
 
+/** The badge is shown when the user keeps it and I2P can be used (LA-17); [s.bt] null means the defaults, I2P off. */
+fun btBadgeShown(s: fr.lillite.partage.UserSettings): Boolean =
+    s.btTab.networkBadge && (s.bt?.let { it.i2pBuiltIn || it.proxyType == ProxyType.I2P } ?: false)
+
 /** Network badge of a torrent in the list (LA-17). A private torrent only uses its trackers. */
 fun btBadge(t: BtTorrent, i2pOn: Boolean): NetBadge {
     val i2pOnly = t.trackerHosts.isNotEmpty() && t.trackerHosts.all { NetBadge.host(it).endsWith(".i2p") }

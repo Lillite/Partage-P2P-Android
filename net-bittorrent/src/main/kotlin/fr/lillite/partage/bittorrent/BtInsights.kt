@@ -82,7 +82,8 @@ class BtInsights : AlertListener {
     val events: SharedFlow<Event> = _events.asSharedFlow()
 
     /** Raw node ids of the DHTs, kept for the live-nodes request. */
-    @Volatile internal var nodeIds: List<org.libtorrent4j.swig.sha1_hash> = emptyList()
+    /** Our DHT node ids, as hex: the alert's own sha1_hash dies with the alert, so only a copy is kept. */
+    @Volatile internal var nodeIds: List<String> = emptyList()
         private set
 
     /** Names of every libtorrent counter and where its value sits in a session_stats alert. */
@@ -153,7 +154,7 @@ class BtInsights : AlertListener {
         val id = nid?.to_hex().orEmpty()
         val before = _dht.value[endpoint]
         _dht.value = _dht.value + (endpoint to DhtNode(endpoint, id, buckets, lookups, before?.takeIf { it.nodeId == id }?.liveNodes.orEmpty()))
-        if (nid != null) nodeIds = (nodeIds.filter { it.to_hex() != id } + nid).takeLast(4)
+        if (id.isNotEmpty()) nodeIds = (nodeIds.filter { it != id } + id).takeLast(4)
     }
 
     private fun liveNodes(a: DhtLiveNodesAlert) {

@@ -593,7 +593,8 @@ private fun HitRow(
         FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
             // LA-17: a result reachable on I2P says so; public results keep their usual look
-            remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
+            val badgeOn = btBadgeShown((androidx.compose.ui.platform.LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs.settings.collectAsState().value)
+            if (badgeOn) remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
             if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }

@@ -92,26 +92,28 @@ internal fun rememberBtBanner(vm: MainViewModel, portTest: Boolean? = null): BtB
     var port by remember { mutableIntStateOf(0) }
     var free by remember { mutableLongStateOf(-1L) }
     var vpn by remember { mutableStateOf(false) }
-    val started = remember { System.currentTimeMillis() }
+    var paused by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     WhileVisible {
         while (true) {
             withContext(Dispatchers.IO) {
                 port = runCatching { vm.bt.listenPort() }.getOrDefault(0)
                 if (tick % 30 == 0) free = runCatching { vm.freeSpace() }.getOrDefault(-1L)
-                vpn = runCatching { vm.engines.vpnAddress() != null }.getOrDefault(false)
+                vpn = runCatching { vpnActive(ctx) }.getOrDefault(false)
+                paused = runCatching { vm.bt.pausedNow() }.getOrDefault(false)
             }
             tick++
             kotlinx.coroutines.delay(1_000L * settings.btTab.refreshSeconds.coerceIn(1, 10))
         }
     }
-    val bt = settings.bt
+    val bt = settings.bt ?: vm.btSettings()
     val ips = vm.bt.externalIps.toList()
     val input = BtReach.Input(
-        running = status.running, paused = vm.bt.isAllPaused, listenPort = port,
+        running = status.running, paused = paused, listenPort = port,
         incomingConnections = (counters["net.has_incoming_connections"] ?: 0L) > 0 || (counters["peer.incoming_connections"] ?: 0L) > 0,
         mappings = mappings.values, externalIps = ips, dhtNodes = stats.dhtNodes, portTest = portTest, vpn = vpn,
         cgnat = ips.any { fr.lillite.partage.ed2k.PortTest.isCgnat(it) }, upnpOn = bt.upnp, natpmpOn = bt.natpmp,
-        runningMinutes = (System.currentTimeMillis() - started) / 60_000,
+        runningMinutes = vm.bt.sessionStartedAt.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0,
     )
     val i2p = when {
         bt.i2pBuiltIn -> "I2P intégré"
@@ -154,9 +156,10 @@ fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
                     if (line3.isNotEmpty()) Text(line3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            val alt = settings.bt.altSpeed || stats.altSpeedActive
+            // the button follows the user's switch; a slow-down set by the schedule is said apart
+            val byHand = (settings.bt ?: vm.btSettings()).altSpeed
             TextButton({ vm.updateBt { it.copy(altSpeed = !it.altSpeed) } }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(if (alt) "Tortue : oui" else "Tortue : non", style = MaterialTheme.typography.labelSmall)
+                Text(when { byHand -> "Tortue : oui"; stats.altSpeedActive -> "Tortue : planifiée"; else -> "Tortue : non" }, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -218,4 +221,11 @@ fun BtConnectionWindow(vm: MainViewModel, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose) { Text("Fermer") } },
     )
+}
+
+/** Whether the phone's traffic goes through a VPN right now (any app), for the advice of LA-3. */
+internal fun vpnActive(context: android.content.Context): Boolean {
+    val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
 }

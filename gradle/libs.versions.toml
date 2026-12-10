@@ -5,7 +5,7 @@ profileinstaller = "1.4.1"
 androidx-test = "1.7.0"
 androidx-test-ext = "1.3.0"
 androidx-test-orchestrator = "1.6.1"
-# Fichiers écrits par les tests (captures AF-30) rapatriés par Gradle
+# Fichiers écrits par les tests (captures LA-24) rapatriés par Gradle
 androidx-test-services = "1.6.0"
 uiautomator = "2.4.1"
 detekt = "2.0.0-alpha.7"

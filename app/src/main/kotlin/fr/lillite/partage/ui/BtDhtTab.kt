@@ -50,7 +50,7 @@ fun BtDhtTab(vm: MainViewModel) {
             kotlinx.coroutines.delay(5_000)
         }
     }
-    val bt = settings.bt
+    val bt = settings.bt ?: vm.btSettings()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("État", style = MaterialTheme.typography.titleMedium)
         StatLine("DHT", if (!bt.dht) "coupée dans les réglages" else if (running) "en marche" else "arrêtée")

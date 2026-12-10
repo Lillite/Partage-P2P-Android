@@ -272,6 +272,8 @@ class TorrentEngine(
         // once only, even after a restart of the session (stop() keeps its own listeners)
         session.removeListener(insights)
         session.addListener(insights)
+        insights.forgetNetwork()
+        sessionStartedAt = System.currentTimeMillis()
         session.start(sp)
         Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque ${if (settings.diskIo == DiskIo.PREAD) "pread multi-fils" else "mono-fil"})")
         session.applySettings(effectivePack())
@@ -359,7 +361,7 @@ class TorrentEngine(
 
     /** Pauses every torrent at once without touching their own states (quick settings tile, widget). */
     /** Closes and reopens the listen sockets (after a network permission is granted, for instance). */
-    fun reopenNetwork() { synchronized(sessionLock) { if (session.isRunning) { Journal.i(TAG, "Réouverture des sockets réseau"); session.reopenNetworkSockets() } } }
+    fun reopenNetwork() { synchronized(sessionLock) { if (session.isRunning) { Journal.i(TAG, "Réouverture des sockets réseau"); insights.forgetNetwork(); session.reopenNetworkSockets() } } }
 
     @Volatile var networkChanges = 0
         private set
@@ -1313,11 +1315,18 @@ class TorrentEngine(
 
     // ---- BitTorrent tab (lot 1a) ----
 
+    /** When the session last started (0 before): the banner waits 10 minutes before calling a port closed. */
+    @Volatile var sessionStartedAt: Long = 0L
+        private set
+
+    /** [isAllPaused] under the session lock, so that it never reads a session being freed. */
+    fun pausedNow(): Boolean = synchronized(sessionLock) { isAllPaused }
+
     /** Asks libtorrent for the DHT's routing table, lookups and live nodes (LA-12): answers arrive in [insights]. */
     fun requestDhtStats() = synchronized(sessionLock) {
         if (!session.isRunning) return@synchronized
         runCatching { session.postDhtStats() }
-        insights.nodeIds.forEach { nid -> runCatching { session.swig().dht_live_nodes(nid) } }
+        insights.nodeIds.forEach { hex -> runCatching { session.swig().dht_live_nodes(Sha1Hash.parseHex(hex).swig()) } }
     }
 
     /** The port libtorrent listens on (0 when stopped). */
@@ -1364,9 +1373,10 @@ class TorrentEngine(
         if (!session.isRunning) return emptyMap()
         val out = HashMap<String, TrackerTally>()
         forEachHandle { h ->
-            runCatching { h.trackers() }.getOrDefault(emptyList()).forEach { t ->
-                val host = runCatching { URI(t.url()).host }.getOrNull() ?: return@forEach
-                val eps = runCatching { t.endpoints() }.getOrDefault(emptyList())
+            // one torrent counts once per host, even with several addresses there (udp and http)
+            runCatching { h.trackers() }.getOrDefault(emptyList()).groupBy { t -> runCatching { URI(t.url()).host }.getOrNull() }.forEach { (host, ts) ->
+                if (host == null) return@forEach
+                val eps = ts.flatMap { t -> runCatching { t.endpoints() }.getOrDefault(emptyList()) }
                 val working = eps.any { e -> runCatching { e.infohashV1().isWorking || e.infohashV2().isWorking }.getOrDefault(false) }
                 val failing = !working && eps.any { e -> runCatching { maxOf(e.infohashV1().fails().toInt(), e.infohashV2().fails().toInt()) > 0 }.getOrDefault(false) }
                 val cur = out[host] ?: TrackerTally(host)

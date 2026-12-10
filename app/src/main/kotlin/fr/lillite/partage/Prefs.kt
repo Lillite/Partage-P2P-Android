@@ -753,7 +753,7 @@ fun keepUnknownKeys(old: String?, encoded: String): String {
     }.getOrDefault(encoded)
 }
 
-/** How the BitTorrent tab looks and what it tells (lot 1a). Defaults keep the list as it was. */
+/** How the BitTorrent tab looks and what it tells (lot 1a). By default each row keeps its historical content, with a state stripe, the swipe gesture and (I2P on) the network badge added around it. */
 @Serializable
 data class BtTabSettings(
     /** LA-14: « COMFORTABLE » (the historical rows), « COMPACT » (two lines) or « DETAILED » (piece bar, folder, trackers). */
@@ -784,6 +784,6 @@ data class BtTabSettings(
     val notifyError: Boolean = true,
     /** LA-4: a notification when downloads stop because the storage is full. */
     val notifyDiskFull: Boolean = true,
-    /** LA-8: the graphs keep 30 days of history; off, nothing is recorded. */
+    /** LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. */
     val keepGraphs: Boolean = true,
 )

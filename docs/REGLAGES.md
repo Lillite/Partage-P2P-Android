@@ -528,7 +528,7 @@ Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de Us
 | `notifyFinished` | `Boolean` | `true` | LA-4: a notification when a torrent finishes. |
 | `notifyError` | `Boolean` | `true` | LA-4: a notification when a torrent stops on an error (disk, file, tracker refusal). |
 | `notifyDiskFull` | `Boolean` | `true` | LA-4: a notification when downloads stop because the storage is full. |
-| `keepGraphs` | `Boolean` | `true` | LA-8: the graphs keep 30 days of history; off, nothing is recorded. |
+| `keepGraphs` | `Boolean` | `true` | LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. |
 
 ## Préréglages d'ajout de liens ed2k (`AddPreset`, 5 réglages)
 

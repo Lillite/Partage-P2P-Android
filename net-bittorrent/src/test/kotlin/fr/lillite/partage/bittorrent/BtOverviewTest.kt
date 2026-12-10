@@ -123,4 +123,19 @@ class BtOverviewTest {
         assertFalse(BtReach.advice(input(incoming = true)).any { it.contains("DHT") })
         assertEquals("UPnP TCP : port 6881 ouvert sur la box", BtReach.mappingLine(BtInsights.Mapping("UPnP", "TCP", 6881)))
     }
+
+    @Test
+    fun la4OnlyTorrentsFinishingDuringTheRunAreAnnounced() {
+        fun t(id: String, completedAt: Long, progress: Float = 1f) = torrent(id).copy(completedAt = completedAt, progress = progress)
+        val w = FinishWatch()
+        // first sight: already complete (restart) or still downloading, nothing announced
+        assertEquals(emptyList<String>(), w.newlyFinished(listOf(t("old", 5), t("new", 0, 0.4f))).map { it.id })
+        // a recheck of the old one (progress drops then comes back) is not a new completion
+        assertEquals(emptyList<String>(), w.newlyFinished(listOf(t("old", 5, 0.2f), t("new", 0, 0.9f))).map { it.id })
+        assertEquals(listOf("new"), w.newlyFinished(listOf(t("old", 5), t("new", 99))).map { it.id })
+        // announced once only
+        assertEquals(emptyList<String>(), w.newlyFinished(listOf(t("old", 5), t("new", 99))).map { it.id })
+        // a torrent added complete is never announced
+        assertEquals(emptyList<String>(), w.newlyFinished(listOf(t("added", 7))).map { it.id })
+    }
 }

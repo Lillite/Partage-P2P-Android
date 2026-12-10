@@ -40,9 +40,8 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     private val historyFile = File(context.filesDir, "bt-graphes.json")
     private val volumesFile = File(context.filesDir, "bt-volumes.json")
 
-    /** Torrents seen unfinished during this run: only those are announced as finished. */
-    private val seenIncomplete = HashSet<String>()
-    private val announced = HashSet<String>()
+    /** Torrents whose completion date appears during this run: only those are announced as finished. */
+    private val finishWatch = fr.lillite.partage.bittorrent.FinishWatch()
     private var lastDown = -1L
     private var lastUp = -1L
 
@@ -100,16 +99,11 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     // ---- Notifications (LA-4) ----
 
     private fun finished(list: List<fr.lillite.partage.bittorrent.BtTorrent>) {
-        list.forEach { t ->
-            if (t.progress < 1f) { seenIncomplete += t.id; announced -= t.id }
-            else if (t.id in seenIncomplete && t.id !in announced && t.totalWanted > 0) {
-                announced += t.id
-                seenIncomplete -= t.id
-                if (settings.btTab.notifyFinished) notify(
-                    3000 + (t.id.hashCode() and 0x3FF), "Téléchargement terminé", "${t.name} · ${Format.size(t.totalWanted)}",
-                    library = true,
-                )
-            }
+        finishWatch.newlyFinished(list).forEach { t ->
+            if (settings.btTab.notifyFinished) notify(
+                ID_FINISHED + 2 * (t.id.hashCode() and 0x1FF), "Téléchargement terminé", "${t.name} · ${Format.size(t.totalWanted)}",
+                library = true,
+            )
         }
     }
 
@@ -118,20 +112,21 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         when (e) {
             is BtInsights.Event.TorrentError -> {
                 val name = engines.torrent.torrents.value.firstOrNull { it.id == e.torrentId }?.name ?: return
-                notify(3500 + (e.torrentId.hashCode() and 0x3FF), "Torrent en erreur", "$name : ${e.message}" + if (e.file.isNotBlank()) " (${e.file.substringAfterLast('/')})" else "", library = false)
+                notify(ID_ERROR + 2 * (e.torrentId.hashCode() and 0x1FF), "Torrent en erreur", "$name : ${e.message}" + if (e.file.isNotBlank()) " (${e.file.substringAfterLast('/')})" else "", library = false)
             }
         }
     }
 
     private fun diskFull() {
         if (!settings.btTab.notifyDiskFull) return
-        notify(3999, "Stockage presque plein", "Les téléchargements BitTorrent sont suspendus (le partage continue) : libère de la place ou change de dossier.", library = false)
+        notify(ID_DISK_FULL, "Stockage presque plein", "Les téléchargements BitTorrent sont suspendus (le partage continue) : libère de la place ou change de dossier.", library = false)
     }
 
     private fun notify(id: Int, title: String, text: String, library: Boolean) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Événements BitTorrent", NotificationManager.IMPORTANCE_DEFAULT))
         val open = Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setAction("fr.lillite.partage.bt.NOTIF.$id") // own PendingIntent, never merged with another part's
             .putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS)
         val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(context, CHANNEL)
@@ -141,6 +136,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
             .setContentIntent(pi).setAutoCancel(true)
         if (library) {
             val files = Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction("fr.lillite.partage.bt.OUVRIR.$id")
                 .putExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, true)
             b.addAction(0, "Ouvrir", PendingIntent.getActivity(context, id + 1, files, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
@@ -148,13 +144,18 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         if (settings.privateLockScreen) b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).build())
         QuietHours.apply(context, settings, b, "événement(s) BitTorrent")
-        nm.notify(id, b.build())
+        // own tag: these ids never replace a notification of another part of the app
+        nm.notify(CHANNEL, id, b.build())
     }
 
     companion object {
         private const val TAG = "BitTorrent"
         const val CHANNEL = "bittorrent"
         const val SAMPLE_MS = 10_000L
+        // separate ranges; each id also uses id + 1 for its « Ouvrir » action
+        const val ID_FINISHED = 3000
+        const val ID_ERROR = 4100
+        const val ID_DISK_FULL = 5200
         const val DOWN = "reception"
         const val UP = "envoi"
         const val PEERS = "pairs"
