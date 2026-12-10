@@ -284,4 +284,16 @@ class CardigannTest {
             assertEquals(1, srv.requestCount)
         }
     }
+
+    /** Identifiers of the work go only to sites whose caps take them; the feed asks without words. */
+    @Test fun workIdsGoWhereTheSiteTakesThem() {
+        val withIds = htmlDef
+            .replace("caps:\n", "caps:\n  modes:\n    search: [q]\n    movie-search: [q, imdbid]\n    tv-search: [q, season, ep]\n")
+            .replace("search/{{ .Keywords }}/{{ .Config.sort }}/1/", "search/{{ .Keywords }}/{{ .Config.sort }}/1/{{ if .Query.IMDBID }}imdb/{{ .Query.IMDBID }}/{{ end }}{{ if .Query.TMDBID }}tmdb/{{ .Query.TMDBID }}/{{ end }}{{ if .Query.Season }}s{{ .Query.Season }}/{{ end }}")
+        val src = CardigannSource(CardigannDefinition.parse(withIds))
+        val q = SearchQuery("Dune", ids = fr.lillite.partage.core.WorkIds(imdb = "tt1160419", tmdb = 438631), season = 2)
+        assertEquals("https://example.invalid/search/Dune/added/1/imdb/tt1160419/s2/", src.requests(q, 0).single().url)
+        // the feed: no words, still a valid request
+        assertEquals("https://example.invalid/search/added/1/", src.requests(SearchQuery.RECENT, 0).single().url)
+    }
 }

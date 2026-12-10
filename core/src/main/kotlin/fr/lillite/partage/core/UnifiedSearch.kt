@@ -95,8 +95,12 @@ class UnifiedSearch(
     /**
      * Runs [query]. Without [demand], each source gives its first page and the flow completes. With
      * one, the flow stays open while some source has more pages, and fetches them as [demand] rises.
+     *
+     * With [live], the search stays alive: each source that answered is asked again every
+     * [SearchSource.liveEveryMillis] times the value of [live] (1 on Wi-Fi, more on mobile data), and
+     * whatever it did not give before goes into the list in its place. 0 pauses it (screen closed).
      */
-    fun run(query: SearchQuery, demand: StateFlow<Int>? = null): Flow<SearchSnapshot> = callbackFlow {
+    fun run(query: SearchQuery, demand: StateFlow<Int>? = null, live: StateFlow<Int>? = null): Flow<SearchSnapshot> = callbackFlow {
         val lock = Mutex()
         val merger = Merger(query, maxHits, inspector, hideFakes)
         val blocked = blockedWords.map { normalize(it) }.filter { it.isNotEmpty() }
@@ -125,14 +129,24 @@ class UnifiedSearch(
             val q = if (query.advanced && source.network == NetworkId.BITTORRENT) query.copy(text = query.plainText) else query
             val pager = if (demand != null) (source as? PagedSearchSource)?.pager(q) else null
             var more = false
-            val accept: suspend (SearchHit) -> Unit = accept@{ hit ->
-                if (!matchesFilters(hit, query)) return@accept
+            fun keep(hit: SearchHit): Boolean {
+                if (!matchesFilters(hit, query)) return false
                 if (blocked.isNotEmpty()) {
                     val n = normalize(hit.title)
-                    if (blocked.any { n.contains(it) }) return@accept
+                    if (blocked.any { n.contains(it) }) return false
                 }
+                return true
+            }
+            val accept: suspend (SearchHit) -> Unit = accept@{ hit ->
+                if (!keep(hit)) return@accept
                 count++
                 lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
+            }
+            var fresh = 0
+            // Files published since: in their place by relevance, not after the pages already loaded.
+            val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
+                if (!keep(hit)) return@accept
+                lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
             }
             val first: SourceState = try {
                 withTimeout(timeoutMillis) {
@@ -159,6 +173,29 @@ class UnifiedSearch(
             }
             var end = first
             lock.withLock { states[source.name] = end; publish() }
+            val every = source.liveEveryMillis
+            if (live != null && every != null && first is SourceState.Done) launch {
+                var last = System.currentTimeMillis()
+                while (true) {
+                    val factor = live.first { it > 0 }
+                    val wait = last + every * factor - System.currentTimeMillis()
+                    // short naps, so that a pause (screen closed) or a change of network is seen
+                    if (wait > 0) { kotlinx.coroutines.delay(minOf(wait, 15_000L)); continue }
+                    last = System.currentTimeMillis()
+                    val before = fresh
+                    try {
+                        withTimeout(timeoutMillis) {
+                            val again = (source as? PagedSearchSource)?.pager(q)
+                            if (again != null) again.next(acceptLive) else source.search(q).collect { acceptLive(it) }
+                        }
+                    } catch (e: CancellationException) {
+                        if (e !is TimeoutCancellationException) throw e
+                    } catch (e: Exception) {
+                        Journal.d("Recherche", "${source.name} : relance en direct sans succès · ${e.message}")
+                    }
+                    if (fresh > before) Journal.i("Recherche", "${source.name} : ${fresh - before} nouveaux en direct")
+                }
+            }
             // Further pages, one at a time, whenever the list is shorter than what the screen wants.
             var page = 1
             while (more && pager != null && demand != null) {
@@ -191,7 +228,8 @@ class UnifiedSearch(
             lock.withLock {
                 states[source.name] = end
                 publish()
-                if (--remaining == 0) { ticker.cancel(); close() }
+                // a live search stays open (the screen closes it); otherwise done when all sources are
+                if (--remaining == 0 && live == null) { ticker.cancel(); close() }
             }
         }
         awaitClose()
@@ -260,13 +298,13 @@ internal class Merger(
     private val relevanceCache = HashMap<String, Double>()
 
     /** True when the results changed. */
-    fun add(hit: SearchHit): Boolean {
+    fun add(hit: SearchHit, live: Boolean = false): Boolean {
         val key = hit.id?.key ?: ("link:" + hit.link)
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
             groups[key] = mutableListOf(hit)
-            if (epoch > 0) waves[key] = epoch
+            if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
         } else return false

@@ -26,9 +26,40 @@ diagnostic_systeme() {
   echo "::endgroup::"
 }
 
+# Tests bloqués : la série dure normalement 1 à 2 minutes. Au-delà de 20 minutes (plus de 10 fois
+# la normale), on montre ce qui bloque (écran affiché, activité au premier plan, fils de l'appli,
+# journal) au lieu d'attendre en silence la limite du job, puis on échoue : un blocage est un vrai
+# problème, jamais relancé en silence.
+diagnostic_blocage() {
+  echo "::group::Diagnostic du blocage des tests"
+  adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
+  adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|ResumedActivity|mLastPausedActivity' | head -10 || true
+  adb exec-out screencap -p > emulateur/blocage.png 2>/dev/null || true
+  local pid
+  pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r')
+  echo "Processus de l'appli : ${pid:-aucun}"
+  # Pile de chaque fil de l'appli (SIGQUIT écrit les piles dans le journal et /data/anr).
+  if [ -n "$pid" ]; then
+    adb shell kill -3 "$pid" >/dev/null 2>&1 || true
+    sleep 5
+  fi
+  grep -E "TestRunner|MonitoringInstr|AndroidRuntime|ActivityManager: ANR|Espresso|ComposeTest|${pid:-xxxx}" emulateur/logcat.txt | tail -200
+  adb logcat -b crash -d 2>/dev/null | tail -60 || true
+  echo "::endgroup::"
+}
+
+lancer_tests() {
+  timeout --kill-after=60 20m ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
+  status=${PIPESTATUS[0]}
+  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+    echo "::error::Les tests sur l'émulateur sont bloqués depuis 20 minutes (normalement 1 à 2). Diagnostic ci-dessous, capture d'écran dans l'artefact (blocage.png)."
+    diagnostic_blocage
+    status=1
+  fi
+}
+
 status=0
-./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
-status=${PIPESTATUS[0]}
+lancer_tests
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
 # revienne, et on relance les tests une fois.
@@ -40,8 +71,7 @@ if systeme_tombe; then
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1
   rm -rf app/build/outputs/androidTest-results/connected
-  ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
-  status=${PIPESTATUS[0]}
+  lancer_tests
   if systeme_tombe; then
     diagnostic_systeme
     echo "::error::Le système de l'émulateur est retombé pendant la seconde tentative : tests incomplets."

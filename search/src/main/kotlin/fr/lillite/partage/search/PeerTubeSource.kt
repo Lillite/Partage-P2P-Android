@@ -34,8 +34,10 @@ class PeerTubeSource(
     override val name: String = "PeerTube (Sepia Search)",
     private val baseUrl: String = SEPIA,
     private val client: OkHttpClient = Http.client,
-) : PagedSearchSource, DownloadSource {
+) : PagedSearchSource, DownloadSource, fr.lillite.partage.core.RecentSource {
     override val network = NetworkId.BITTORRENT
+    override val feedOrigin = fr.lillite.partage.core.FeedOrigin.PEERTUBE
+    override val recentEveryMillis = fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
     private val site = baseUrl.toHttpUrl().host
     private val sepia = baseUrl.trimEnd('/') == SEPIA
 
@@ -59,6 +61,21 @@ class PeerTubeSource(
         val hits = parse(Http.get(client, url))
         SitePolicy.remember(url, hits)
         return hits
+    }
+
+    /**
+     * The server's latest videos (its own and those it follows). Sepia Search has no such list (its
+     * search needs words): only servers added as sources feed it.
+     */
+    override suspend fun recent(): List<SearchHit> {
+        if (sepia) return emptyList()
+        val url = "${baseUrl.trimEnd('/')}/api/v1/videos".toHttpUrl().newBuilder()
+            .addQueryParameter("sort", "-publishedAt")
+            .addQueryParameter("count", PAGE.toString())
+            .addQueryParameter("nsfw", "both")
+            .build().toString()
+        SitePolicy.pace(site, name, careful = false, delayMs = GAP_MS)
+        return parse(Http.get(client, url))
     }
 
     fun parse(json: String): List<SearchHit> {

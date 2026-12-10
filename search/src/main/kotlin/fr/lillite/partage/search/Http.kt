@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
+import kotlin.coroutines.coroutineContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -20,6 +21,8 @@ object Http {
      * Shared client: HTTPS by default, short timeouts, bounded bodies. No cookies, except for the
      * sites the user opened in the app's page ([SiteAccess]).
      */
+    val dns = FallbackDns()
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(SiteAccess.cookieJar)
         .addInterceptor(SiteAccess.interceptor)
@@ -29,7 +32,7 @@ object Http {
         .callTimeout(45, TimeUnit.SECONDS)
         .followSslRedirects(false)
         // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
-        .dns(FallbackDns())
+        .dns(dns)
         .build()
 
     /**
@@ -55,6 +58,10 @@ object Http {
     /** Sites that only answer browsers (HTML pages behind a CDN) get a browser identity. */
     const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
+    /** A path for the log: long keys in it (UNIT3D's « /rss/12.<key> », passkeys) are masked. */
+    internal fun maskPath(path: String): String = PATH_KEY.replace(path, "***")
+    private val PATH_KEY = Regex("[A-Za-z0-9]{24,}")
+
     suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P"): String =
         execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").build())
@@ -63,6 +70,43 @@ object Http {
     suspend fun postJsonWith(client: OkHttpClient, url: String, json: String, headers: Map<String, String>): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(json.toRequestBody("application/json".toMediaType())).build())
+
+    /** A request with a raw [body] of [contentType] (IGDB's query language, logins…) and the site's [headers]. */
+    suspend fun postText(client: OkHttpClient, url: String, body: String, contentType: String, headers: Map<String, String>): String =
+        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+            .post(body.toRequestBody(contentType.toMediaType())).build())
+
+    /**
+     * Downloads a big file (data dumps) straight to [target], through a temporary file so a cut
+     * download never replaces a good copy. Returns the bytes written.
+     */
+    suspend fun download(client: OkHttpClient, url: String, target: java.io.File, headers: Map<String, String> = emptyMap(), maxBytes: Long = 2L shl 30): Long =
+        withContext(Dispatchers.IO) {
+            val b = Request.Builder().url(url).header("User-Agent", "PartageP2P")
+            headers.forEach { (k, v) -> b.header(k, v) }
+            // A data dump takes minutes: no limit on the whole call, only on each read; cancelled with the caller.
+            val big = client.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+            val call = big.newCall(b.build())
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val handle = job?.invokeOnCompletion { if (it != null) call.cancel() }
+            try { call.execute().use { r ->
+                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                target.parentFile?.mkdirs()
+                val tmp = java.io.File(target.path + ".part")
+                var n = 0L
+                r.body.byteStream().use { input -> tmp.outputStream().buffered().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val k = input.read(buf); if (k < 0) break
+                        n += k
+                        if (n > maxBytes) { tmp.delete(); throw IOException("Fichier trop volumineux") }
+                        out.write(buf, 0, k)
+                    }
+                } }
+                if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException("Impossible d'enregistrer ${target.name}") }
+                n
+            } } finally { handle?.dispose() }
+        }
 
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
@@ -99,8 +143,40 @@ object Http {
         onFinalUrl: (String) -> Unit = {},
     ): String {
         val t0 = System.currentTimeMillis()
+        val response = try {
+            send(client, request, t0)
+        } catch (e: javax.net.ssl.SSLException) {
+            // A blocking operator may lead the name to its own server: once, the address from encrypted DNS.
+            // The certificate is checked just as strictly the second time. Only when the secure connection
+            // could not even be set up (nothing was sent yet), and only for a read (GET), never a form or login.
+            val dnsOf = client.dns as? FallbackDns
+            val beforeSending = e is javax.net.ssl.SSLHandshakeException || e is javax.net.ssl.SSLPeerUnverifiedException
+            if (dnsOf != null && beforeSending && request.method == "GET" && kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) })
+                try { send(client, request, t0) } catch (e2: javax.net.ssl.SSLException) { throw tlsError(request.url.host, e2) }
+            else throw tlsError(request.url.host, e)
+        }
+        return readBody(request, response, t0, charset, onFinalUrl)
+    }
+
+    /** What a failed secure connection means, in words; the connection stays refused. */
+    fun tlsError(host: String, e: javax.net.ssl.SSLException): IOException {
+        val m = (e.message.orEmpty() + " " + e.cause?.message.orEmpty())
+        val why = when {
+            e is javax.net.ssl.SSLPeerUnverifiedException || m.contains("not verified", true) ->
+                "son certificat est fait pour une autre adresse"
+            m.contains("UNSUPPORTED_PROTOCOL") || m.contains("protocol_version", true) || m.contains("PROTOCOL_VERSION") ->
+                "il n'accepte qu'un ancien chiffrement (TLS 1.0 ou 1.1) que le téléphone refuse"
+            m.contains("certification path", true) || m.contains("CERTIFICATE_VERIFY_FAILED") || m.contains("Trust anchor", true) ->
+                "son certificat n'est pas reconnu"
+            m.contains("expired", true) -> "son certificat a expiré"
+            else -> "la connexion chiffrée a échoué"
+        }
+        return IOException("$host : connexion sécurisée impossible, $why. Refusée pour ta sécurité.", e)
+    }
+
+    private suspend fun send(client: OkHttpClient, request: Request, t0: Long = System.currentTimeMillis()): Response {
         val call = client.newCall(request)
-        val response = suspendCancellableCoroutine<Response> { cont ->
+        return suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -111,9 +187,18 @@ object Http {
                 override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
             })
         }
+    }
+
+    private suspend fun readBody(
+        request: Request,
+        response: Response,
+        t0: Long,
+        charset: java.nio.charset.Charset,
+        onFinalUrl: (String) -> Unit,
+    ): String {
         // Reading the body is network I/O: never on the caller's thread (it may be the main thread).
         return withContext(Dispatchers.IO) { response.use { r ->
-            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${request.url.encodedPath} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
+            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${maskPath(request.url.encodedPath)} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
             if (!r.isSuccessful) fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "${request.method} ${request.url.host} → HTTP ${r.code}",
                 "hote" to request.url.host, "code" to r.code, "ms" to System.currentTimeMillis() - t0)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")

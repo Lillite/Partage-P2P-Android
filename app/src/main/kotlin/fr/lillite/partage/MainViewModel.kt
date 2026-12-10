@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
@@ -746,6 +748,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Results each tab wants available: raised as the user moves through the pages, so the next ones load. */
     private val searchDemand = java.util.concurrent.ConcurrentHashMap<Long, MutableStateFlow<Int>>()
     private var nextTabId = 1L
+    /** The search screen is on view (app in front): only then does the shown tab stay live. */
+    private val searchScreenOpen = MutableStateFlow(false)
+    fun setSearchScreenOpen(open: Boolean) { searchScreenOpen.value = open }
+
+    /** New files seen on every network (live feed), newest first. */
+    val feedItems get() = engines.feed.items
+    private var feedJob: Job? = null
+
+    /** The feed on screen: its sites are asked for their latest files (3 times less often on mobile data). */
+    fun setFeedOpen(open: Boolean) {
+        feedJob?.cancel(); feedJob = null
+        if (!open) return
+        feedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
+                .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+            engines.feed.poll(engines.feedSources(), active)
+        }
+    }
 
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
     private val _goSearch = MutableStateFlow(0)
@@ -767,6 +787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mode: String = settings.value.emuleSearchMode,
     ) {
         ensureRunning()
+        fr.lillite.partage.core.PastSearch(q.text, fr.lillite.partage.core.SearchKind.FILES, emule, bittorrent, mode).let { p -> background { engines.searchHistory.add(p) } }
         val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
         val id = reuse?.id ?: nextTabId++
         val tab = SearchTab(id, q, emule, bittorrent, mode)
@@ -785,11 +806,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
-            s.run(q, demand).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            // Live while its tab is the one on screen: normal rhythm on Wi-Fi, three times slower on mobile data.
+            val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
+                if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
+            }.stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+            s.run(q, demand, live).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
         }
     }
 
     fun selectSearchTab(id: Long) { _currentSearch.value = id }
+
+    // ---- search history ----
+
+    val searchHistory get() = engines.searchHistory.items
+    fun suggestSearches(text: String, works: Boolean) =
+        engines.searchHistory.suggest(text, if (works) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES)
+    fun removePastSearch(s: fr.lillite.partage.core.PastSearch) = background { engines.searchHistory.remove(s) }
+    fun clearSearchHistory() = background { engines.searchHistory.clear() }
+    fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
+
 
     /**
      * The search tab [id] should have at least [count] results: the sources that have further pages
@@ -838,6 +873,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "Définition de $id indisponible pour l'instant : nouvel essai à la prochaine mise à jour"
         }
     }
+
+    /**
+     * Several sites ticked or unticked at once (search › Sites). The definitions that are missing are
+     * fetched one after the other (from GitHub, never from the sites themselves).
+     */
+    fun setSitesEnabled(ids: Collection<String>, on: Boolean) {
+        engines.sites.setEnabledMany(ids, on)
+        if (!on) return
+        val missing = ids.filterNot { engines.sites.hasDefinition(it) }
+        if (missing.isEmpty()) return
+        app.io.launch {
+            var failed = 0
+            for (id in missing) if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false)) failed++
+            if (failed > 0) _message.value = "$failed définition(s) indisponible(s) pour l'instant : nouvel essai à la prochaine mise à jour"
+        }
+    }
+
+    /** The public sources built into the app (APIs, RSS, DHT engines), ticked or unticked by name. */
+    fun setPublicSourcesEnabled(names: Collection<String>, on: Boolean) =
+        update { it.copy(disabledSources = if (on) it.disabledSources - names.toSet() else it.disabledSources + names) }
 
     /** The site whose settings are open (API key, passkey, sort…), from the list or a search chip. */
     private val _siteSettings = MutableStateFlow<String?>(null)
@@ -894,6 +949,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
+    fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
+    fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
+    // ---- Works search (media databases) ----
+
+    private val _works = MutableStateFlow<fr.lillite.partage.search.media.WorkResults?>(null)
+    val works: StateFlow<fr.lillite.partage.search.media.WorkResults?> = _works.asStateFlow()
+    private var worksJob: kotlinx.coroutines.Job? = null
+    val mediaKeys get() = engines.mediaKeys.keys
+
+    /** Asks every database the user has on, for [text], and shows the cards as answers come. */
+    fun searchWorks(text: String, kind: fr.lillite.partage.core.WorkKind? = null) {
+        if (text.isBlank()) return
+        fr.lillite.partage.core.PastSearch(text, fr.lillite.partage.core.SearchKind.WORKS).let { p -> background { engines.searchHistory.add(p) } }
+        worksJob?.cancel()
+        _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap())
+        worksJob = viewModelScope.launch {
+            // IMDb's files, when due: fetched beside the search, never in its way (200 Mo)
+            if (app.link.value == Link.WIFI && settings.value.imdbFiles && engines.imdbFiles.needsRefresh()) refreshImdbFiles(force = false)
+            val (dbs, bridge) = engines.mediaDbs()
+            val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
+            if (dbs.isEmpty()) { _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap()); return@launch }
+            ms.search(text.trim(), dbs, kind).collect { _works.value = it }
+        }
+    }
+
+    fun clearWorks() { worksJob?.cancel(); _works.value = null }
+
+    /** The file search for a work: its titles and numbers go to every network, in a new tab. */
+    fun searchFilesFor(work: fr.lillite.partage.core.Work, title: String = work.title, season: Int = 0, episode: Int = 0) {
+        val text = buildString {
+            append(title)
+            if (season > 0) append(" S%02d".format(season))
+            if (season > 0 && episode > 0) append("E%02d".format(episode))
+        }
+        search(work.query(text, season, episode), newTab = true)
+    }
+
+    fun setMediaDb(id: String, on: Boolean) = app.prefs.update { it.copy(mediaDbsOff = if (on) it.mediaDbsOff - id else it.mediaDbsOff + id) }
+    fun setMediaKey(key: String, value: String?) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.mediaKeys.set(key, value) }
+    fun setImdbFiles(on: Boolean) {
+        app.prefs.update { it.copy(imdbFiles = on) }
+        if (!on) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.imdbFiles.delete() }
+        else refreshImdbFiles(force = false)
+    }
+
+    private val _imdbState = MutableStateFlow("")
+    val imdbState: StateFlow<String> = _imdbState.asStateFlow()
+
+    /** Fetches IMDb's files now, on Wi-Fi only. */
+    fun refreshImdbFiles(force: Boolean = true) {
+        if (app.link.value != Link.WIFI) { _imdbState.value = "En attente du Wi-Fi : les fichiers IMDb ne se téléchargent jamais en données mobiles."; return }
+        _imdbState.value = "Téléchargement des fichiers IMDb (environ 200 Mo)…"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = engines.refreshImdbFiles(onWifi = true, force = force)
+            _imdbState.value = if (engines.imdbFiles.ready) "Fichiers IMDb à jour du " + java.text.DateFormat.getDateInstance().format(java.util.Date(engines.imdbFiles.updatedAt)) + "."
+                else if (!ok) "Échec du téléchargement : nouvel essai à la prochaine recherche en Wi-Fi." else ""
+        }
+    }
+
+    private val _aniDbIds = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** What AniDB said about files the user asked about (ed2k hash → text). */
+    val aniDbIds: StateFlow<Map<String, String>> = _aniDbIds.asStateFlow()
+    val hasAniDbAccount get() = engines.mediaKeys["anidbudp.user"] != null && engines.mediaKeys["anidbudp.password"] != null
+
+    /** Asks AniDB which anime, episode and group a file is (one request, kept for good). */
+    fun identifyOnAniDb(ed2k: String, size: Long) {
+        val a = engines.aniDbUdp() ?: run { _aniDbIds.update { it + (ed2k to "Entre ton compte AniDB dans Recherche › Œuvres › Bases.") }; return }
+        _aniDbIds.update { it + (ed2k to "Question posée à AniDB…") }
+        viewModelScope.launch {
+            val text = runCatching { a.identify(ed2k, size) }.fold({ r ->
+                when (r) {
+                    is fr.lillite.partage.search.media.AniDbUdp.Result.Found -> with(r.file) {
+                        listOfNotNull(englishTitle ?: animeTitle, "épisode $episode", episodeTitle, group?.let { "groupe $it" }).joinToString(" · ")
+                    }
+                    fr.lillite.partage.search.media.AniDbUdp.Result.Unknown -> "AniDB ne connaît pas ce fichier."
+                    is fr.lillite.partage.search.media.AniDbUdp.Result.Several -> "AniDB connaît plusieurs fichiers avec cette empreinte."
+                }
+            }, { it.message ?: "AniDB : erreur" })
+            _aniDbIds.update { it + (ed2k to text) }
+        }
+    }
+
     fun setSavedSearchHours(h: Int) = app.prefs.update { it.copy(savedSearchHours = h.coerceIn(1, 168)) }
 
     // ---- Fake list (ED-22) ----
@@ -1130,6 +1267,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelCreation() { cancelCreation = true }
 
     val rss get() = engines.rss
+
+    /** Adds a feed (sealing a private address takes the Keystore: off the main thread), then [done] on screen. */
+    fun addRssFeed(url: String, name: String, minutes: Int, account: Boolean, done: () -> Unit) {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.rss.addFeed(url, name, minutes, account = account) }
+            done()
+        }
+    }
+
+    /** A private feed's address pasted again (sealed off the main thread). */
+    fun setRssAddress(f: fr.lillite.partage.search.RssFeed, url: String, done: () -> Unit) {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.rss.setAddress(f, url) }
+            done()
+        }
+    }
+
+    /** Whether the user is signed in on [site] (an access kept in the app's page) or entered one of its keys. */
+    fun siteConnected(site: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): Boolean {
+        fun hostOf(u: String?) = u?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")
+        val hosts = site.links.mapNotNull(::hostOf).toSet()
+        return siteAccesses.value.any { it.host.removePrefix("www.") in hosts } ||
+            engines.sites.secrets.value[site.id].orEmpty().values.any { it.isNotBlank() }
+    }
+
+    /** Sites with an account that are on, with whether the user is connected: their latest uploads can become a feed. */
+    fun accountSitesForRss(): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
+        val on = engines.sites.enabledIds()
+        return engines.sites.sites().filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
+    }
 
     fun refreshRss() {
         ensureRunning()
