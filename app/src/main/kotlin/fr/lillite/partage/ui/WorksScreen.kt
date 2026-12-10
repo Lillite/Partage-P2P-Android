@@ -126,6 +126,11 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     val episodic = w.kind == WorkKind.SERIES || w.kind == WorkKind.ANIME
     var season by rememberSaveable { mutableStateOf("") }
     var episode by rememberSaveable { mutableStateOf("") }
+    // CF-43 / CF-44: from the card, a wish or a followed series
+    var following by remember { mutableStateOf(false) }
+    var wishing by remember { mutableStateOf(false) }
+    if (following) w.ids.tvmaze?.let { id -> FollowShowDialog(vm, id, w.title) { following = false } }
+    if (wishing) WishDialog(vm, w.title + (w.year?.let { " $it" } ?: ""), fr.lillite.partage.core.Category.ALL, fr.lillite.partage.wishes.WishCriteria()) { wishing = false }
     fun go(title: String) {
         vm.searchFilesFor(w, title, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
         onFiles(); close()
@@ -144,6 +149,8 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                         w.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (w.seasons > 0) Text("${w.seasons} saisons", style = MaterialTheme.typography.bodySmall)
                         if (w.episodes > 0) Text("${w.episodes} épisodes", style = MaterialTheme.typography.bodySmall)
+                        w.rating?.let { Text("Note : " + String.format(java.util.Locale.FRANCE, "%.1f", it) + "/10", style = MaterialTheme.typography.bodySmall) }
+                        w.runtime?.let { Text("Durée : " + (if (it >= 60) "${it / 60} h ${"%02d".format(it % 60)}" else "$it min"), style = MaterialTheme.typography.bodySmall) }
                         Text("Selon : " + w.sources.joinToString(), style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -162,6 +169,8 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                     w.searchTitles(8).drop(1).forEach { t -> AssistChip({ go(t) }, label = { Text(t, maxLines = 1) }) }
                 }
                 w.page?.let { p -> TextButton({ runCatching { uri.openUri(p) } }) { Text("Voir la fiche sur le site") } }
+                if (episodic && w.ids.tvmaze != null) TextButton({ following = true }) { Text("Suivre cette série") }
+                TextButton({ wishing = true }) { Text("Ajouter à ma liste de souhaits") }
             }
         },
         confirmButton = { TextButton({ go(w.title) }) { Text("Chercher les fichiers") } },
@@ -171,7 +180,7 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
 
 /** A poster, fetched once and kept for the session; nothing while it loads or when there is none. */
 @Composable
-private fun Poster(url: String?, modifier: Modifier) {
+internal fun Poster(url: String?, modifier: Modifier) {
     val img by produceState<ImageBitmap?>(PosterCache.get(url), url) {
         if (url == null || value != null) return@produceState
         value = withContext(Dispatchers.IO) { PosterCache.load(url) }
