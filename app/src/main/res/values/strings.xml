@@ -4,6 +4,8 @@
     <string name="widget_recherche">Rechercher sur Partage P2P</string>
     <string name="widget_transferts_desc">Téléchargements en cours et leur progression</string>
     <string name="widget_messages_desc">Messages non lus</string>
+    <string name="widget_flux_desc">Flux : non-lus et derniers éléments arrivés</string>
+    <string name="widget_flux_titre">Flux</string>
     <string name="widget_recherche_desc">Une barre de recherche</string>
     <string name="permission_rar_label">Extraire des archives RAR</string>
     <string name="permission_rar_description">Permet à Partage P2P de confier une archive RAR à son extension pour l\'extraire.</string>

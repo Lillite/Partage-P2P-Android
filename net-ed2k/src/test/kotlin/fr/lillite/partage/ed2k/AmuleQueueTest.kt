@@ -109,6 +109,14 @@ class AmuleQueueTest {
         return tcp to ec
     }
 
+    private fun amulecmd(ec: Int, cmd: String): String {
+        val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
+            .redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(20, TimeUnit.SECONDS)
+        return out
+    }
+
     private fun sharedHash(ec: Int, name: String): String {
         val until = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < until) {
@@ -165,7 +173,14 @@ class AmuleQueueTest {
         kotlinx.coroutines.runBlocking {
             b.add(link); c.add(link)
         }
-        waitFor("B et C reçoivent des données", 60_000, { b.transfers.value.toString() + c.transfers.value }) {
+        // aMule serves B and C, at once or one after the other (B may well finish before C gets
+        // its slot): each one's data counts once received, whatever the order. aMule's Asio bug
+        // (see AmuleStallWatch) shows in the report if it froze a connection meanwhile.
+        val stall = AmuleStallWatch(0, amulePort = port)
+        waitFor("B et C reçoivent des données", 180_000, {
+            "bogue Asio d'aMule vu : ${stall.seen} fois\n" + b.transfers.value.toString() + c.transfers.value + "\n" + amulecmd(ec, "show ul") + amuleLog()
+        }) {
+            stall.stalled()
             (b.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0 && (c.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0
         }
         kotlinx.coroutines.runBlocking { d.add(link) }

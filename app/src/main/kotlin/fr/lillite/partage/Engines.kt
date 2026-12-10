@@ -1229,6 +1229,41 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 
+    /**
+     * The Flux (cahier FX): every item the feeds of every network brought, kept forever by
+     * default, searchable, with its alerts. Each network plugs in by a connector. Read from
+     * disk at first use, off the main thread (the screen and the RSS loop ask from IO).
+     */
+    val flux: fr.lillite.partage.core.feed.FeedHub by lazy {
+        fr.lillite.partage.core.feed.FeedHub(
+            fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
+            fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
+        ) {
+            listOf(
+                fr.lillite.partage.search.RssFeedConnector(rss),
+                // FX-26: the live feed, for the origins the user turned on (none by default)
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }),
+            )
+        }
+    }
+
+    init {
+        // FX-26: what the live feed brings enters the Flux once a minute, only when an origin is on.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                if (runCatching { flux.book.settings.liveOrigins.isNotEmpty() }.getOrDefault(false)) collectFeed()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
+
+    /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
+    fun collectFeed() {
+        runCatching { FeedAlerts.notify(context, flux.collect()) }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
+        runCatching { FluxWidget.refresh(context) }
+    }
+
     init {
         // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
         scope.launch(Dispatchers.IO) {
@@ -1286,6 +1321,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
                 .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+                .also { collectFeed() }
         }
         for (m in matches) {
             val link = m.link ?: continue
