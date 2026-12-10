@@ -1,0 +1,104 @@
+package fr.lillite.partage.core.feed
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/** The user's arrangement of the Flux: alerts, saved views, highlighted words, folders, keeping. */
+@Serializable
+data class FeedSettings(
+    val alerts: List<FeedAlert> = emptyList(),
+    val views: List<FeedView> = emptyList(),
+    /** Words coloured in the titles (FX-8). */
+    val highlights: List<String> = emptyList(),
+    val folders: List<FeedFolder> = emptyList(),
+    /** Sources paused or masked in the list without being removed (FX-12). */
+    val mutedSources: Set<String> = emptySet(),
+    /** Days kept (FX-16): 0 = forever, the default asked for by the user. */
+    val retentionDays: Int = 0,
+    /** An item scrolled past is marked read (FX-6). */
+    val readOnScroll: Boolean = true,
+    /** Unread count on the Flux tab (FX-25). */
+    val badge: Boolean = true,
+    /** Compact rows rather than detailed ones (FX-11). */
+    val compact: Boolean = false,
+    /** Rows grouped by day or by feed (FX-11): "day", "source" or "none". */
+    val grouping: String = "day",
+    /** Posters shown when the work is known (FX-11). */
+    val posters: Boolean = true,
+    /** Live-feed origins (DHT, Kad, sites…) also shown in the Flux (FX-26), by name. */
+    val liveOrigins: Set<String> = emptySet(),
+    val nextAlertId: Long = 1,
+)
+
+/** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */
+class FeedBook(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+    @Volatile var settings: FeedSettings = load()
+        private set
+
+    @Synchronized fun update(f: (FeedSettings) -> FeedSettings) {
+        val next = f(settings)
+        if (next == settings) return
+        settings = next
+        save()
+    }
+
+    /** « Me prévenir quand ça sort » (FX-3): the search becomes an alert. */
+    fun addAlert(text: String, name: String = text, filter: FeedFilter = FeedFilter()): FeedAlert {
+        lateinit var made: FeedAlert
+        update { s ->
+            made = FeedAlert(s.nextAlertId, name.trim().ifEmpty { text.trim() }, text.trim(), filter.networks, filter.sources, created = clock())
+            s.copy(alerts = s.alerts + made, nextAlertId = s.nextAlertId + 1)
+        }
+        return made
+    }
+
+    fun removeAlert(id: Long) = update { s -> s.copy(alerts = s.alerts.filterNot { it.id == id }) }
+    fun setAlert(id: Long, on: Boolean) = update { s -> s.copy(alerts = s.alerts.map { if (it.id == id) it.copy(enabled = on) else it }) }
+    fun alertOpened(id: Long) = update { s -> s.copy(alerts = s.alerts.map { if (it.id == id) it.copy(fresh = emptyList()) else it }) }
+
+    /**
+     * Checks the new items against every alert on. Returns, per alert, the items that match,
+     * for one notification each; the alert remembers them until it is opened.
+     */
+    fun checkAlerts(fresh: List<FeedItem>): Map<FeedAlert, List<FeedItem>> {
+        if (fresh.isEmpty()) return emptyMap()
+        val hits = LinkedHashMap<FeedAlert, List<FeedItem>>()
+        settings.alerts.filter { it.enabled }.forEach { a ->
+            val expr = FeedSearch.parse(a.text)
+            val f = a.filter()
+            val found = fresh.filter { i ->
+                !i.hidden && FeedSearch.matches(expr, i) &&
+                    (f.networks.isEmpty() || i.network in f.networks) &&
+                    (f.sources.isEmpty() || i.seen.any { it.sourceId in f.sources })
+            }
+            if (found.isNotEmpty()) hits[a] = found
+        }
+        if (hits.isNotEmpty()) update { s ->
+            s.copy(
+                alerts = s.alerts.map { a ->
+                    val found = hits.entries.firstOrNull { it.key.id == a.id }?.value ?: return@map a
+                    a.copy(fresh = (a.fresh + found.map { it.key }).distinct().takeLast(MAX_FRESH), lastHit = clock())
+                },
+            )
+        }
+        return hits
+    }
+
+    private fun load(): FeedSettings =
+        runCatching { json.decodeFromString(FeedSettings.serializer(), file.readText()) }.getOrDefault(FeedSettings())
+
+    private fun save() {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        runCatching {
+            tmp.writeText(json.encodeToString(FeedSettings.serializer(), settings))
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }
+    }
+
+    companion object {
+        private const val MAX_FRESH = 500
+    }
+}

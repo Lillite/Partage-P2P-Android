@@ -1,0 +1,52 @@
+package fr.lillite.partage.core.feed
+
+/**
+ * How a network plugs into the Flux (cahier, architecture multi-réseaux). A connector reads the
+ * sources of its network at their own pace (the site's rhythm and its anti-overload rules stay
+ * its business) and hands over [FeedItem]s; the screen, the search, the alerts and the rules then
+ * work the same for every network. BitTorrent is the first; Usenet, DDL, IRC and eMule follow.
+ */
+interface FeedConnector {
+    val network: FeedNetwork
+
+    /** The sources it currently reads, for the filters, folders and health (FX-12, FX-15). */
+    fun sources(): List<FeedSourceInfo>
+
+    /** The items it holds now (already fetched by its own schedule), for [FeedHub.collect]. */
+    fun latest(): List<FeedItem>
+}
+
+/** A source as the Flux shows it: name, state, last and next reading, last error (FX-15). */
+data class FeedSourceInfo(
+    val id: String,
+    val name: String,
+    val network: FeedNetwork,
+    val enabled: Boolean = true,
+    /** A site with an account (private tracker): read-only by default, never overloaded. */
+    val account: Boolean = false,
+    val lastRead: Long = 0,
+    val nextRead: Long = 0,
+    val lastMillis: Long = 0,
+    val itemCount: Int = 0,
+    val error: String? = null,
+    /** An anti-overload pause in progress (429/503), until this time. */
+    val pausedUntil: Long = 0,
+)
+
+/**
+ * Gathers the connectors into one Flux: each collection hands their latest items to the
+ * [FeedStore] (new ones only count once) and checks them against the alerts of the [FeedBook].
+ */
+class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: () -> List<FeedConnector>) {
+    fun sources(): List<FeedSourceInfo> = connectors().flatMap { runCatching { it.sources() }.getOrDefault(emptyList()) }
+
+    /** Takes in what the connectors hold; returns the alerts hit, for the notifications. */
+    @Synchronized fun collect(): Map<FeedAlert, List<FeedItem>> {
+        val incoming = connectors().flatMap { runCatching { it.latest() }.getOrDefault(emptyList()) }
+        val fresh = store.add(incoming)
+        return book.checkAlerts(fresh)
+    }
+
+    /** Keeps the history within the user's choice (FX-16; forever by default). */
+    fun purge() = store.purge(book.settings.retentionDays)
+}
