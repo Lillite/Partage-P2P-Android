@@ -1,10 +1,11 @@
 # Fuzzing guidé par la couverture (Jazzer) des décodeurs exposés au réseau : paquets eD2k des
-# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche.
+# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche, trames propres
+# à Partage P2P (messagerie, index partagé).
 # Pourquoi en plus de CodeQL : CodeQL lit le code, Jazzer l'exécute avec des millions d'entrées
 # fabriquées pour atteindre de nouvelles branches ; il trouve les plantages, débordements de
 # mémoire et boucles infinies qu'un paquet piégé déclencherait. Chaque cible tourne 5 minutes,
 # le lundi et à la demande ; le corpus est gardé d'une semaine sur l'autre. Ne bloque aucune PR.
-# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<cible> ») : la copier
+# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<Classe.cible> ») : la copier
 # dans fuzz/src/test/resources la rejoue ensuite à chaque `./gradlew test`.
 name: Fuzzing
 on:
@@ -29,7 +30,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [serverPackets, clientPackets, kadPackets, links, searchExpressions]
+        # Classe.cible : DecoderFuzzTest (jed2k, liens, recherche), PartageFuzzTest (trames maison).
+        target:
+          - DecoderFuzzTest.serverPackets
+          - DecoderFuzzTest.clientPackets
+          - DecoderFuzzTest.kadPackets
+          - DecoderFuzzTest.links
+          - DecoderFuzzTest.searchExpressions
+          - PartageFuzzTest.chatFrames
+          - PartageFuzzTest.sharedIndex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +62,7 @@ jobs:
         env:
           JAZZER_FUZZ: '1'
           TARGET: ${{ matrix.target }}
-        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.DecoderFuzzTest.$TARGET"
+        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.$TARGET"
       # L'artefact n'est pas lisible partout : l'entrée fautive est aussi imprimée dans le journal
       # (base64), pour la rejouer en la copiant dans fuzz/src/test/resources.
       - name: Entrées qui font planter (journal)
@@ -70,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/signaler.sh "Fuzzing : plantage trouvé" "Le fuzzing du lundi a trouvé une entrée qui fait planter un décodeur. L'entrée est imprimée en base64 dans le journal de l'exécution."
+          .github/scripts/signaler.sh "Fuzzing : plantage trouvé" "Le fuzzing du lundi a trouvé une entrée qui fait planter un décodeur ou une trame. L'entrée est imprimée en base64 dans le journal de l'exécution."
       - name: Entrées qui font planter
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
