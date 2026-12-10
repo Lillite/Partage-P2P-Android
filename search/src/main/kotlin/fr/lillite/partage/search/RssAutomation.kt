@@ -185,9 +185,28 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     /** Whether the rules may download from [f]: by the user's choice, otherwise only from public feeds. */
     fun autoDownloads(f: RssFeed): Boolean = f.autoDownload ?: !isPrivate(f)
 
-    /** Minutes between two readings of [f]: the user's choice, never below the feed's <ttl> nor the care floor. */
-    fun intervalMinutes(f: RssFeed): Int =
-        maxOf(f.refreshMinutes, state.ttl[f.url] ?: 0, if (isPrivate(f)) PRIVATE_MIN_MINUTES else 5)
+    /**
+     * Minutes between two readings of [f]: the user's choice, never below the feed's <ttl> nor the
+     * care floor. DG-30: a public feed that moved past its whole page between two readings is read
+     * twice as often (never below 5 min nor its <ttl>) until a reading overlaps the previous one.
+     */
+    fun intervalMinutes(f: RssFeed): Int {
+        val ttl = state.ttl[f.url] ?: 0
+        val base = maxOf(f.refreshMinutes, ttl, if (isPrivate(f)) PRIVATE_MIN_MINUTES else 5)
+        return if (f.url in gaps && !isPrivate(f)) maxOf(base / 2, ttl, 5) else base
+    }
+
+    /** DG-30: public feeds whose last two readings had nothing in common (in memory). */
+    private val gaps: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** DG-30: whether [f] is read faster because items may have been missed. */
+    fun hasGap(f: RssFeed): Boolean = f.url in gaps
+
+    internal fun noteGap(feed: RssFeed, before: List<RssItem>?, now: List<RssItem>) {
+        if (gapBetween(before, now)) {
+            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux « ${feed.name} » : aucun élément commun avec la lecture précédente, lu plus souvent")
+        } else gaps.remove(feed.url)
+    }
 
     /** Minutes before [f] may be read again (0: now). */
     fun waitMinutes(f: RssFeed, now: Long = System.currentTimeMillis()): Long {
@@ -248,6 +267,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                 }
                 .getOrNull() ?: continue
             readCount++; itemCount += list.size
+            // DG-30: nothing in common with the last reading: items may have been missed in between
+            if (!private) noteGap(feed, items[feed.url], list)
             items[feed.url] = list
             out += process(feed, list, now)
         } } finally {
@@ -266,7 +287,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             try { Http.get(client, url).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
-        return RssParser.parse(xml)
+        val list = RssParser.parse(xml)
+        if (RssParser.notAFeed(xml, list)) throw java.io.IOException(NOT_A_FEED)
+        return list
     }
 
     /** How the last readings of a feed went (FX-15), in memory: since the app started. */
@@ -402,6 +425,15 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
          * DG-22: the log line of one pass over the feeds, or null when no feed was due. Counts only:
          * an address may hold a key, a name may tell a private tracker.
          */
+        const val NOT_A_FEED = "la réponse n'est pas un flux (page web ou protection anti-robots)"
+
+        /** DG-30: two full readings with no item in common (by GUID): the feed moved on faster than it was read. */
+        fun gapBetween(before: List<RssItem>?, now: List<RssItem>): Boolean {
+            if (before.isNullOrEmpty() || now.size < 2) return false
+            val old = before.mapTo(HashSet()) { it.guid }
+            return now.none { it.guid in old }
+        }
+
         fun passSummary(read: Int, items: Int, failed: Int, matched: Int): String? {
             if (read == 0 && failed == 0) return null
             return "Flux : $read flux lu(s), $items élément(s)" +

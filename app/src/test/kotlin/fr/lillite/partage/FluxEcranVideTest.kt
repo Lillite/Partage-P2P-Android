@@ -51,4 +51,33 @@ class FluxEcranVideTest {
         val h = src("ui/HomeScreen.kt")
         assertTrue(h.contains("withContext(kotlinx.coroutines.Dispatchers.IO) { vm.freeSpace() to vm.totalSpace() }"))
     }
+
+    @Test fun dg31TheLiveSitesAreReadInTheBackgroundWithOneSharedPace() {
+        val e = src("Engines.kt")
+        val bg = e.substringAfter("DG-31: the « En direct » sites").substringBefore("/** Takes what the feeds hold")
+        assertTrue(bg.contains("FeedBackground.wanted(s.fluxLiveMode, flux.book.settings.liveOrigins)"))
+        assertTrue("hors ligne, transferts en pause, écran ouvert", bg.contains("online = link != Link.NONE") && bg.contains("held = held.value != null && !holdOverridden") && bg.contains("screenOpen = liveScreenOpen"))
+        assertTrue("même LiveFeed, donc même rythme partagé", bg.contains("feed.poll(sources, active, everyMillis") && bg.contains("STAGGER_MS"))
+        val vm = src("MainViewModel.kt").substringAfter("fun setFeedOpen(").substringBefore("\n    }")
+        assertTrue("le mode « écran ouvert » reste", vm.contains("engines.liveScreenOpen = open") && vm.contains("engines.feed.poll(sources, active)"))
+        assertTrue(vm.contains("FeedBackground.screenSources(settings.value.fluxLiveMode"))
+    }
+
+    @Test fun dg31TheModeAndRhythmAreSettingsContinuousByDefault() {
+        val p = src("Prefs.kt")
+        assertTrue(p.contains("val fluxLiveMode: String = \"continu\"") && p.contains("val fluxLiveMinutes: Int = 15"))
+        val ui = src("ui/FeedScreen.kt")
+        assertTrue(ui.contains("it.copy(fluxLiveMode = value)") && ui.contains("it.copy(fluxLiveMinutes = m)"))
+        assertTrue("DG-33 : une ligne d'état sous chaque source", ui.contains("FeedBackground.status(o, received[o] ?: 0"))
+    }
+
+    @Test fun dg32PeerTubeHasAFeedWithoutAServerAdded() {
+        val f = src("Engines.kt").substringAfter("fun feedSources()").substringBefore("\n    }")
+        assertTrue(f.contains("if (tubes.isEmpty() && s.peertube)") && f.contains("FluxRecommandes.PEERTUBE_URL"))
+    }
+
+    @Test fun dg29PublicSitesCatchUpPageAfterPage() {
+        val r = src("Engines.kt").substringAfter("suspend fun siteRecent(").substringBefore("\n    }")
+        assertTrue(r.contains("SiteCatchUp.read(") && r.contains("FeedOrigin.SITES"))
+    }
 }

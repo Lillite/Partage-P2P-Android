@@ -764,17 +764,43 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("En direct dans le Flux", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Aucune requête de plus aux sites : ils restent lus à leur rythme, écran de recherche « En direct » ouvert.",
+                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Les sites sont lus à un rythme poli (jamais plus d'une fois par quart d'heure par site, plus lentement en données mobiles, pause longue si un site demande de ralentir).",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // DG-33: what each origin brought, and why it may be empty
+                val app by vm.settings.collectAsState()
+                val live by vm.engines.feed.items.collectAsState()
+                val crawl by vm.engines.torrent.crawl.collectAsState()
+                val received = remember(live) { live.groupingBy { it.origin }.eachCount() }
                 fr.lillite.partage.core.FeedOrigin.entries.forEach { o ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(o.label)
                             Text(o.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (o.name in settings.liveOrigins) Text(
+                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                         Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) })
                     }
+                }
+                // DG-31: how the sites are read (a setting: continuous by default)
+                Text("Lecture des sites", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                val modes = listOf(
+                    fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS to "En continu, même écran fermé",
+                    fr.lillite.partage.core.feed.FeedBackground.SCREEN to "Seulement écran « En direct » ouvert",
+                    fr.lillite.partage.core.feed.FeedBackground.OFF to "Coupée",
+                )
+                modes.forEach { (value, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(fr.lillite.partage.core.feed.FeedBackground.mode(app.fluxLiveMode) == value, { vm.update { it.copy(fluxLiveMode = value) } })
+                        Text(label)
+                    }
+                }
+                if (fr.lillite.partage.core.feed.FeedBackground.mode(app.fluxLiveMode) == fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS) {
+                    TextButton({ dialog = "rythme" }) { Text("Rythme : toutes les ${app.fluxLiveMinutes} min par site au moins") }
+                    Text("En pause hors ligne, quand les transferts sont en pause (Wi-Fi uniquement, chargeur, batterie) et pendant que l'écran « En direct » lit à sa place ; trois fois plus lent en données mobiles.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -810,6 +836,11 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             "Conserver l'historique",
             listOf(0 to "Pour toujours (recommandé)", 7 to "7 jours", 30 to "30 jours", 90 to "90 jours", 365 to "1 an"),
             { d -> model.updateSettings { it.copy(retentionDays = d) } },
+        ) { dialog = null }
+        "rythme" -> ChoiceDialog(
+            "Lire chaque site toutes les",
+            fr.lillite.partage.core.feed.FeedBackground.MINUTES.map { m -> m to (if (m < 60) "$m min" else "${m / 60} h") + if (m == 15) " (recommandé)" else "" },
+            { m -> vm.update { it.copy(fluxLiveMinutes = m) } },
         ) { dialog = null }
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },

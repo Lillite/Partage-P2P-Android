@@ -784,11 +784,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The feed on screen: its sites are asked for their latest files (3 times less often on mobile data). */
     fun setFeedOpen(open: Boolean) {
         feedJob?.cancel(); feedJob = null
+        // DG-31: while the screen reads, the background reading of the Flux waits (same pace, shared).
+        engines.liveScreenOpen = open
         if (!open) return
         feedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
                 .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
-            engines.feed.poll(engines.feedSources(), active)
+            val sources = fr.lillite.partage.core.feed.FeedBackground.screenSources(settings.value.fluxLiveMode, engines.feedSources())
+            try { engines.feed.poll(sources, active) } finally { if (feedJob?.isActive != true) engines.liveScreenOpen = false }
         }
     }
 

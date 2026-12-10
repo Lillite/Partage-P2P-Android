@@ -1072,7 +1072,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val list = mutableListOf<fr.lillite.partage.core.RecentSource>()
         if (s.internetArchive) list += InternetArchiveSource()
         if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }.filterIsInstance<fr.lillite.partage.core.RecentSource>()
-        s.indexers.filter { it.enabled && it.kind == "peertube" }.forEach { list += fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/')) }
+        val tubes = s.indexers.filter { it.enabled && it.kind == "peertube" }
+        tubes.forEach { list += fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/')) }
+        // DG-32: Sepia Search has no list of latest videos; without a server added, the PeerTube
+        // feed reads Framatube's (its own videos and the servers it follows) instead of nothing.
+        if (tubes.isEmpty() && s.peertube) list += fr.lillite.partage.search.PeerTubeSource(fr.lillite.partage.search.FluxRecommandes.PEERTUBE_NAME, fr.lillite.partage.search.FluxRecommandes.PEERTUBE_URL)
         return list
     }
 
@@ -1455,6 +1459,42 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    /** DG-31: set by the live screen while it is open (it reads the sites then, the background waits). */
+    @Volatile var liveScreenOpen = false
+
+    init {
+        // DG-31: the « En direct » sites turned on in the Flux are read in the background too (mode
+        // « continu », the default), at a polite rhythm with a shared pace and backoff, so that they
+        // fill the Flux without the live screen open. Rhythm and mode are settings.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(30_000)
+            val active = kotlinx.coroutines.flow.MutableStateFlow(0)
+            var job: kotlinx.coroutines.Job? = null
+            var running: Triple<Set<fr.lillite.partage.core.FeedOrigin>, Int, List<String>>? = null
+            while (true) {
+                runCatching {
+                    val s = prefs.settings.value
+                    val want = fr.lillite.partage.core.feed.FeedBackground.wanted(s.fluxLiveMode, flux.book.settings.liveOrigins)
+                    active.value = fr.lillite.partage.core.feed.FeedBackground.factor(
+                        s.fluxLiveMode, online = link != Link.NONE, mobile = link == Link.MOBILE,
+                        held = held.value != null && !holdOverridden, screenOpen = liveScreenOpen, poorLink = s.poorLink,
+                    )
+                    val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
+                    val key = Triple(want, s.fluxLiveMinutes, sources.map { it.name })
+                    if (key != running) {
+                        job?.cancel(); running = key
+                        job = if (sources.isEmpty()) null else launch {
+                            val minutes = s.fluxLiveMinutes
+                            Journal.i("Flux", "En direct en arrière-plan : ${sources.size} source(s), toutes les $minutes min au moins")
+                            feed.poll(sources, active, everyMillis = { fr.lillite.partage.core.feed.FeedBackground.everyMillis(minutes, it) }, staggerMillis = fr.lillite.partage.core.feed.FeedBackground.STAGGER_MS)
+                        }
+                    }
+                }.onFailure { Journal.w("Flux", "En direct en arrière-plan : ${it.message}") }
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
+
     /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
     fun collectFeed() {
         runCatching {
@@ -1572,7 +1612,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // DG-18: Internet Archive's latest additions are a ready-made feed too
         val source = (if (id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE) { if (!prefs.settings.value.internetArchive) return null; InternetArchiveSource() } else sites.sourceFor(id))
             as? fr.lillite.partage.core.RecentSource ?: return null
-        return source.recent().map { h ->
+        // DG-29: a public site is read page after page until an item already seen (3 pages at most)
+        val hits = if (source is fr.lillite.partage.core.PagedSearchSource && source.feedOrigin == fr.lillite.partage.core.FeedOrigin.SITES) {
+            val known = rss.items[fr.lillite.partage.search.RssAutomation.SITE + id].orEmpty().mapTo(HashSet()) { it.guid }
+            fr.lillite.partage.search.SiteCatchUp.read(source.pager(fr.lillite.partage.core.SearchQuery.RECENT), known)
+        } else source.recent()
+        return hits.map { h ->
             val magnet = h.link.takeIf { it.startsWith("magnet:") }
             fr.lillite.partage.search.RssItem(
                 title = h.title, guid = h.id?.key ?: h.link, magnet = magnet,

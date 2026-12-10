@@ -36,10 +36,24 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
 
     override fun latest(): List<FeedItem> {
         val at = now()
-        return rss.feeds.flatMap { f -> rss.items[f.url].orEmpty().map { toItem(f.url, f.name, it, at) } }
+        return rss.feeds.flatMap { f -> distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at) }) }
     }
 
     companion object {
+        /**
+         * DG-28: two items of one feed with the same name and size but different GUIDs and no
+         * hash (two uploads of the same name) both stay: the second one gets a key from its GUID.
+         * The first keeps its usual key, so nothing already stored changes.
+         */
+        fun distinct(list: List<Pair<RssItem, FeedItem>>): List<FeedItem> {
+            val guids = HashMap<String, String>()
+            return list.map { (raw, item) ->
+                val first = guids.putIfAbsent(item.key, raw.guid)
+                if (first == null || first == raw.guid || item.infoHash != null) item
+                else item.copy(key = item.key + "|g:" + RssAutomation.hashGuid(raw.guid).take(16))
+            }
+        }
+
         fun toItem(sourceId: String, sourceName: String, i: RssItem, at: Long): FeedItem {
             // always the 40-character hex form: a base32 hash of the same torrent is the same item
             val raw = i.infoHash?.takeIf { it.isNotBlank() }
