@@ -37,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.RemoteDevice
 import fr.lillite.partage.automation.Backups
@@ -85,7 +87,7 @@ fun ChangedSettingsScreen(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val center = vm.engines.automation
     val count by center.historyCount.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) }
     var clear by remember { mutableStateOf(false) }
     val changes = remember(s) { center.changes(s) }
     val history = remember(s, count) { center.history.all() }
@@ -604,7 +606,7 @@ fun TrafficScreen(vm: MainViewModel) {
     val traffic = vm.engines.automation.traffic
     var period by remember { mutableStateOf(TrafficHistory.Period.DAY) }
     var net by remember { mutableStateOf<TrafficHistory.Net?>(null) }
-    var tick by remember { mutableStateOf(0) }
+    var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); tick++ } }
     val today = LocalDate.now()
     val count = when (period) { TrafficHistory.Period.DAY -> 14; TrafficHistory.Period.WEEK -> 12; TrafficHistory.Period.MONTH -> 12; TrafficHistory.Period.YEAR -> 5 }
@@ -741,7 +743,7 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
     open?.let { d -> RemoteWebView(d) { open = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->
-            val u = Uri.parse(l)
+            val u = l.toUri()
             val url = u.getQueryParameter("u").orEmpty()
             val name = u.getQueryParameter("n").orEmpty().ifBlank { "Autre appareil" }
             ATitle("Ajouter cet appareil ?")

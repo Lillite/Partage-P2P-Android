@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.core.net.toUri
 import fr.lillite.partage.Engines
 import fr.lillite.partage.Prefs
 import fr.lillite.partage.UserSettings
@@ -218,7 +219,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
      */
     private suspend fun moveAndShare(f: File, tree: String) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         if (tree.isBlank() || !f.exists()) return@withContext
-        val uri = android.net.Uri.parse(tree)
+        val uri = tree.toUri()
         val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
         val seeding = engines.torrent.torrents.value.any { t ->
             val top = File(t.savePath, t.name).absolutePath

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import fr.lillite.partage.Engines
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.Prefs
@@ -242,7 +243,7 @@ object Backups {
         if (s.backupFolder.isBlank()) { _lastError.value = "Aucun dossier choisi"; return false }
         val password = schedulePassword(context) ?: run { _lastError.value = "Mot de passe de sauvegarde absent : le saisir de nouveau"; return false }
         return runCatching {
-            val tree = Uri.parse(s.backupFolder)
+            val tree = s.backupFolder.toUri()
             val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
             // The whole file is ready before anything appears in the folder: a failure never leaves
