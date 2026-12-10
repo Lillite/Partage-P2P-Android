@@ -77,4 +77,31 @@ class WebUiTest {
             }
         } finally { engine.close() }
     }
+
+    /** CF-84: a one-time code after the password, and every attempt reported (address, outcome). */
+    @Test fun oneTimeCodeAndLoginLog() {
+        val root = Files.createTempDirectory("webui2").toFile()
+        val engine = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false))
+        val secret = fr.lillite.partage.core.security.Totp.newSecret()
+        val events = java.util.concurrent.CopyOnWriteArrayList<fr.lillite.partage.core.security.LoginEvent>()
+        try {
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, totpSecret = secret, onLogin = { events += it }).use { srv ->
+                val base = "http://127.0.0.1:${srv.port}"
+                assertTrue(req(base, "/").inputStream.readBytes().decodeToString().contains("name=\"code\""))
+                // right password, no code or a wrong one: refused
+                assertEquals("/?erreur", req(base, "/login", "POST", "password=motdepasse").getHeaderField("Location"))
+                val stale = fr.lillite.partage.core.security.Totp.codeAt(secret, System.currentTimeMillis() - 600_000)
+                assertEquals("/?erreur", req(base, "/login", "POST", "password=motdepasse&code=$stale").getHeaderField("Location"))
+                val code = fr.lillite.partage.core.security.Totp.codeAt(secret, System.currentTimeMillis())
+                val ok = req(base, "/login", "POST", "password=motdepasse&code=$code")
+                assertEquals("/", ok.getHeaderField("Location"))
+                // the same code cannot be used again
+                assertEquals("/?erreur", req(base, "/login", "POST", "password=motdepasse&code=$code").getHeaderField("Location"))
+                assertEquals("/?erreur", req(base, "/login", "POST", "password=faux&code=$code").getHeaderField("Location"))
+                val outcomes = events.map { it.outcome.name }
+                assertTrue(outcomes.toString(), outcomes.containsAll(listOf("BAD_CODE", "OK", "BAD_PASSWORD")))
+                assertTrue(events.all { it.address == "127.0.0.1" })
+            }
+        } finally { engine.close() }
+    }
 }

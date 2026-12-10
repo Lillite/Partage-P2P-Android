@@ -260,7 +260,7 @@ class Community(
 
     private fun loadFriends(): List<Friend> = runCatching {
         if (!friendsFile.isFile) return emptyList()
-        friendsFile.readLines().mapNotNull { line ->
+        fr.lillite.partage.core.security.PrivateStore.readLines(friendsFile).mapNotNull { line ->
             val p = line.split('\t')
             if (p.size < 3) return@mapNotNull null
             Friend(p[0], p[1], p[2].toIntOrNull() ?: return@mapNotNull null, p.getOrNull(3)?.ifBlank { null },
@@ -273,14 +273,11 @@ class Community(
     @Synchronized private fun saveFriends(list: List<Friend>) {
         _friends.value = list
         runCatching {
-            friendsFile.parentFile?.mkdirs()
-            val tmp = File(dataDir, "amis.txt.tmp")
-            tmp.writeText(list.joinToString("") {
+            fr.lillite.partage.core.security.PrivateStore.writeText(friendsFile, list.joinToString("") {
                 listOf(it.name.replace('\t', ' '), it.host, it.port, it.userHash.orEmpty(), if (it.friendSlot) "1" else "0", it.lastSeen, it.added,
                     it.group.replace('\t', ' '), if (it.favorite) "1" else "0", it.alias.replace('\t', ' '), if (it.notifyOnline) "1" else "0", if (it.watchFiles) "1" else "0",
                 ).joinToString("\t") + "\n"
             })
-            if (!tmp.renameTo(friendsFile)) { friendsFile.delete(); tmp.renameTo(friendsFile) }
         }.onFailure { Journal.w(TAG, "Amis non enregistrés : ${it.message}") }
     }
 

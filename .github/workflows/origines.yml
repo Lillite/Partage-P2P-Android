@@ -2,6 +2,9 @@
 #  - chaque identifiant de cahier cité dans le code a sa ligne dans docs/ORIGINES.md ;
 #  - chaque dépendance, action, image Docker et composant natif est cité dans docs/PROJETS.md ;
 #  - chaque correctif natif a sa section dans docs/CORRECTIFS.md, chaque ADR ses quatre rubriques ;
+#  - chaque extension de protocole a sa spécification dans docs/specs/ ;
+#  - chaque document français de docs/ a sa version anglaise (.en.md), liées dans les deux sens ;
+#  - chaque lien relatif de docs/ mène à un fichier existant et à une ancre existante ;
 #  - docs/REGLAGES.md correspond aux réglages du code ;
 #  - la documentation publique ne contient rien des communautés privées (domaines et noms de
 #    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues.

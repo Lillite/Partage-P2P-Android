@@ -1,5 +1,7 @@
 # PP-04 : recherche dans l'index d'un autre utilisateur (`OP_SHAREDINDEX`)
 
+*English version: [PP-04-echange-index.en.md](PP-04-echange-index.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/IndexExchange.kt` (transport), `core/…/core/SharedIndex.kt`
   (messages, validation, limite de débit).

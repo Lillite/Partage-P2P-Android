@@ -63,16 +63,14 @@ class SavedSearches(private val context: Context, private val file: File) {
     val list: StateFlow<List<SavedSearch>> = _list.asStateFlow()
 
     private fun load(): List<SavedSearch> = runCatching {
-        if (file.isFile) json.decodeFromString(LIST, file.readText()) else emptyList()
+        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeFromString(LIST, it) } ?: emptyList()
     }.getOrElse { Journal.w(TAG, "recherches.json illisible : ${it.message}"); emptyList() }
 
     @Synchronized private fun change(f: (List<SavedSearch>) -> List<SavedSearch>) {
         val next = f(_list.value)
         _list.value = next
         runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(LIST, next))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            fr.lillite.partage.core.security.PrivateStore.writeText(file, json.encodeToString(LIST, next))
         }.onFailure { Journal.w(TAG, "Enregistrement impossible : ${it.message}") }
     }
 

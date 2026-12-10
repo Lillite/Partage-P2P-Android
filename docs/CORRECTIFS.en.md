@@ -1,0 +1,154 @@
+# Our patches to the native engines
+
+*Version française : [CORRECTIFS.md](CORRECTIFS.md).*
+
+Partage P2P builds libtorrent 2.1.3 and i2pd 3.0.0.1 itself (`native/build-native.sh`, versions and
+hashes in `native/versions.properties`) and applies the patches of `native/patches/`. This
+document gives, for each one, the problem, what the patch does, what justifies it (measurement or
+test) and the state of its upstreaming.
+
+Rules:
+
+- a patch only goes in with a **measured gain** or a **function checked by a test**;
+- it is applied once, in number order, after the verified download of the sources; the build fails
+  if it no longer applies (version upgrade);
+- the Java bindings (`third-party/libtorrent4j`, SWIG) are regenerated when a patch adds a
+  function; the "Liaisons SWIG à jour" (SWIG bindings up to date) job of `moteur-natif.yml` fails
+  otherwise;
+- **upstreaming**: no patch has been proposed to libtorrent or i2pd yet. Each will only be, one by
+  one, with the maintainer's agreement.
+
+The `verifier-origines.py` check requires a section in the French document for each file of
+`native/patches/`.
+
+## Overview
+
+| Patch | Lines (+/−) | Files touched | Justification |
+|---|---|---|---|
+| libtorrent 0001-udp-receive-buffer-floor | +16 / −0 | `aux_/set_socket_buffer.hpp`, `session_impl.cpp` | measurement: uTP from 89 to 800 Mbit/s (medians) |
+| libtorrent 0002-peer-info-webrtc-flag | +5 / −0 | `peer_info.hpp`, `bt_peer_connection.cpp` | function: `PeerFlagsTest` |
+| libtorrent 0003-bep31-tracker-retry-in | +20 / −2 | `announce_entry.cpp`, `http_tracker_connection.cpp` | function: `TrackerRetryTest` |
+| libtorrent 0004-i2p-datagram-subsessions-and-i2p-dht | +450 / −9 | `i2p_stream.*`, `extensions/i2p_dht.*`, `session_params.cpp`, CMake, Jamfile | function: `I2pDhtSamTest`, `I2psnarkInteropTest`, `I2pUdpTrackerTest` |
+| libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection of private torrents: `PrivateTorrentTest` |
+| libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | function: C++ test `test_remove`, `ActionsTest` |
+| libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
+| i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
+
+The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
+`…/bittorrent/i2p/` for I2P); they run on every pull request against the native library built for
+`linux-x86_64`.
+
+## libtorrent
+
+### 0001-udp-receive-buffer-floor
+
+- **Problem.** A single UDP socket carries every uTP connection and the DHT. The system's default
+  receive buffer (about 200 KB) overflows under load; uTP (LEDBAT) takes these losses for
+  congestion and slows down.
+- **Patch.** When no size is set (`recv_socket_buffer_size = 0`), ask for at least 2 MB of receive
+  buffer for this socket; the kernel caps the value (`rmem_max`).
+- **Measurement** (`PerformanceTest`, two local sessions): uTP goes from a median of 89 Mbit/s,
+  with losses, to a steady 800 Mbit/s. With a system ceiling of 256 KB (stock Android value, often
+  raised by manufacturers), the median stays at 800 Mbit/s, with 2 runs out of 5 slower.
+- **Upstream.** Not proposed.
+
+### 0002-peer-info-webrtc-flag
+
+- **Problem.** `peer_info` cannot tell that a peer is reached over WebRTC (WebTorrent).
+- **Patch.** New flag `peer_info::rtc_socket` (bit 21), set when the connection is a WebRTC data
+  channel (if libtorrent is built with `TORRENT_USE_RTC`).
+- **Check.** `PeerFlagsTest`; the peers tab shows "WebTorrent".
+- **Upstream.** Not proposed.
+
+### 0003-bep31-tracker-retry-in
+
+- **Problem.** A failing tracker can itself ask for a delay before the next attempt (BEP 31
+  `retry in` key, in minutes, or `never`). libtorrent 2.1 ignores it and retries on its own
+  schedule, which amounts to insisting with a tracker that asks to wait.
+- **Patch.** `retry in` is read in a failure response: a number of minutes, or `never` treated as
+  7 days. Without the key, the usual wait stays. The 5-minute floor (`min_announce_interval`)
+  still applies. Bound assertions are adapted.
+- **Check.** `TrackerRetryTest`.
+- **Upstream.** Not proposed.
+
+### 0004-i2p-datagram-subsessions-and-i2p-dht
+
+- **Problem.** libtorrent only talks to I2P with streams (SAM `STREAM`): no I2P DHT, no UDP
+  trackers over I2P, hence I2P swarms limited to HTTP trackers and peer exchange.
+- **Patch.** With a SAM 3.3 router (i2pd, Java I2P), the I2P session becomes a `MASTER` session
+  carrying the usual stream subsession and two datagram subsessions (signed on the query port, raw
+  on port + 1), forwarded to local ports of the app. Adds i2psnark's `i2p_dht` extension (I2P peers
+  exchange their DHT ports) and `add_i2p_dht_peer`. The I2P DHT itself is written in Kotlin
+  (`net-bittorrent/…/i2p/`). Three more subsessions serve UDP trackers over I2P (Datagram2 for the
+  connection, Datagram3 for the announce, raw answers, separate port) with `add_i2p_tracker_peer`.
+  libtorrent itself still refuses `udp://….i2p` addresses; the Kotlin code announces to them. An
+  older router keeps the plain stream session.
+- **Check.** `I2pDhtSamTest` (simulated SAM bridge, including
+  `torrentFindsPeersThroughAnI2pUdpTracker`), `I2psnarkInteropTest` (against i2psnark's code, the
+  I2P project's BitTorrent client), `I2pUdpTrackerTest` (simulated tracker); the real i2pd router is
+  started by `I2pRouterTest`.
+- **Upstream.** Not proposed; it is the largest patch.
+
+### 0005-no-holepunch-on-private-torrents
+
+- **Problem.** NAT hole punching (`ut_holepunch`) routes rendezvous through third-party peers. On
+  a private torrent, any peer discovery outside the tracker is forbidden (BEP 27). The app also
+  treats as private torrents without the flag whose tracker is known to be private; it marks them
+  `disable_dht` and `disable_pex`.
+- **Patch.** `holepunch_disabled()` is true for a torrent with the private flag or marked both
+  `disable_dht` and `disable_pex`: the extension is not offered, its messages are ignored and no
+  rendezvous is requested.
+- **Check.** `PrivateTorrentTest`.
+- **Upstream.** Not proposed.
+
+### 0006-remove-one-tracker
+
+- **Problem.** libtorrent can only replace the whole tracker list (`replace_trackers`), which
+  resets each tracker's state (next announce, failures, `retry in` delay of patch 0003) and
+  re-announces everywhere. Resting failing public trackers per torrent needs to remove just one.
+- **Patch.** `lt::remove_tracker(handle, url)` (header `remove_tracker.hpp`, outside SWIG's view;
+  binding `remove_tracker_ex`) removes one tracker; the others keep their state and nothing is
+  re-announced.
+- **Check.** C++ test `test_tracker_list.cpp` (`test_remove`), passed on libtorrent 2.1.3 with
+  patches 0001 to 0005; on the app side, `ActionsTest` (one tracker removed, the others stay).
+- **Upstream.** Not proposed.
+
+### 0007-bep28-tracker-exchange
+
+- **Problem.** Tracker exchange between peers (BEP 28, libtorrent's `lt_tex` extension from 0.16 to
+  1.1) was removed from libtorrent. It helps a public torrent find live trackers.
+- **Patch.** Default `lt_tex` plugin: sends the trackers of the .torrent and those that answered
+  (at most 100 per message, first sending 5 s after the handshake, then additions every minute).
+  Never for a private torrent, nor with `disable_pex`, nor for an I2P torrent without mixed mode.
+  Received addresses are checked (udp, http or https, port, no credentials, 300 characters at
+  most) and queued (`pop_tex_trackers()`, binding `pop_tex_trackers_ex`): never added to the torrent
+  directly, the app tests them before any use.
+- **Note.** `announce_entry::verified` is never set to true by libtorrent 2.1; "answered" means
+  here an announce endpoint without failure that got a response.
+- **Check.** `PublicTrackersEngineTest`.
+- **Upstream.** Not proposed. The extension had been removed upstream because of abuse: validating
+  received addresses and the test queue are the answer to that risk.
+
+## i2pd
+
+### 0001-sam-subsession-datagram-version
+
+- **Problem.** In a SAM `MASTER` session, i2pd 3.0 sends every datagram in the format of the first
+  subsession created (Datagram1). UDP trackers over I2P require Datagram2 for the connection and
+  Datagram3 for the announce.
+- **Patch.** Each datagram leaves in the format of the subsession that sends it (`SendDatagramTo`
+  with an explicit version).
+- **Check.** Not testable outside the I2P network (no tunnels without the network): checked by
+  reviewing i2pd's code. libtorrent patch 0004 and its tests cover the app-side use.
+- **Upstream.** Not proposed.
+
+## Adding a patch
+
+1. Write the patch in `git diff` format (root of the engine sources), name it
+   `NNNN-short-description.patch` in `native/patches/<engine>/`.
+2. Add the test that justifies it (Kotlin against the `linux-x86_64` library, or the engine's C++
+   test) or the reproducible measurement.
+3. Describe the patch in `native/README.md` and in this document and its French version (same
+   outline as above).
+4. If a function is added: expose it in `third-party/libtorrent4j/swig` and regenerate the bindings
+  (`third-party/libtorrent4j/swig/run-swig.sh`).

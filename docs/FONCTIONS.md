@@ -1,5 +1,7 @@
 # Fonctions par réseau et par écran
 
+*English version: [FONCTIONS.en.md](FONCTIONS.en.md).*
+
 Carte des fonctions telles qu'on les trouve dans l'appli. Pour l'origine de chaque fonction, son
 état exact et la PR qui l'a livrée, chercher son identifiant dans [ORIGINES.md](ORIGINES.md) ; pour
 chaque réglage et sa valeur par défaut, voir [REGLAGES.md](REGLAGES.md). Les familles

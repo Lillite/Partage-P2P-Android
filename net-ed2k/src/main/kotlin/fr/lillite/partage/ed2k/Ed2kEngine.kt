@@ -1828,7 +1828,14 @@ class Ed2kEngine(
     fun backupFiles(): Map<String, ByteArray> {
         runCatching { saveSmallState() }
         val out = LinkedHashMap<String, ByteArray>()
-        BACKUP_FILES.forEach { n -> File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { out[n] = it.readBytes() } }
+        // Files sealed with this phone's Keystore key (CF-80) go out opened: another phone, or this
+        // one after a reinstall, has another key; the next save seals them again there.
+        BACKUP_FILES.forEach { n ->
+            File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { f ->
+                val bytes = if (fr.lillite.partage.core.security.PrivateStore.isSealed(f)) fr.lillite.partage.core.security.PrivateStore.readBytes(f) else f.readBytes()
+                bytes?.let { out[n] = it }
+            }
+        }
         out["identite.txt"] = exportIdentity().toByteArray()
         return out
     }
@@ -2293,6 +2300,15 @@ class Ed2kEngine(
 
     val kadTcpFirewalled: Boolean? get() = kad?.let { runCatching { it.tcpFirewalled }.getOrNull() }
     val kadUdpOpen: Boolean get() = kad?.let { runCatching { it.isUdpOpen }.getOrDefault(false) } ?: false
+    /**
+     * CF-82: the public addresses the eMule side really sees: the server's HighID (our address as
+     * the server saw the connection) and the address Kad contacts report.
+     */
+    fun seenAddresses(): List<fr.lillite.partage.core.security.LeakCheck.Seen> = buildList {
+        session?.clientId?.takeIf { Ed2kState.isHighId(it) }?.let { add(fr.lillite.partage.core.security.LeakCheck.Seen("Serveur eMule", Utils.int2Address(it).hostAddress)) }
+        kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }?.let { add(fr.lillite.partage.core.security.LeakCheck.Seen("Kad", it)) }
+    }
+
     val kadExternalAddress: String? get() = kad?.let { runCatching { it.externalAddress }.getOrNull() }
 
     private fun sampleKad() {
