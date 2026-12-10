@@ -3,7 +3,7 @@
 - **Statut** : en service (version 1).
 - **Code** : `core/…/core/chat/ChatCodec.kt` (format), `net-ed2k/…/ed2k/Community.kt`
   (transport, accusés, salons), `core/…/core/chat/Outbox.kt` (file d'envoi).
-- **Tests** : `ChatTest`, `MessagingTest`, `CommunityTest`, `FuzzTest`, `SpecExamplesTest`.
+- **Tests** : `ChatTest`, `MessagingTest`, `CommunityTest`, `SpecExamplesTest`.
 
 ## Motivation
 
@@ -14,8 +14,10 @@ opcode privé du protocole étendu eMule ; avec tout autre client, `OP_MESSAGE` 
 ## Transport
 
 - Paquet TCP eMule ordinaire : protocole `0xC5`, longueur `u32` LE, opcode `0xE8`, charge utile.
-- Envoyé **seulement** à un client reconnu par [PP-01](PP-01-reconnaissance.md) ; reçu d'un autre
-  client, il DOIT être ignoré.
+- NE DEVRAIT être envoyé qu'à un client reconnu par [PP-01](PP-01-reconnaissance.md) ; reçu d'un
+  autre client, il DOIT être ignoré. Les messages privés respectent cette règle ; les messages de
+  salon et l'accusé « lu » partent encore vers l'adresse connue sans revérifier le client
+  (problème ouvert).
 - La charge utile est une **trame** : premier octet = type, entiers en **LE**.
 
 ## Trames
@@ -49,18 +51,19 @@ L'accusé « lu » est facultatif : l'utilisateur PEUT le couper ; il est alors 
 
 ## Comportement
 
-- **File d'envoi.** Un message non acquitté reste en file et est renvoyé (même après un
+- **File d'envoi.** Un message privé non acquitté reste en file et est renvoyé (même après un
   redémarrage) ; les deux clients doivent être en ligne en même temps.
 - **Pièces jointes.** Le fichier n'est pas dans la trame : il est partagé par eD2k au seul
   correspondant (empreinte autorisée pour son empreinte d'utilisateur) et téléchargé par
   l'empreinte. Un nom reçu perd tout chemin et tout caractère de contrôle.
 - **Salons.** Un message de salon est envoyé une fois à chaque membre de l'annuaire qui a
-  rejoint ce salon (tag `PPdr`, [PP-02](PP-02-annuaire-kad.md)) et n'est pas derrière un pare-feu.
-  Un client qui n'a pas rejoint le salon l'ignore.
+  rejoint ce salon (tag `PPdr`, [PP-02](PP-02-annuaire-kad.md)) et n'est pas derrière un pare-feu,
+  200 membres au plus, sans file d'envoi ni renvoi (conversation en direct). Un client qui n'a pas
+  rejoint le salon l'ignore.
 
 ## Exemples
 
-Message « Salut », id `0x0102030405060708`, envoyé le 10 décembre 2026 à 10:00 UTC
+Message « Salut », id `0x0102030405060708`, envoyé le 10 décembre 2025 à 10:00 UTC
 (`1765360800000` ms) :
 
 <!-- exemple: chat-message -->

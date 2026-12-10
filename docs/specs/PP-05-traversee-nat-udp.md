@@ -31,7 +31,7 @@ ordinaire. L'interopérabilité avec le NAT-T d'eMuleAI est un autre mécanisme,
    de port TCP de ce rappel porte son **port UDP public** de traversée.
 3. À la réception du rappel relayé, la source envoie 20 paquets `PUNCH` de rôle « sonde » (un
    toutes les 500 ms) vers l'adresse du demandeur, pour ouvrir son propre NAT.
-4. Le demandeur envoie un `PUNCH` de rôle « initiateur » toutes les 200 ms, 15 à 20 s au plus,
+4. Le demandeur envoie un `PUNCH` de rôle « initiateur » toutes les 200 ms, 20 s au plus,
    jusqu'à un `PUNCH_ACK` ou une première donnée.
 
 ## Paquets
@@ -49,9 +49,9 @@ Tous les paquets commencent par un en-tête de 6 octets, entiers **BE** :
 | `1` | `PUNCH` | empreinte d'utilisateur (16 octets), rôle `u8` : `0` initiateur, `1` sonde |
 | `2` | `PUNCH_ACK` | empreinte d'utilisateur (16 octets) |
 | `3` | `DATA` | numéro de segment `i32` (à partir de 0), données (au plus la taille de paquet moins 10 octets) |
-| `4` | `ACK` | prochain segment attendu `i32`, fenêtre de réception `u16` (en segments), puis facultatif : masque d'acquittement sélectif `i64` (bit *i* = segment attendu + 1 + *i* déjà reçu) |
+| `4` | `ACK` | prochain segment attendu `i32`, fenêtre de réception `u16` (en unités de 1 200 octets, quelle que soit la taille de paquet), puis facultatif : masque d'acquittement sélectif `i64` (bit *i* = segment attendu + 1 + *i* déjà reçu) |
 | `5` | `FIN` | numéro de segment `i32` : fin du flux à ce rang |
-| `6` | `KEEP` | vide ; envoyé après 15 s sans paquet |
+| `6` | `KEEP` | vide ; envoyé après 15 s sans paquet envoyé |
 
 Un `PUNCH` de rôle sonde n'ouvre que le NAT : le destinataire NE DOIT PAS créer de flux. Un
 `PUNCH` initiateur crée le flux (32 flux au plus) et reçoit un `PUNCH_ACK`. Un datagramme STUN
@@ -63,8 +63,9 @@ traité comme réponse STUN.
 - Segments numérotés, acquittement cumulatif avec fenêtre, acquittement sélectif sur 64 segments.
 - Retransmission après RTO (estimation RTT façon TCP, règle de Karn, RTO de 200 ms à 10 s) ou
   après trois acquittements en double ; 12 essais au plus par segment.
-- Fenêtre de congestion façon TCP : démarrage lent depuis 4 segments, puis +1 par fenêtre,
-  moitié en cas de perte, 512 segments au plus.
+- Fenêtre de congestion façon TCP : démarrage lent depuis 4 segments, puis +1 par fenêtre ;
+  moitié sur retransmission rapide, retour à 2 segments sur expiration du RTO ; 512 segments au
+  plus.
 - Taille de paquet réglable (576 à 1 472 octets, 1 300 par défaut, sous tous les MTU courants).
 - 60 s sans aucun paquet ferment le flux.
 
@@ -106,5 +107,6 @@ flux TCP est le protocole eD2k ordinaire. Aucun format de paquet propre.
 ## Sécurité
 
 - Les deux mécanismes sont coupés quand eMule est lié à un VPN (aucun trafic hors du tunnel).
-- Toute adresse passe par le filtre IP et les bannissements ; le nombre de flux est borné.
+- Les adresses de la traversée UDP passent par le filtre IP et les bannissements ; pas encore la
+  liaison IPv6 (problème ouvert). Le nombre de flux est borné.
 - Le contenu du flux est le protocole eD2k ordinaire, avec son obfuscation éventuelle.

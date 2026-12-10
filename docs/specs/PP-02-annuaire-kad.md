@@ -55,7 +55,8 @@ Un lecteur cherche le mot-clé et DOIT :
 1. ignorer toute entrée sans `PPdv` ≥ 1 (un fichier dont le nom contiendrait le mot) ;
 2. ignorer une entrée dont `PPda` n'est pas une adresse IPv4 valide, non « any », avec un port
    de 1 à 65535 ;
-3. borner chaque champ aux longueurs ci-dessus et retirer les caractères de contrôle ;
+3. borner chaque champ aux longueurs ci-dessus et retirer les caractères de contrôle (sauf les
+   sauts de ligne de la présentation `PPdb`) ;
 4. réparer les chaînes passées par aMule 2.3.3, qui lit les chaînes Kad en Latin-1 et les renvoie
    en UTF-8 (texte encodé deux fois) ;
 5. dédoublonner par empreinte d'utilisateur.
@@ -83,5 +84,7 @@ quatre `u32` LE (ordre des octets propre à Kad).
   au choix du membre ; le défaut est discret (pseudo et nombre de fichiers).
 - L'appli n'écrit jamais à un client eMule qui ne s'est pas inscrit : seules les entrées avec
   `PPdv` sont des membres.
-- Une fiche peut mentir (adresse d'un tiers) : un message ou une demande de liste n'est envoyé
-  qu'après reconnaissance du client (PP-01), et une adresse passe par le filtre IP.
+- Une fiche peut mentir (adresse d'un tiers). Un client DEVRAIT vérifier la reconnaissance
+  (PP-01) après le Hello avant d'envoyer un paquet d'extension ; l'implémentation ne le fait pas
+  encore pour les messages de salon, l'accusé « lu » et la demande de liste de fichiers (problème
+  ouvert).

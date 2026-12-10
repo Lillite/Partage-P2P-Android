@@ -26,6 +26,11 @@ class SpecExamplesTest {
         val re = Regex("""<!-- exemple: ([a-z0-9-]+) -->\s*```text\s*([0-9a-f ]+?)\s*```""")
         specs.listFiles { f -> f.name.endsWith(".md") }!!.flatMap { f -> re.findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList() }
             .also { l -> assertEquals("exemple en double", l.size, l.map { it.first }.toSet().size) }.toMap()
+            .also { found ->
+                // a marker whose block is not a lowercase hex text block would silently escape the comparison
+                val markers = specs.listFiles { f -> f.name.endsWith(".md") }!!.sumOf { f -> Regex("<!-- exemple: [a-z0-9-]+ -->").findAll(f.readText()).count() }
+                assertEquals("marqueur d'exemple sans bloc hexadécimal lisible", markers, found.size)
+            }
     }
 
     private fun hex(b: ByteArray) = b.joinToString(" ") { "%02x".format(it) }

@@ -36,7 +36,8 @@ texte (chaîne, 200 caractères au plus, non vide).
 **Réponse** : version `u8` (`1`), « il y en a d'autres » `u8` (0 ou 1), nombre `u16` (300 au
 plus), puis pour chaque entrée : empreinte BitTorrent v1 (20 octets), nom (chaîne, 300 au plus),
 taille `i64`, nombre de fichiers `i32`, genre (chaîne, vide permise, 20 au plus), nombre de
-chemins `u8` (3 au plus), chemins (chaînes, 200 au plus chacun).
+chemins `u8` (3 au plus), chemins (chaînes, 200 au plus chacun). Un émetteur NE DOIT PAS annoncer
+plus de 3 chemins (le lecteur actuel n'en lit que 3 et perdrait la suite de la réponse).
 
 ## Règles
 
@@ -45,7 +46,9 @@ chemins `u8` (3 au plus), chemins (chaînes, 200 au plus chacun).
 3. Le lecteur DOIT valider chaque entrée reçue : empreinte de 40 caractères hexadécimaux non
    nulle, nom non vide, taille de 1 octet à 2^50, 1 à 1 000 000 fichiers, chaque mot cherché
    présent dans le nom ou un chemin, aucun nom interdit (classement de l'appli), chaque empreinte
-   une seule fois. Un membre qui répond n'importe quoi est ignoré pour le reste de la recherche.
+   une seule fois. Les entrées invalides sont écartées ; un membre est ignoré pour le reste de la
+   recherche si sa réponse ne se décode pas, ou si elle compte au moins 10 entrées dont moins de
+   la moitié sont valides.
 4. Une réponse de plus de 64 Kio est rejetée ; l'émetteur coupe la page avant cette taille et
    met alors « il y en a d'autres » à 1.
 

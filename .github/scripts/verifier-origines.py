@@ -159,14 +159,18 @@ def adr_incompletes(racine):
     return erreurs
 
 
-# Extensions maison du protocole : chaque tag nommé « PP… », chaque opcode privé (au-delà de 0xA6,
-# dernier opcode du protocole étendu d'eMule 0.50 et d'aMule 2.3.3) et chaque octet de tête UDP
-# déclaré dans le code doit avoir sa spécification dans docs/specs/.
-DOSSIERS_PROTOCOLE = ["net-ed2k/src/main", "core/src/main", "net-bittorrent/src/main"]
-TAG_MAISON = re.compile(r'"(PP[A-Za-z0-9]{1,8})"')
-MOT_CLE_KAD = re.compile(r'const val KEYWORD = "([a-z0-9]+)"')
-OPCODE_PRIVE = re.compile(r"const val (OP_\w+) = 0x([0-9A-Fa-f]{2})\b")
-TETE_UDP = re.compile(r"const val MAGIC: Byte = 0x([0-9A-Fa-f]{2})\b")
+# Extensions maison du protocole : chaque tag nommé « PP… » (constante TAG_…), le mot-clé Kad de
+# l'annuaire, chaque opcode au-delà des opcodes courants d'eMule (0xA6) qui n'est pas un opcode
+# connu d'un autre client, et chaque octet de tête UDP déclaré dans le code doit avoir sa
+# spécification dans docs/specs/.
+DOSSIERS_PROTOCOLE = ["net-ed2k/src/main", "core/src/main", "net-bittorrent/src/main", "app/src/main"]
+TAG_MAISON = re.compile(r'const val TAG_\w+(?::\s*String)?\s*=\s*"(PP[A-Za-z0-9]{1,8})"')
+SIGNATURE_MAISON = re.compile(r'"(PP[A-Z]{3,8})"\.toByteArray\(')
+MOT_CLE_KAD = re.compile(r'class Directory\b[\s\S]*?const val KEYWORD = "([a-z0-9]+)"')
+OPCODE_PRIVE = re.compile(r"const val (OP_\w+)(?::\s*Byte)?\s*=\s*0x([0-9A-Fa-f]{2})\b")
+TETE_UDP = re.compile(r"const val MAGIC(?::\s*Byte)?\s*=\s*0x([0-9A-Fa-f]{2})\b")
+# Opcodes d'autres clients au-delà de 0xA6 (eMuleAI, Kad d'eMule) : pas des extensions maison.
+OPCODES_ETRANGERS = {"OP_NATT_ENDPOINT_HINT", "OP_FWCHECKUDPREQ", "OP_KAD_FWTCPCHECK_ACK"}
 
 
 def extensions_du_code(racine):
@@ -180,12 +184,13 @@ def extensions_du_code(racine):
                 with open(chemin, encoding="utf-8", errors="replace") as fh:
                     texte = fh.read()
                 rel = os.path.relpath(chemin, racine)
-                for m in TAG_MAISON.finditer(texte):
-                    trouves.setdefault(m.group(1), rel)
+                for rx in (TAG_MAISON, SIGNATURE_MAISON):
+                    for m in rx.finditer(texte):
+                        trouves.setdefault(m.group(1), rel)
                 for m in MOT_CLE_KAD.finditer(texte):
                     trouves.setdefault(m.group(1), rel)
                 for m in OPCODE_PRIVE.finditer(texte):
-                    if int(m.group(2), 16) > 0xA6 and not m.group(1).endswith("PROT"):
+                    if int(m.group(2), 16) > 0xA6 and not m.group(1).endswith("PROT") and m.group(1) not in OPCODES_ETRANGERS:
                         trouves.setdefault("0x" + m.group(2).upper(), rel)
                 for m in TETE_UDP.finditer(texte):
                     trouves.setdefault("0x" + m.group(1).upper(), rel)
@@ -200,10 +205,9 @@ def specs_manquantes(racine):
             if f.endswith(".md"):
                 with open(os.path.join(dossier, f), encoding="utf-8") as fh:
                     texte += fh.read() + "\n"
-    bas = texte.lower()
     return ["Extension de protocole %s (%s) sans spécification dans docs/specs/" % (nom, ou)
             for nom, ou in sorted(extensions_du_code(racine).items())
-            if (nom.lower() not in bas if nom.startswith("0x") else not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte))]
+            if not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte, re.I if nom.startswith("0x") else 0)]
 
 
 def verifier(racine, tester_liens=False, sortie=sys.stdout):

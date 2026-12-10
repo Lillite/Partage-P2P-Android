@@ -7,7 +7,8 @@ d'identifiants citées ici (ED, MOD, BT, BU, CF…) sont expliquées en tête d'
 
 ## Onglets
 
-La barre du bas montre, dans l'ordre choisi par l'utilisateur (Réglages › Ordre des onglets) :
+La barre du bas montre, dans l'ordre choisi par l'utilisateur (Réglages › Application, batterie et
+stockage › Ordre des onglets) :
 **Accueil**, **Recherche**, **Torrents**, **eMule**, **Réglages**. L'onglet d'ouverture est réglable
 (Recherche par défaut).
 
@@ -66,12 +67,13 @@ Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**,
 
 ### Réglages
 
-Profil BitTorrent, thème, onglets, Réseaux et sources, eMule, Fichiers terminés, Trackers publics
-et privés, Filtre IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un
-torrent, Empreintes d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille,
-Sauvegarde, Statistiques, Application, batterie et stockage, Optimisation de la batterie, Garder
-l'appli active, Journal et diagnostic, Santé de l'appli, Rapports de plantage, Signaler un bug,
-Mises à jour, Nouveautés, Aide et glossaire, Revoir l'assistant de démarrage.
+Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publics et privés, Filtre
+IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un torrent, Empreintes
+d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
+Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
+optimisation de la batterie), Garder l'appli active, Journal et diagnostic, Santé de l'appli,
+Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Revoir
+l'assistant de démarrage.
 
 ## Fonctions transversales
 

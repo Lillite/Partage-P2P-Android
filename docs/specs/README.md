@@ -14,7 +14,7 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
   les formats d'origine eMule sont LE ; certains formats internes sont BE, ce qui est signalé.
 - Les exemples hexadécimaux marqués `<!-- exemple: … -->` sont **vérifiés en CI** : le test
   `SpecExamplesTest` (module `net-ed2k`) les compare à la sortie du vrai codec de l'appli. Un
-  exemple faux fait échouer la compilation.
+  exemple faux fait échouer ce test, donc la CI.
 - Les adresses des exemples sont des adresses de documentation
   ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737), [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849)) ;
   aucune donnée réelle d'utilisateur n'y figure.
@@ -33,21 +33,26 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
 | Octet de tête `0xA9` | traversée de NAT par UDP | UDP, port dédié | [PP-05](PP-05-traversee-nat-udp.md) |
 | Signature `PPLAN` | annonce sur le réseau local | UDP multicast `239.255.77.84:4673` | [PP-06](PP-06-reseau-local.md) |
 
-Les opcodes `0xE7` et `0xE8` sont libres dans eMule 0.50 et aMule 2.3.3 (leurs opcodes du
-protocole étendu s'arrêtent à `0xA6`) ; `0x8E` est laissé à ICS (`OP_FILEINCSTATUS`). Les tags
+Les opcodes `0xE7` et `0xE8` ne sont utilisés ni par eMule 0.50 ni par aMule 2.3.3 ; `0x8E` est
+laissé à ICS (`OP_FILEINCSTATUS`) et `0xAA` au NAT-T d'eMuleAI (`OP_NATT_ENDPOINT_HINT`). Les tags
 nommés commencent tous par `PP` pour ne pas croiser ceux d'un autre client.
 
 ## Règles communes
 
-1. **Jamais à un client qui ne l'a pas annoncé.** Une extension de PP-03 et PP-04 n'est envoyée
-   qu'à un client reconnu comme Partage P2P (PP-01) ; un paquet de ces opcodes venant d'un autre
-   client DOIT être ignoré.
+1. **Jamais à un client qui ne l'a pas annoncé.** Un paquet de PP-03 ou PP-04 NE DEVRAIT être
+   envoyé qu'à un client reconnu comme Partage P2P (PP-01) ; un paquet de ces opcodes venant d'un
+   autre client DOIT être ignoré. Écart connu de l'implémentation : voir
+   [PROBLEMES-OUVERTS.md](../PROBLEMES-OUVERTS.md) (messages de salon et accusés « lu » envoyés à
+   une adresse d'annuaire sans revérifier le client).
 2. **Décodage défensif.** Un décodeur NE DOIT PAS lever d'erreur sur une entrée mal formée : il
-   l'ignore. Les décodeurs de l'appli sont soumis au fuzzing (Jazzer, robot `fuzzing.yml`).
+   l'ignore. Les décodeurs de l'appli rendent `null` ou ignorent l'entrée ; leur fuzzing (Jazzer)
+   reste à ajouter (problème ouvert).
 3. **Compatibilité.** Un champ ajouté plus tard va à la fin d'un format, et un lecteur DOIT
    ignorer ce qui suit les champs qu'il connaît, sauf mention contraire.
-4. **Vie privée.** Chaque extension qui publie quelque chose sur le réseau (annuaire, index,
-   réseau local) est coupée par défaut et activée par l'utilisateur.
+4. **Vie privée.** L'annuaire, le partage de l'index et l'annonce sur le réseau local sont
+   coupés par défaut et activés par l'utilisateur. Exception : les adresses `PPv6` et `PPnt`
+   (PP-01) sont publiées par défaut dans le Hello et les sources Kad, car elles servent à
+   télécharger ; deux réglages les coupent.
 
 ## Proposer une évolution
 
