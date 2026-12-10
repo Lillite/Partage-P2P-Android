@@ -36,7 +36,7 @@ object ReportContext {
         fun line(k: String, v: Any?) { append(k).append(" : ").append(v).append('\n') }
         runCatching {
             val pi = app.packageManager.getPackageInfo(app.packageName, 0)
-            val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else 0
+            val code = pi.longVersionCode
             line("Version", "${pi.versionName} ($code) · " +
                 buildKind(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0, fr.lillite.partage.BuildConfig.OPTIMISEE, code))
         }
