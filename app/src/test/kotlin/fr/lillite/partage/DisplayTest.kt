@@ -286,6 +286,11 @@ class DisplayTest {
         (1..30).forEach { assertTrue("AF-$it", origines.contains("| AF-$it |")) }
         assertTrue(repo("docs/PROJETS.md").readText().contains("material-color-utilities"))
         assertTrue(repo("docs/REGLAGES.md").readText().contains("DisplaySettings"))
-        assertTrue(repo("app/src/main/assets/nouveautes.txt").readText().contains("Apparence et affichage"))
+        val news = repo("app/src/main/assets/nouveautes.txt").readText()
+        val day = news.indexOf("## 2026-12-10\n")
+        val section = news.indexOf("# Apparence et affichage")
+        assertTrue(day >= 0 && section > day)
+        // the section sits under the 10 December heading, no other date in between
+        assertFalse(news.substring(day + 1, section).contains("\n## "))
     }
 }

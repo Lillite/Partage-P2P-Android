@@ -649,7 +649,13 @@ class TorrentEngine(
             val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
-                addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED))
+                addTorrentBytesEx(
+                    bytes,
+                    AddOptions(
+                        savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED,
+                        superSeeding = req.seedSuperSeeding, category = req.seedCategory.trim(), tags = req.seedTags,
+                    ),
+                )
             }
             bytes
         }
@@ -1351,7 +1357,8 @@ class TorrentEngine(
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
-            val s = h.status()
+            // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
+            val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
             val id = idOf(h)
             if (boost) boostIfStarving(id, h, s)
             val m = meta[id]

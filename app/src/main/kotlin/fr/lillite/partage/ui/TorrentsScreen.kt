@@ -138,6 +138,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             HeldBanner(vm)
+            CreationBanner(vm)
             if (selecting) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Annuler la sélection") }
@@ -241,6 +242,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             DropdownMenu(addMenu, { addMenu = false }) {
                 DropdownMenuItem({ Text("Coller un lien magnet ou .torrent") }, { pasteLink = true; addMenu = false })
                 DropdownMenuItem({ Text("Ouvrir un fichier .torrent") }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
+                // CT-1: create one from the phone's files, as eMule's « + » shares a file
+                DropdownMenuItem({ Text(fr.lillite.partage.CreateTorrentWindow.Entry.TORRENTS_MENU.label) }, { vm.openCreateTorrent(); addMenu = false })
                 DropdownMenuItem({ Text("Reprendre depuis l'historique") }, { history = true; addMenu = false })
             }
         }

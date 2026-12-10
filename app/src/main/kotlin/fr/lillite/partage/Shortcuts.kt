@@ -20,6 +20,9 @@ object Shortcuts {
      */
     const val EXTRA_DEFAULT_DISPLAY = "affichage-par-defaut"
 
+    /** Opens the « Créer un torrent » window (CT-5). */
+    const val EXTRA_CREATE = "creer-torrent"
+
     private fun tab(context: Context, id: String, label: String, icon: Int) = ShortcutInfoCompat.Builder(context, "onglet-$id")
         .setShortLabel(label)
         .setIcon(IconCompat.createWithResource(context, icon))
@@ -64,6 +67,14 @@ object Shortcuts {
                         .build(),
                 )
             }
+            // CT-5: after the others, so that none of them is pushed out on launchers with few places
+            add(
+                ShortcutInfoCompat.Builder(context, "creer-torrent")
+                    .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
+                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
+                    .build(),
+            )
         }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
             .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }

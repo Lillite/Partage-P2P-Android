@@ -7,7 +7,7 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (792 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, AF, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (815 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, AF, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
 | [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
@@ -16,6 +16,11 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 | [REGLAGES.md](REGLAGES.md) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
 | [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
+| [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
+| [PROTOCOLES.md](PROTOCOLES.md) | Protocoles parlés (eD2k, Kad, BitTorrent et ses BEP, I2P, STUN…), moteur et preuve de chacun. |
+| [specs/](specs/README.md) | Spécifications publiques, octet par octet, des extensions de protocole de Partage P2P (exemples vérifiés en CI). |
+| [SECURITE.md](SECURITE.md) | Sécurité et vie privée : torrents et trackers privés, secrets, rapports, réseau, mises à jour, alertes expliquées. |
+| [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md) | Problèmes connus et difficiles, avec des pistes. |
 | [serveurs-emule.md](serveurs-emule.md) | Recensement des serveurs eD2k publics et des sources d'amorçage Kad. |
 | [../native/README.md](../native/README.md) | Moteurs natifs (libtorrent, Boost, OpenSSL, i2pd), compilation et correctifs maison. |
 | [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
@@ -23,10 +28,6 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 ## Prévu (lots suivants de la documentation)
 
-- **Fonctions, protocoles, sécurité** : fonctions par réseau et par écran ; protocoles
-  implémentés (BEP, eD2k/Kad, NAT-T eMuleAI, ICS, DHT I2P) ; spécifications publiques de nos
-  extensions (annuaire Kad, messagerie, échange d'index) rédigées comme des normes ; sécurité et
-  vie privée.
 - **Versions anglaises** de chaque document.
 - **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
   des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
@@ -45,7 +46,9 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
    identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
 2. Toute dépendance, action GitHub, image Docker ou composant natif ajouté ou mis à jour est
    reporté dans [PROJETS.md](PROJETS.md) ; tout correctif natif dans [CORRECTIFS.md](CORRECTIFS.md) ;
-   tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md).
+   tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md) ;
+   toute extension de protocole (tag `PP…`, opcode privé, paquet UDP) dans [specs/](specs/README.md),
+   avec un exemple hexadécimal vérifié par `SpecExamplesTest`.
 3. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
    ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
    IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
@@ -54,7 +57,7 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pull request) :
 
 ```sh
-python3 .github/scripts/verifier-origines.py          # identifiants et dépendances documentés
+python3 .github/scripts/verifier-origines.py          # identifiants, dépendances, correctifs, ADR et extensions documentés
 python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
 python3 .github/scripts/reglages.py                   # REGLAGES.md à jour (--ecrire pour le régénérer)
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
