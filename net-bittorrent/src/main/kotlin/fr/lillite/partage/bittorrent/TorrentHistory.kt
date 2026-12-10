@@ -28,7 +28,7 @@ enum class TorrentOrigin(val label: String) {
 }
 
 /**
- * One torrent ever added (Idriss, 9 Dec. 2026: a file found through the DHT must never be lost).
+ * One torrent ever added (maintainer's rule, 9 Dec. 2026: a file found through the DHT must never be lost).
  * Kept after the torrent is removed. [trackers] are the torrent's own ones, as received: for a
  * private torrent they hold the user's passkey, so they are never shown or shared as they are
  * (see [TorrentHistory.shownTracker] and [TorrentHistory.shareMagnet]).

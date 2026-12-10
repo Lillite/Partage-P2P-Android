@@ -429,7 +429,11 @@ private fun AppSettings(vm: MainViewModel) {
             Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
             Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
-            Entry("Ordre des onglets", fr.lillite.partage.Tabs.order(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) }) { orderDialog = true }
+            Entry(
+                "Ordre des onglets et barre du bas",
+                fr.lillite.partage.Tabs.bar(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
+                    fr.lillite.partage.Tabs.more(s.tabOrder).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+            ) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
             Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -> vm.update { it.copy(keepAwake = v) } }
@@ -512,7 +516,7 @@ private fun AppSettings(vm: MainViewModel) {
         "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
-    if (orderDialog) TabOrderDialog(fr.lillite.partage.Tabs.order(s.tabOrder), { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
+    if (orderDialog) PageBarDialog(s.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
@@ -704,30 +708,3 @@ private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, In
     )
 }
 
-/** Moves the bottom tabs up and down (CF-57). */
-@Composable
-private fun TabOrderDialog(current: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
-    var order by remember { mutableStateOf(current) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Ordre des onglets") },
-        text = {
-            Column {
-                order.forEachIndexed { i, id ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(fr.lillite.partage.Tabs.label(id), Modifier.weight(1f))
-                        TextButton({ order = order.toMutableList().apply { add(i - 1, removeAt(i)) } }, enabled = i > 0) { Text("Monter") }
-                        TextButton({ order = order.toMutableList().apply { add(i + 1, removeAt(i)) } }, enabled = i < order.size - 1) { Text("Descendre") }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton({ save(order); close() }) { Text("Enregistrer") } },
-        dismissButton = {
-            Row {
-                TextButton({ order = fr.lillite.partage.Tabs.ALL }) { Text("Par défaut") }
-                TextButton(close) { Text("Annuler") }
-            }
-        },
-    )
-}

@@ -11,17 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +42,7 @@ import fr.lillite.partage.ui.TorrentsScreen
 // FragmentActivity (a ComponentActivity): the app lock's fingerprint and code window needs it (CF-78).
 class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val vm: MainViewModel by viewModels()
+    private val feedModel: FeedModel by viewModels()
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         result.forEach { (p, ok) -> fr.lillite.partage.core.Journal.i("Permissions", "${p.substringAfterLast('.')} : " + if (ok) "accordée" else "refusée") }
@@ -144,6 +137,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
         // A message notification: its conversation opens, not the home screen.
         intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
+        // An alert of the Flux (FX-3): its matches open in the Flux.
+        intent?.getLongExtra(FeedAlerts.EXTRA_ALERT, 0L)?.takeIf { it != 0L }?.let { feedModel.openAlert(it); vm.goTo(Tabs.FEED); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
@@ -296,43 +291,53 @@ private fun Root(vm: MainViewModel) {
         val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
         fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar {
-                Tabs.order(prefs.tabOrder).forEach { id ->
-                    val badge = when (id) {
-                        Tabs.EMULE -> unread + ed2kErrors
-                        Tabs.TORRENTS -> btErrors
-                        else -> 0
-                    }
-                    NavigationBarItem(tab == id, { tab = id }, {
-                        androidx.compose.material3.BadgedBox(badge = {
-                            if (badge > 0) androidx.compose.material3.Badge { Text(if (badge > 99) "99+" else badge.toString()) }
-                        }) { Icon(tabIcon(id), null) }
-                    }, label = { Text(Tabs.label(id)) })
+    // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
+    val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val feedUnread by feedModel.unread.collectAsState()
+    val feedSettings by feedModel.settings.collectAsState()
+    val badge: (String) -> Int = { id ->
+        when (id) {
+            Tabs.EMULE -> unread + ed2kErrors
+            Tabs.TORRENTS -> btErrors
+            Tabs.FEED -> if (feedSettings.badge) feedUnread else 0 // FX-25
+            else -> 0
+        }
+    }
+    var morePages by rememberSaveable { mutableStateOf(false) }
+    var barDialog by rememberSaveable { mutableStateOf(false) }
+    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
+    if (barDialog) fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { barDialog = false }
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
+    androidx.compose.foundation.layout.Row {
+        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, tab, badge, { tab = it }) { barDialog = true }
+        Scaffold(
+            modifier = Modifier.weight(1f),
+            // next to the rail, the start inset is already taken by it
+            contentWindowInsets = if (wide) {
+                androidx.compose.material3.ScaffoldDefaults.contentWindowInsets.only(
+                    androidx.compose.foundation.layout.WindowInsetsSides.End + androidx.compose.foundation.layout.WindowInsetsSides.Vertical,
+                )
+            } else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, tab, badge, { tab = it }) { morePages = true }
+            },
+        ) { padding ->
+            val m = Modifier.padding(padding)
+            // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
+            fr.lillite.partage.ui.KeptPages(tab) { shown ->
+                when (shown) {
+                    Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+                    Tabs.SEARCH -> SearchScreen(vm, m)
+                    Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                    Tabs.EMULE -> EmuleScreen(vm, m)
+                    Tabs.FEED -> fr.lillite.partage.ui.FeedScreen(vm, m)
+                    Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }
+                    Tabs.TRANSFERS -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.AllTransfersScreen(vm) }
+                    else -> SettingsScreen(vm, m)
                 }
-            }
-        },
-    ) { padding ->
-        val m = Modifier.padding(padding)
-        // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
-        fr.lillite.partage.ui.KeptPages(tab) { shown ->
-            when (shown) {
-                Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
-                Tabs.SEARCH -> SearchScreen(vm, m)
-                Tabs.TORRENTS -> TorrentsScreen(vm, m)
-                Tabs.EMULE -> EmuleScreen(vm, m)
-                else -> SettingsScreen(vm, m)
             }
         }
     }
-}
-
-private fun tabIcon(id: String) = when (id) {
-    Tabs.HOME -> Icons.Default.Home
-    Tabs.SEARCH -> Icons.Default.Search
-    Tabs.TORRENTS -> Icons.Default.Download
-    Tabs.EMULE -> Icons.Default.Hub
-    else -> Icons.Default.Settings
 }

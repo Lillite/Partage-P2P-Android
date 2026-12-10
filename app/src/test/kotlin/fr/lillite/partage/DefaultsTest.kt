@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch. */
+/** The maintainer's rule (9 Dec. 2026): every default at its useful maximum, nothing for the user to touch. */
 class DefaultsTest {
     @Test fun newInstallIsAtFull() {
         val s = UserSettings()
@@ -22,7 +22,7 @@ class DefaultsTest {
         assertEquals(0, e.maxSourcesPerFile)
         assertEquals(0, e.maxSourcesTotal)
         assertEquals(0, e.kadMaxResults)
-        // Roaming abroad stays held back (bill), as Idriss chose.
+        // Roaming abroad stays held back (bill), as the maintainer chose.
         assertTrue(e.uploadLimitRoaming > 0)
         assertEquals(3, EmuleProfile.MAX_SPEED.applyTo(e).secondaryMobile)
     }
@@ -65,8 +65,8 @@ class DefaultsTest {
 }
 
 /**
- * The settings of Idriss's phone as saved by build 296 (diagnostic of 9 Dec. 2026 15:33, port and
- * dates neutralised): after the move to the new defaults, every value is at its useful maximum.
+ * Settings saved by build 296 on a real device (diagnostic of 9 Dec. 2026, port, dates and every
+ * personal value neutralised): after the move to the new defaults, every value is at its useful maximum.
  */
 class SavedSettingsOfBuild296Test {
     private val saved: UserSettings = lenient.decodeFromString(UserSettings.serializer(), javaClass.getResource("/reglages-build-296.json")!!.readText())

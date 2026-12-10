@@ -69,7 +69,7 @@ class Ed2kLinks(
     @Volatile var config = LinksConfig()
     /** Off while eMule is tied to a VPN (no traffic outside the tunnel). */
     @Volatile var allowed = true
-    private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress)
+    private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress, blocked = blocked)
     @Volatile private var nat: NatTraversal? = null
     @Volatile private var natOn = 0
     @Volatile private var natPacket = 0

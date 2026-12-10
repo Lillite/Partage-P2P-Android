@@ -12,7 +12,7 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLSocketFactory
 
-/** IRC settings (eMule's IRC window). Off by default: Idriss's choice. */
+/** IRC settings (eMule's IRC window). Off by default: the maintainer's choice. */
 data class IrcConfig(
     val server: String = DEFAULT_SERVER,
     val port: Int = 6667,

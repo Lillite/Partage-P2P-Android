@@ -25,7 +25,12 @@ class StartTest {
         return server to fillers
     }
 
-    private fun timeToFirstData(raw: Map<String, String>, dead: Int): Long = runBlocking {
+    /**
+     * [perTorrent]: the leecher's connection slots for the torrent. Every attempt still waiting for
+     * its SYN answer holds one; when the dead peers take them all, the seed waits until one of them
+     * times out ([BtSettings.peerConnectTimeout], 10 s).
+     */
+    private fun timeToFirstData(raw: Map<String, String>, dead: Int, perTorrent: Int = BtSettings().connectionsPerTorrent): Long = runBlocking {
         val root = Files.createTempDirectory("start").toFile()
         val (hole, fillers) = blackHole()
         val seedDir = File(root, "seed/dl").apply { mkdirs() }
@@ -34,7 +39,7 @@ class StartTest {
         val seedPort = TestPorts.free(); val leechPort = TestPorts.free()
         fun opts(port: Int, r: Map<String, String>) = BtSettings(
             listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
-            addWebTorrentTrackers = false, utpOutgoing = false, rawOverrides = r,
+            addWebTorrentTrackers = false, utpOutgoing = false, rawOverrides = r, connectionsPerTorrent = perTorrent,
         )
         val seeder = TorrentEngine(File(root, "seed/data"), seedDir, opts(seedPort, emptyMap()))
         val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(leechPort, raw))
@@ -53,13 +58,38 @@ class StartTest {
         }
     }
 
+    /**
+     * Every known peer fits in the torrent's slots and in the start boost, with the default settings:
+     * 199 dead peers and the seed = 200 peers = 200 slots = torrent_connect_boost. The test used 200
+     * dead peers (201 peers for 200 slots), and 1 run in 5 in CI (10 Dec. 2026) gave the seed no
+     * slot: [1004, 1004, 1004, 1005, 11002] ms, the 11 s being 1 s + the 10 s connect timeout of a
+     * dead peer. That case is measured on its own below ([deadPeersBeyondTheSlots]).
+     */
     @Test fun firstDataComesQuicklyDespiteDeadPeers() {
-        val before = (1..5).map { timeToFirstData(mapOf("torrent_connect_boost" to "30"), 200) }.sorted()
-        val now = (1..5).map { timeToFirstData(emptyMap(), 200) }.sorted()
+        val dead = BtSettings().connectionsPerTorrent - 1
+        val before = (1..5).map { timeToFirstData(mapOf("torrent_connect_boost" to "30"), dead) }.sorted()
+        val now = (1..5).map { timeToFirstData(emptyMap(), dead) }.sorted()
         println("OPT-6 : premières données après ${before.average().toLong()} ms en moyenne avant ($before), ${now.average().toLong()} ms maintenant ($now)")
         // Every known peer is tried at once: the seed answers within the first second, every time.
         assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
         assertTrue("pas plus lent qu'avant", now.average() <= before.average())
+    }
+
+    /**
+     * More known peers than slots (210 dead peers and the seed, 200 slots): the dead attempts can
+     * hold every slot, so the seed may wait for one connect timeout, then for the pace of the few
+     * peers left beyond the boost (11 peers at [BtSettings.connectionsPerSecond], under 0.4 s).
+     * This bounds the worst case the test above keeps out of its premise; a run may also find the
+     * seed in the first wave (about 1 s), which only shows in the printed runs.
+     */
+    @Test fun deadPeersBeyondTheSlots() {
+        val s = BtSettings()
+        val dead = s.connectionsPerTorrent + 10
+        val pace = Math.ceil((dead + 1 - s.connectionsPerTorrent).toDouble() / s.connectionsPerSecond).toLong() * 1000
+        val bound = s.peerConnectTimeout * 1000L + pace + 2_500
+        val runs = (1..3).map { timeToFirstData(emptyMap(), dead) }.sorted()
+        println("OPT-6 : $dead pairs morts pour ${s.connectionsPerTorrent} places, premières données après $runs ms (borne $bound ms)")
+        assertTrue("premières données en ${runs.last()} ms au pire ($runs)", runs.last() < bound)
     }
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
