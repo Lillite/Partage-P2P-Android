@@ -1,0 +1,95 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.SharedIndex
+import fr.lillite.partage.core.chat.Attachment
+import fr.lillite.partage.core.chat.ChatCodec
+import org.dkf.jed2k.protocol.Hash
+import org.dkf.jed2k.protocol.Serializable
+import org.dkf.jed2k.protocol.tag.Tag
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * The hexadecimal examples of docs/specs (public specifications of our protocol extensions) are
+ * the output of the real codecs: each one marked `<!-- exemple: name -->` is rebuilt here and
+ * compared byte for byte, and each example of the documents must be known here.
+ */
+class SpecExamplesTest {
+    private val specs: File = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "docs/specs") }.first { it.isDirectory }
+
+    private val examples: Map<String, String> by lazy {
+        val re = Regex("""<!-- exemple: ([a-z0-9-]+) -->\s*```text\s*([0-9a-f ]+?)\s*```""")
+        specs.listFiles { f -> f.name.endsWith(".md") }!!.flatMap { f -> re.findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList() }
+            .also { l -> assertEquals("exemple en double", l.size, l.map { it.first }.toSet().size) }.toMap()
+    }
+
+    private fun hex(b: ByteArray) = b.joinToString(" ") { "%02x".format(it) }
+    private fun hex(s: Serializable): String {
+        val b = ByteBuffer.allocate(s.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
+        s.put(b)
+        return hex(b.array())
+    }
+
+    private val id = 0x0102030405060708L
+    private val at = 1_765_360_800_000L
+    private val user = ByteArray(16) { it.toByte() }
+
+    private fun built(): Map<String, String> {
+        val nat = NatTraversal(null, 0, user, { emptyList() }, {})
+        val index = IndexExchange({ null })
+        try {
+            val entry = SharedIndex.Entry("0123456789abcdef0123456789abcdef01234567", "ubuntu-26.04.iso", 5_000_000_000L, 1, "iso")
+            return mapOf(
+                "hello-ppx" to hex(Tag.tag(0.toByte(), Ed2kLinks.TAG_VERSION, Ed2kLinks.VERSION)),
+                "hello-ppv6" to hex(Tag.tag(0.toByte(), Ed2kLinks.TAG_IPV6, "[2001:db8::10]:4662")),
+                "hello-ppnt" to hex(Tag.tag(0.toByte(), Ed2kLinks.TAG_NAT, "192.0.2.10:4665")),
+                "annuaire-fiche" to hex(Directory.entryOf(
+                    DirectoryConfig(enabled = true, pseudo = "Alice"),
+                    DirectoryMe(Hash.fromString("00112233445566778899AABBCCDDEEFF"), "192.0.2.10", 4662, 42, false),
+                )),
+                "chat-message" to hex(ChatCodec.message(id, at, "Salut")),
+                "chat-salon" to hex(ChatCodec.message(id, at, "Salut", room = "linux")),
+                "chat-piece-jointe" to hex(ChatCodec.message(id, at, "", listOf(Attachment("photo.jpg", 123_456, "0123456789abcdef0123456789abcdef", "image/jpeg")))),
+                "chat-lu" to hex(ChatCodec.receipt(ChatCodec.KIND_READ, listOf(1L, 2L))),
+                "index-requete" to hex(index.packet(IndexExchange.KIND_REQUEST, 7, SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50)))),
+                "index-reponse" to hex(index.packet(IndexExchange.KIND_ANSWER, 7, SharedIndex.encodeAnswer(SharedIndex.Answer(listOf(entry), false)))),
+                "index-refus" to hex(index.packet(IndexExchange.KIND_REFUSED, 7, ByteArray(0))),
+                "natt-punch" to hex(nat.packet(NatTraversal.PUNCH, 0x01020304) { put(user).put(NatTraversal.ROLE_INIT) }),
+                "natt-data" to hex(nat.packet(NatTraversal.DATA, 0x01020304) { putInt(0).put("AB".toByteArray()) }),
+                "natt-ack" to hex(nat.packet(NatTraversal.ACK, 0x01020304) { putInt(1).putShort(64) }),
+                "natt-ack-sack" to hex(nat.packet(NatTraversal.ACK, 0x01020304) { putInt(1).putShort(64).putLong(0b101) }),
+                "lan" to hex(LanCast.packet(user, 4662)),
+            )
+        } finally {
+            nat.close()
+        }
+    }
+
+    @Test fun everyExampleIsTheOutputOfTheRealCodec() {
+        val b = built()
+        assertEquals("exemples des spécifications sans test, ou tests sans exemple", b.keys, examples.keys)
+        for ((name, expected) in examples) assertEquals("exemple « $name »", b.getValue(name), expected.trim().replace(Regex("\\s+"), " "))
+    }
+
+    @Test fun examplesDecodeBack() {
+        val dir = Directory.parse(listOf(Directory.entryOf(
+            DirectoryConfig(enabled = true, pseudo = "Alice"),
+            DirectoryMe(Hash.fromString("00112233445566778899AABBCCDDEEFF"), "192.0.2.10", 4662, 42, false),
+        ))).single()
+        assertEquals("Alice", dir.pseudo)
+        assertEquals("192.0.2.10", dir.host)
+        assertEquals(4662, dir.port)
+        assertEquals(42, dir.fileCount)
+        val msg = ChatCodec.decode(ChatCodec.message(id, at, "Salut", room = "linux"))!!
+        assertEquals(id, msg.id); assertEquals(at, msg.sentAt); assertEquals("Salut", msg.text); assertEquals("linux", msg.room)
+        assertEquals(listOf(1L, 2L), ChatCodec.decode(ChatCodec.receipt(ChatCodec.KIND_READ, listOf(1L, 2L)))!!.ids)
+        assertEquals("ubuntu", SharedIndex.decodeRequest(SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50)))!!.text)
+        val lan = LanCast.parse(LanCast.packet(user, 4662))!!
+        assertTrue(lan.first.contentEquals(user)); assertEquals(4662, lan.second)
+    }
+}

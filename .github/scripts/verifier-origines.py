@@ -159,6 +159,53 @@ def adr_incompletes(racine):
     return erreurs
 
 
+# Extensions maison du protocole : chaque tag nommé « PP… », chaque opcode privé (au-delà de 0xA6,
+# dernier opcode du protocole étendu d'eMule 0.50 et d'aMule 2.3.3) et chaque octet de tête UDP
+# déclaré dans le code doit avoir sa spécification dans docs/specs/.
+DOSSIERS_PROTOCOLE = ["net-ed2k/src/main", "core/src/main", "net-bittorrent/src/main"]
+TAG_MAISON = re.compile(r'"(PP[A-Za-z0-9]{1,8})"')
+MOT_CLE_KAD = re.compile(r'const val KEYWORD = "([a-z0-9]+)"')
+OPCODE_PRIVE = re.compile(r"const val (OP_\w+) = 0x([0-9A-Fa-f]{2})\b")
+TETE_UDP = re.compile(r"const val MAGIC: Byte = 0x([0-9A-Fa-f]{2})\b")
+
+
+def extensions_du_code(racine):
+    trouves = {}
+    for base in DOSSIERS_PROTOCOLE:
+        for dossier, _, fichiers in os.walk(os.path.join(racine, base)):
+            for f in fichiers:
+                if not f.endswith((".kt", ".java")):
+                    continue
+                chemin = os.path.join(dossier, f)
+                with open(chemin, encoding="utf-8", errors="replace") as fh:
+                    texte = fh.read()
+                rel = os.path.relpath(chemin, racine)
+                for m in TAG_MAISON.finditer(texte):
+                    trouves.setdefault(m.group(1), rel)
+                for m in MOT_CLE_KAD.finditer(texte):
+                    trouves.setdefault(m.group(1), rel)
+                for m in OPCODE_PRIVE.finditer(texte):
+                    if int(m.group(2), 16) > 0xA6 and not m.group(1).endswith("PROT"):
+                        trouves.setdefault("0x" + m.group(2).upper(), rel)
+                for m in TETE_UDP.finditer(texte):
+                    trouves.setdefault("0x" + m.group(1).upper(), rel)
+    return trouves
+
+
+def specs_manquantes(racine):
+    dossier = os.path.join(racine, "docs", "specs")
+    texte = ""
+    if os.path.isdir(dossier):
+        for f in sorted(os.listdir(dossier)):
+            if f.endswith(".md"):
+                with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                    texte += fh.read() + "\n"
+    bas = texte.lower()
+    return ["Extension de protocole %s (%s) sans spécification dans docs/specs/" % (nom, ou)
+            for nom, ou in sorted(extensions_du_code(racine).items())
+            if (nom.lower() not in bas if nom.startswith("0x") else not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte))]
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -175,6 +222,7 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
+    erreurs += specs_manquantes(racine)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):
