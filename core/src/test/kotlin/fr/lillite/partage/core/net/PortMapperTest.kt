@@ -218,6 +218,134 @@ class PortMapperTest {
         assertTrue(r.reasons.last(), r.reasons.last().startsWith("UPnP : aucun routeur UPnP compatible"))
     }
 
+    /** A UPnP-only box (PCP and NAT-PMP unanswered) on the loopback; counts the SSDP searches. */
+    private fun upnpOnlyBox(searches: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()): InetSocketAddress {
+        val http = HttpServer.create(InetSocketAddress(loopback, 0), 0)
+        closers += AutoCloseable { http.stop(0) }
+        val base = "http://127.0.0.1:${http.address.port}"
+        http.createContext("/desc.xml") { ex ->
+            val xml = """<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList>
+                <service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service>
+                </serviceList></device></root>""".toByteArray()
+            ex.sendResponseHeaders(200, xml.size.toLong()); ex.responseBody.use { it.write(xml) }
+        }
+        http.createContext("/ctl") { ex ->
+            ex.requestBody.readBytes()
+            val bytes = """<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body/></s:Envelope>""".toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+        }
+        http.start()
+        val ssdp = udpServer { req ->
+            if (!String(req).startsWith("M-SEARCH")) null
+            else { searches.incrementAndGet(); listOf("HTTP/1.1 200 OK", "LOCATION: $base/desc.xml", "", "").joinToString("\r\n").toByteArray() }
+        }
+        return InetSocketAddress(loopback, ssdp)
+    }
+
+    private fun ms(block: () -> Unit): Long { val t = System.nanoTime(); block(); return (System.nanoTime() - t) / 1_000_000 }
+
+    /** CX-9: the method that worked on this box is tried first next time. */
+    @Test fun rememberedMethodIsTriedFirst() {
+        val ssdp = upnpOnlyBox()
+        val silentNat = udpServer { null }
+        val memory = MethodMemory.InMemory()
+        val first = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = ssdp, memory = memory)
+        var r1: MapResult? = null
+        val cold = ms { r1 = first.map(MapProtocol.TCP, 4662) }
+        assertEquals(MapMethod.UPNP, (r1 as MapResult.Mapped).mapping.method)
+        assertEquals(MapMethod.UPNP, memory.get(first.boxKey(loopback)))
+        // A new mapper (next start) with the same memory goes straight to UPnP.
+        val next = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = ssdp, memory = memory)
+        assertEquals(MapMethod.UPNP, next.order(loopback).first())
+        var r2: MapResult? = null
+        val warm = ms { r2 = next.map(MapProtocol.TCP, 4662) }
+        assertEquals(MapMethod.UPNP, (r2 as MapResult.Mapped).mapping.method)
+        println("Mesure CX-9 : box UPnP seule, port ouvert en $cold ms sans mémoire, $warm ms avec")
+        assertTrue("$warm ms contre $cold ms", warm * 2 < cold)
+    }
+
+    /** CX-9: another network behind the same router address learns on its own. */
+    @Test fun memoryIsPerNetwork() {
+        val memory = MethodMemory.InMemory()
+        var net = "maison"
+        val m = PortMapper(gateway = { loopback }, memory = memory, networkKey = { net })
+        memory.put(m.boxKey(loopback), MapMethod.NAT_PMP)
+        assertEquals(MapMethod.NAT_PMP, m.order(loopback).first())
+        net = "bureau"
+        assertEquals(MapMethod.entries, m.order(loopback))
+    }
+
+    /** CX-10: three ports at once on a UPnP-only box, one discovery for all. */
+    @Test fun portsAreOpenedTogether() {
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val ssdp = upnpOnlyBox(searches)
+        val silentNat = udpServer { null }
+        val wanted = listOf(MapProtocol.TCP to 4662, MapProtocol.UDP to 4672, MapProtocol.UDP to 4665)
+        // before (main): no memory, one port after the other
+        val forgetful = object : MethodMemory { override fun get(key: String): MapMethod? = null; override fun put(key: String, method: MapMethod) = Unit }
+        val seq = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = ssdp, memory = forgetful)
+        val one = ms { wanted.forEach { (p, port) -> assertTrue(seq.map(p, port) is MapResult.Mapped) } }
+        searches.set(0)
+        val par = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = ssdp)
+        var results: List<MapResult> = emptyList()
+        val all = ms { results = par.mapAll(wanted) }
+        assertTrue(results.all { it is MapResult.Mapped })
+        assertEquals(listOf(4662, 4672, 4665), results.map { (it as MapResult.Mapped).mapping.internalPort })
+        // one SSDP search (its two search targets) for the three ports
+        assertEquals(2, searches.get())
+        println("Mesure CX-10 : 3 ports en $one ms l'un après l'autre sans mémoire (main), $all ms ensemble")
+        assertTrue("$all ms contre $one ms", all * 2 < one)
+    }
+
+    /** CX-10: a new box (another network) is searched again, never the old box's control URL. */
+    @Test fun newBoxIsDiscoveredAgain() {
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val ssdp = upnpOnlyBox(searches)
+        val silentNat = udpServer { null }
+        var net = "A"
+        val m = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = ssdp, networkKey = { net })
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertTrue(m.map(MapProtocol.UDP, 4672) is MapResult.Mapped)
+        assertEquals(2, searches.get()) // the control URL is reused on the same box
+        net = "B"
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertEquals(4, searches.get())
+        m.forgetBox()
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertEquals(6, searches.get())
+    }
+
+    /** CX-9: the memory file keeps at most its limit, the most recent boxes. */
+    @Test fun memoryFileIsBounded() {
+        val f = java.io.File(java.nio.file.Files.createTempDirectory("box").toFile().also { it.deleteOnExit() }, "box.tsv").also { it.deleteOnExit() }
+        val mem = MethodMemory.InFile(f, max = 3)
+        listOf("a", "b", "c", "d").forEach { mem.put(it, MapMethod.PCP) }
+        val again = MethodMemory.InFile(f, max = 3)
+        assertEquals(null, again.get("a"))
+        assertEquals(MapMethod.PCP, again.get("d"))
+        assertEquals(3, f.readLines().size)
+    }
+
+    /** CX-28: a box where nothing opened is remembered, so the next first login does not wait for it. */
+    @Test fun boxWithoutMappingIsRemembered() {
+        val silentNat = udpServer { null }
+        val ssdp = udpServer { null }
+        val memory = MethodMemory.InMemory()
+        val m = PortMapper(gateway = { loopback }, natPort = silentNat, ssdpTarget = InetSocketAddress(loopback, ssdp), memory = memory)
+        assertEquals(false, m.boxWithoutMapping())
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Failed)
+        assertEquals(true, m.boxWithoutMapping())
+        // a later success wins over the « none » mark
+        memory.put(m.boxKey(loopback), MapMethod.UPNP)
+        assertEquals(false, m.boxWithoutMapping())
+        // and the file keeps the mark across starts
+        val f = java.io.File(java.nio.file.Files.createTempDirectory("box").toFile().also { it.deleteOnExit() }, "box.tsv").also { it.deleteOnExit() }
+        MethodMemory.InFile(f).putNone("x")
+        assertEquals(true, MethodMemory.InFile(f).isNone("x"))
+        assertEquals(null, MethodMemory.InFile(f).get("x"))
+        assertEquals(true, PortMapper(gateway = { null }).boxWithoutMapping())
+    }
+
     @Test fun noGateway() {
         val r = PortMapper(gateway = { null }).map(MapProtocol.TCP, 4662) as MapResult.Failed
         assertTrue(r.reasons.single().contains("Aucune box"))
