@@ -16,7 +16,9 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC DEBIAN_FRONTEND=noninteractive \
     ANDROID_HOME=/sdk ANDROID_SDK_ROOT=/sdk PATH=/opt/cmdline-tools/bin:$PATH
 
 # Paquets figés à la date SNAPSHOT : la même commande donne les mêmes versions dans un an.
-RUN apt-get update --snapshot "$SNAPSHOT" \
+# snapshot.ubuntu.com répond parfois 502/503 : chaque fichier est redemandé jusqu'à 10 fois.
+RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::https::Timeout "120";\n' > /etc/apt/apt.conf.d/80-essais \
+ && apt-get update --snapshot "$SNAPSHOT" \
  && apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
       git curl ca-certificates unzip xz-utils zip perl make cmake ninja-build python3 python3-pip \
       build-essential file python3-click \

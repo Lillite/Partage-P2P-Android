@@ -112,10 +112,18 @@ jobs:
         # au moins) ; en cas d'échec, les fichiers du dépôt restent (testés par BundledDataTest).
         if: github.event_name != 'pull_request'
         run: python3 -I .github/scripts/sources_emule.py refresh app/src/main/assets
+      # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
+      # snapshot.ubuntu.com n'est sollicité que si le Dockerfile change.
+      - name: Environnement figé en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] image construite depuis le Dockerfile épinglé ; une PR ne peut écrire que dans son propre espace de cache
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
       - name: APK de débogage
         env:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
         # Compilé dans l'environnement figé (reproductible/Dockerfile, cahier RP-5) : n'importe qui peut
         # recompiler cet APK au bit près (scripts/verifier-reproductible.sh). --rerun-tasks : rien de ce que
         # la compilation des tests ci-dessus a produit hors de l'environnement figé n'est réutilisé.

@@ -16,13 +16,26 @@ command -v docker >/dev/null || { echo "Docker est nécessaire (https://docs.doc
 # Image construite depuis le Dockerfile ; son nom porte l'empreinte du Dockerfile.
 etiquette=$(sha256sum "$ici/Dockerfile" | cut -c1-16)
 image="partage-repro:$etiquette"
+# PARTAGE_REPRO_IMAGES (facultatif) : dossier où l'image construite est gardée (docker save) ;
+# la CI le met en cache, ce qui évite de redemander les paquets figés à snapshot.ubuntu.com
+# (parfois indisponible quelques minutes) tant que le Dockerfile ne change pas.
+archive=${PARTAGE_REPRO_IMAGES:+$PARTAGE_REPRO_IMAGES/partage-repro-$etiquette.tar.gz}
+if ! docker image inspect "$image" >/dev/null 2>&1 && [ -n "$archive" ] && [ -s "$archive" ]; then
+  echo "Environnement figé repris du cache ($archive)."
+  gunzip -c "$archive" | docker load >/dev/null || rm -f "$archive"
+fi
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "Construction de l'environnement figé ($image)…"
-  for essai in 1 2 3; do
+  for essai in 1 2 3 4 5; do
     docker build -t "$image" -f "$ici/Dockerfile" "$ici" && break
-    [ "$essai" = 3 ] && { echo "Construction impossible après 3 essais." >&2; exit 1; }
-    sleep $((essai * 20))
+    [ "$essai" = 5 ] && { echo "Construction impossible après 5 essais." >&2; exit 1; }
+    sleep $((essai * 60))
   done
+  if [ -n "$archive" ]; then
+    mkdir -p "$PARTAGE_REPRO_IMAGES"
+    rm -f "$PARTAGE_REPRO_IMAGES"/partage-repro-*.tar.gz
+    docker save "$image" | gzip -1 > "$archive.part" && mv "$archive.part" "$archive"
+  fi
 fi
 
 sdk=${PARTAGE_REPRO_SDK:-$HOME/.cache/partage-repro/sdk}

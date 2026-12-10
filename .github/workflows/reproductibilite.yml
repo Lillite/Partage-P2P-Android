@@ -82,11 +82,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
+      # snapshot.ubuntu.com n'est sollicité que si le Dockerfile change.
+      - name: Environnement figé en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
       - name: Compiler dans l'environnement figé
         id: compil
         env:
           PASSE: ${{ matrix.passe }}
           CIBLE: ${{ matrix.cible }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
         run: .github/scripts/compiler-passe.sh "$PASSE" . native/build-native.sh "$CIBLE"
       - name: Bibliothèques produites
         env:
@@ -121,10 +129,18 @@ jobs:
           pattern: repro-natif-${{ matrix.passe }}-*
           path: native/out
           merge-multiple: true
+      # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
+      # snapshot.ubuntu.com n'est sollicité que si le Dockerfile change.
+      - name: Environnement figé en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
       - name: APK dans l'environnement figé
         id: compil
         env:
           PASSE: ${{ matrix.passe }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
         run: .github/scripts/compiler-passe.sh "$PASSE" . ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug
       - name: Fichiers produits
         env:
@@ -229,12 +245,20 @@ jobs:
           case "$tag" in ''|*[!A-Za-z0-9._-]*) echo "Aucune release à vérifier pour ce commit."; echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
           echo "Release : $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
+      # snapshot.ubuntu.com n'est sollicité que si le Dockerfile change.
+      - name: Environnement figé en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
       - name: Recompiler et comparer (comme n'importe qui)
         id: verif
         if: steps.release.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
         run: |
           if scripts/verifier-reproductible.sh "$TAG" --depot "$GITHUB_REPOSITORY" --json "$RUNNER_TEMP/resultat.json" --travail "$RUNNER_TEMP/verif"; then
             echo "identique=oui" >> "$GITHUB_OUTPUT"
