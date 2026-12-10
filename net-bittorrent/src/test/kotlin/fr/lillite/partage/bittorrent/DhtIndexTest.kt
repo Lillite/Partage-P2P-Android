@@ -50,4 +50,25 @@ class DhtIndexTest {
         repeat(250) { r.testAndAdd("%040x".format(java.math.BigInteger(160, rnd))) }
         assertFalse(r.testAndAdd(h(1))) // two generations later: tried again
     }
+
+    /** RS-10: the swarm read by a scrape shows in the results, survives a restart, and the file stays bounded. */
+    @Test fun rs10SwarmIsShownKeptAndBounded() = runBlocking {
+        val f = File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl")
+        val idx = DhtIndex(f)
+        idx.add(DhtEntry(h(1), "Sintel 4K", 1, 1))
+        idx.add(DhtEntry(h(2), "Sintel 1080p", 1, 1))
+        assertFalse(idx.setSwarm(h(9), 1, 1)) // not in the index
+        assertTrue(idx.setSwarm(h(1), 120, 30, at = 5))
+        val shown = ArrayList<String>()
+        val hits = DhtIndexSource(idx) { shown += it }.search(SearchQuery("sintel")).toList()
+        val hit = hits.single { it.link.contains(h(1)) }
+        assertEquals(150, hit.sources); assertEquals(120, hit.completeSources)
+        assertEquals(0, hits.single { it.link.contains(h(2)) }.sources)
+        assertEquals(setOf(h(1), h(2)), shown.toSet()) // the search asks for their swarm
+        val again = DhtIndex(f).get(h(1))!!
+        assertEquals(120, again.seeds); assertEquals(30, again.peers); assertEquals(5L, again.scraped)
+        repeat(50) { idx.setSwarm(h(2), it, it) }
+        assertTrue("fichier réécrit : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
+        assertEquals(49, DhtIndex(f).get(h(2))!!.seeds)
+    }
 }

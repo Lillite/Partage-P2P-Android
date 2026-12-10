@@ -144,6 +144,11 @@ data class BtSettings(
     /** RS-9/RS-13: on the charger, the indexer asks more nodes per second and fetches more metadata at once. */
     val dhtCrawlBoost: Boolean = true,
     /**
+     * RS-10: reads the swarm of the DHT index's torrents from the DHT (BEP 33 scrape), so their
+     * results show sources like a site's. One scrape every 2 s at most, never for a private torrent.
+     */
+    val dhtScrape: Boolean = true,
+    /**
      * RS-12: most bytes per second the DHT may send (libtorrent's dht_upload_rate_limit, 8 000 by
      * default). Mobile data keeps 8 Kio/s (Engines.torrentSettings).
      */

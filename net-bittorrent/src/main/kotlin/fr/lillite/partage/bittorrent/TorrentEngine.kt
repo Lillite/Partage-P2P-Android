@@ -227,7 +227,7 @@ class TorrentEngine(
                         if (id !in fetching) onTorrentFinished?.let { cb -> Thread({ runCatching { cb(id) }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) } }, "fin-torrent").start() }
                     }
                 }
-                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onPingAnswer(alert)
+                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
                 is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> {
@@ -286,7 +286,7 @@ class TorrentEngine(
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         trackerJob = scope.launch(Dispatchers.IO) { trackerLoop() }
         ticker = scope.launch { tick() }
-        if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
+        if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
         // Loading the index parses the whole file: done here in the background, not by the first search.
         if (File(dataDir, "dht-index.jsonl").isFile) scope.launch(Dispatchers.IO) { runCatching { dhtIndex.size } }
     }
@@ -855,9 +855,16 @@ class TorrentEngine(
     private val crawlAsked = java.util.Collections.newSetFromMap(object : java.util.LinkedHashMap<String, Boolean>() {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Boolean>?) = size > 20_000
     })
-    private val queuedHashes = ConcurrentHashMap.newKeySet<String>()
-    /** A hash pushed out of the full queue is forgotten too, so [queuedHashes] cannot grow without end. */
-    private val metaQueue = kotlinx.coroutines.channels.Channel<String>(1000, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST) { queuedHashes -= it }
+    /** RS-11: hashes waiting for their metadata, the most seen first (see [PopularQueue]). */
+    @Volatile private var metaQueue = PopularQueue(1000)
+
+    /** Bench only: the metadata queue in plain arrival order, as before RS-11. */
+    internal fun arrivalOrderIndex() {
+        metaQueue = PopularQueue(1000, popularFirst = false)
+    }
+
+    /** Metadata fetches tried by the index, and how many found the metadata (RS-11 bench). */
+    internal val metaTried = java.util.concurrent.atomic.AtomicLong()
     private val sampled = java.util.concurrent.atomic.AtomicLong()
     /** Hashes already tried, so the same sample is not fetched again from every node that holds it. */
     private val triedHashes = RecentHashes()
@@ -889,9 +896,10 @@ class TorrentEngine(
         if (!settings.dhtIndexer || !settings.dhtPassiveHarvest || !settings.dht) return false
         val h = hex.lowercase()
         if (h.length != 40) return false
-        if (h in dhtIndex || triedHashes.testAndAdd(h) || !queuedHashes.add(h)) return false
+        // Asked about again while waiting: one more sign it is alive (RS-11).
+        if (metaQueue.bump(h)) return false
+        if (h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)) return false
         passiveHeard.incrementAndGet() // distinct new torrents only
-        metaQueue.trySend(h)
         return true
     }
 
@@ -901,7 +909,7 @@ class TorrentEngine(
         a.samples().forEach { s ->
             val h = s.toHex()
             sampled.incrementAndGet()
-            if (h !in dhtIndex && !triedHashes.testAndAdd(h) && queuedHashes.add(h)) { fresh++; metaQueue.trySend(h) }
+            if (!metaQueue.bump(h) && h !in dhtIndex && !triedHashes.testAndAdd(h) && metaQueue.offer(h)) fresh++
         }
         if (fresh > 0) runCatching {
             val ep = a.endpoint()
@@ -948,7 +956,7 @@ class TorrentEngine(
                     if (worker >= META_WORKERS && !(settings.dhtIndexer && crawlBoosted())) {
                         delay(30_000)
                     } else {
-                        indexHash(metaQueue.receiveCatching().getOrNull() ?: return@launch)
+                        indexHash(metaQueue.receive() ?: return@launch)
                     }
                 }
             }
@@ -957,8 +965,8 @@ class TorrentEngine(
 
     /** Fetches one queued torrent's metadata and adds it to the DHT index (never a banned or private one). */
     private suspend fun indexHash(h: String) {
-        queuedHashes -= h
         if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) return
+        metaTried.incrementAndGet()
         val p = runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull() ?: return
         fetched.incrementAndGet()
         val files = p.files.filter { !it.padding }
@@ -966,7 +974,10 @@ class TorrentEngine(
         // A private torrent seen on the DHT leaked from its tracker: never spread further.
         if (release.banned || p.isPrivate) return
         val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
-        if (dhtIndex.add(entry)) onDhtFound?.let { f -> runCatching { f(entry) } }
+        if (dhtIndex.add(entry)) {
+            onDhtFound?.let { f -> runCatching { f(entry) } }
+            scrapeSoon(listOf(h), fromSearch = false)
+        }
     }
 
     /**
@@ -977,13 +988,14 @@ class TorrentEngine(
     @Volatile private var liveNodesAskedAt = 0L
 
     private fun onDhtStats(a: org.libtorrent4j.alerts.DhtStatsAlert) {
-        if (!settings.dhtIndexer) return
+        if (!settings.dhtIndexer && !(settings.dhtScrape && liveTableWanted)) return
         val nid = org.libtorrent4j.swig.sha1_hash(a.swig().nid)
         if (nid.is_all_zeros()) return
         scope.launch(Dispatchers.IO) { synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().dht_live_nodes(nid) } } }
     }
 
     private fun onLiveNodes(a: org.libtorrent4j.alerts.DhtLiveNodesAlert) {
+        rememberLiveNodes(a)
         if (!settings.dhtIndexer) return
         val added = synchronized(crawlNodes) {
             a.nodes().count { p ->
@@ -998,6 +1010,98 @@ class TorrentEngine(
 
     /** Starting points taken from our routing table (diagnostics and bench). */
     internal val liveNodesSeen = java.util.concurrent.atomic.AtomicLong()
+
+    // ---- BEP 33 scrape (RS-10, RS-11) ----
+
+    /** Nodes of our routing table with their ids, the starting points of a scrape (newest kept). */
+    private val liveTable = object : java.util.LinkedHashMap<String, DhtNode>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, DhtNode>?) = size > LIVE_TABLE_MAX
+    }
+    @Volatile private var liveTableAt = 0L
+    @Volatile private var liveTableWanted = false
+
+    private fun rememberLiveNodes(a: org.libtorrent4j.alerts.DhtLiveNodesAlert) {
+        val nodes = runCatching {
+            a.nodes().map { p -> DhtNode(hexBytes(p.first.toHex()), p.second.address().toString().substringBefore('%'), p.second.port()) }
+        }.getOrDefault(emptyList())
+        synchronized(liveTable) { nodes.forEach { liveTable[it.key] = it } }
+        if (nodes.isNotEmpty()) liveTableAt = System.currentTimeMillis()
+    }
+
+    /** RS-10: one BEP 33 scrape at a time, through libtorrent's own DHT socket (dht_direct_request). */
+    internal val scraper = DhtScraper(send = ::sendScrape, startNodes = ::scrapeStart)
+
+    private fun scrapeStart(target: ByteArray): List<DhtNode> {
+        if (System.currentTimeMillis() - liveTableAt > LIVE_TABLE_REFRESH_MS) {
+            liveTableWanted = true
+            synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
+        }
+        val known = synchronized(liveTable) { liveTable.values.toList() }
+        return ScrapeLookup.closest(known, target, SCRAPE_START_NODES)
+    }
+
+    private fun sendScrape(node: DhtNode, target: ByteArray, seq: Long): Boolean = synchronized(sessionLock) {
+        if (!session.isRunning || !settings.dht) return false
+        val e = org.libtorrent4j.swig.entry()
+        e.set("q", "get_peers")
+        val a = org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t)
+        a.set("info_hash", Vectors.bytes2byte_vector(target))
+        a.set("scrape", 1L)
+        e.set("a", a)
+        session.swig().dht_direct_request(org.libtorrent4j.UdpEndpoint(node.host, node.port).swig(), e, seq)
+        true
+    }
+
+    /** Reads a scrape answer while the alert is alive (its nodes point into the alert's memory). */
+    private fun onScrapeAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+        val seq = a.userdata()
+        val answer = readScrapeAnswer(a.response().swig())
+        if (answer == null) scraper.onTimeout(seq) else scraper.onAnswer(seq, answer.nodes, answer.seeds, answer.peers)
+    }
+
+    /**
+     * The swarm of one public torrent as the DHT knows it (BEP 33), or null if no node near it
+     * keeps peers for it. Never for a torrent of ours that is private: its peers stay off the DHT.
+     */
+    suspend fun dhtScrape(hash: String): DhtSwarm? {
+        val h = hash.lowercase()
+        if (!settings.dht || !settings.dhtScrape || !session.isRunning) return null
+        if (withHandle(h) { it.torrentFile()?.isPrivate == true } == true) return null
+        return scraper.scrape(h)
+    }
+
+    /** Bench only (RS-10): distinct peer addresses a full DHT get_peers lookup returns for [hash]. */
+    internal fun dhtPeerCount(hash: String, seconds: Int = 30): Int = runCatching {
+        if (!session.isRunning) 0 else session.dhtGetPeers(Sha1Hash.parseHex(hash), seconds).map { it.address().toString() }.toSet().size
+    }.getOrDefault(0)
+
+    /** Hashes waiting for a scrape: the ones a search shows go first (RS-11 order otherwise). */
+    private val scrapeQueue = PopularQueue(500)
+
+    /**
+     * Asks for the swarm of index entries soon: the ones a search shows ([fromSearch]) before the
+     * newly indexed ones. An entry scraped less than 6 h ago is left as it is.
+     */
+    fun scrapeSoon(hashes: List<String>, fromSearch: Boolean = true) {
+        if (!settings.dhtScrape || !settings.dht) return
+        val now = System.currentTimeMillis()
+        hashes.map { it.lowercase() }.filter { h -> dhtIndex.get(h)?.let { now - (it.scraped ?: 0L) > SCRAPE_FRESH_MS } ?: false }.forEach { h ->
+            if (!scrapeQueue.offer(h, if (fromSearch) SEARCH_PRIORITY else 0) && fromSearch) scrapeQueue.bump(h, SEARCH_PRIORITY)
+        }
+    }
+
+    private fun startScraper() {
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val h = scrapeQueue.receive() ?: return@launch
+                if (!settings.dhtScrape || !settings.dht || !session.isRunning) continue
+                val swarm = runCatching { dhtScrape(h) }.getOrNull()
+                dhtIndex.setSwarm(h, swarm?.seeds ?: 0, swarm?.peers ?: 0)
+                // A scrape costs as much as a DHT search: never more than one every two seconds.
+                delay(SCRAPE_SPACING_MS)
+            }
+        }
+    }
 
     private fun bootstrapCrawl() {
         val now = System.currentTimeMillis()
@@ -2339,3 +2443,30 @@ private fun isNoisyAlert(a: Alert<*>): Boolean =
     a is org.libtorrent4j.alerts.DhtSampleInfohashesAlert || a is org.libtorrent4j.alerts.DhtGetPeersAlert ||
         a is org.libtorrent4j.alerts.DhtAnnounceAlert || a is org.libtorrent4j.alerts.DhtLiveNodesAlert ||
         a is org.libtorrent4j.alerts.CacheFlushedAlert || a is org.libtorrent4j.alerts.DhtDirectResponseAlert
+
+/** What a get_peers answer with scrape=1 holds: closer nodes and the BEP 33 filters (null if absent). */
+internal class ScrapeAnswer(val nodes: List<DhtNode>, val seeds: ByteArray?, val peers: ByteArray?)
+
+/**
+ * RS-10: reads a DHT message answering a scrape, or null for a timeout (empty node) or an error.
+ * Binary strings go through bdecode_string_bytes_ex: a Java String would break them.
+ */
+internal fun readScrapeAnswer(msg: org.libtorrent4j.swig.bdecode_node): ScrapeAnswer? {
+    // A timeout comes back as an empty answer (never read a node without checking its type).
+    if (!isAnswer(msg)) return null
+    val r = msg.dict_find_dict_ex("r")
+    if (r.type() != org.libtorrent4j.swig.bdecode_node.type_t.dict_t) return null
+    fun bytes(key: String): ByteArray = Vectors.byte_vector2bytes(libtorrent.bdecode_string_bytes_ex(r.dict_find_string_ex(key)))
+    val nodes = parseCompactNodes(bytes("nodes"), v6 = false) + parseCompactNodes(bytes("nodes6"), v6 = true)
+    return ScrapeAnswer(nodes, bytes("BFsd").takeIf { it.size == Bep33.BYTES }, bytes("BFpe").takeIf { it.size == Bep33.BYTES })
+}
+
+/** RS-10: routing-table nodes kept for the scrapes, refresh of that copy, starting nodes of one scrape. */
+private const val LIVE_TABLE_MAX = 3000
+private const val LIVE_TABLE_REFRESH_MS = 5 * 60_000L
+private const val SCRAPE_START_NODES = 16
+
+/** RS-10: a swarm read less than 6 h ago is kept; scrapes at least 2 s apart; search results first. */
+internal const val SCRAPE_FRESH_MS = 6 * 3_600_000L
+private const val SCRAPE_SPACING_MS = 2_000L
+private const val SEARCH_PRIORITY = 1000

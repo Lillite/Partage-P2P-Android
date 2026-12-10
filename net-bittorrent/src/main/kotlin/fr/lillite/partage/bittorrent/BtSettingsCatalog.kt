@@ -112,6 +112,10 @@ object BtSettingsCatalog {
             "En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2).",
             { it.dhtCrawlBoost }, { b, v -> b.copy(dhtCrawlBoost = v) },
         )
+        bool("dhtScrape", S.DISCOVERY, "Index DHT : nombre de sources",
+            "Demande à la DHT combien de sources ont les torrents de l'index (BEP 33), pour les afficher dans les résultats comme ceux d'un site. Une demande toutes les 2 secondes au plus.",
+            { it.dhtScrape }, { b, v -> b.copy(dhtScrape = v) },
+        )
         num("dhtUploadRateLimitKiB", S.DISCOVERY, "Débit maximal de la DHT",
             "Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus.", "Kio/s", 1, 1024,
             { it.dhtUploadRateLimitKiB }, { b, v -> b.copy(dhtUploadRateLimitKiB = v) },

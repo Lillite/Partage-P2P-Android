@@ -1107,7 +1107,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.internetArchive) list += InternetArchiveSource()
             if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
-            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
             if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
             if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {

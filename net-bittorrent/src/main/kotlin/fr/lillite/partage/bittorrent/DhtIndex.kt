@@ -19,6 +19,8 @@ fun DhtEntry.toHit(origin: String): SearchHit? {
     return SearchHit(
         title = name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
         link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
+        // RS-10: the swarm read from the DHT (BEP 33), 0 until the first scrape
+        sources = (seeds ?: 0) + (peers ?: 0), completeSources = seeds ?: 0,
     )
 }
 
@@ -34,6 +36,10 @@ data class DhtEntry(
     val seen: Long = System.currentTimeMillis(),
     /** Kind of content read from the name and the files ([fr.lillite.partage.core.ContentKind]). */
     val kind: String? = null,
+    /** RS-10: complete sources and downloaders estimated by a BEP 33 scrape, and when; null before. */
+    val seeds: Int? = null,
+    val peers: Int? = null,
+    val scraped: Long? = null,
 )
 
 /**
@@ -97,6 +103,25 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
         search(text, limit, offset).map { fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3)) }
 
+    fun get(hash: String): DhtEntry? = entries[hash.lowercase()]?.first
+
+    /** Lines written since the file was last rewritten (each swarm update appends one). */
+    private var updates = 0
+
+    /** RS-10: records the swarm of an entry (the newest line wins when the file is read again). */
+    fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean {
+        val h = hash.lowercase()
+        val (old, text) = entries[h] ?: return false
+        val entry = old.copy(seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at)
+        entries[h] = entry to text
+        synchronized(this) {
+            file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
+            // The file never grows past twice the index: rewritten once updates outnumber entries.
+            if (++updates > entries.size) rewrite(entries.values.map { it.first })
+        }
+        return true
+    }
+
     fun clear() = synchronized(this) { entries.clear(); file.delete() }
 
     private fun load() {
@@ -114,6 +139,11 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
         val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(maxEntries * 9 / 10)
         val keys = keep.map { it.hash }.toSet()
         entries.keys.retainAll(keys)
+        rewrite(keep)
+    }
+
+    private fun rewrite(keep: List<DhtEntry>) {
+        updates = 0
         val tmp = File(file.path + ".tmp")
         tmp.bufferedWriter().use { w -> keep.forEach { w.write(json.encodeToString(DhtEntry.serializer(), it)); w.write("\n") } }
         tmp.renameTo(file)
@@ -124,19 +154,25 @@ class DhtIndex(private val file: File, private val maxEntries: Int = 200_000) {
 }
 
 /** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */
-class DhtIndexSource(private val index: DhtIndex) : fr.lillite.partage.core.PagedSearchSource {
+class DhtIndexSource(
+    private val index: DhtIndex,
+    /** RS-10: told which entries a search shows, so their swarm is read soon (next live refresh). */
+    private val onShown: (List<String>) -> Unit = {},
+) : fr.lillite.partage.core.PagedSearchSource {
     override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.LOCAL_MS
     override val name = NAME
     override val network = NetworkId.BITTORRENT
 
     override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
-        index.search(query.text, PAGE, page * PAGE).mapNotNull { e ->
-            e.toHit(name)
-        }
+        val found = index.search(query.text, PAGE, page * PAGE)
+        runCatching { onShown(found.take(SCRAPED_PER_PAGE).map { it.hash }) }
+        found.mapNotNull { e -> e.toHit(name) }
     }
 
     companion object {
         const val NAME = "Index DHT local"
         private const val PAGE = 500
+        /** The first results of each page get their swarm read (one scrape every 2 s). */
+        private const val SCRAPED_PER_PAGE = 30
     }
 }

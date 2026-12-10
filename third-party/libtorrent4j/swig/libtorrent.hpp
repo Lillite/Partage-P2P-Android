@@ -428,6 +428,15 @@ std::vector<std::string> pop_tex_trackers_ex()
     return lt::pop_tex_trackers();
 }
 
+// Raw bytes of a bencoded string (string_value_ex goes through a Java String and breaks binary
+// data): BEP 33 bloom filters and compact node lists of a DHT answer. Empty if not a string.
+std::vector<std::int8_t> bdecode_string_bytes_ex(lt::bdecode_node const& n)
+{
+    if (n.type() != lt::bdecode_node::string_t) return {};
+    auto const v = n.string_value();
+    return std::vector<std::int8_t>(v.begin(), v.end());
+}
+
 #if defined(__ANDROID__) || defined(ANDROID)
 // NOTE: remove getrandom when supported API >= 28
 extern "C" ssize_t getrandom(void* __buffer, size_t __buffer_size, unsigned int __flags)
