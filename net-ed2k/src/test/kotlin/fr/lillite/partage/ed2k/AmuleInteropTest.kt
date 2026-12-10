@@ -49,11 +49,11 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false): Pair<Int, Int> {
+    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
-        val tcp = freePort()
+        val tcp = if (port > 0) port else freePort()
         val ec = freePort()
         val password = MessageDigest.getInstance("MD5").digest(EC_PASSWORD.toByteArray()).joinToString("") { "%02x".format(it) }
         File(cfg, "amule.conf").writeText(
@@ -267,6 +267,7 @@ class AmuleInteropTest {
         val lan = lanAddress()
         assumeTrue("aucune adresse privée locale : test ignoré", lan != null)
         fr.lillite.partage.core.Journal.open(File(System.getProperty("java.io.tmpdir"), "journal-interop"))
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val size = 2 * Ed2kHasher.PART_SIZE + 1_000_000
         val data = ByteArray(size.toInt()).also { java.util.Random(46).nextBytes(it) }
         val shared = File(root, "partage").apply { mkdirs() }
@@ -295,20 +296,37 @@ class AmuleInteropTest {
         assertEquals("le menteur partage le faux fichier", genuine.md4Hex, liar.shared.files.value.single().known.md4Hex)
 
         val downloads = File(root, "telechargements")
+        val ourPort = freePort()
         val e = Ed2kEngine(File(root, "ed2k"), downloads, ServerList(File(root, "ed2k/server.met"), { emptyList() }), { null },
-            Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false))
+            Ed2kOptions(tcpPort = ourPort, kad = false, portMapping = false))
         engine = e
         e.start()
         // The liar answers on 127.0.0.1, aMule on the LAN address: banning one leaves the other.
         e.add(Links.parse("ed2k://|file|aich.bin|$size|${genuine.md4Hex}|h=${genuine.aichBase32}|/|sources,127.0.0.1:$liarPort,${lan!!.hostAddress}:$amulePort|/")!!)
+        // aMule's Asio bug (see AmuleStallWatch): if it stops reading one of our connections,
+        // it would never answer the AICH requests sent there. On that exact signature aMule is
+        // restarted on the same port (its shared file and known.met are kept).
+        val watch = AmuleStallWatch(ourPort, amulePort = amulePort)
+        var restarts = 0
         val until = System.currentTimeMillis() + 300_000
         var last = e.transfers.value.firstOrNull()
         while (System.currentTimeMillis() < until && last?.state != TransferState.FINISHED) {
             Thread.sleep(500)
             last = e.transfers.value.firstOrNull()
+            if (restarts < 10 && watch.stalled()) {
+                restarts++
+                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                watch.reset()
+                startAmule(shared, port = amulePort)
+            }
         }
         val st = e.aich.stats()
-        assertEquals("Téléchargement non terminé : $last, AICH $st\n" + amuleLog(), TransferState.FINISHED, last?.state)
+        assertEquals(
+            "Téléchargement non terminé : $last, AICH $st, redémarrages d'aMule : $restarts\n" + amuleLog() + "\n--- notre journal ---\n" +
+                fr.lillite.partage.core.Journal.recent().filter { "AICH" in it || "eMule client" in it || "Ban" in it || "ban" in it }.takeLast(120).joinToString("\n"),
+            TransferState.FINISHED, last?.state,
+        )
         assertArrayEquals("fichier réparé", data, File(downloads, "aich.bin").readBytes())
         assertTrue("aucune partie corrompue reçue : $st", st.corruptParts > 0)
         assertTrue("aucune partie réparée par AICH : $st", st.repairedParts > 0)
@@ -368,6 +386,9 @@ class AmuleInteropTest {
             assertTrue("aMule ne s'est pas connecté au faux serveur : $c\n" + amuleLog(), fake.logins.get() > logins)
             for (name in listOf("envoi.bin", "notes.txt")) {
                 val k = files.getValue(name).known
+                // After a restart, a file aMule already finished is one of its shared files:
+                // it refuses that link ("already on list"), rightly.
+                if (File(incoming, name).length() == k.size) continue
                 val out = amulecmd(ec, "add ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/")
                 assertTrue("aMule a refusé le lien : $out", !out.contains("Invalid", ignoreCase = true))
             }
@@ -375,12 +396,14 @@ class AmuleInteropTest {
         }
         var ec = launchAmule()
         val watch = AmuleStallWatch(port)
+        val nudge = AmuleCompletionNudge(incoming, { amulecmd(ec, it) })
         var restarts = 0
         val until = System.currentTimeMillis() + 300_000
         while (System.currentTimeMillis() < until &&
             !(File(incoming, "envoi.bin").length() == random.size.toLong() && File(incoming, "notes.txt").length() == text.size.toLong())
         ) {
             Thread.sleep(1_000)
+            nudge.check()
             if (restarts < 30 && watch.stalled()) {
                 restarts++
                 println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
@@ -389,9 +412,10 @@ class AmuleInteropTest {
                 ec = launchAmule()
             }
         }
-        assertArrayEquals("envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts)\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value +
+        assertArrayEquals("envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value +
             "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
-        assertArrayEquals("notes.txt reçu par aMule", text, File(incoming, "notes.txt").readBytes())
+        assertArrayEquals("notes.txt reçu par aMule (réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog(),
+            text, File(incoming, "notes.txt").takeIf { it.isFile }?.readBytes())
         val up = e.uploadState.value
         assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)
         assertTrue("demandes comptées", files.getValue("envoi.bin").requests.get() >= 1)
@@ -441,10 +465,12 @@ class AmuleInteropTest {
         var ec = launchAmule()
         // Same aMule Asio bug as in amuleDownloadsFromUs: restart it only on that exact signature.
         val watch = AmuleStallWatch(port)
+        val nudge = AmuleCompletionNudge(incoming, { amulecmd(ec, it) })
         var restarts = 0
         val until = System.currentTimeMillis() + 300_000
         while (System.currentTimeMillis() < until && File(incoming, "chiffre.bin").length() != random.size.toLong()) {
             Thread.sleep(1_000)
+            nudge.check()
             if (restarts < 30 && watch.stalled()) {
                 restarts++
                 println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
@@ -454,18 +480,25 @@ class AmuleInteropTest {
             }
         }
         assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
-        assertArrayEquals("chiffre.bin reçu par aMule\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
+        assertArrayEquals("chiffre.bin reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
         // Every peer connection was obfuscated: the engine refuses plain ones in mode 3.
         val until2 = System.currentTimeMillis() + 15_000
         while (e.uploadState.value.sessionSent < random.size && System.currentTimeMillis() < until2) Thread.sleep(500)
         assertTrue("octets envoyés : ${e.uploadState.value.sessionSent}", e.uploadState.value.sessionSent >= random.size)
     }
 
-    /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */
+    /**
+     * A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. Never one
+     * ending in .0 (some CI machines have 10.0.130.0): eD2k IDs are little-endian IPs, and an
+     * ID below 2^24 is a low ID, so aMule drops such a source as unreachable. The addresses
+     * the CI adds on lo (10.77.0.x) come first.
+     */
     private fun lanAddress(): java.net.Inet4Address? =
         java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
+            .filter { it.isSiteLocalAddress && it.address[3] != 0.toByte() }
+            .sortedBy { if (it.hostAddress.startsWith("10.77.0.")) 0 else 1 }
+            .firstOrNull()
 
     private companion object {
         const val EC_PASSWORD = "interop"

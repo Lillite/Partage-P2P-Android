@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 
-/** What Idriss's diagnostic of 9 Dec. showed (Nyaa 400, filters asked as keys, TLS failures, AnimeTosho moved). */
+/** What the maintainer's diagnostic of 9 Dec. showed (Nyaa 400, filters asked as keys, TLS failures, AnimeTosho moved). */
 class DiagnosticFixesTest {
     private val nyaaLike = """
         id: nyaalike

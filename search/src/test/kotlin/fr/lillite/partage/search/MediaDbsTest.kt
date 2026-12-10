@@ -301,7 +301,7 @@ class MediaDbsTest {
         var clock = 1_000_000L
         val fake = FakeAniDb("apikey", { clock })
         val cache = File(Files.createTempDirectory("anidb").toFile(), "fichiers.tsv")
-        fun udp() = AniDbUdp("idriss", "mot&passe", "apikey", cache = cache, transport = fake, now = { clock }, sleep = { clock += it })
+        fun udp() = AniDbUdp("utilisateur", "mot&passe", "apikey", cache = cache, transport = fake, now = { clock }, sleep = { clock += it })
         val a = udp()
         val r = a.identify("A".repeat(32), 367_001_600L) as AniDbUdp.Result.Found
         assertEquals(9541, r.file.aid)

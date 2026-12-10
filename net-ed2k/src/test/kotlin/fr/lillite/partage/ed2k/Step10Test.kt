@@ -47,7 +47,7 @@ class Step10Test {
     @Test fun importsEmulePreferences() {
         val ini = ConfigImport.parseIni("""
             [eMule]
-            Nick=Idriss
+            Nick=Exemple
             Port=4711
             UDPPort=4721
             MaxUpload=65535
@@ -61,7 +61,7 @@ class Step10Test {
             IsClientCryptLayerRequired=0
         """.trimIndent())
         val s = ConfigImport.settings(ini)
-        assertEquals("Idriss", s.nick)
+        assertEquals("Exemple", s.nick)
         assertEquals(4711, s.tcpPort)
         assertEquals(4721, s.udpPort)
         assertEquals(0, s.maxUpload)

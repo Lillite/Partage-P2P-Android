@@ -973,6 +973,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-20 |Torrent privé : drapeau ou tracker privé connu (liste Prowlarr), fonctions maison coupées, correctif 0005 (pas de holepunch) | BEP 27, Prowlarr | — | — | Prowlarr | BEP 27 | voir la PR 20 | — | Réimplémentation | Fait, PR 20 |
 | PR-21 |Routeur I2P intégré i2pd 3.0.0.1 dans un processus séparé « :i2p » | i2pd | — | — | i2pd | I2P | voir la PR 20 | — | — | Fait, PR 20 |
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
+| PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 
 ## RS
 
