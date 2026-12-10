@@ -215,7 +215,8 @@ jobs:
       - name: Préparer les fichiers
         run: |
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="${GITHUB_REF_NAME}"; else tag="v${version}-build.${GITHUB_RUN_NUMBER}"; fi
+          # Même étiquette que « Publier la release » (5 chiffres, RL-1) : les noms des fichiers la reprennent.
+          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
           mkdir -p dist
           for f in apk/*.apk; do
             suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
@@ -260,24 +261,17 @@ jobs:
           fi
           # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal
           # one, renamed by « Préparer les fichiers », plus the SBOM.
-          files=(dist/*.apk)
-          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal one.
-          files=()
-          for f in apk/*.apk; do
-            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
-            out="PartageP2P-${tag}${suffix:+-$suffix}.apk"
-            cp "$f" "$out"
-            files+=("$out")
-          done
+          files=(dist/PartageP2P-*.apk)
           # Extension RAR (appli séparée, UnRAR) : un seul APK pour tous les téléphones. Son nom commence par
           # « ExtensionRAR- » : la mise à jour intégrée ne la prend jamais pour une nouvelle version de l'appli.
+          # Rangée dans dist/ pour partir avec la release (dist/* est envoyé ci-dessous).
           for f in extension/*.apk; do
             [ -f "$f" ] || continue
-            out="ExtensionRAR-${tag}.apk"
+            out="dist/ExtensionRAR-${tag}.apk"
             cp "$f" "$out"
             files+=("$out")
           done
-          ls -la "${files[@]}"
+          ls -la "${files[@]}" dist
           # Empreinte du certificat de signature : elle doit rester la même d'une version à l'autre.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
           certs=$([ -n "$apksigner" ] && "$apksigner" verify --print-certs "${files[0]}" 2>&1 || true)
@@ -313,7 +307,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
-            # --generate-notes ajoute le journal des changements (PR fusionnées depuis la version
-            # précédente, classées par .github/release.yml) sous nos notes.
-            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --generate-notes
+            # La liste des PR (classée par .github/release.yml) est déjà dans les notes complètes, passée
+            # au masque de releases.py : pas de liste brute de GitHub, qui citerait des noms (RL-25, RL-31).
+            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi

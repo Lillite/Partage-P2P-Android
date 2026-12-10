@@ -68,3 +68,47 @@
 - Choose and order the 5 pages by dragging them: "More" › Customize the bar, or Settings.
 - Your order is kept: only Settings gives its place to Feeds and moves into "More" (Settings button also on Home).
 - On a tablet or wide screen, a side rail shows all the pages.
+
+## 2026-12-10
+# Protection and privacy
+- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
+- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
+- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
+- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
+- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
+- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
+- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
+- Everything is set in Settings › Tools › Protection.
+
+# Feeds: everything that arrives, in one place
+- The Feeds tab gathers what all your feeds bring, without duplicates, kept forever (adjustable duration).
+- Search what your feeds have already received, without asking the sites anything: words excluded with a dash, wildcards * and ?.
+- "Tell me when it's out": an alert on words sends you a notification as soon as a matching item arrives.
+- Filters by network, site, category, size and date, saved as views; sort by date, size, sources or name.
+- Read or unread, favorites, "Watch later", highlighted words, compact or detailed display, grouped by day or by site.
+- On each item: download, save or share the .torrent, copy the link, search elsewhere, create a rule.
+- Feed folders, muted feeds, OPML import and export (private feeds, which contain your key, are never exported).
+- "Add a feed" reads the address once and shows its type (RSS, Atom, Torznab, Newznab) and its first 10 items before saving it; an address with your key is encrypted on the phone.
+- Health of each feed: last read, next check, last error, pause requested by the site.
+- In Search, "Follow in Feeds" turns your search into an alert on everything your feeds bring.
+- Live new items (DHT, Kad, sites) can enter Feeds, source by source (off by default).
+- New Feeds widget: unread count and latest items, on the home screen.
+
+# Automatic Feeds rules
+- New Rules sub-tab in Feeds: a rule watches everything that arrives and downloads, pauses, notifies you or adds to favorites.
+- Fine conditions: words to accept, require or refuse, size, resolution, source, codec, HDR, language, group, year, age, feed and category.
+- Quality profiles: best version first, upgrade up to a ceiling, PROPER and REPACK, wait a few hours to take the best version that arrived.
+- Quotas per day or per week, and no duplicates: an episode or movie already taken, downloaded or in progress, even on eMule, is not taken again.
+- While you write a rule, the preview shows what it would take or refuse among what has already arrived, and why.
+- Decision log: for each item, which rule took or refused it, and the reason.
+- Private feeds never download on their own without your consent feed by feed, nor do new items seen by the DHT and Kad: you are notified instead.
+
+# Create a torrent in one gesture
+- "Create a torrent" is in the "+" button of the Torrents tab, like eMule's "+". Settings › Tools still offers it.
+- Also on Home, by a long press on the app icon, and from another app's Share menu ("Create a torrent with these files").
+- Files chosen with the visual picker (the app's file explorer or Android's picker), then file by file in a folder.
+- Before creation: number of files, size and number of pieces. Badly written trackers or web seeds are flagged.
+- New fields: source (private trackers), creator, creation date, and advanced options (file dates, symbolic links, DHT nodes, similar torrents, collections).
+- Immediate sharing with super-seeding, category and tags; hashing continues with the window closed and shows at the top of the Torrents tab.
+- Once created: hashes, pieces, save or share the .torrent, copy the magnet, send to your seedbox. Your last choices are kept for next time.
+- A private torrent never gets a public tracker or a DHT node.
