@@ -56,6 +56,7 @@ class PerformanceTest {
     @Test fun throughputMeetsTheTarget() {
         val pread = measure(DiskIo.PREAD)
         val posix = measure(DiskIo.POSIX)
+        noter("tcp_pread_mbit_s" to pread.first, "tcp_posix_mbit_s" to posix.first, "verification_pread_mo_s" to pread.second)
         println("pread / mono-fil : transfert x${"%.2f".format(pread.first / posix.first)}, vérification x${"%.2f".format(pread.second / posix.second)}")
         assertTrue("Débit ${pread.first} Mbit/s sous les 300 Mbit/s visés", pread.first >= 300)
     }
@@ -92,6 +93,7 @@ class PerformanceTest {
     @Test fun utpIsNotHeldBackByTheUdpBuffer() {
         val runs = (1..3).map { measureUtp() }.sorted()
         println("Performance (uTP) : ${runs.joinToString { "%.0f".format(it) }} Mbit/s")
+        noter("utp_mbit_s" to runs[1])
         assertTrue("uTP à ${runs[1]} Mbit/s (médiane), sous les 300 Mbit/s visés", runs[1] >= 300)
     }
 
@@ -123,10 +125,31 @@ class PerformanceTest {
             checkSpeed(1, dir, torrent, 512) // warms the page cache: both runs read from memory
             val one = (1..2).maxOf { checkSpeed(1, dir, torrent, 512) }
             val auto = (1..2).maxOf { checkSpeed(0, dir, torrent, 512) }
+            noter("verification_1fil_mo_s" to one, "verification_auto_mo_s" to auto)
             println("Performance (vérification) : 1 fil ${"%.0f".format(one)} Mo/s, automatique ($cores cœurs) ${"%.0f".format(auto)} Mo/s")
             assertTrue("automatique = ${BtSettings().effectiveHashingThreads} fils", BtSettings().effectiveHashingThreads == cores.coerceIn(1, 8))
             if (cores >= 2) assertTrue("vérification automatique ${auto} Mo/s, pas plus rapide qu'un fil (${one})", auto >= one * 1.3)
         } finally { root.deleteRecursively() }
+    }
+
+    /**
+     * Public performance dashboard (cahier TP-2): with PERF_RESULTATS set, the measured numbers are
+     * also written there as JSON (merged with the other tests of this class). Thresholds unchanged.
+     */
+    private fun noter(vararg mesures: Pair<String, Double>) {
+        synchronized(PerformanceTest::class.java) { noterVerrouille(*mesures) }
+    }
+
+    private fun noterVerrouille(vararg mesures: Pair<String, Double>) {
+        val chemin = System.getenv("PERF_RESULTATS")?.takeIf { it.isNotBlank() } ?: return
+        val f = File(chemin)
+        val valeurs = sortedMapOf<String, Double>()
+        if (f.isFile) Regex("\"([a-z0-9_]+)\"\\s*:\\s*([0-9.eE+-]+)").findAll(f.readText()).forEach { m ->
+            m.groupValues[2].toDoubleOrNull()?.let { valeurs[m.groupValues[1]] = it }
+        }
+        mesures.forEach { (k, v) -> if (v.isFinite()) valeurs[k] = v }
+        f.absoluteFile.parentFile?.mkdirs()
+        f.writeText(valeurs.entries.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": ${"%.2f".format(java.util.Locale.ROOT, v)}" })
     }
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
