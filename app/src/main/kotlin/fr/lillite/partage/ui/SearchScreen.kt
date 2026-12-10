@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Bookmarks
@@ -274,6 +275,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             IconButton({ showHistory = true }) { Icon(Icons.Default.History, "Historique des recherches") }
             IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
             if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
+            // FX-24: the same words followed in the Flux (alert on what the feeds bring)
+            if (current != null) {
+                val flux: fr.lillite.partage.FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                IconButton({ flux.followSearch(current.query.text, vm::copyMessage) }) { Icon(Icons.Default.RssFeed, "Suivre dans le Flux") }
+            }
             IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, "Réglages de la recherche") }
         }
         if (settings.searchEmule) {

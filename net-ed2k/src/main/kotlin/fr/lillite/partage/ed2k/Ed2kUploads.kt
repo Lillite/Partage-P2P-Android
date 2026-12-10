@@ -186,6 +186,8 @@ class Ed2kUploads(
         var callbackAt: Long = 0,
         var callbacks: Int = 0,
     ) {
+        /** Bytes of each part of [file] fully sent in this slot (requests done), see [stillWants]. */
+        var partBytes: LongArray? = null
         val ranges = ArrayDeque<LongArray>() // [begin, end, sentUpTo]
         /** Ranges already sent: eMule asks again for its pending blocks with every request. */
         val sentRanges = ArrayDeque<LongArray>()
@@ -203,6 +205,7 @@ class Ed2kUploads(
         slot.file = f
         slot.ranges.clear()
         slot.sentRanges.clear()
+        slot.partBytes = null
         f.entry?.let { it.accepts.incrementAndGet(); it.sessionAccepts.incrementAndGet() }
     }
 
@@ -221,12 +224,15 @@ class Ed2kUploads(
         }
         slot.sentRanges.addLast(longArrayOf(r[0], r[1]))
         while (slot.sentRanges.size > DONE_MEMORY) slot.sentRanges.removeFirst()
+        if (r[1] > r[0]) addPartBytes(slot.partBytes ?: LongArray(pieces(f.size)).also { slot.partBytes = it }, r[0], r[1])
     }
 
     /** Per connection: the file it asked about last (old clients' StartUpload carries no hash). */
     private class Tag(var lastFile: String? = null, var countedDown: Long = 0)
 
     private val queue = LinkedHashMap<String, Waiting>()
+    /** Callbacks left unanswered in a row, per client (reset once it connects). */
+    private val missed = HashMap<String, Int>()
     private val slots = LinkedHashMap<String, Slot>()
     private var lastTick = 0L
     private var lastSlotChange = 0L
@@ -282,6 +288,7 @@ class Ed2kUploads(
             c.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
             slot.lastData = now()
+            missed.remove(u)
         }
     }
 
@@ -388,6 +395,9 @@ class Ed2kUploads(
 
     /** True when the client asking for a slot is a leecher (it is then banned and dropped). */
     @Volatile var leechCheck: (PeerConnection) -> Boolean = { false }
+
+    /** True for a user hash we no longer upload to (banned): it never waits in the queue. */
+    @Volatile var uploadBanned: (String) -> Boolean = { false }
     /** Told when a client gets a slot (its user hash, hex): its earlier asks were answered. */
     @Volatile var onGranted: (String) -> Unit = {}
 
@@ -533,7 +543,12 @@ class Ed2kUploads(
             // in the queue with its waiting time. Gone with nothing left to ask (download over,
             // or it no longer wants the file): it leaves; it asks again if it needs more. Requeued
             // anyway, a finished client took the slot back again and again (eMule drops it too).
-            endSlot(slot, requeue = !slot.acceptSent || slot.ranges.isNotEmpty())
+            // Between two requests the client may still lack parts we gave it nothing of: the
+            // connection broke (a timeout on either side), it did not leave. It keeps its turn;
+            // a low ID could otherwise only come back at its next reask, half an hour later.
+            val cut = slot.acceptSent && slot.ranges.isEmpty() && stillWants(slot) && !uploadBanned(u)
+            if (cut) Journal.debug(TAG) { "${slot.name} coupé en plein téléchargement : remis en file" }
+            endSlot(slot, requeue = !slot.acceptSent || slot.ranges.isNotEmpty() || cut)
             queue[u]?.let { settle(it) }
         }
     }
@@ -546,7 +561,8 @@ class Ed2kUploads(
         val elapsed = if (lastTick == 0L) 1000 else (now - lastTick).coerceIn(1, 5000)
         lastTick = now
         // Queue upkeep: clients that did not ask again within an hour leave (eMule's rule).
-        queue.values.removeIf { now - it.lastSeen > QUEUE_PURGE }
+        queue.values.removeIf { now - it.lastSeen > QUEUE_PURGE || uploadBanned(it.user) }
+        if (missed.size > queue.size + slots.size) missed.keys.retainAll { it in queue || it in slots }
         // Slots: session over (one part or an hour), unused grants, idle uploads.
         for (slot in slots.values.toList()) {
             val idle = now - slot.lastData
@@ -586,8 +602,14 @@ class Ed2kUploads(
                 slots.remove(slot.user)
                 if (over) slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
                 endSlot(slot, requeue = over || unanswered)
-                // The callback failed: try again later, the client keeps its place.
-                if (unanswered) queue[slot.user]?.retryAt = now + 5 * 60_000L
+                // The callback failed: try again later, the client keeps its place. eMule tries
+                // again as soon as the client is the best waiting one; we wait a little, longer
+                // after each miss (a client busy closing an old socket answers the next one).
+                if (unanswered) {
+                    val n = (missed[slot.user] ?: 0) + 1
+                    missed[slot.user] = n
+                    queue[slot.user]?.retryAt = now + unansweredDelay(n)
+                }
             }
         }
         // New slots for the best waiting clients.
@@ -789,6 +811,12 @@ class Ed2kUploads(
      * old socket as connected, "reuse" it and never connect back, and the slot is lost for
      * minutes. The next callback waits until the client has surely dropped that socket.
      */
+    private fun stillWants(slot: Slot): Boolean {
+        val n = pieces(slot.file.size)
+        val theirs = needs[slot.file.hex]?.get(slot.user)?.takeIf { it.size == n } ?: return false
+        return stillWants(slot.file.size, theirs, slot.file.have, slot.partBytes ?: LongArray(n))
+    }
+
     private fun settle(w: Waiting) {
         if (!Ed2kState.isHighId(w.point.ip) || w.point.port == 0) w.settleUntil = now() + CALLBACK_SETTLE_MS
     }
@@ -1035,6 +1063,31 @@ class Ed2kUploads(
         fun partCount(size: Long): Int = (size / Ed2kHasher.PART_SIZE + 1).toInt()
 
         /** Real parts of a file (the bits of a status). */
+        /**
+         * True when the client still lacks a part we can give and this slot did not send in
+         * full: [theirs] the parts it had when it asked, [ours] ours (null: complete file),
+         * [sent] the bytes of each part sent here. Unknown parts count as had.
+         */
+        fun stillWants(size: Long, theirs: BooleanArray, ours: BooleanArray?, sent: LongArray): Boolean =
+            (0 until pieces(size)).any { i ->
+                val len = minOf(size, (i + 1L) * Ed2kHasher.PART_SIZE) - i * Ed2kHasher.PART_SIZE
+                len > 0 && theirs.getOrElse(i) { true }.not() && ours?.getOrNull(i) != false && sent.getOrElse(i) { 0 } < len
+            }
+
+        /** Adds the bytes of [begin]..[end] to the parts they fall in. */
+        fun addPartBytes(parts: LongArray, begin: Long, end: Long) {
+            var b = begin
+            while (b < end) {
+                val i = (b / Ed2kHasher.PART_SIZE).toInt()
+                val stop = minOf(end, (i + 1L) * Ed2kHasher.PART_SIZE)
+                if (i < parts.size) parts[i] += stop - b
+                b = stop
+            }
+        }
+
+        /** Wait before calling back a client after [n] unanswered callbacks in a row. */
+        fun unansweredDelay(n: Int): Long = when (n) { 1 -> 60_000L; 2 -> 120_000L; else -> 5 * 60_000L }
+
         fun pieces(size: Long): Int = ((size + Ed2kHasher.PART_SIZE - 1) / Ed2kHasher.PART_SIZE).toInt().coerceAtLeast(1)
         private val INCOMPRESSIBLE = setOf(
             "zip", "rar", "7z", "gz", "bz2", "xz", "zst", "cab", "jar", "apk",

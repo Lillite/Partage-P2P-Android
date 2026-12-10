@@ -12,7 +12,8 @@ tickets, guides de contribution) contient :
      écrit en plusieurs mots : « Nom Du Site », « nom-du-site ») ; un mot courant de
      MOTS_COURANTS n'est signalé que s'il est écrit comme un nom propre (majuscule
      hors début de phrase) ;
-  3. un sigle connu de tracker privé (comparé par empreinte salée, pour ne pas
+  3. le prénom d'une personne réelle liée au projet (comparé par empreinte salée) ;
+     un sigle connu de tracker privé (comparé par empreinte salée, pour ne pas
      publier la liste dans ce fichier) ;
   4. un motif de passkey ou de clé d'accès personnelle dans une adresse
      (passkey=, passkey:, torrent_pass=, authkey=, rsskey=, apikey=…, une clé
@@ -77,6 +78,10 @@ SIGLES = {
     "b7f3959380ecddc30777", "08cfed98db22d3a03f79",
 }
 # Noms courts (3 ou 4 caractères) tirés des domaines mais qui sont aussi des mots ou sigles courants.
+# Noms de personnes réelles liées au projet : jamais dans la documentation publique. Ils viennent de la
+# variable d'environnement PARTAGE_NOMS_PRIVES (secret du dépôt en CI), jamais du dépôt lui-même, pas
+# même sous forme d'empreinte (un prénom haché se retrouve par dictionnaire).
+PERSONNES = {n.strip().lower() for n in os.environ.get("PARTAGE_NOMS_PRIVES", "").split(",") if n.strip()}
 COURTS_COURANTS = {"open", "utp", "kiev", "0day", "521", "gtk", "myds", "lst", "pte", "0ff"}
 SUFFIXES_DOUBLES = {"co", "com", "org", "net", "ac", "gov", "edu"}
 
@@ -179,6 +184,19 @@ def ip_publique(texte, avant, composants):
     return ip.is_global
 
 
+def plage_large(adresse, apres):
+    """Vrai pour une notation de réseau large (IPv4 /16 ou moins, IPv6 /32 ou moins), jamais pour
+    « 5.9.1.2/announce » ni « 8.8.4.5/32 » (une seule machine)."""
+    m = re.match(r"/(\d{1,3})(?!\d|[A-Za-z_]|\.\d)", apres)
+    if not m:
+        return False
+    try:
+        reseau = ipaddress.ip_network("%s/%s" % (adresse, m.group(1)), strict=False)
+    except ValueError:
+        return False
+    return reseau.prefixlen <= (16 if reseau.version == 4 else 32)
+
+
 def debut_de_phrase(ligne, pos):
     avant = ligne[:pos].rstrip()
     return avant == "" or avant[-1] in ".!?:|#>-*(«\"" or re.search(r"^\s*(\d+\.|[-*])$", avant) is not None
@@ -228,6 +246,11 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
                 if sum(c.isupper() for c in mot) >= 2 and empreinte(mot) in SIGLES:
                     motif = "sigle de tracker privé"
                     break
+        if motif is None:
+            for m in re.finditer(r"(?<![A-Za-z])([A-Z][a-z]{2,})(?![a-z])", ligne):
+                if m.group(1).lower() in PERSONNES:
+                    motif = "nom d'une personne (écrire « le mainteneur »)"
+                    break
         if motif:
             trouves.append((chemin, n, motif))
         if any(rx.search(ligne) for rx in PASSKEY_RES):
@@ -236,6 +259,8 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
             ip_trouvee = False
             for rx in (IPV4_RE, IPV6_RE):
                 for m in rx.finditer(ligne):
+                    if plage_large(m.group(1), ligne[m.end():]):
+                        continue  # plage d'adresses (« 200::/7 ») : décrit un réseau, pas une personne
                     if ip_publique(m.group(1), ligne[:m.start()], composants):
                         trouves.append((chemin, n, "adresse IP publique réelle (utiliser 192.0.2.x, 198.51.100.x, 203.0.113.x ou 2001:db8::)"))
                         ip_trouvee = True

@@ -73,7 +73,8 @@ jobs:
     needs: moteur
     name: Couverture des tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Normalement ~30 min depuis les tests du moteur BitTorrent sous Kover : 3 fois plus au moins.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,8 +100,32 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
           for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
+      # Même environnement que les tests de build.yml : sans ces deux étapes, la mesure uTP de
+      # PerformanceTest tourne avec le petit tampon UDP de la machine (très lente sous Kover) et le
+      # test d'interopérabilité avec i2psnark est sauté, donc absent de la couverture.
+      - name: Tampons de socket du système
+        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+      - name: i2psnark pour le test d'interopérabilité de la DHT I2P
+        run: net-bittorrent/interop/i2psnark.sh
       - name: Tests avec mesure de la couverture
-        run: ./gradlew -Pcouverture koverXmlReport koverHtmlReport
+        run: |
+          # Un test figé ne doit plus consommer la limite du job en silence : passé 45 minutes
+          # (1,5 fois la durée normale du job entier), les piles des fils des tests sont écrites
+          # dans le journal toutes les 10 minutes. Rien n'est arrêté ni sauté.
+          (
+            sleep 2700
+            while true; do
+              echo "::group::Tests encore en cours après $(( SECONDS / 60 )) min : piles des fils"
+              for pid in $(pgrep -f 'Gradle Test Executor'); do "$JAVA_HOME/bin/jstack" "$pid" 2>/dev/null | head -400; done
+              echo "::endgroup::"
+              sleep 600
+            done
+          ) &
+          veille=$!
+          status=0
+          ./gradlew -Pcouverture koverXmlReport koverHtmlReport || status=$?
+          kill "$veille" 2>/dev/null || true
+          exit "$status"
       - name: Résumé
         if: always() && hashFiles('build/reports/kover/report.xml') != ''
         run: python3 .github/scripts/resume-couverture.py build/reports/kover/report.xml | tee -a "$GITHUB_STEP_SUMMARY"

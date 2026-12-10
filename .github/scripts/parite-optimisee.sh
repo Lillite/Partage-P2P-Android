@@ -69,7 +69,7 @@ toucher "Passer" || echo "Pas d'assistant affiché."
 vivante "assistant" || true
 
 # 2. Chaque onglet de la barre du bas.
-for onglet in Accueil Torrents eMule Réglages Recherche; do
+for onglet in Accueil Flux Torrents eMule Plus Réglages Recherche; do
   if toucher "$onglet"; then vivante "onglet $onglet" || true
   else echo "::warning::Onglet « $onglet » introuvable à l'écran (voir parite/ecran.xml)."; fi
 done

@@ -84,6 +84,12 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | JUnit 4 | junit:junit | [github.com/junit-team/junit4](https://github.com/junit-team/junit4) | 4.13.2 | EPL-1.0 | tests |
 | JUnit 6 (Jupiter, Platform) | org.junit:junit-bom, org.junit.jupiter:junit-jupiter, org.junit.platform:junit-platform-launcher | [github.com/junit-team/junit-framework](https://github.com/junit-team/junit-framework) | 6.1.3 | EPL-2.0 | tests de fuzzing |
 | Jazzer | com.code-intelligence:jazzer-junit | [github.com/CodeIntelligenceTesting/jazzer](https://github.com/CodeIntelligenceTesting/jazzer) | 0.30.0 | Apache-2.0 | module `fuzz` (analyseurs de protocoles) |
+| AndroidX ProfileInstaller | androidx.profileinstaller:profileinstaller | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.1 | Apache-2.0 | app (installe le profil de référence au premier lancement) |
+| AndroidX Benchmark (Macrobenchmark) | androidx.benchmark:benchmark-macro-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.5.0 | Apache-2.0 | module `baselineprofile` : mesures de démarrage et de fluidité, génération du profil |
+| AndroidX Test (runner, rules, ext.junit, orchestrator) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test |
+| UI Automator | androidx.test.uiautomator:uiautomator | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.4.1 | Apache-2.0 | parcours du profil de référence et des mesures |
+| Compose UI Test | androidx.compose.ui:ui-test-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | tests d'interface sur émulateur |
+| Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
 
 ### Versions minimales forcées
 
@@ -107,6 +113,12 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | Android Gradle Plugin | com.android.application, com.android.library | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | compilation Android |
 | Kotlin | org.jetbrains.kotlin.jvm, org.jetbrains.kotlin.plugin.compose, org.jetbrains.kotlin.plugin.serialization | [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin) | 2.5.0 | Apache-2.0 | compilateur et greffons |
 | Wrangler (Cloudflare) | npx wrangler | [github.com/cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk) | 4.172.1 (`.github/workflows/relais.yml`) | MIT ou Apache-2.0 | déploiement du relais de rapports de bug (`relais/`) |
+| Android Gradle Plugin (module de test) | com.android.test | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | module `baselineprofile` (mesures sur émulateur) |
+| Baseline Profile Gradle Plugin | androidx.baselineprofile | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.5.0 | Apache-2.0 | génère le profil de référence (démarrage plus rapide) |
+| Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) |
+| Kover | org.jetbrains.kotlinx.kover | [github.com/Kotlin/kotlinx-kover](https://github.com/Kotlin/kotlinx-kover) | 0.9.11 | Apache-2.0 | couverture des tests (`-Pcouverture`, `.github/workflows/qualite.yml`) |
+| Test Retry Gradle Plugin | org.gradle.test-retry | [github.com/gradle/test-retry-gradle-plugin](https://github.com/gradle/test-retry-gradle-plugin) | 1.6.6 | Apache-2.0 | relance d'un test d'interopérabilité tombé pour une raison de temps ; un test qui échoue à chaque essai fait toujours échouer |
+| CycloneDX Gradle Plugin | org.cyclonedx.bom | [github.com/CycloneDX/cyclonedx-gradle-plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) | 3.6.1 (`.github/workflows/build.yml`) | Apache-2.0 | nomenclature logicielle (SBOM) des versions publiées |
 
 ## 6. Adversaires de test (vrais clients en CI)
 
@@ -125,13 +137,17 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 |---|---|---|---|---|
 | actions/checkout | [github.com/actions/checkout](https://github.com/actions/checkout) | v7 (v7.0.1 épinglée par SHA dans `origines.yml`) | MIT | récupérer le dépôt |
 | actions/setup-java | [github.com/actions/setup-java](https://github.com/actions/setup-java) | v6 | MIT | JDK |
-| actions/cache | [github.com/actions/cache](https://github.com/actions/cache) | v5 | MIT | caches (moteur natif, mesures) |
+| actions/cache | [github.com/actions/cache](https://github.com/actions/cache) | v6.1.0, épinglée par SHA | MIT | caches (moteur natif, mesures) |
 | actions/upload-artifact, actions/download-artifact | [github.com/actions/upload-artifact](https://github.com/actions/upload-artifact), [github.com/actions/download-artifact](https://github.com/actions/download-artifact) | v7, v8 | MIT | APK, rapports, bibliothèques natives |
 | actions/dependency-review-action | [github.com/actions/dependency-review-action](https://github.com/actions/dependency-review-action) | v4 | MIT | dépendances ajoutées par une PR |
-| gradle/actions (setup-gradle, dependency-submission) | [github.com/gradle/actions](https://github.com/gradle/actions) | v5.0.2, épinglée par SHA | MIT | Gradle en CI, graphe de dépendances pour Dependabot |
+| gradle/actions (setup-gradle, dependency-submission) | [github.com/gradle/actions](https://github.com/gradle/actions) | v6.4.1, épinglée par SHA | MIT | Gradle en CI, graphe de dépendances pour Dependabot |
 | github/codeql-action (init, analyze, upload-sarif) | [github.com/github/codeql-action](https://github.com/github/codeql-action) | v4 | MIT | analyse CodeQL, envoi des rapports SARIF |
 | ossf/scorecard-action | [github.com/ossf/scorecard-action](https://github.com/ossf/scorecard-action) | v2.4.4, épinglée par SHA | Apache-2.0 | note OpenSSF Scorecard |
 | dependabot/fetch-metadata | [github.com/dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) | v2.5.0, épinglée par SHA | MIT | tri des PR Dependabot |
+| ReactiveCircus/android-emulator-runner | [github.com/ReactiveCircus/android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner) | v2.38.0, épinglée par SHA | Apache-2.0 | émulateurs Android 9 et 17 (`tests-android.yml`), mesures (`performances.yml`) |
+| zizmorcore/zizmor-action | [github.com/zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action) | v0.9.2, épinglée par SHA | MIT | audit de sécurité des workflows (`securite-ci.yml`) |
+| actions/labeler | [github.com/actions/labeler](https://github.com/actions/labeler) | v7.0.0, épinglée par SHA | MIT | étiquettes des PR, qui classent les notes de version (`.github/release.yml`) |
+| actions/attest-build-provenance, actions/attest-sbom | [github.com/actions/attest-build-provenance](https://github.com/actions/attest-build-provenance), [github.com/actions/attest-sbom](https://github.com/actions/attest-sbom) | v4.2.2, v4.1.0, épinglées par SHA | MIT | attestations d'origine des APK et de leur SBOM |
 | Action locale `.github/actions/ndk` | ce dépôt | — | GPL-3.0 | NDK 28.2 préinstallé, trois essais |
 
 ### Autres outils de vérification
@@ -143,9 +159,16 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
 | MobSF (image Docker) | [github.com/MobSF/Mobile-Security-Framework-MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) ; image opensecurity/mobile-security-framework-mobsf | GPL-3.0 | audit statique de l'APK (`.github/workflows/audit-apk.yml`) |
 
-Les outils de qualité ajoutés par la PR 24 (Detekt, ktlint, Kover, Konsist, actionlint, zizmor,
-Gitleaks, émulateurs Android) seront ajoutés à ce tableau quand elle sera fusionnée ; le contrôle
-`verifier-origines.py` l'exigera.
+Outils de qualité ajoutés par la PR 24 (en plus des greffons Gradle de la section 5) :
+
+| Outil | Lien | Licence | Rôle |
+|---|---|---|---|
+| ktlint (règles) | [github.com/pinterest/ktlint](https://github.com/pinterest/ktlint) | MIT | mise en forme du Kotlin, par Detekt |
+| actionlint (image Docker rhysd/actionlint 1.7.12) | [github.com/rhysd/actionlint](https://github.com/rhysd/actionlint) | MIT | erreurs dans les workflows (`securite-ci.yml`) |
+| ShellCheck | [github.com/koalaman/shellcheck](https://github.com/koalaman/shellcheck) | GPL-3.0 | scripts shell des workflows, par actionlint |
+| zizmor | [github.com/zizmorcore/zizmor](https://github.com/zizmorcore/zizmor) | MIT | sécurité des workflows (`.github/zizmor.yml`) |
+| Gitleaks (image Docker 8.30.1) | [github.com/gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | MIT | secrets publiés par erreur (`securite-ci.yml`) |
+| Émulateur Android et images système | [developer.android.com/studio/run/emulator](https://developer.android.com/studio/run/emulator) | Apache-2.0 et licences des composants | tests sur Android 9 (API 28) et Android 17 (API 37), singe (`monkey`) |
 
 ## 8. Sources de données
 

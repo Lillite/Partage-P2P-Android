@@ -30,12 +30,13 @@ fun MacrobenchmarkScope.passerLAssistant() {
 }
 
 /**
- * Parcours habituel : chaque onglet de la barre du bas, en faisant défiler chaque page vers le bas
- * puis vers le haut (listes, réglages), puis retour à la recherche (cahier PF-B11).
+ * Parcours habituel : chaque page de la barre du bas, les Réglages par le bouton « Plus »,
+ * en faisant défiler chaque page vers le bas puis vers le haut,
+ * puis retour à la recherche (cahier PF-B11).
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Torrents", "eMule", "Réglages", "Recherche").forEach { nom ->
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
         faireDefiler()
