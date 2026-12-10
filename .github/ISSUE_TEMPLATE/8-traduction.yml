@@ -14,7 +14,13 @@ body:
     id: genre
     attributes:
       label: Demande
-      options: [Texte mal traduit, Texte non traduit, Texte coupé ou trop long à l'écran, Nouvelle langue, Documentation, Autre]
+      options:
+        - "Texte mal traduit"
+        - "Texte non traduit"
+        - "Texte coupé ou trop long à l'écran"
+        - "Nouvelle langue"
+        - "Documentation"
+        - "Autre"
     validations:
       required: true
   - type: textarea

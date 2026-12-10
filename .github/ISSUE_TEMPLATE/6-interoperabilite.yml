@@ -7,7 +7,14 @@ body:
     id: reseau
     attributes:
       label: Réseau
-      options: [eMule (eD2k), Kad, BitTorrent, DHT BitTorrent, I2P, WebTorrent, Autre]
+      options:
+        - "eMule (eD2k)"
+        - "Kad"
+        - "BitTorrent"
+        - "DHT BitTorrent"
+        - "I2P"
+        - "WebTorrent"
+        - "Autre"
     validations:
       required: true
   - type: input
@@ -21,7 +28,13 @@ body:
     id: sens
     attributes:
       label: Dans quel sens ?
-      options: [Partage P2P télécharge depuis l'autre client, L'autre client télécharge depuis Partage P2P, Les deux, Connexion impossible, Messages ou chat, Autre]
+      options:
+        - "Partage P2P télécharge depuis l'autre client"
+        - "L'autre client télécharge depuis Partage P2P"
+        - "Les deux"
+        - "Connexion impossible"
+        - "Messages ou chat"
+        - "Autre"
     validations:
       required: true
   - type: textarea

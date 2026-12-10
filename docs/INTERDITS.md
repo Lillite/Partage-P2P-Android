@@ -50,8 +50,8 @@ Les fonctions de **défense** (anti-leecher, filtrage IP, détection de faux, ba
 clients qui trichent) sont bienvenues : elles protègent les réseaux. Une détection ne coupe que
 notre propre envoi, jamais le téléchargement d'un autre utilisateur.
 
-Le modèle de pull request reçoit une case à cocher qui confirme que la contribution respecte
-cette règle (ajoutée avec le modèle commun, voir docs/README.md). Les pull requests de contributeurs extérieurs ne sont jamais fusionnées automatiquement :
+Le modèle de pull request, en cours d'ajout au dépôt, comportera une case à cocher qui confirme
+que la contribution respecte cette règle. Les pull requests de contributeurs extérieurs ne sont jamais fusionnées automatiquement :
 elles sont relues, y compris sous l'angle de la sécurité, puis le mainteneur décide.
 
 ---
@@ -103,7 +103,7 @@ is permanently blocked from the repository. No exception, whatever the claimed b
 are welcome: they protect the networks. A detection only stops our own upload, never another
 user's download.
 
-The pull request template gets a checkbox confirming that the contribution follows this rule
-(added together with the shared template, see docs/README.md).
+The pull request template, being added to the repository, will include a checkbox confirming
+that the contribution follows this rule.
 Pull requests from external contributors are never merged automatically: they are reviewed,
 including for security, and then the maintainer decides.

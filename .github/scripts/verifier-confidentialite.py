@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """Contrôle de confidentialité de la documentation publique.
 
-Règle d'Idriss (10 déc.) : la documentation publique ne doit rien exposer des
+Règle du mainteneur (10 déc. 2026) : la documentation publique ne doit rien exposer des
 communautés privées. Ce contrôle bloque une pull request si un fichier de
 DOCUMENTATION (README, docs/, spécifications, notes de version, modèles de
 tickets, guides de contribution) contient :
   1. un domaine de la liste des trackers privés de l'appli
      (core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt),
      ou un de ses sous-domaines ;
-  2. le nom d'un de ces sites (partie principale du domaine, mot entier),
-     sauf les mots courants listés dans MOTS_COURANTS ;
-  3. un motif de passkey ou de clé d'accès personnelle dans une adresse
-     (passkey=, torrent_pass=, authkey=, rsskey=, apikey=…, ou un segment de
-     32 caractères hexadécimaux devant /announce) ;
-  4. une adresse IPv4 publique réelle (seules les plages réservées à la
-     documentation, privées, de bouclage ou de multidiffusion sont permises),
+  2. le nom d'un de ces sites (partie principale du domaine, mot entier, y compris
+     écrit en plusieurs mots : « Nom Du Site », « nom-du-site ») ; un mot courant de
+     MOTS_COURANTS n'est signalé que s'il est écrit comme un nom propre (majuscule
+     hors début de phrase) ;
+  3. un sigle connu de tracker privé (comparé par empreinte salée, pour ne pas
+     publier la liste dans ce fichier) ;
+  4. un motif de passkey ou de clé d'accès personnelle dans une adresse
+     (passkey=, passkey:, torrent_pass=, authkey=, rsskey=, apikey=…, une clé
+     devant ou après /announce) ;
+  5. une adresse IP publique réelle, IPv4 ou IPv6 (seules les plages réservées à
+     la documentation, privées, de bouclage ou de multidiffusion sont permises,
+     ainsi que les résolveurs DNS publics et les numéros de version des composants),
      sauf dans les fichiers de FICHIERS_IP_PUBLIQUES (annuaire public des
      serveurs eMule).
 
@@ -23,6 +28,7 @@ privés, les définitions Cardigann et la connexion aux sites restent intactes.
 
 Sortie : 0 si rien n'est trouvé, 1 sinon (fichier, ligne, motif).
 """
+import hashlib
 import ipaddress
 import os
 import re
@@ -40,31 +46,69 @@ FICHIERS_DOC = [
     os.path.join("app", "src", "main", "assets", "nouveautes.txt"),
     os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("relais", "README.md"),
 ]
-EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst")
+EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst", ".json", ".svg", ".xml")
 
 # Annuaire public des serveurs eMule : adresses publiques par nature (pas une communauté privée).
 FICHIERS_IP_PUBLIQUES = {os.path.join("docs", "serveurs-emule.md"), os.path.join("docs", "serveurs-emule.csv")}
 
-# Parties de domaine qui sont aussi des mots courants (jamais un nom de site à elles seules).
-MOTS_COURANTS = {
+# Parties de domaine qui sont aussi des mots génériques : jamais signalées seules.
+MOTS_GENERIQUES = {
     "torrent", "torrents", "upload", "speed", "flood", "music", "anime", "games", "movies", "books",
     "cinema", "audio", "video", "files", "share", "tracker", "world", "light", "space", "magic",
-    "classic", "digital", "empire", "fusion", "matrix", "planet", "portal", "secret", "signal",
-    "station", "stream", "turbo", "ultra", "unity", "vault", "zone", "linux", "comic", "comics",
-    "sports", "elite", "nordic", "retro", "storm", "pirate", "darkness", "lostfilm",
-    "peers", "redacted", "torrenting", "audiences", "abnormal", "aftershock", "nirvana", "octopus",
-    "venom", "magico", "playlet", "theplace", "theshow", "thevault", "thekitchen", "thegeeks",
-    "theoccult", "bilibili",
+    "classic", "digital", "signal", "station", "stream", "turbo", "ultra", "unity", "zone", "linux",
+    "comic", "comics", "sports", "retro", "storm", "pirate", "peers",
     # Fournisseurs de DNS dynamique (hôtes de nombreux sites, jamais un nom de site) :
     "hopto", "bounceme", "myfqdn", "spdns",
 }
+# Parties de domaine qui sont des mots courants mais aussi des noms de sites : signalées
+# seulement écrites comme un nom propre (majuscule hors début de phrase).
+MOTS_COURANTS = {
+    "elite", "nordic", "darkness", "lostfilm", "empire", "fusion", "matrix", "planet", "portal",
+    "secret", "vault", "redacted", "torrenting", "audiences", "abnormal", "aftershock", "nirvana",
+    "octopus", "venom", "magico", "playlet", "theplace", "theshow", "thevault", "thekitchen",
+    "thegeeks", "theoccult", "bilibili",
+}
 
-PASSKEY_RE = re.compile(
-    r"(?i)\b(passkey|torrent_pass|authkey|auth_key|rsskey|rss_key|apikey|api_key|torrentpass|secret_key)\s*=\s*[A-Za-z0-9]{12,}"
-)
-ANNOUNCE_RE = re.compile(r"(?i)/[0-9a-f]{32}/announce")
+# Sigles de trackers privés qui ne se déduisent pas des domaines : seulement leur empreinte.
+SEL = "partage-p2p-confidentialite"
+SIGLES = {
+    "6adf4bbb767a717d2417", "84ff080b16cab9ca967e", "45e30b80141c411b6172", "f27484e870c1d7ace188",
+    "9667697afadb178c78bd", "321425d88301b5680af9", "f646eed7079cf5725696", "93e6ce6aa1abcb2a023b",
+    "b7f3959380ecddc30777", "08cfed98db22d3a03f79",
+}
+# Noms courts (3 ou 4 caractères) tirés des domaines mais qui sont aussi des mots ou sigles courants.
+COURTS_COURANTS = {"open", "utp", "kiev", "0day", "521", "gtk", "myds", "lst", "pte", "0ff"}
+SUFFIXES_DOUBLES = {"co", "com", "org", "net", "ac", "gov", "edu"}
+
+CLE = r"(?:passkey|pass_key|torrent_pass|torrentpass|authkey|auth_key|rsskey|rss_key|apikey|api_key|secret_key|uid|pid)"
+PASSKEY_RES = [
+    re.compile(r"(?i)\b" + CLE + r"\s*[:=]\s*[\"']?[A-Za-z0-9]{12,}"),
+    re.compile(r"(?i)/[0-9a-z]{32,64}/announce"),
+    re.compile(r"(?i)/announce(?:\.php)?/[0-9a-z]{16,}"),
+]
 IPV4_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
-RESEAUX_DOC = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+IPV6_RE = re.compile(r"(?<![\w:.])((?:[0-9A-Fa-f]{1,4}:){1,7}:?(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?)(?![\w:])")
+RESEAUX_DOC = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")]
+RESOLVEURS_PUBLICS = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220"}
+MOTS_DE_VERSION = {"version", "versions", "v", "build", "release", "commit"}
+
+
+def empreinte(mot):
+    return hashlib.sha256((SEL + mot.lower()).encode()).hexdigest()[:20]
+
+
+def versions_declarees(racine):
+    """Numéros de version à quatre parties déclarés par le dépôt (ex. i2pd 3.0.0.1) : pas des IP."""
+    versions = set()
+    fichiers = [os.path.join(racine, "native", "versions.properties"), os.path.join(racine, "gradle", "libs.versions.toml")]
+    for dossier, sous, noms in os.walk(racine):
+        sous[:] = [x for x in sous if x not in {".git", "build", ".gradle", "node_modules"}]
+        fichiers += [os.path.join(dossier, f) for f in noms if f.endswith(".gradle.kts")]
+    for chemin in fichiers:
+        if os.path.exists(chemin):
+            with open(chemin, encoding="utf-8") as fh:
+                versions.update(re.findall(r"(?<![\d.])\d+\.\d+\.\d+\.\d+(?![\d.])", fh.read()))
+    return versions
 
 
 def charger_domaines(racine):
@@ -77,14 +121,29 @@ def charger_domaines(racine):
     return domaines
 
 
+def nom_principal(domaine):
+    parties = domaine.split(".")
+    if len(parties) >= 3 and parties[-2] in SUFFIXES_DOUBLES:
+        return parties[-3]
+    return parties[-2] if len(parties) >= 2 else domaine
+
+
 def noms_de_sites(domaines):
-    noms = set()
+    """(noms surveillés partout, noms qui sont aussi des mots courants)."""
+    noms, courants = set(), set()
     for d in domaines:
-        parties = d.split(".")
-        nom = parties[-2] if len(parties) >= 2 else d
-        if len(nom) >= 5 and not nom.isdigit() and nom not in MOTS_COURANTS:
+        nom = nom_principal(d)
+        if nom.isdigit() or len(nom) < 3:
+            continue
+        if len(nom) < 5 and nom in COURTS_COURANTS:
+            continue
+        if nom in MOTS_GENERIQUES:
+            continue
+        if nom in MOTS_COURANTS:
+            courants.add(nom)
+        else:
             noms.add(nom)
-    return noms
+    return noms, courants
 
 
 def fichiers_doc(racine):
@@ -103,39 +162,85 @@ def fichiers_doc(racine):
     return sorted(set(vus))
 
 
-def ip_publique(texte):
-    if all(len(o) == 1 for o in texte.split(".")):
-        return False  # « 3.0.0.1 » : un numéro de version (ou 1.1.1.1, résolveur public), pas l'adresse d'une personne
+def ip_publique(texte, avant, composants):
+    if texte in RESOLVEURS_PUBLICS:
+        return False
+    if texte in composants:
+        return False  # numéro de version déclaré par le dépôt (i2pd 3.0.0.1, jdom2 2.0.6.1)
+    mot = re.search(r"([A-Za-z][\w-]*)\s*$", avant)
+    if mot and mot.group(1).lower() in MOTS_DE_VERSION:
+        return False  # « version 2.1.3.4 »
     try:
         ip = ipaddress.ip_address(texte)
     except ValueError:
         return False
-    if any(ip in n for n in RESEAUX_DOC) or ip.is_multicast:
+    if any(ip.version == n.version and ip in n for n in RESEAUX_DOC) or ip.is_multicast:
         return False
     return ip.is_global
 
 
-def examiner(texte, chemin, domaines, noms):
+def debut_de_phrase(ligne, pos):
+    avant = ligne[:pos].rstrip()
+    return avant == "" or avant[-1] in ".!?:|#>-*(«\"" or re.search(r"^\s*(\d+\.|[-*])$", avant) is not None
+
+
+def mots(ligne):
+    # Mots Unicode entiers : « de débit » ne doit pas donner « de » + « bit ».
+    return [(m.group(0).lower(), m.start(), m.end()) for m in re.finditer(r"[^\W_]+", ligne)]
+
+
+def examiner(texte, chemin, domaines, noms, composants=frozenset()):
+    noms, courants = noms if isinstance(noms, tuple) else (noms, set())
     trouves = []
+    colles = {x.replace("-", "") for x in noms}
     domaine_re = [(d, re.compile(r"(?<![a-z0-9-])(?:[a-z0-9-]+\.)*" + re.escape(d) + r"(?![a-z0-9-])")) for d in domaines]
     nom_re = re.compile(r"(?<![a-z0-9])(" + "|".join(sorted(map(re.escape, noms), key=len, reverse=True)) + r")(?![a-z0-9])") if noms else None
     for n, ligne in enumerate(texte.splitlines(), 1):
         bas = ligne.lower()
+        motif = None
         for d, rx in domaine_re:
             if d in bas and rx.search(bas):
-                trouves.append((chemin, n, "domaine de tracker privé"))
+                motif = "domaine de tracker privé"
                 break
-        else:
-            if nom_re:
-                m = nom_re.search(bas)
-                if m:
-                    trouves.append((chemin, n, "nom de tracker privé"))
-        if PASSKEY_RE.search(ligne) or ANNOUNCE_RE.search(ligne):
+        if motif is None and nom_re and nom_re.search(bas):
+            motif = "nom de tracker privé"
+        if motif is None:
+            ms = mots(ligne)
+            for i in range(len(ms)):
+                for k in (2, 3, 4):
+                    if i + k > len(ms):
+                        break
+                    colle = "".join(m[0] for m in ms[i:i + k])
+                    if colle in colles:
+                        motif = "nom de tracker privé (en plusieurs mots)"
+                        break
+                if motif:
+                    break
+        if motif is None and courants:
+            for m in re.finditer(r"[^\W_]+", ligne):
+                mot = m.group(0)
+                if mot.lower() in courants and mot[0].isupper() and not debut_de_phrase(ligne, m.start()):
+                    motif = "nom de tracker privé (écrit comme un nom propre)"
+                    break
+        if motif is None:
+            for m in re.finditer(r"(?<![A-Za-z0-9])([A-Z][A-Za-z]{1,3})(?![A-Za-z0-9])", ligne):
+                mot = m.group(1)
+                if sum(c.isupper() for c in mot) >= 2 and empreinte(mot) in SIGLES:
+                    motif = "sigle de tracker privé"
+                    break
+        if motif:
+            trouves.append((chemin, n, motif))
+        if any(rx.search(ligne) for rx in PASSKEY_RES):
             trouves.append((chemin, n, "passkey ou clé personnelle"))
         if chemin not in FICHIERS_IP_PUBLIQUES:
-            for m in IPV4_RE.finditer(ligne):
-                if ip_publique(m.group(1)):
-                    trouves.append((chemin, n, "adresse IP publique réelle (utiliser 192.0.2.x, 198.51.100.x ou 203.0.113.x)"))
+            ip_trouvee = False
+            for rx in (IPV4_RE, IPV6_RE):
+                for m in rx.finditer(ligne):
+                    if ip_publique(m.group(1), ligne[:m.start()], composants):
+                        trouves.append((chemin, n, "adresse IP publique réelle (utiliser 192.0.2.x, 198.51.100.x, 203.0.113.x ou 2001:db8::)"))
+                        ip_trouvee = True
+                        break
+                if ip_trouvee:
                     break
     return trouves
 
@@ -143,6 +248,7 @@ def examiner(texte, chemin, domaines, noms):
 def verifier(racine, sortie=sys.stdout):
     domaines = charger_domaines(racine)
     noms = noms_de_sites(domaines)
+    composants = versions_declarees(racine)
     trouves = []
     fichiers = fichiers_doc(racine)
     for chemin in fichiers:
@@ -151,7 +257,7 @@ def verifier(racine, sortie=sys.stdout):
                 texte = fh.read()
         except OSError:
             continue
-        trouves += examiner(texte, chemin, domaines, noms)
+        trouves += examiner(texte, chemin, domaines, noms, composants)
     for chemin, n, motif in trouves:
         # Le motif seul est affiché, jamais le texte trouvé : le journal de la CI est public.
         msg = "%s:%d : %s" % (chemin, n, motif)
@@ -160,7 +266,7 @@ def verifier(racine, sortie=sys.stdout):
         else:
             print(msg, file=sortie)
     if not trouves:
-        print("Documentation sans information privée : %d fichiers relus, %d domaines et %d noms surveillés." % (len(fichiers), len(domaines), len(noms)), file=sortie)
+        print("Documentation sans information privée : %d fichiers relus, %d domaines, %d noms et %d sigles surveillés." % (len(fichiers), len(domaines), len(noms[0]) + len(noms[1]), len(SIGLES)), file=sortie)
     return 1 if trouves else 0
 
 

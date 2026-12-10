@@ -33,7 +33,7 @@ incompatible avec la GPL-3.0 ne sont jamais liés à l'appli (voir l'extension R
 
 | Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
 |---|---|---|---|---|---|
-| jed2k (Andrey Pavlov) | [github.com/a-pavlov/jed2k](https://github.com/a-pavlov/jed2k) | commit bc10ef8a7c966ccde1590a1077b32f01ac94122a (`third-party/jed2k/build.gradle.kts`) | Apache-2.0 (`third-party/jed2k/LICENSE.txt`) | code intégré, modifié | Base du moteur eD2k et Kad (`net-ed2k`). Fortement étendu : obfuscation, AICH, crédits, file d'attente officielle, échange de sources, Kad 2 complet, NAT-T eMuleAI, extensions Partage P2P. |
+| jed2k (Andrey Pavlov) | [github.com/a-pavlov/jed2k](https://github.com/a-pavlov/jed2k) | commit bc10ef8a7c966ccde1590a1077b32f01ac94122a (`third-party/jed2k/build.gradle.kts`) | Apache-2.0 (en-tête Apache suivi de clauses BSD-3 reprises d'une bibliothèque incluse ; voir `third-party/jed2k/LICENSE.txt`) | code intégré, modifié | Base du moteur eD2k et Kad (`net-ed2k`). Fortement étendu : obfuscation, AICH, crédits, file d'attente officielle, échange de sources, Kad 2 complet, NAT-T eMuleAI, extensions Partage P2P. |
 | libtorrent4j (Alden Torres) | [github.com/aldenml/libtorrent4j](https://github.com/aldenml/libtorrent4j) | commit da7d2403f06a0939bc2c51a88e67a6c4a85512ef (`native/versions.properties`) | MIT (`third-party/libtorrent4j/LICENSE.md`) | code intégré, régénéré | Liaisons Java de libtorrent, régénérées par SWIG pour notre libtorrent et nos correctifs (`third-party/libtorrent4j/swig`). |
 
 ## 2. Moteurs natifs compilés
@@ -123,7 +123,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 
 | Action | Lien | Version | Licence | Rôle |
 |---|---|---|---|---|
-| actions/checkout | [github.com/actions/checkout](https://github.com/actions/checkout) | v7 | MIT | récupérer le dépôt |
+| actions/checkout | [github.com/actions/checkout](https://github.com/actions/checkout) | v7 (v7.0.1 épinglée par SHA dans `origines.yml`) | MIT | récupérer le dépôt |
 | actions/setup-java | [github.com/actions/setup-java](https://github.com/actions/setup-java) | v6 | MIT | JDK |
 | actions/cache | [github.com/actions/cache](https://github.com/actions/cache) | v5 | MIT | caches (moteur natif, mesures) |
 | actions/upload-artifact, actions/download-artifact | [github.com/actions/upload-artifact](https://github.com/actions/upload-artifact), [github.com/actions/download-artifact](https://github.com/actions/download-artifact) | v7, v8 | MIT | APK, rapports, bibliothèques natives |
@@ -140,7 +140,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 |---|---|---|---|
 | CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
 | OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
-| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | licence Prosperity (à confirmer) | mises à jour des dépendances |
+| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
 | MobSF (image Docker) | [github.com/MobSF/Mobile-Security-Framework-MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) ; image opensecurity/mobile-security-framework-mobsf | GPL-3.0 | audit statique de l'APK (`.github/workflows/audit-apk.yml`) |
 
 Les outils de qualité ajoutés par la PR 24 (Detekt, ktlint, Kover, Konsist, actionlint, zizmor,
@@ -163,7 +163,7 @@ envoyée à ces sites.
 | 1265578519/OpenTracker | [github.com/1265578519/OpenTracker](https://github.com/1265578519/OpenTracker) | à confirmer | trackers publics | idem |
 | newTrackon | [newtrackon.com](https://newtrackon.com/) | service public | disponibilité mesurée des trackers publics | idem |
 | Autres listes publiques de trackers | tracker.evilbit.de, torrenttracker.org, torrenttrackerlist.com, tinytorrent.net, tracker.adysec.com | conditions des sites | trackers publics | idem |
-| Prowlarr/Indexers | [github.com/Prowlarr/Indexers](https://github.com/Prowlarr/Indexers) | GPL-3.0 (à confirmer) | définitions Cardigann publiques (téléchargées, jamais embarquées sauf cinq sites publics dans `search/src/main/resources/cardigann`) | moteur de recherche Cardigann ; robot `veille-trackers-prives.yml` |
+| Prowlarr/Indexers | [github.com/Prowlarr/Indexers](https://github.com/Prowlarr/Indexers) | GPL-3.0 (à confirmer) | définitions Cardigann publiques (téléchargées, jamais embarquées sauf six sites publics dans `search/src/main/resources/cardigann`) | moteur de recherche Cardigann ; robot `veille-trackers-prives.yml` |
 | Jackett (définitions) | [github.com/Jackett/Jackett](https://github.com/Jackett/Jackett) | GPL-2.0 | définitions Cardigann de secours | moteur Cardigann |
 | eMule Security | [upd.emule-security.org](https://upd.emule-security.org/server.met) | conditions du site | server.met, nodes.dat, ipfilter | sources eD2k/Kad, filtre IP |
 | Annuaires de serveurs eD2k | shortypower.org, gruk.org, emuling.gitlab.io, [telemacore.github.io/ed2k-server-list](https://telemacore.github.io/ed2k-server-list/servers.json) | conditions des sites | server.met, liste de serveurs | sources eD2k (`docs/serveurs-emule.md`, robot `veille-sources-emule.yml`) |

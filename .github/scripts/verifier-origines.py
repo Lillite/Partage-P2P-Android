@@ -3,10 +3,12 @@
 
 1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
    (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, SE-19, MOD-30, BT-01,
-   RE-10, SB-2, T-4, OUT-5, PR-3) doit avoir sa ligne dans docs/ORIGINES.md.
+   RE-10, SB-2, OUT-5) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
+   T-n (trackers publics) et PR-n (fonctions sans cahier) ne sont pas cherchées
+   dans le code : « T-4 » ou « PR-3 » y désignent trop souvent autre chose.
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
    natifs, actions GitHub, images Docker) doit être citée dans docs/PROJETS.md.
-3. Les liens de PROJETS.md doivent être bien formés (https, sans espace).
+3. Les liens de PROJETS.md doivent être chiffrés (https) ou relatifs au dépôt.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -14,10 +16,10 @@ Sortie : 0 si tout va bien, 1 sinon, avec la liste exacte de ce qui manque.
 """
 import os, re, sys, urllib.request
 
-FAMILLES = ["CF", "BU", "ED", "JR", "OPT", "FX", "BB", "SE", "MOD", "BT", "RE", "SB", "OUT", "P", "T", "PR"]
-# P-n, T-n et PR-n sont trop courts pour être cherchés partout : seulement
-# quand le texte dit explicitement d'où ils viennent (« P-7 », « cahier P-… »).
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT)-(\d{1,3})(?![\d.])")
+# P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
+# d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
+# (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT)-(\d{1,3})(?!\d|\.\d)")
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.
@@ -109,7 +111,10 @@ def dependances(racine):
 
 
 def liens(projets):
-    return re.findall(r"\]\((https?://[^)\s]+)\)|<(https?://[^>\s]+)>", projets)
+    """Cibles des liens Markdown [texte](cible) et <https://…>, parenthèses internes comprises."""
+    cibles = re.findall(r"\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)", projets)
+    cibles += re.findall(r"<(https?://[^>\s]+)>", projets)
+    return cibles
 
 
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
@@ -126,10 +131,11 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
-    tous = [a or b for a, b in liens(projets)]
+    tous = liens(projets)
     for url in tous:
-        if not url.startswith("https://") and not url.startswith("http://"):
-            erreurs.append("Lien mal formé dans PROJETS.md : %s" % url)
+        if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):
+            erreurs.append("Lien non chiffré ou mal formé dans PROJETS.md (https exigé) : %s" % url)
+    tous = [u for u in tous if u.startswith("https://")]
     if tester_liens:
         for url in sorted(set(tous)):
             try:

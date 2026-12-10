@@ -37,7 +37,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [MOD](#mod) | Inventaire des mods eMule (numérotation MOD créée pour ce document, dans l'ordre de l'inventaire) (validé le 9 déc. 2026) | 88 | 86 | 0 | 0 | 2 |
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) | 20 | 19 | 1 | 0 | 0 |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
-| [BT](#bt) | Cahier BitTorrent d'origine, BT-01 à BT-37 et exigences non fonctionnelles (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
+| [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc. 2026) | 174 | 38 | 2 | 133 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
@@ -327,7 +327,7 @@ Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026).
 
 ## BT
 
-Cahier BitTorrent d'origine, BT-01 à BT-37 et exigences non fonctionnelles (validé le 8 déc. 2026).
+Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -527,7 +527,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc.
 | BU-138 |Statistiques avancées par torrent (pairs vus, débits moyens, gaspillage, rejets) | BiglyBT (Advanced Statistics) | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 1 de l'inventaire BitTorrent (À faire) |
 | BU-139 |Vue « essaim » : carte des pairs et de leur progression | Azureus (vue 3D de l'essaim), Tixati | — | Azureus, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Azureus + Tixati | Réimplémentation | Prévu, lot 1 de l'inventaire BitTorrent (À faire, priorité basse) |
 | BU-140 |Fenêtre DHT : nœuds, recherches en cours, éléments stockés | Tixati, KTorrent | — | KTorrent, Tixati | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : KTorrent + Tixati | Réimplémentation | Prévu, lot 1 de l'inventaire BitTorrent (À faire) |
-| BU-141 |Liens HTTP et FTP directs avec reprise, et sources HTTP ajoutées à un torrent (Metalink) | aria2, BitComet, Free Download Manager | — | BitComet, aria2, Free Download Manager | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BitComet + aria2 + Free Download Manager | Réimplémentation | Reporté (décision d'Idriss du 9 déc. : téléchargement web direct plus tard, futur chantier DDL) |
+| BU-141 |Liens HTTP et FTP directs avec reprise, et sources HTTP ajoutées à un torrent (Metalink) | aria2, BitComet, Free Download Manager | — | BitComet, aria2, Free Download Manager | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BitComet + aria2 + Free Download Manager | Réimplémentation | Reporté (décision du mainteneur du 9 déc. : téléchargement web direct plus tard, futur chantier DDL) |
 | BU-142 |Notifications vers Telegram ou par e-mail, et commandes par bot | Deluge (Telegramer), ruTorrent (XMPP) | — | Deluge, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Deluge + ruTorrent | Réimplémentation | Prévu, lot 4 de l'inventaire BitTorrent (À faire, priorité basse) |
 | BU-143 |Mise à jour automatique d'une liste de trackers publics et dédoublonnage des trackers morts | qBittorrent Enhanced, Transmission 4 | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (Partiel (liste, sans retrait des morts)) |
 | BU-144 |Partage d'un dossier : un torrent créé et tenu à jour automatiquement | Azureus (Share Hoster), BiglyBT | — | BiglyBT, Azureus | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + Azureus | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire (avec BU-86)) |
@@ -651,7 +651,7 @@ Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 d
 | RE-23 |Historique des recherches | Conception Partage P2P | — | — | — | — | search (Cardigann, sources, media) + core | — | Réimplémentation | Fait, PR 26 |
 | RE-24 |Bases de médias sans clé : TVmaze, AniList, Kitsu, Jikan, MusicBrainz, Open Library, Google Books, Wikidata | TVmaze, AniList, Wikidata | — | — | TVmaze, AniList, Wikidata | — | search (Cardigann, sources, media) + core | Combine : TVmaze + AniList + Wikidata | Données Wikidata CC0 | Fait, PR 26 |
 | RE-25 |Bases de médias à clé : TMDB, OMDb, Trakt, MyAnimeList, Discogs, Last.fm, IGDB, RAWG, Comic Vine, TheTVDB | TMDB, Trakt | — | — | TMDB, Trakt | — | search (Cardigann, sources, media) + core | Combine : TMDB + Trakt | Réimplémentation | Fait, PR 26 |
-| RE-26 |AniDB en mode prudent (UDP, titres quotidiens) | AniDB | — | — | AniDB | — | search (Cardigann, sources, media) + core | — | Réimplémentation | Fait, PR 26 (client à enregistrer par Idriss) |
+| RE-26 |AniDB en mode prudent (UDP, titres quotidiens) | AniDB | — | — | AniDB | — | search (Cardigann, sources, media) + core | — | Réimplémentation | Fait, PR 26 (client AniDB à enregistrer par le mainteneur) |
 | RE-27 |Fichiers IMDb en option (Wi-Fi) | IMDb | — | — | IMDb | — | search (Cardigann, sources, media) + core | — | Réimplémentation | Fait, PR 26 (coupé par défaut) |
 | RE-28 |Guides de clés avec lien direct vérifié (KeyGuides) | Conception Partage P2P | — | — | — | — | search (Cardigann, sources, media) + core | — | Réimplémentation | Fait, PR 26 |
 
@@ -989,30 +989,30 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | Voodoo : piloter plusieurs clients en grappe | NeoMule | pour des parcs de PC ; l'interface web couvre le pilotage à distance | Inventaire des mods eMule |
 | Mise à jour automatique d'une DLL anti-leecher | Scar | code exécutable téléchargé : risque de sécurité ; remplacé par une liste de données mise à jour | Inventaire des mods eMule |
 | Emails de notification | officiel | les notifications Android font mieux ; pas de mot de passe de messagerie à stocker | Inventaire des mods eMule |
-| Plugins de recherche qBittorrent | qBittorrent | Erreur de ma part, corrigée : ils sont repêchés (BU-158). Le cahier d'origine prévoyait déjà de les exécuter avec Chaquopy, un Python embarqué dans l'appli. | Inventaire BitTorrent |
+| Plugins de recherche qBittorrent | qBittorrent | Écartés à tort puis repris (BU-158) : le cahier d'origine prévoit de les exécuter avec Chaquopy, un Python embarqué dans l'appli. | Inventaire BitTorrent |
 | BitTorrent par Tor | réglage proxy de tout client | Fuite l'adresse réelle par l'UDP et la DHT, et le projet Tor demande de ne pas le faire. I2P est la bonne voie pour l'anonymat. | Inventaire BitTorrent |
 | Réseau anonyme Tribler | Tribler | Réseau à part, écrit en Python, très peu d'utilisateurs : beaucoup de travail pour presque aucun pair. | Inventaire BitTorrent |
 | Tracker intégré | qBittorrent | Un téléphone derrière une box ou un réseau mobile n'est presque jamais joignable ; LSD et la DHT font le travail. | Inventaire BitTorrent |
 | HTTP seeding façon Hoffman (BEP 17) | anciens clients | Retiré de libtorrent 2.1, aucun site ne l'utilise ; les web seeds (BEP 19) le remplacent. | Inventaire BitTorrent |
 | BEP 34, 35, 49, 50 | brouillons | Jamais déployés par aucun client. | Inventaire BitTorrent |
 | Échange de trackers lt_trackers | µTorrent | Retiré de libtorrent 2.0, abus fréquents. | Inventaire BitTorrent |
-| Antivirus en ligne, conversion vidéo, publicités, « boost » payant | µTorrent | Envoie tes fichiers à un service tiers ou n'apporte rien. | Inventaire BitTorrent |
+| Antivirus en ligne, conversion vidéo, publicités, « boost » payant | µTorrent | Envoie les fichiers de l'utilisateur à un service tiers ou n'apporte rien. | Inventaire BitTorrent |
 | Résolution des noms d'hôte des pairs | qBittorrent | Ralentit, consomme du DNS, ne sert à rien sur un téléphone. | Inventaire BitTorrent |
 | Lancer un programme à la fin | qBittorrent, Deluge Execute | Impossible sous Android ; remplacé par les actions de fin (BU-73). | Inventaire BitTorrent |
-| Chat décentralisé de BiglyBT | BiglyBT | Protocole propre à BiglyBT. Je propose plutôt d'étendre l'annuaire Partage P2P (prévu pour eMule) aux torrents, voir les questions. | Inventaire BitTorrent |
-| CODEOWNERS (relecteurs désignés) | Outils du dépôt | Tu recevrais une demande de relecture à chaque PR, y compris chaque mise à jour Dependabot. Du bruit sur un projet tenu seul. | Cahier des outils du dépôt |
+| Chat décentralisé de BiglyBT | BiglyBT | Protocole propre à BiglyBT. L'annuaire Partage P2P (prévu pour eMule) sera plutôt étendu aux torrents. | Inventaire BitTorrent |
+| CODEOWNERS (relecteurs désignés) | Outils du dépôt | Le mainteneur recevrait une demande de relecture à chaque PR, y compris chaque mise à jour Dependabot : du bruit sans gain de sécurité, les PR extérieures étant de toute façon relues avant toute fusion. | Cahier des outils du dépôt |
 | Robot qui ferme les vieux tickets (stale) | Outils du dépôt | Utile aux grands projets ouverts au public ; ici il fermerait des idées encore valables. | Cahier des outils du dépôt |
 | Renovate | Outils du dépôt | Fait la même chose que Dependabot, déjà en place et branché sur l'auto-fusion. | Cahier des outils du dépôt |
 | OSV-Scanner, Trivy, OWASP Dependency-Check | Outils du dépôt | Mêmes bases de failles que Dependabot et la revue des dépendances. | Cahier des outils du dépôt |
 | Spotless, SpotBugs | Outils du dépôt | Doublons de ktlint (style) et d'Error Prone avec CodeQL (bugs Java). | Cahier des outils du dépôt |
 | Harden-Runner | Outils du dépôt | Surveille le réseau des robots, mais envoie ces données à un service extérieur. L'épinglage des actions et zizmor couvrent l'essentiel. | Cahier des outils du dépôt |
 | Codecov | Outils du dépôt | Affiche la couverture des tests sur un site extérieur ; le résumé Kover de la PR 24 suffit. | Cahier des outils du dépôt |
-| Firebase Test Lab (vrais téléphones dans le cloud) | Outils du dépôt | Compte Google Cloud, quota gratuit limité, et l'APK part chez Google. Les émulateurs plus ton téléphone suffisent. | Cahier des outils du dépôt |
+| Firebase Test Lab (vrais téléphones dans le cloud) | Outils du dépôt | Compte Google Cloud, quota gratuit limité, et l'APK part chez Google. Les émulateurs de la CI et les essais sur appareil réel suffisent. | Cahier des outils du dépôt |
 | Sentry, Crashlytics (rapports de plantage en ligne) | Outils du dépôt | Enverraient des données des utilisateurs à un tiers. L'appli a déjà ses rapports de plantage et son fichier de diagnostic, envoyés seulement si on le décide. | Cahier des outils du dépôt |
 | Mergify | Outils du dépôt | L'auto-fusion GitHub fait déjà le travail. | Cahier des outils du dépôt |
 | Correcteur d'orthographe automatique (typos) | Outils du dépôt | Conçu pour l'anglais : il signalerait presque chaque mot français. | Cahier des outils du dépôt |
-| CONTRIBUTING, code de conduite, Discussions | Outils du dépôt | Faits pour accueillir des contributeurs extérieurs. À ajouter le jour où le projet s'ouvre. | Cahier des outils du dépôt |
-| Environnement de développement en ligne (Codespaces) | Outils du dépôt | Payant au-delà d'un quota, et nos sessions travaillent déjà directement sur la CI. | Cahier des outils du dépôt |
+| CONTRIBUTING, code de conduite, Discussions | Outils du dépôt | Écartés le 9 déc. tant que le projet était tenu seul ; repris le 10 déc. avec l'ouverture du projet aux contributeurs (lot 5 de la documentation). | Cahier des outils du dépôt |
+| Environnement de développement en ligne (Codespaces) | Outils du dépôt | Payant au-delà d'un quota ; écarté le 9 déc., réétudié au lot 5 de la documentation (conteneur de développement). | Cahier des outils du dépôt |
 | Vérification des empreintes des bibliothèques Gradle | Outils du dépôt | Excellente contre les bibliothèques trafiquées, mais chaque mise à jour Dependabot demanderait une intervention manuelle : l'auto-fusion ne marcherait plus. Reportée à la passe finale. | Cahier des outils du dépôt |
 
 Écartées aussi par l'étude des moteurs : io_uring (interdit par SELinux sur Android), fichiers projetés en mémoire (SIGBUS, PR 12), TCP et uTP lancés en même temps vers un pair (visible, pris pour un abus), « lazy bitfield » et fausses annonces (triche), plus de requêtes que le pair n'en accepte (abus), usurpation d'un autre client (triche), cache et partage longue durée de BitComet et µTorrent (serveurs privés), remplacement de libtorrent (moins complet), TCP Fast Open (non géré, inutile), super-seeding automatique (ralentit la diffusion ; reste disponible à la main). Écartés par le cahier des protocoles : BEP 34, 35, 49, 50 (brouillons jamais déployés), BEP 8, 18, 22, 25, 26, 30 (abandonnés ou remplacés), BEP 17 (retiré de libtorrent), eD2k et Kad en IPv6 (aucun réseau compatible), PeerCache (service disparu). BEP 28, d'abord écarté, a été repris par le cahier des trackers publics (T-4). Écartés par le journal : Sentry, Crashlytics, Firebase, Bugsnag (services tiers), ACRA (redondant), envoi OpenTelemetry (serveur à héberger), envoi automatique sans accord, enregistrement de l'écran ou du texte saisi.

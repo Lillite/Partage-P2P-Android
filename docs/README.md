@@ -29,6 +29,8 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
   extensions (annuaire Kad, messagerie, échange d'index) rédigées comme des normes ; sécurité et
   vie privée.
 - **Versions anglaises** de chaque document.
+- **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
+  des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
 - Interopérabilité nocturne, tableau de performances et builds reproductibles : publiés par un
   chantier dédié ; cet index y renverra dès que leurs pages existent.
 

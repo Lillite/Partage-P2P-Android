@@ -7,14 +7,28 @@ body:
     id: genre
     attributes:
       label: Le problème
-      options: [Débit faible, Batterie, Mémoire, Processeur ou chauffe, Données mobiles, Interface lente ou saccadée, Démarrage lent, Autre]
+      options:
+        - "Débit faible"
+        - "Batterie"
+        - "Mémoire"
+        - "Processeur ou chauffe"
+        - "Données mobiles"
+        - "Interface lente ou saccadée"
+        - "Démarrage lent"
+        - "Autre"
     validations:
       required: true
   - type: dropdown
     id: reseau
     attributes:
       label: Réseau concerné
-      options: [BitTorrent, eMule (eD2k, Kad), I2P, Recherche, Flux, Aucun en particulier]
+      options:
+        - "BitTorrent"
+        - "eMule (eD2k, Kad)"
+        - "I2P"
+        - "Recherche"
+        - "Flux"
+        - "Aucun en particulier"
     validations:
       required: true
   - type: textarea

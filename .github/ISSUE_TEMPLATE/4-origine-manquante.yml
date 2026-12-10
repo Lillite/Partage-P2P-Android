@@ -25,7 +25,16 @@ body:
     id: reseau
     attributes:
       label: Réseau ou partie de l'appli
-      options: [eMule (eD2k, Kad), BitTorrent, I2P, Recherche, Flux, Messagerie et annuaire, Fichiers, Interface, Autre]
+      options:
+        - "eMule (eD2k, Kad)"
+        - "BitTorrent"
+        - "I2P"
+        - "Recherche"
+        - "Flux"
+        - "Messagerie et annuaire"
+        - "Fichiers"
+        - "Interface"
+        - "Autre"
     validations:
       required: true
   - type: input
