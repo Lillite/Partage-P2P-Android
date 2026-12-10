@@ -4,7 +4,7 @@
 
 ## Compiler en local
 
-Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 21,
+Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 25 (celui de la CI ; 21 convient aussi),
 SDK Android (plateforme indiquée par `compileSdk` dans les fichiers `build.gradle.kts`), `git`,
 `curl`, `perl`, `make`, un compilateur C++ et Python 3. Le NDK, Boost, OpenSSL et les sources de
 libtorrent et d'i2pd sont téléchargés et vérifiés par le script natif.
