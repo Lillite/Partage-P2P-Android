@@ -92,3 +92,13 @@
 - Pendant que tu écris une règle, l'aperçu montre ce qu'elle prendrait ou refuserait parmi ce qui est déjà arrivé, et pourquoi.
 - Journal des décisions : pour chaque élément, quelle règle l'a pris ou refusé, et la raison.
 - Les flux privés ne téléchargent jamais seuls sans ton accord flux par flux, ni les nouveautés vues par la DHT et Kad : tu es prévenu à la place.
+
+# Créer un torrent en un geste
+- « Créer un torrent » est dans le bouton « + » de l'onglet Torrents, comme le « + » d'eMule. Réglages › Outils le propose toujours.
+- Aussi sur l'Accueil, par un appui long sur l'icône de l'appli, et depuis le menu Partager d'une autre appli (« Créer un torrent avec ces fichiers »).
+- Choix des fichiers au sélecteur visuel (explorateur de l'appli ou sélecteur d'Android), puis fichier par fichier dans un dossier.
+- Avant la création : nombre de fichiers, taille et nombre de pièces. Les trackers ou web seeds mal écrits sont signalés.
+- Nouveaux champs : source (trackers privés), créateur, date de création, et options avancées (dates des fichiers, liens symboliques, nœuds DHT, torrents similaires, collections).
+- Partage immédiat avec super-seeding, catégorie et étiquettes ; le calcul continue fenêtre fermée et s'affiche en haut de l'onglet Torrents.
+- Une fois créé : empreintes, pièces, enregistrer ou partager le .torrent, copier le magnet, envoyer à ta seedbox. Tes derniers choix sont gardés pour la fois suivante.
+- Un torrent privé ne reçoit jamais de tracker public ni de nœud DHT.
