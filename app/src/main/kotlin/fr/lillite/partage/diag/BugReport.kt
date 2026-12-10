@@ -76,10 +76,14 @@ class BugReport(private val app: PartageApp) {
      */
     fun build(description: String, crash: File? = null, withLog: Boolean = true): List<Part> {
         Journal.flush()
-        val s = ReportScrubber(privateValues())
+        val crashText = crash?.takeIf { it.isFile }?.readText()?.take(300_000)
+        // DG-4: the app's own words stay readable (report kinds, anomaly kinds).
+        val publicWords = fr.lillite.partage.CrashReports.KINDS + listOfNotNull(crashText?.let { fr.lillite.partage.CrashReports.kindOf(it) }) +
+            Journal.anomalies.value.map { it.kind } + "StrictMode"
+        val s = ReportScrubber(privateValues(), publicWords)
         val parts = ArrayList<Part>()
         if (description.isNotBlank()) parts += Part("description", "Ce que tu as constaté", s.scrub(description.trim()))
-        crash?.takeIf { it.isFile }?.let { parts += Part("plantage", "Rapport de plantage", s.scrub(it.readText().take(300_000))) }
+        crashText?.let { parts += Part("plantage", "Rapport de plantage", s.scrub(it)) }
         parts += Part("contexte", "État de l'appli", s.scrub(ReportContext.build(app)))
         Journal.anomalies.value.takeIf { it.isNotEmpty() }?.let { list ->
             parts += Part("anomalies", "Anomalies détectées", s.scrub(list.joinToString("\n") { "${it.kind} · ${it.count} fois · ${it.detail}" }))

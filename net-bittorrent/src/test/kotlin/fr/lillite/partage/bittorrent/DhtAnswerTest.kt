@@ -25,22 +25,22 @@ class DhtAnswerTest {
 
     @Test fun timeoutIsEmptyWithoutCrashing() {
         LibTorrent.version()
-        assertTrue(isEmptyDhtAnswer(bdecode_node()))
+        assertFalse(isAnswer(bdecode_node()))
     }
 
     @Test fun emptyDictionaryIsEmpty() {
         val (node, _) = decode("de")
-        assertTrue(isEmptyDhtAnswer(node))
+        assertFalse(isAnswer(node))
     }
 
     @Test fun notADictionaryIsEmpty() {
         val (node, _) = decode("li1ee")
-        assertTrue(isEmptyDhtAnswer(node))
+        assertFalse(isAnswer(node))
     }
 
     @Test fun realAnswerCounts() {
         val (node, keep) = decode("d1:rd2:id20:abcdefghij0123456789e1:t2:aa1:y1:re")
-        assertFalse(isEmptyDhtAnswer(node))
+        assertTrue(isAnswer(node))
         check(keep !== node)
     }
 }

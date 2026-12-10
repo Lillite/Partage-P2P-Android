@@ -107,25 +107,10 @@ jobs:
         run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
       - name: i2psnark pour le test d'interopérabilité de la DHT I2P
         run: net-bittorrent/interop/i2psnark.sh
+      # Passé 45 min (1,5 fois la durée normale du job), les piles Java et natives des tests
+      # sont écrites dans le journal (test figé), sans rien arrêter.
       - name: Tests avec mesure de la couverture
-        run: |
-          # Un test figé ne doit plus consommer la limite du job en silence : passé 45 minutes
-          # (1,5 fois la durée normale du job entier), les piles des fils des tests sont écrites
-          # dans le journal toutes les 10 minutes. Rien n'est arrêté ni sauté.
-          (
-            sleep 2700
-            while true; do
-              echo "::group::Tests encore en cours après $(( SECONDS / 60 )) min : piles des fils"
-              for pid in $(pgrep -f 'Gradle Test Executor'); do "$JAVA_HOME/bin/jstack" "$pid" 2>/dev/null | head -400; done
-              echo "::endgroup::"
-              sleep 600
-            done
-          ) &
-          veille=$!
-          status=0
-          ./gradlew -Pcouverture koverXmlReport koverHtmlReport || status=$?
-          kill "$veille" 2>/dev/null || true
-          exit "$status"
+        run: .github/scripts/veille-tests.sh 45 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
       - name: Résumé
         if: always() && hashFiles('build/reports/kover/report.xml') != ''
         run: python3 .github/scripts/resume-couverture.py build/reports/kover/report.xml | tee -a "$GITHUB_STEP_SUMMARY"
