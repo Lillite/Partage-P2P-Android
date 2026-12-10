@@ -103,7 +103,8 @@ réseau qu'une fois eMule et BitTorrent jugés complets.
 
 Une ligne dans `gradle/libs.versions.toml`, une ligne dans [PROJETS.md](PROJETS.md) (lien, version,
 licence, rôle), une licence compatible GPL-3.0. Le robot « Dépendances » refuse une bibliothèque
-vulnérable.
+qui porte une vulnérabilité de gravité haute ou critique ; une gravité plus faible est signalée
+à la relecture.
 
 ## Bonnes premières contributions
 

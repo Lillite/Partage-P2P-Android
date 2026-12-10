@@ -26,7 +26,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0003-bep31-tracker-retry-in | +20 / −2 | `announce_entry.cpp`, `http_tracker_connection.cpp` | fonction : `TrackerRetryTest` |
 | libtorrent 0004-i2p-datagram-subsessions-and-i2p-dht | +450 / −9 | `i2p_stream.*`, `extensions/i2p_dht.*`, `session_params.cpp`, CMake, Jamfile | fonction : `I2pDhtSamTest`, `I2psnarkInteropTest`, `I2pUdpTrackerTest` |
 | libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection des torrents privés : `PrivateTorrentTest` |
-| libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | fonction : test C++ `test_remove` |
+| libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | fonction : test C++ `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | fonction : `PublicTrackersEngineTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 
@@ -80,10 +80,11 @@ compilée pour `linux-x86_64`.
   (Datagram2 pour la connexion, Datagram3 pour l'annonce, réponses brutes, port à part) avec
   `add_i2p_tracker_peer`. libtorrent refuse toujours lui-même les adresses `udp://….i2p` ; c'est
   le code Kotlin qui leur annonce. Un routeur plus ancien garde la session de flux simple.
-- **Vérification.** `I2pDhtSamTest` (contre i2pd), `I2psnarkInteropTest` (contre le code
-  d'i2psnark, client BitTorrent du projet I2P), `I2pUdpTrackerTest`,
-  `I2pDhtSamTest.torrentFindsPeersThroughAnI2pUdpTracker`.
-- **Amont.** Non proposé ; c'est le plus gros correctif et le plus utile à d'autres clients.
+- **Vérification.** `I2pDhtSamTest` (pont SAM simulé, y compris
+  `torrentFindsPeersThroughAnI2pUdpTracker`), `I2psnarkInteropTest` (contre le code d'i2psnark,
+  client BitTorrent du projet I2P), `I2pUdpTrackerTest` (tracker simulé) ; le vrai routeur i2pd
+  est démarré par `I2pRouterTest`.
+- **Amont.** Non proposé ; c'est le plus gros correctif.
 
 ### 0005-no-holepunch-on-private-torrents
 
@@ -107,7 +108,8 @@ compilée pour `linux-x86_64`.
   de SWIG ; liaison `remove_tracker_ex`) retire un tracker ; les autres gardent leur état et rien
   n'est réannoncé.
 - **Vérification.** Test C++ `test_tracker_list.cpp` (`test_remove`), passé sur libtorrent 2.1.3
-  avec les correctifs 0001 à 0005 ; côté appli, `EverySettingActsTest` et `CatalogTest`.
+  avec les correctifs 0001 à 0005 ; côté appli, `ActionsTest` (retrait d'un tracker, les
+  autres restent).
 - **Amont.** Non proposé.
 
 ### 0007-bep28-tracker-exchange

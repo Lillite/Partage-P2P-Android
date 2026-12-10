@@ -131,6 +131,8 @@ def correctifs_manquants(racine):
     titres = set(re.findall(r"^### (\S+)\s*$", texte, re.M))
     if os.path.isdir(dossier):
         for moteur in sorted(os.listdir(dossier)):
+            if not os.path.isdir(os.path.join(dossier, moteur)):
+                continue
             for f in sorted(os.listdir(os.path.join(dossier, moteur))):
                 if f.endswith(".patch") and f[:-len(".patch")] not in titres:
                     manquants.append("Correctif native/patches/%s/%s sans section « ### %s » dans docs/CORRECTIFS.md" % (moteur, f, f[:-len(".patch")]))

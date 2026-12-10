@@ -7,9 +7,15 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 
 ## Comment les réglages sont gardés
 
-- Tous les réglages forment un seul objet `UserSettings` (Kotlin, `@Serializable`), enregistré en JSON dans les
-  préférences privées de l'appli (`Prefs.kt`, clé `v1`). Une clé inconnue d'une version plus récente est
-  conservée telle quelle (`keepUnknownKeys`) : revenir à une version antérieure ne perd rien.
+- Les réglages des écrans Réglages forment un seul objet `UserSettings` (Kotlin, `@Serializable`), enregistré
+  en JSON dans les préférences privées de l'appli (`Prefs.kt`, clé `v1`). Une clé inconnue d'une version plus
+  récente est conservée telle quelle (`keepUnknownKeys`) : revenir à une version antérieure ne perd rien.
+- Quelques états propres à une fonction sont gardés à part, dans d'autres préférences privées, et ne sont
+  pas des réglages au sens de ce document : démarrages programmés, état de la messagerie, quota de données
+  mobiles. Les clés d'API, passkeys et identifiants des sites, bases de médias, flux RSS, seedbox et
+  VirusTotal sont scellés par le coffre Android ; les mots de passe de l'interface web et du proxy et la clé
+  d'un indexeur Torznab ajouté à la main sont pour l'instant dans `UserSettings`, en clair dans les
+  préférences privées de l'appli.
 - **Valeurs par défaut au maximum utile** (règle du mainteneur, 9 déc. 2026) : sources, pairs, connexions,
   recherches et débits sont réglés au plus haut sans risque pour le téléphone ; seuls restent les garde-fous
   réels (mémoire, nombre de sockets, bannissement par les serveurs et les trackers).
@@ -58,7 +64,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `favoriteFolders` | `List<String>` | `emptyList()` | Folders the browser shows first (absolute paths). |
 | `recentFolders` | `List<String>` | `emptyList()` | — |
 | `detailedLog` | `Boolean` | `false` | Detailed log: every libtorrent alert and HTTP request too (bigger files). |
-| **Search (eMule step 7)** | | | |
+| **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
 | `emuleSearchMode` | `String` | `"all"` | eMule search: "all" (server, global, Kad), "server", "global" or "kad". |
@@ -71,13 +77,13 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
 | `startOnOpen` | `Boolean` | `true` | Start the networks as soon as the app is opened (screen shown), not only at the first search or download. On by default: without it the Home screen stayed on « démarrage en cours… » until the user did something. |
-| **Lot S (socle)** | | | |
+| **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
 | `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |
 | `tabOrder` | `List<String>` | `Tabs.ALL` | Order of the bottom tabs (CF-57); missing ones are added at the end. |
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |
-| **Lot N (notifications et Android)** | | | |
+| **Notifications et Android** | | | |
 | `transferNotifications` | `Boolean` | `true` | One notification per running download, with progress, Pause and Open (CF-32). |
 | `liveUpdates` | `Boolean` | `true` | Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). |
 | `quietHours` | `Boolean` | `false` | Quiet hours (CF-70): notifications silent between [quietFrom] and [quietTo] (minutes of the day), a summary after. |
@@ -96,7 +102,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | Réglage | Type | Défaut | Description (commentaire du code) |
 |---|---|---|---|
 | `onMobile` | `Boolean` | `true` | eMule on mobile data (on: everything at full by default, the maintainer 9 Dec. 2026; CGNAT often gives a low ID). |
-| **Connection (step 10)** | | | |
+| **Connection** | | | |
 | `tcpPort` | `Int` | `0` | TCP port; 0 until the first start picks one at random (10000–60000). |
 | `udpPort` | `Int` | `0` | UDP port (Kad, UDP sources, global search); 0 = TCP + 10. |
 | `portMapping` | `Boolean` | `true` | Open the ports on the home router (UPnP, NAT-PMP, PCP). |
@@ -123,7 +129,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `showServerMessages` | `Boolean` | `true` | — |
 | `wifiFavorites` | `Set<String>` | `emptySet()` | Servers tried first on Wi-Fi and on mobile data (by host:port). |
 | `mobileFavorites` | `Set<String>` | `emptySet()` | — |
-| **Sharing and upload (step 3)** | | | |
+| **Sharing and upload** | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | Folders shared besides finished downloads: Storage Access Framework tree URIs. |
 | `shareSubfolders` | `Boolean` | `true` | — |
 | `shareExclude` | `List<String>` | `emptyList()` | Extra exclusion patterns (* and ?), on top of the built-in ones (.part, .tmp…). |
@@ -148,9 +154,9 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `uploadCompression` | `Boolean` | `true` | — |
 | `compressionLevel` | `Int` | `6` | — |
 | `credits` | `Boolean` | `true` | eMule credits (clients.met): who sent us data moves up our queue. |
-| **Mods (step 8)** | | | |
+| **Mods** | | | |
 | `powerShare` | `Set<String>` | `emptySet()` | PowerShare: files (MD4) served before the queue, and how many slots they may take. |
-| **lot 3: upload mods** | | | |
+| **Upload mods** | | | |
 | `releaseFiles` | `Set<String>` | `emptySet()` | Release Bonus: files we just released (MD4 hex); their downloaders count double waiting time. |
 | `powerShareMaxCopies` | `Int` | `0` | — |
 | `spreadCredits` | `Boolean` | `true` | — |
@@ -164,7 +170,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `pushSmallFiles` | `Boolean` | `false` | — |
 | `pushRareFiles` | `Boolean` | `false` | — |
 | `maxOffered` | `Int` | `2_000` | Most files offered to each server (big lists get refused). |
-| **Identity and security (step 4)** | | | |
+| **Identity and security** | | | |
 | `ipFilter` | `Boolean` | `true` | — |
 | `ipFilterLevel` | `Int` | `127` | eMule's level: ranges below it are blocked (127 = eMule's default). |
 | `ipFilterUrl` | `String` | `fr.lillite.partage.ed2k.IpFilter.DEFAULT_URL` | — |
@@ -196,7 +202,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `proxy` | `String` | `""` | SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. |
 | `proxyUser` | `String` | `""` | — |
 | `proxyPassword` | `String` | `""` | — |
-| **Community (step 8)** | | | |
+| **Community** | | | |
 | `showShared` | `Int` | `1` | Who may list our shared files: 0 nobody, 1 friends, 2 everybody. |
 | `messages` | `Boolean` | `true` | — |
 | `messagesFriendsOnly` | `Boolean` | `true` | — |
@@ -217,7 +223,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `directoryOpenList` | `Boolean` | `false` | — |
 | `spamFilter` | `Boolean` | `true` | — |
 | `spamWords` | `List<String>` | `emptyList()` | — |
-| **Instant messaging (lot M)** | | | |
+| **Instant messaging** | | | |
 | `readReceipts` | `Boolean` | `true` | Tell other Partage P2P users when we read their messages. |
 | `spamLearning` | `Boolean` | `true` | The spam filter learns from "spam" / "not spam". |
 | `spamTraps` | `Boolean` | `true` | Disguised letters, short links, waves of one text… |
@@ -235,7 +241,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `directoryHidden` | `List<String>` | `emptyList()` | Directory members hidden by the user (user hashes). |
 | `spamReports` | `List<String>` | `emptyList()` | Spammers the user reported (user hashes), shared only with [sharedSpamList]. |
 | `addPresets` | `List<AddPreset>` | `emptyList()` | Named add presets for ed2k links: category (and its folder), priority, paused, in order (CF-35). |
-| **Notifications (step 8)** | | | |
+| **Notifications** | | | |
 | `notifyFinished` | `Boolean` | `true` | — |
 | `notifyHighIdLost` | `Boolean` | `true` | — |
 | `notifyServerLost` | `Boolean` | `false` | — |
@@ -246,12 +252,12 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `vpnGateway` | `String` | `"10.2.0.1"` | — |
 | `vpnFixedTcp` | `Int` | `0` | — |
 | `vpnFixedUdp` | `Int` | `0` | — |
-| **Between Partage P2P apps (step 9)** | | | |
+| **Between Partage P2P apps** | | | |
 | `linkIpv6` | `Boolean` | `true` | Reach other Partage P2P users over IPv6 (no CGNAT there). |
 | `linkNatTraversal` | `Boolean` | `true` | UDP hole punching between two low ID Partage P2P users. |
 | `linkNatPort` | `Int` | `0` | UDP port of the NAT traversal; 0 = TCP port + 3. |
 | `stunServers` | `List<String>` | `emptyList()` | STUN servers ("host:port"); empty = the built-in ones. |
-| **Kad (step 5)** | | | |
+| **Kad** | | | |
 | `kadPublish` | `Boolean` | `true` | Publish our files in Kad: keywords, sources, notes. |
 | `kadServeBuddy` | `Boolean` | `true` | Be the buddy of a firewalled client when we are open. |
 | `kadMaxResults` | `Int` | `0` | Kad answers kept per search (0 = all). |
@@ -260,7 +266,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `kadNodesUrls` | `List<String>` | `fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS` | — |
 | `offeredNodesUrls` | `List<String>` | `emptyList()` | Default nodes.dat addresses already offered to this install (see [withSources]). |
 | `localIndex` | `Boolean` | `true` | ED-17: keep every keyword answer for offline searches (local index). |
-| **Downloads and sources (step 6)** | | | |
+| **Downloads and sources** | | | |
 | `maxActiveDownloads` | `Int` | `0` | Downloads running at once (0 = all); the others wait in the queue. |
 | `addPaused` | `Boolean` | `false` | — |
 | `startNextInCategory` | `Boolean` | `true` | — |
@@ -279,26 +285,26 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `saveSources` | `Boolean` | `true` | Source saver: sources kept between two runs. |
 | `savedSourcesPerFile` | `Int` | `5_000` | — |
 | `finishedFolder` | `String` | `""` | Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). |
-| **Rates (step 10)** | | | |
+| **Rates** | | | |
 | `uploadLimitRoaming` | `Int` | `5` | Limits while roaming abroad, KiB/s (0 = none). |
 | `downloadLimitRoaming` | `Int` | `100` | — |
 | `altRates` | `Boolean` | `false` | Alternative rates: a share of the normal limits, toggled from the notification. |
 | `altPercent` | `Int` | `50` | — |
-| **Mobile data and battery (step 10)** | | | |
+| **Mobile data and battery** | | | |
 | `mobileQuotaMb` | `Int` | `0` | eMule pauses past this much mobile data in a month, MiB (0 = no quota). |
 | `heatPause` | `Boolean` | `true` | Pause eMule while the phone is hot (Android's thermal state, severe and above). |
-| **Files and storage (step 10)** | | | |
+| **Files and storage** | | | |
 | `reserveSpace` | `Boolean` | `false` | Reserve the whole size on disk when a download is added. |
 | `minFreeMb` | `Int` | `2_048` | Downloads pause below this free space, MiB. |
 | `partMetMinutes` | `Int` | `5` | .part.met saved this often, minutes (with a .bak copy). |
-| **Advanced (step 10, expert only)** | | | |
+| **Advanced** | | | |
 | `diskBufferMb` | `Int` | `32` | — |
 | `udpPacketSize` | `Int` | `1_300` | Largest UDP packet (NAT traversal), bytes. |
 | `serverSourcesMinutes` | `Int` | `20` | — |
 | `clientSourcesMinutes` | `Int` | `40` | — |
 | `nickname` | `String` | `"Partage P2P"` | Name and mod other clients see. |
 | `modShown` | `String` | `fr.lillite.partage.ed2k.ModName.DEFAULT` | Anti-leech mods ban "Partage P2P" (ModName): older saved values are shown as ModName.DEFAULT. |
-| **Profile and display (step 10, ED-78)** | | | |
+| **Profile and display** | | | |
 | `profile` | `String` | `"MAX_SPEED"` | Last profile applied (EmuleProfile name). |
 | `expert` | `Boolean` | `false` | Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. |
 | `limitsRev` | `Int` | `0` | 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). |
@@ -323,9 +329,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `mixedMode` | `MixedMode` | `MixedMode.PREFER_TCP` | Partage TCP / µTP | Comment répartir le débit quand des pairs TCP et µTP sont connectés. |
 | `ipVersion` | `IpVersion` | `IpVersion.BOTH` | IPv4 / IPv6 | Protocoles Internet utilisés. |
 | `networkInterface` | `String` | `""` | Interface réseau | Nom ou adresse d'interface à utiliser, par exemple tun0 pour un VPN. Vide = toutes. |
-| **Connection** | | | | |
-| `seedingOutgoingConnections` | `Boolean` | `true` | — | — |
-| **Connexion** | | | | |
+| `seedingOutgoingConnections` | `Boolean` | `true` | Connexion sortante pour le partage | Les torrents en partage contactent eux-mêmes des pairs (peut entraîner des coûts sur données mobiles). |
 | `connectionsLimit` | `Int` | `500` | Connexions max. (toutes) | Nombre total de pairs connectés en même temps. |
 | `connectionsPerTorrent` | `Int` | `200` | Connexions max. par torrent | — |
 | `uploadSlots` | `Int` | `20` | Envois simultanés max. (tous) | Nombre de pairs à qui on envoie en même temps. |
@@ -435,9 +439,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `recheckOnCompletion` | `Boolean` | `false` | Revérifier à la fin du téléchargement | Relit tout le torrent une fois terminé pour confirmer qu'il est intact. |
 | `checkFreeSpace` | `Boolean` | `true` | Surveiller l'espace libre | Prévient avant d'ajouter un torrent qui ne tient pas, et met les téléchargements en pause sous le seuil (le partage continue). |
 | `minFreeSpaceMiB` | `Int` | `512` | Espace libre minimal | — |
-| **Seeding** | | | | |
-| `shareRatioLimit` | `Float` | `0f` | — | Stop seeding auto-managed torrents at this ratio (1.5 = 150 %); 0 = never. |
 | **Partage** | | | | |
+| `shareRatioLimit` | `Float` | `0f` | Ratio cible | Arrête de partager les torrents de la file à ce ratio. 0 = jamais. |
 | `seedTimeLimitMinutes` | `Int` | `0` | Durée de partage max. | 0 = sans limite. |
 | **Sécurité et confidentialité** | | | | |
 | `encryption` | `Encryption` | `Encryption.PREFERRED` | Chiffrement | Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter. |
@@ -466,7 +469,6 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Expert** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 
 ## Fichiers terminés (`FilesSettings`, 12 réglages)
@@ -522,6 +524,17 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
 
+## Réglages imbriqués : `RateSchedule` (`RateSchedule`, 4 réglages)
+
+Où : champ de type `RateSchedule` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtTools.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `enabled` | `Boolean` | `false` | — |
+| `fromMinute` | `Int` | `8 * 60` | — |
+| `toMinute` | `Int` | `20 * 60` | — |
+| `days` | `Set<Int>` | `(1..7).toSet()` | ISO days, 1 = Monday … 7 = Sunday. |
+
 ## Profils BitTorrent (`BtSettings.preset`)
 
 Valeurs que chaque profil change par rapport aux défauts ci-dessus (« — » : valeur par défaut).
@@ -537,9 +550,9 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `aioThreads` | `8` | — | `2` | `8` | `2` |
 | `boostBelowPeers` | `50` | — | — | `50` | — |
 | `checkingMemBlocks` | `2048` | — | `128` | `2048` | `128` |
-| `connectionsLimit` | `2000` | — | `150` | `MOBILE_CONNECTIONS` | `50` |
+| `connectionsLimit` | `2000` | — | `150` | `MOBILE_CONNECTIONS` (= 500) | `50` |
 | `connectionsPerSecond` | `100` | — | `10` | `100` | `8` |
-| `connectionsPerTorrent` | `500` | — | `60` | `MOBILE_CONNECTIONS_PER_TORRENT` | `30` |
+| `connectionsPerTorrent` | `500` | — | `60` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
 | `dhtAggressiveLookups` | — | — | `false` | — | — |
 | `dhtIndexer` | `true` | — | — | `true` | — |
 | `dhtIndexerOnMobile` | `true` | — | — | `true` | — |
@@ -555,8 +568,8 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `peerTimeout` | — | — | — | — | `240` |
 | `requestTimeout` | — | — | — | — | `60` |
 | `sendBufferKiB` | `4096` | — | `512` | `4096` | `256` |
-| `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` | `30` |
+| `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 416 réglages documentés.
+Total : 420 réglages documentés.

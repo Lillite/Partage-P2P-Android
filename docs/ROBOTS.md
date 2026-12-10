@@ -19,7 +19,7 @@ for c in android-arm64 android-arm android-x86_64; do native/build-native.sh "$c
 ```
 
 Sans `native/out/linux-x86_64/libtorrent4j.so`, les tests de `net-bittorrent` s'arrêtent avec le
-message « Moteur natif absent ». La CI ne recompile le moteur que si `native/` change (cache).
+message « Moteur natif absent ». La CI ne recompile le moteur que si le script natif, `native/versions.properties`, les correctifs, `native/i2pd/` ou les fichiers SWIG de libtorrent4j changent (clé de cache).
 
 ### Tests d'interopérabilité en local
 
@@ -29,7 +29,7 @@ Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur a
 |---|---|---|
 | aMule 2.3.3 | `sudo apt-get install amule-daemon amule-utils` puis `for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done` (aMule refuse 127/8 comme source ou serveur) | `net-ed2k/…/Amule*Test.kt` |
 | i2psnark | `net-bittorrent/interop/i2psnark.sh` (clone `i2p.i2p` à la version de `libs.versions.toml`) | `I2psnarkInteropTest` |
-| i2pd (SAM) | routeur i2pd local ou image Docker `purplei2p/i2pd` | `I2pDhtSamTest`, `I2pUdpTrackerTest` |
+| i2pd | vrai routeur i2pd compilé dans le dépôt | `I2pRouterTest` (seul test qui démarre i2pd) ; `I2pDhtSamTest` utilise un pont SAM simulé et `I2pUdpTrackerTest` un tracker simulé |
 | eMuleAI 1.6 | Docker et Wine (`.github/workflows/interop-emuleai.yml`) | `EmuleAiInteropTest` (~30 min) |
 
 La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du système :
@@ -61,16 +61,16 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
-| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe, release sur étiquette |
+| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main`, release sur étiquette `v*` |
 | Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour |
-| CodeQL | `codeql.yml` | push, PR, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
-| Android Lint | `lint.yml` | push, PR | permissions, API trop récentes, fuites, accessibilité |
-| Dépendances | `dependances.yml` | push, PR | graphe complet pour Dependabot ; refus d'une bibliothèque vulnérable ajoutée |
+| CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
+| Android Lint | `lint.yml` | push sur `main`, PR vers `main` | permissions, API trop récentes, fuites, accessibilité |
+| Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique |
 | Dependabot auto-fusion | `dependabot-auto.yml` | PR de Dependabot | fusion une fois la CI verte : versions correctives toujours (sauf libtorrent4j), mineures sauf plugin Android, Kotlin et libtorrent4j, majeures jamais (relues) |
-| Fuzzing | `fuzzing.yml` | chaque lundi, PR qui touchent les décodeurs | Jazzer sur les paquets eD2k et Kad, liens magnet et ed2k, expressions de recherche |
-| Interopérabilité eMuleAI | `interop-emuleai.yml` | chaque mardi, PR qui touchent eMule | vrai eMuleAI 1.6 sous Wine : buddy Kad, rendez-vous relayé, uTP, téléchargement complet |
-| Audit de l'APK | `audit-apk.yml` | push, chaque lundi | MobSF : manifeste final, composants exportés, permissions |
-| Scorecard | `scorecard.yml` | push, chaque lundi | pratiques de sécurité du dépôt (OpenSSF) |
+| Fuzzing | `fuzzing.yml` | chaque lundi, PR qui touchent `fuzz/` ou ce robot | Jazzer sur les paquets eD2k et Kad, liens magnet et ed2k, expressions de recherche |
+| Interopérabilité eMuleAI | `interop-emuleai.yml` | chaque mardi, PR qui touchent le NAT-T, uTP, le buddy, Kad de jed2k ou ce test | vrai eMuleAI 1.6 sous Wine : buddy Kad, rendez-vous relayé, uTP, téléchargement complet |
+| Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
+| Scorecard | `scorecard.yml` | push sur `main`, chaque lundi | pratiques de sécurité du dépôt (OpenSSF) |
 | Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs et ADR documentés, réglages à jour, rien de privé dans la documentation |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |

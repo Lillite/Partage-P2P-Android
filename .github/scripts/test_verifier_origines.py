@@ -3,6 +3,7 @@
 
 Lancés par .github/workflows/origines.yml :  python3 -m unittest discover -s .github/scripts -p "test_*.py"
 """
+import hashlib
 import importlib.util
 import io
 import os
@@ -125,6 +126,11 @@ class TestOrigines(DepotFactice):
 
 
 class TestCorrectifsEtAdr(DepotFactice):
+    def test_fichier_isole_dans_patches_ignore(self):
+        ecrire(self.r, "native/patches/README.md", "notes\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
     def test_correctif_sans_section_bloque(self):
         ecrire(self.r, "native/patches/libtorrent/0001-exemple.patch", "diff\n")
         code, sortie = self.lancer(origines.verifier)
@@ -263,10 +269,26 @@ class TestConfidentialite(DepotFactice):
         ecrire(self.r, "docs/a.md", "i2pd 5.6.7.8, DNS 1.1.1.1 et 9.9.9.9, doc 2001:db8::1, lien fe80::1, heure 12:30:00, plage 200::/7\n")
         code, sortie = self.lancer(confid.verifier)
         self.assertEqual(code, 0, sortie)
-        for texte in ("pair 8.8.4.5", "pair 5.9.1.2", "pair 2a00:1450:4007:80b::200e"):
+        for texte in ("pair 8.8.4.5", "pair 5.9.1.2", "pair 2a00:1450:4007:80b::200e",
+                      "http://5.9.1.2/announce", "hôte 8.8.4.5/32", "hôte 2a00:1450:4007:80b::200e/128"):
             ecrire(self.r, "docs/a.md", texte + "\n")
             code, _ = self.lancer(confid.verifier)
             self.assertEqual(code, 1, texte)
+
+    def test_prenom_de_personne_bloque(self):
+        personnes = set(confid.PERSONNES)
+        confid.PERSONNES.add(hashlib.sha256((confid.SEL_PERSONNES + "zorglub").encode()).hexdigest()[:20])
+        try:
+            ecrire(self.r, "docs/a.md", "Décision de Zorglub.\n")
+            code, sortie = self.lancer(confid.verifier)
+            self.assertEqual(code, 1)
+            self.assertNotIn("Zorglub", sortie)
+            ecrire(self.r, "docs/a.md", "Décision du mainteneur.\n")
+            code, sortie = self.lancer(confid.verifier)
+            self.assertEqual(code, 0, sortie)
+        finally:
+            confid.PERSONNES.clear()
+            confid.PERSONNES.update(personnes)
 
     def test_modeles_de_tickets_et_notes_controles(self):
         ecrire(self.r, ".github/ISSUE_TEMPLATE/x.yml", "placeholder: siteprive-exemple.invalid\n")
@@ -286,16 +308,23 @@ class TestReglages(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.ancienne = reglages.RACINE
         reglages.RACINE = self.tmp.name
+        self.personnes = set(reglages.PERSONNES)
+        reglages.PERSONNES.add(reglages.empreinte_personne("Zorglub"))  # prénom inventé
         ecrire(self.tmp.name, "A.kt", """
 @Serializable
 data class Exemple(
-    // ---- Réseau ----
-    /** Port TCP ; 0 = au hasard. Idriss's rule. */
-    val port: Int = 0,
+    // ---- Réseau (step 4) ----
+    /** Port TCP ; 0 = au hasard. Zorglub's rule. */
+    val port: Int = 0, // note en fin de ligne, pas une section
     val liste: List<String> = listOf("a, b", "c"),
+    val table: Map<String, Int> = mapOf("x" to 1, "y" to 2),
+    val fonction: (Int) -> Int = { it + 1 },
+    val compare: Boolean = 2 > 1,
+    val car: Char = ',',
+    val guillemet: Char = '"',
     /**
      * Sur plusieurs lignes,
-     * avec Idriss.
+     * avec Zorglub.
      */
     val nom: String = "x",
     val obligatoire: Boolean,
@@ -306,24 +335,34 @@ data class Exemple(
 
     def tearDown(self):
         reglages.RACINE = self.ancienne
+        reglages.PERSONNES.clear()
+        reglages.PERSONNES.update(self.personnes)
         self.tmp.cleanup()
 
     def test_champs_defauts_commentaires_et_sections(self):
         c = reglages.champs("Exemple", "A.kt")
-        self.assertEqual([x["nom"] for x in c], ["port", "liste", "nom", "obligatoire"])
+        self.assertEqual([x["nom"] for x in c], ["port", "liste", "table", "fonction", "compare", "car", "guillemet", "nom", "obligatoire"])
         self.assertEqual(c[1]["defaut"], 'listOf("a, b", "c")')  # virgule dans une chaîne : un seul champ
-        self.assertEqual(c[3]["defaut"], "(obligatoire)")
-        self.assertEqual(c[0]["section"], "Réseau")
-        self.assertIn("Sur plusieurs lignes, avec the maintainer.", c[2]["doc"])
-        self.assertNotIn("Idriss", c[0]["doc"] + c[2]["doc"])
+        self.assertEqual(c[2]["type"], "Map<String, Int>")
+        self.assertEqual(c[3]["defaut"], "{ it + 1 }")
+        self.assertEqual(c[4]["defaut"], "2 > 1")
+        self.assertEqual(c[5]["defaut"], "','")
+        self.assertEqual(c[8]["defaut"], "(obligatoire)")
+        self.assertEqual(c[0]["section"], "Réseau")  # « (step 4) » retiré
+        self.assertEqual(c[1]["section"], "Réseau")  # le commentaire de fin de ligne n'est pas une section
+        self.assertIn("Sur plusieurs lignes, avec the maintainer.", c[7]["doc"])
+        self.assertIn("the maintainer's rule", c[0]["doc"])
+        self.assertNotIn("Zorglub", c[0]["doc"] + c[7]["doc"])
 
-    def test_vrai_depot_a_jour(self):
-        reglages.RACINE = self.ancienne
-        attendu = reglages.generer()
-        with open(os.path.join(self.ancienne, reglages.DOC), encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), attendu, "lancer reglages.py --ecrire")
-        self.assertNotIn("Idriss", attendu)
-        self.assertGreater(attendu.count("\n| `"), 400)
+    def test_parametre_non_reconnu_arrete(self):
+        ecrire(self.tmp.name, "B.kt", "data class B(\n    var x: Int = 1,\n)\n")
+        with self.assertRaises(SystemExit):
+            reglages.champs("B", "B.kt")
+
+    def test_titres_de_section(self):
+        self.assertEqual(reglages.titre_de_section("Lot S (socle)"), "Socle")
+        self.assertEqual(reglages.titre_de_section("lot 3: upload mods"), "Upload mods")
+        self.assertEqual(reglages.titre_de_section("Instant messaging (lot M)"), "Instant messaging")
 
 
 class TestFormulaires(unittest.TestCase):
@@ -348,6 +387,14 @@ class TestVraiDepot(unittest.TestCase):
     def test_confidentialite(self):
         sortie = io.StringIO()
         self.assertEqual(confid.verifier(self.racine, sortie=sortie), 0, sortie.getvalue())
+
+    def test_reglages_regeneres_joints_en_cas_d_ecart(self):
+        with open(os.path.join(self.racine, ".github", "workflows", "origines.yml"), encoding="utf-8") as f:
+            robot = f.read()
+        self.assertIn("reglages.py --ecrire", robot)
+        self.assertIn("name: REGLAGES-regenere", robot)
+        with open(os.path.join(self.racine, ".gitattributes"), encoding="utf-8") as f:
+            self.assertIn("docs/REGLAGES.md linguist-generated=true", f.read())
 
 
 if __name__ == "__main__":

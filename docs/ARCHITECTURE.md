@@ -21,7 +21,7 @@ API Android (ADR 0004) : seul `app` en dépend.
 | `third-party/jed2k` | Java | moteur eD2k/Kad d'origine, modifié (Apache-2.0) | ~28 600 | — |
 | `third-party/libtorrent4j` | Java + SWIG | liaisons Java de libtorrent, régénérées (MIT) | ~51 200 (dont code généré) | — |
 | `fuzz` | JVM | fuzzing des analyseurs de protocoles (Jazzer) | — | cibles Jazzer |
-| `extension-rar`, `extension-rar-contrat` | APK séparé, contrat | ouverture des RAR chiffrés par UnRAR (ADR 0006) | ~1 100 | 3 |
+| `extension-rar`, `extension-rar-contrat` | APK séparé, contrat | ouverture des RAR chiffrés par UnRAR (ADR 0006) | ~460 Kotlin + ~700 C++ (pont JNI et tests, hors UnRAR) | 3 |
 | `native/` | C++ (scripts) | compilation de libtorrent, Boost, OpenSSL, i2pd pour 4 cibles, correctifs | — | tests C++ du moteur |
 | `relais/` | JavaScript (Cloudflare Worker) | relais des rapports de bug (ADR 0007) | — | `test.mjs` |
 
@@ -56,8 +56,11 @@ orchestrés par `app`.
 
 ## Processus et cycle de vie
 
-- **Un seul processus.** `PartageApp` (Application) crée au démarrage le journal et les
-  préférences. `Engines` possède tous les moteurs, une seule instance par processus ; son
+- **Deux processus.** Le processus principal porte l'interface et les moteurs eD2k et
+  BitTorrent ; le routeur I2P tourne à part, dans le processus `:i2p` (`I2pService`), pour qu'un
+  plantage natif d'i2pd n'emporte pas l'appli. `PartageApp` (Application) crée au démarrage le
+  journal et les préférences. `Engines` possède tous les moteurs, une seule instance par
+  processus principal ; son
   `CoroutineScope` (`SupervisorJob` + `Dispatchers.Default`) porte tout ce qui tourne en fond.
 - **Démarrage des réseaux.** Par défaut dès l'ouverture de l'appli (`startOnOpen`), sinon à la
   première recherche ou au premier téléchargement ; au démarrage du téléphone si `startOnBoot`
@@ -66,18 +69,21 @@ orchestrés par `app`.
   les moteurs en vie écran éteint. Il ne tient le verrou de veille du processeur et le verrou
   Wi-Fi **que pendant un transfert effectif**, pour ne pas vider la batterie au repos.
 - **Interface.** `MainActivity` + `MainViewModel` (Jetpack Compose, Material 3). L'interface lit
-  l'état des moteurs par des `StateFlow` ; elle n'appelle jamais un moteur sur le fil principal.
+  l'état des moteurs par des `StateFlow`. But visé : aucun appel de moteur sur le fil principal.
+  Exception connue : l'aperçu d'un `.torrent` à l'ouverture d'un fichier
+  (`MainViewModel.openAddFile` appelle `preview` directement) ; signalée dans les problèmes
+  ouverts.
 
 ## Fils d'exécution
 
 | Où | Fils | Remarque |
 |---|---|---|
-| Interface | fil principal Android | Compose ; aucun appel réseau ni disque |
+| Interface | fil principal Android | Compose ; pas d'appel réseau, et pas de disque hors l'exception ci-dessus |
 | Orchestration (`Engines`, ViewModel) | coroutines `Dispatchers.Default` et `Dispatchers.IO` | une erreur avalée est journalisée (`CoroutineErrors`) |
 | libtorrent | fils natifs propres : réseau, disque (`aio_threads`), hachage (`hashing_threads`) | réglables (profils BitTorrent, voir REGLAGES.md) ; alertes lues par `AlertJournal` |
 | jed2k | sélecteur NIO de `Session` et de la DHT Kad | plus des fils courts nommés (`ed2k-unmap`…) |
-| i2pd | fils natifs du routeur | démarré une fois par processus (`I2pRouter`) |
-| Journal | un fil d'écriture en arrière-plan | un appel ne bloque jamais l'appelant ; secrets masqués avant écriture |
+| i2pd | fils natifs du routeur, dans le processus `:i2p` | démarré une fois par ce processus (`I2pRouter`) |
+| Journal | un fil d'écriture en arrière-plan | un appel ne bloque jamais l'appelant ; secrets reconnus masqués avant écriture |
 
 ## Flux de données
 
@@ -89,7 +95,7 @@ orchestrés par `app`.
 2. Une source lente ou en échec ne bloque jamais les autres (`SourceState` par source). Les
    sources paginées (`PagedSearchSource`) ne donnent la page suivante que si l'écran en a besoin.
 3. `Merger` fusionne les réponses par identité de contenu (`ContentId` : empreinte BitTorrent v1
-   ou v2, empreinte ed2k, AICH) ; un résultat garde la liste des réseaux et sites qui l'ont donné.
+   ou empreinte ed2k ; l'empreinte v2 et l'AICH ne servent pas encore de clé de fusion) ; un résultat garde la liste des réseaux et sites qui l'ont donné.
 4. `HitInspector` marque chaque résultat (déjà téléchargé, en partage, faux connu, suspect).
 5. Les sites qui demandent une vérification humaine lèvent `NeedsVerification` : l'appli ouvre la
    page, l'utilisateur passe la vérification une fois, les cookies sont réutilisés. Les règles
@@ -111,7 +117,8 @@ clé). La corbeille est un dossier caché, jamais partagé.
 | Reprise BitTorrent, table DHT | dossier privé de l'appli | données de reprise et état de session de libtorrent : redémarrage sans revérification |
 | eMule : identité, crédits, fichiers connus, sources | dossier privé | formats compatibles eMule (`clients.met`, `known.met`, `.part.met`) |
 | Conversations, notes, listes (spam, confiance, blocages) | dossier privé | fichiers TSV ou texte |
-| Clés et passkeys | coffre Android (`KeystoreSealer`) | scellées, jamais en clair sur disque |
+| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | coffre Android (`KeystoreSealer`) | scellées |
+| Clé API d'un indexeur Torznab (`Indexer.apiKey`), mots de passe de proxy et de l'interface web | réglages (`UserSettings`) | **en clair** dans les préférences privées ; scellement prévu (problème ouvert) |
 | Journal | dossier privé | JSON Lines tournants, compressés |
 
 ## Moteurs natifs
@@ -128,8 +135,10 @@ clé). La corbeille est un dossier caché, jamais partagé.
 
 ## Frontières de sécurité et de vie privée
 
-- **Journal** : les valeurs privées (clés commençant par `!`) et les secrets sont masqués à
-  l'écriture ; rien n'est envoyé nulle part.
+- **Journal** : les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture.
+  Les valeurs marquées privées (clés commençant par `!`) restent dans le journal local et sont
+  retirées des rapports. Le journal ne quitte le téléphone que dans un rapport accepté par
+  l'utilisateur.
 - **Rapports** : `ReportScrubber` retire clés, passkeys, mots de passe, adresses IP, noms de
   fichiers, empreintes, pseudos, identifiants d'amis et contenus de messages ; tests de fuite.
   Envoi seulement avec l'accord de l'utilisateur, après aperçu (ADR 0007).

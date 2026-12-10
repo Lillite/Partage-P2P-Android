@@ -12,6 +12,7 @@ réglages BitTorrent les donne, et les valeurs des profils BitTorrent.
 Sortie : 0 si le document correspond au code, 1 sinon (avec la marche à suivre).
 """
 import difflib
+import hashlib
 import os
 import re
 import sys
@@ -33,8 +34,10 @@ CLASSES = [
     ("Indexer", PREFS, "Indexeurs Torznab ou flux de recherche ajoutés", "Réglages › Recherche › Indexeurs"),
 ]
 
-# Les commentaires du code nomment parfois le mainteneur : la documentation publique ne nomme personne.
-NEUTRE = [(re.compile(r"\bIdriss's\b"), "the maintainer's"), (re.compile(r"\bIdriss\b"), "the maintainer")]
+# Les commentaires du code nomment parfois une personne (le mainteneur) : la documentation publique ne
+# nomme personne. Les prénoms sont reconnus par empreinte salée, pour ne pas les écrire ici non plus.
+SEL_PERSONNES = "partage-p2p-personnes"
+PERSONNES = {"fd0485206a7b9268955f"}
 
 
 def lire(chemin):
@@ -42,10 +45,16 @@ def lire(chemin):
         return fh.read()
 
 
+def empreinte_personne(mot):
+    return hashlib.sha256((SEL_PERSONNES + mot.lower()).encode()).hexdigest()[:20]
+
+
 def neutre(texte):
-    for rx, rep in NEUTRE:
-        texte = rx.sub(rep, texte)
-    return texte
+    def remplacer(m):
+        if empreinte_personne(m.group(1)) not in PERSONNES:
+            return m.group(0)
+        return "the maintainer's" if m.group(2) else "the maintainer"
+    return re.sub(r"\b([A-Z][a-z]+)('s)?\b", remplacer, texte)
 
 
 def corps_entre_parentheses(texte, debut):
@@ -58,6 +67,12 @@ def corps_entre_parentheses(texte, debut):
             continue
         if texte.startswith("/*", i):
             i = texte.index("*/", i) + 2
+            continue
+        if c == "'":
+            j = i + 1
+            while texte[j] != "'":
+                j += 2 if texte[j] == "\\" else 1
+            i = j + 1
             continue
         if c == '"':
             if texte.startswith('"""', i):
@@ -79,8 +94,12 @@ def corps_entre_parentheses(texte, debut):
 
 
 def decouper_arguments(corps):
-    """Découpe une liste de paramètres Kotlin au niveau 0, en gardant les commentaires qui précèdent chacun."""
-    parts, cur, prof, i = [], "", 0, 0
+    """Découpe une liste de paramètres Kotlin au niveau 0, en gardant les commentaires qui précèdent chacun.
+
+    Les chevrons ne comptent que dans le type (avant « = ») : « 1 > 0 » ou « (Int) -> Int » dans
+    une valeur ne changent pas l'imbrication. Chaînes et caractères (« ',' ») sont sautés.
+    """
+    parts, cur, prof, chevrons, i = [], "", 0, 0, 0
     while i < len(corps):
         c = corps[i]
         if corps.startswith("//", i):
@@ -95,17 +114,34 @@ def decouper_arguments(corps):
             i = j
             continue
         if c == '"':
+            if corps.startswith('"""', i):
+                j = corps.index('"""', i + 3) + 3
+                cur += corps[i:j]
+                i = j
+                continue
             j = i + 1
             while corps[j] != '"':
                 j += 2 if corps[j] == "\\" else 1
             cur += corps[i:j + 1]
             i = j + 1
             continue
-        if c in "([{<":
+        if c == "'":
+            j = i + 1
+            while corps[j] != "'":
+                j += 2 if corps[j] == "\\" else 1
+            cur += corps[i:j + 1]
+            i = j + 1
+            continue
+        dans_type = prof == 0 and "=" not in re.sub(r"/\*.*?\*/|//[^\n]*", "", cur, flags=re.S)
+        if c in "([{":
             prof += 1
-        elif c in ")]}>":
+        elif c in ")]}":
             prof -= 1
-        if c == "," and prof == 0:
+        elif c == "<" and dans_type:
+            chevrons += 1
+        elif c == ">" and dans_type and not cur.endswith("-"):
+            chevrons -= 1
+        if c == "," and prof == 0 and chevrons == 0:
             parts.append(cur)
             cur = ""
         else:
@@ -114,6 +150,19 @@ def decouper_arguments(corps):
     if cur.strip():
         parts.append(cur)
     return parts
+
+
+SECTION_RE = re.compile(r"^//\s*-{2,}\s*(.*?)\s*-*\s*$")
+
+
+def titre_de_section(brut):
+    """« Search (eMule step 7) » -> « Search » ; « Lot S (socle) » -> « Socle » : sans jargon interne."""
+    t = re.sub(r"\s*\((?:[^)]*\b(?:step|étape|lot)\b[^)]*)\)", "", brut, flags=re.I)
+    m = re.match(r"(?i)^lot \w+ \((.*)\)$", t)
+    if m:
+        t = m.group(1)
+    t = re.sub(r"(?i)^lot \w+\s*:\s*", "", t).strip()
+    return t[:1].upper() + t[1:] if t else t
 
 
 def nettoyer_kdoc(bloc):
@@ -137,12 +186,13 @@ def champs(nom_classe, chemin):
         commentaires = re.findall(r"/\*\*.*?\*/|//[^\n]*", part, re.S)
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", part, flags=re.S).strip()
         for c in commentaires:
-            if c.startswith("//"):
-                titre = re.sub(r"^//\s*-*\s*|\s*-*\s*$", "", c).strip()
-                if titre:
-                    section = titre
+            m = SECTION_RE.match(c)
+            if m and m.group(1):
+                section = titre_de_section(m.group(1))
         mv = re.match(r"(?:override\s+)?val\s+(\w+)\s*:\s*(.+?)(?:\s*=\s*(.*))?$", code, re.S)
         if not mv:
+            if code:
+                raise SystemExit("%s.%s : paramètre non reconnu (seuls les « val » publics sont des réglages) : %s" % (nom_classe, chemin, code[:80]))
             continue
         doc = " ".join(nettoyer_kdoc(c) for c in commentaires if c.startswith("/**"))
         defaut = re.sub(r"\s+", " ", (mv.group(3) or "").strip())
@@ -157,9 +207,12 @@ def catalogue_bt():
     """Libellé et aide affichés dans l'appli pour chaque réglage BitTorrent."""
     texte = lire(CATALOGUE)
     res = {}
-    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"')
+    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"(.*)')
     for m in rx.finditer(texte):
-        res[m.group(1)] = (m.group(3), m.group(4).replace('\\"', '"'), m.group(2))
+        # le champ est celui que lit l'accesseur « { it.champ } » (la clé peut différer du nom du champ)
+        g = re.search(r"\{\s*\(?\s*it\.(\w+)", m.group(5))
+        champ = g.group(1) if g else m.group(1)
+        res[champ] = (m.group(3), m.group(4).replace('\\"', '"'), m.group(2))
     sections = dict(re.findall(r'^\s*(\w+)\("([^"]+)",\s*"[^"]*"\)', texte, re.M))
     return res, sections
 
@@ -183,6 +236,36 @@ def profils_bt():
     return profils
 
 
+def constantes_bt():
+    return dict(re.findall(r"const val (\w+)\s*=\s*([^\n]+)", lire(BT)))
+
+
+def classes_imbriquees(deja):
+    """Classes @Serializable citées dans le type d'un réglage et absentes de CLASSES (ex. RateSchedule)."""
+    index = {}
+    for module in os.listdir(RACINE):
+        src = os.path.join(RACINE, module, "src", "main")
+        if not os.path.isdir(src):
+            continue
+        for dossier, _, fichiers in os.walk(src):
+            for f in fichiers:
+                if f.endswith(".kt"):
+                    chemin = os.path.relpath(os.path.join(dossier, f), RACINE)
+                    for m in re.finditer(r"@Serializable\s+data class (\w+)\(", lire(chemin)):
+                        index.setdefault(m.group(1), chemin)
+    trouvees, a_voir = [], [(n, c) for n, c, _, _ in CLASSES]
+    vues = set(deja)
+    while a_voir:
+        nom, chemin = a_voir.pop(0)
+        for c in champs(nom, chemin):
+            for ident in re.findall(r"\b([A-Z]\w+)\b", c["type"]):
+                if ident in index and ident not in vues:
+                    vues.add(ident)
+                    trouvees.append((ident, index[ident]))
+                    a_voir.append((ident, index[ident]))
+    return trouvees
+
+
 def cellule(t):
     return t.replace("|", "\\|").replace("\n", " ") or "—"
 
@@ -198,9 +281,15 @@ def generer():
     o.append("")
     o.append("## Comment les réglages sont gardés")
     o.append("")
-    o.append("- Tous les réglages forment un seul objet `UserSettings` (Kotlin, `@Serializable`), enregistré en JSON dans les")
-    o.append("  préférences privées de l'appli (`Prefs.kt`, clé `v1`). Une clé inconnue d'une version plus récente est")
-    o.append("  conservée telle quelle (`keepUnknownKeys`) : revenir à une version antérieure ne perd rien.")
+    o.append("- Les réglages des écrans Réglages forment un seul objet `UserSettings` (Kotlin, `@Serializable`), enregistré")
+    o.append("  en JSON dans les préférences privées de l'appli (`Prefs.kt`, clé `v1`). Une clé inconnue d'une version plus")
+    o.append("  récente est conservée telle quelle (`keepUnknownKeys`) : revenir à une version antérieure ne perd rien.")
+    o.append("- Quelques états propres à une fonction sont gardés à part, dans d'autres préférences privées, et ne sont")
+    o.append("  pas des réglages au sens de ce document : démarrages programmés, état de la messagerie, quota de données")
+    o.append("  mobiles. Les clés d'API, passkeys et identifiants des sites, bases de médias, flux RSS, seedbox et")
+    o.append("  VirusTotal sont scellés par le coffre Android ; les mots de passe de l'interface web et du proxy et la clé")
+    o.append("  d'un indexeur Torznab ajouté à la main sont pour l'instant dans `UserSettings`, en clair dans les")
+    o.append("  préférences privées de l'appli.")
     o.append("- **Valeurs par défaut au maximum utile** (règle du mainteneur, 9 déc. 2026) : sources, pairs, connexions,")
     o.append("  recherches et débits sont réglés au plus haut sans risque pour le téléphone ; seuls restent les garde-fous")
     o.append("  réels (mémoire, nombre de sockets, bannissement par les serveurs et les trackers).")
@@ -217,7 +306,9 @@ def generer():
     o.append("")
     cat, sections = catalogue_bt()
     total = 0
-    for nom, chemin, titre, ou in CLASSES:
+    autres = [(n, c, "Réglages imbriqués : `%s`" % n, "champ de type `%s` d'un réglage ci-dessus" % n)
+              for n, c in classes_imbriquees([n for n, _, _, _ in CLASSES])]
+    for nom, chemin, titre, ou in CLASSES + autres:
         liste = champs(nom, chemin)
         total += len(liste)
         o.append("## %s (`%s`, %d réglages)" % (titre, nom, len(liste)))
@@ -258,7 +349,11 @@ def generer():
     o.append("| Réglage | " + " | ".join("`%s`" % n for n in noms) + " |")
     o.append("|---|" + "---|" * len(noms))
     for k in champs_profils:
-        o.append("| `%s` | " % k + " | ".join(cellule("`%s`" % profils[n][k]) if k in profils[n] else "—" for n in noms) + " |")
+        consts = constantes_bt()
+
+        def valeur(v):
+            return "`%s` (= %s)" % (v, consts[v]) if v in consts else "`%s`" % v
+        o.append("| `%s` | " % k + " | ".join(cellule(valeur(profils[n][k])) if k in profils[n] else "—" for n in noms) + " |")
     o.append("")
     o.append("Total : %d réglages documentés." % total)
     o.append("")
@@ -279,7 +374,7 @@ def main():
         return 0
     diff = list(difflib.unified_diff(actuel.splitlines(), attendu.splitlines(), "docs/REGLAGES.md (actuel)", "attendu d'après le code", lineterm="", n=0))
     print("\n".join(diff[:80]))
-    msg = "docs/REGLAGES.md ne correspond plus au code : lancer « python3 .github/scripts/reglages.py --ecrire » et joindre le fichier à la PR."
+    msg = "docs/REGLAGES.md ne correspond plus au code : lancer « python3 .github/scripts/reglages.py --ecrire » et joindre le fichier à la PR (en CI, le fichier régénéré est aussi joint au robot : artefact REGLAGES-regenere)."
     print("::error::" + msg if os.environ.get("GITHUB_ACTIONS") else msg)
     return 1
 

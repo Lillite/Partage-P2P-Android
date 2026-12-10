@@ -13,7 +13,7 @@ Un relais Cloudflare Worker (`relais/`) reçoit un rapport nettoyé et ouvre un 
 
 ## Conséquences
 
-- Aucun service tiers ne reçoit de données d'utilisateurs.
+- Aucun service de télémétrie tiers. Le rapport, déjà nettoyé, transite par Cloudflare (hébergeur du relais) puis devient un ticket GitHub public : ce qu'il contient est donc visible de tous, d'où le nettoyage et l'aperçu avant accord.
 - Le relais demande un compte Cloudflare au mainteneur (variable de dépôt `PARTAGE_RELAIS_URL`, vide tant qu'il n'existe pas).
 
 ## Options écartées

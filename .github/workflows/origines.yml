@@ -35,7 +35,20 @@ jobs:
       - name: Rien de privé dans la documentation
         run: python3 .github/scripts/verifier-confidentialite.py
       - name: Réglages documentés (docs/REGLAGES.md généré depuis le code)
+        id: reglages
         run: python3 .github/scripts/reglages.py
+      # En cas d'écart, le fichier attendu est régénéré et joint au robot : il suffit de le
+      # télécharger et de le déposer dans docs/ (aucun outil local nécessaire).
+      - name: Régénérer docs/REGLAGES.md (si écart)
+        if: failure() && steps.reglages.outcome == 'failure'
+        run: python3 .github/scripts/reglages.py --ecrire
+      - name: Joindre le fichier régénéré
+        if: failure() && steps.reglages.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: REGLAGES-regenere
+          path: docs/REGLAGES.md
+          retention-days: 14
   liens:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

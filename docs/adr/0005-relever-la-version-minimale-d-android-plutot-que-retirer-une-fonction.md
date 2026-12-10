@@ -15,7 +15,7 @@ Règle : si la compatibilité avec un vieil Android oblige à retirer une foncti
 
 - Une fois la PR 24 fusionnée, Android 8 et antérieurs ne sont plus pris en charge.
 - AGP range le code dex non compressé à partir de ce `minSdk` : l'APK grossit (+51 Mo mesurés) mais l'installation est plus petite et plus rapide ; gardé.
-- Les tests sur émulateur couvrent l'API 28 et la plus récente.
+- Une fois la PR 24 fusionnée, les tests sur émulateur couvriront l'API 28 et la plus récente.
 
 ## Options écartées
 

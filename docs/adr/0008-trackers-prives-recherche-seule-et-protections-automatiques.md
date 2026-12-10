@@ -13,7 +13,7 @@ Un tracker privé sert à la **recherche seulement** : se connecter ne lance auc
 
 ## Conséquences
 
-- Aucun bannissement causé par l'appli ; l'utilisateur garde la main sur son ratio.
+- But visé : que l'appli ne soit jamais la cause d'un bannissement ; l'utilisateur garde la main sur son ratio. Les règles ci-dessus réduisent ce risque sans pouvoir garantir le comportement de chaque site.
 - La liste des domaines privés est tirée des définitions publiques de Prowlarr et mise à jour par un robot ; la documentation publique ne nomme aucun de ces sites.
 
 ## Options écartées
