@@ -42,6 +42,7 @@ import fr.lillite.partage.ui.TorrentsScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    private val feedModel: FeedModel by viewModels()
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         result.forEach { (p, ok) -> fr.lillite.partage.core.Journal.i("Permissions", "${p.substringAfterLast('.')} : " + if (ok) "accordée" else "refusée") }
@@ -119,6 +120,8 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(SavedSearches.EXTRA_SAVED, 0L)?.takeIf { it != 0L }?.let { vm.openSaved(it); return }
         // A message notification: its conversation opens, not the home screen.
         intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
+        // An alert of the Flux (FX-3): its matches open in the Flux.
+        intent?.getLongExtra(FeedAlerts.EXTRA_ALERT, 0L)?.takeIf { it != 0L }?.let { feedModel.openAlert(it); vm.goTo(Tabs.FEED); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
@@ -278,10 +281,14 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
     // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
+    val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val feedUnread by feedModel.unread.collectAsState()
+    val feedSettings by feedModel.settings.collectAsState()
     val badge: (String) -> Int = { id ->
         when (id) {
             Tabs.EMULE -> unread + ed2kErrors
             Tabs.TORRENTS -> btErrors
+            Tabs.FEED -> if (feedSettings.badge) feedUnread else 0 // FX-25
             else -> 0
         }
     }
@@ -314,7 +321,7 @@ private fun Root(vm: MainViewModel) {
                     Tabs.SEARCH -> SearchScreen(vm, m)
                     Tabs.TORRENTS -> TorrentsScreen(vm, m)
                     Tabs.EMULE -> EmuleScreen(vm, m)
-                    Tabs.FEED -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.RssScreen(vm) }
+                    Tabs.FEED -> fr.lillite.partage.ui.FeedScreen(vm, m)
                     Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }
                     Tabs.TRANSFERS -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.AllTransfersScreen(vm) }
                     else -> SettingsScreen(vm, m)

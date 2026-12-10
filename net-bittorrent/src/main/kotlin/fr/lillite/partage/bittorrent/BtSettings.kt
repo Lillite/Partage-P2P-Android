@@ -622,7 +622,7 @@ data class BtSettings(
         )
 
         fun preset(p: BtProfile): BtSettings = when (p) {
-            // Everything at its useful maximum (Idriss, 9 Dec. 2026: nothing to touch). Values past
+            // Everything at its useful maximum (maintainer's rule, 9 Dec. 2026: nothing to touch). Values past
             // these gain nothing measured or exhaust the router (see BtSettingsCatalog).
             BtProfile.MAX_SPEED -> BtSettings(
                 profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 2000, connectionsPerTorrent = 500,
@@ -638,7 +638,7 @@ data class BtSettings(
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
-            // Mobile data, « à fond » too (Idriss, card of 9 Dec. 2026 11:50): every value of
+            // Mobile data, « à fond » too (maintainer's choice of 9 Dec. 2026): every value of
             // [MAX_SPEED] except the number of connections. That one is a real limit, not caution:
             // behind a carrier's shared address (CGNAT) every peer takes one of the few hundred
             // ports the carrier gives the phone, shared with eMule and every other app; past it,
