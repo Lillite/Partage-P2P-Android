@@ -106,6 +106,7 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
             Row {
                 TextButton({ openTab(Tabs.TORRENTS) }) { Text("Torrents") }
                 TextButton({ openTab(Tabs.EMULE) }) { Text("eMule") }
+                TextButton({ vm.openCreateTorrent() }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.HOME.label) }
             }
         }
 
