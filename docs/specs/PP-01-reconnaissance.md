@@ -1,5 +1,7 @@
 # PP-01 : reconnaissance entre clients Partage P2P
 
+*English version: [PP-01-reconnaissance.en.md](PP-01-reconnaissance.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/Ed2kLinks.kt` (`tags()`, `isPartage`, `onKadSource`), `ModName.kt`.
 - **Tests** : `PartageLinksTest`, `ModNameTest`, `EmuleAiInteropTest`, `SpecExamplesTest`.
@@ -71,8 +73,7 @@ autres clients ignorent ces tags.
 - `PPv6` et `PPnt` révèlent une adresse joignable ; ils ne sont publiés que si l'utilisateur
   garde ces réglages actifs (actifs par défaut) et jamais quand eMule est lié à un VPN.
 - Une adresse `PPnt` reçue passe par le filtre IP et les bannissements avant toute connexion ;
-  ce n'est pas encore le cas d'une adresse `PPv6`, ni des connexions IPv6 entrantes (problème
-  ouvert).
+  de même pour une adresse `PPv6` et pour les connexions IPv6 entrantes (`Ipv6Link`).
 - La reconnaissance **n'authentifie pas** : n'importe quel client peut envoyer `PPx` ou une chaîne
   de mod commençant par `Partage`. Elle évite seulement d'envoyer des paquets inconnus aux autres
   clients ; aucune décision de sécurité ne doit en dépendre.

@@ -1,5 +1,7 @@
 # PP-05 : traversée de NAT par UDP et liaison IPv6 entre clients Partage P2P
 
+*English version: [PP-05-traversee-nat-udp.en.md](PP-05-traversee-nat-udp.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/NatTraversal.kt` (`Stun`, `NatTraversal`, `UdpStream`),
   `Ipv6Link.kt`, `PeerBridge.kt`, `Ed2kLinks.kt`.
@@ -85,7 +87,7 @@ Segment 0 portant « AB » :
 a9 03 01 02 03 04 00 00 00 00 41 42
 ```
 
-Acquittement : segment 1 attendu, fenêtre de 64 segments, puis le même avec les segments 2 et 4
+Acquittement : segment 1 attendu, fenêtre de 64 unités (de 1 200 octets), puis le même avec les segments 2 et 4
 déjà reçus (masque `0b101`) :
 
 <!-- exemple: natt-ack -->
@@ -107,6 +109,6 @@ flux TCP est le protocole eD2k ordinaire. Aucun format de paquet propre.
 ## Sécurité
 
 - Les deux mécanismes sont coupés quand eMule est lié à un VPN (aucun trafic hors du tunnel).
-- Les adresses de la traversée UDP passent par le filtre IP et les bannissements ; pas encore la
-  liaison IPv6 (problème ouvert). Le nombre de flux est borné.
+- Les adresses de la traversée UDP passent par le filtre IP et les bannissements, comme
+  la liaison IPv6. Le nombre de flux est borné.
 - Le contenu du flux est le protocole eD2k ordinaire, avec son obfuscation éventuelle.

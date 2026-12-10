@@ -1,5 +1,7 @@
 # Réglages de Partage P2P
 
+*English: [reader's guide](REGLAGES.en.md).*
+
 Document **généré depuis le code** par `.github/scripts/reglages.py` : chaque réglage, son type, sa valeur
 par défaut telle qu'écrite dans le code, et ce qu'il fait. Le contrôle `reglages.py` échoue à chaque pull
 request si ce document ne correspond plus au code ; pour le mettre à jour :
@@ -30,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 60 réglages)
+## Réglages généraux (`UserSettings`, 67 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -42,6 +44,11 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `dynamicColor` | `Boolean` | `true` | Material You colours from the wallpaper (Android 12 and later). |
 | `keepAwake` | `Boolean` | `true` | Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer. |
 | `privateLockScreen` | `Boolean` | `false` | Lock screen: messages and file names hidden in notifications (CF-71). |
+| `appLock` | `String` | `"OFF"` | App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. |
+| `appLockDelayS` | `Int` | `30` | Seconds away before the lock is asked again (0: each time). |
+| `secureScreen` | `Int` | `0` | Protected screen (CF-79): 0 off, 1 preview hidden in the recent apps, 2 screenshots blocked too. |
+| `encryptPrivate` | `Boolean` | `true` | Private data written encrypted with the Keystore's key (CF-80): conversations, friends, histories, wishes. |
+| `vpnKillSwitch` | `Boolean` | `false` | One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. |
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
@@ -50,6 +57,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `webUiPort` | `Int` | `8080` | — |
 | `webUiPassword` | `String` | `""` | — |
 | `webUiGuestPassword` | `String` | `""` | Guest account of the web interface: read only (empty: none). |
+| `webUiTotp` | `Boolean` | `false` | Web interface (CF-84): one-time code of an authenticator app asked after the password (secret kept sealed). |
+| `webUiLoginAlert` | `Boolean` | `true` | Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. |
 | `bt` | `BtSettings?` | `null` | Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. |
 | `bittorrent` | `Boolean` | `true` | — |
 | `ed2k` | `Boolean` | `true` | — |
@@ -599,4 +608,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 440 réglages documentés.
+Total : 447 réglages documentés.

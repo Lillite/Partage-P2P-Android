@@ -1,5 +1,7 @@
 # ADR 0004 : Moteurs indépendants d'Android
 
+*English version: [0004-moteurs-independants-d-android.en.md](0004-moteurs-independants-d-android.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 
