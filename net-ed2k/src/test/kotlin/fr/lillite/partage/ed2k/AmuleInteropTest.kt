@@ -479,6 +479,11 @@ class AmuleInteropTest {
                 ec = launchAmule()
             }
         }
+        // Tout reçu mais aMule encore en « Completing » (vérification et déplacement du fichier,
+        // lents sur une CI chargée) : lui laisser finir au lieu d'échouer.
+        val until3 = System.currentTimeMillis() + 120_000
+        fun enFinition() = File(incoming, "chiffre.bin").length() != random.size.toLong() && "Completing" in amulecmd(ec, "show dl")
+        while (System.currentTimeMillis() < until3 && enFinition()) Thread.sleep(2_000)
         assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
         assertArrayEquals("chiffre.bin reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
         // Every peer connection was obfuscated: the engine refuses plain ones in mode 3.

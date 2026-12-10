@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Lancé par performances.yml une fois l'émulateur démarré.
+set -euo pipefail
+.github/scripts/attendre-android.sh
+adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
+sleep 10
+.github/scripts/attendre-android.sh
+mkdir -p mesures
+
+# 1. Profil de démarrage, rangé dans app/src/release/generated/baselineProfiles/.
+./gradlew :app:generateBaselineProfile
+f=app/src/release/generated/baselineProfiles/baseline-prof.txt
+if [ ! -f "$f" ]; then
+  echo "::error::Le profil de démarrage n'a pas été produit (voir le journal ci-dessus)."
+  exit 1
+else
+  echo "Profil de démarrage : $(wc -l < "$f") règles."
+  if ! git diff --quiet -- app/src/release/generated 2>/dev/null || [ -n "$(git status --porcelain -- app/src/release/generated)" ]; then
+    echo "::notice::Le profil de démarrage a changé : le nouveau est dans l'artefact « performances » (app/src/release/generated/baselineProfiles)."
+  fi
+fi
+
+# 2. Mesures, sur la version optimisée qui contient ce profil.
+./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark
+find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} mesures/ \;
+ls -la mesures

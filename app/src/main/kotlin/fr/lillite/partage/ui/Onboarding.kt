@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -64,26 +65,29 @@ fun OnboardingScreen(vm: MainViewModel) {
     val steps = Step.entries.filter { it != Step.EMULE || settings.ed2k || settings.kad }
     if (step >= steps.size) step = steps.size - 1
     val last = steps.size - 1
-    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-                LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (steps[step]) {
-                        Step.NETWORKS -> NetworksStep(vm)
-                        Step.FOLDER -> FolderStep(vm)
-                        Step.PERMISSIONS -> PermissionsStep()
-                        Step.PORT -> PortStep(vm)
-                        Step.EMULE -> EmuleStep(vm)
-                        Step.DONE -> DoneStep()
-                    }
+    // Drawn in the app's own window, not in a Dialog: a Compose dialog window that receives a key
+    // (keyboard, remote, trackball) before its first layout crashes Compose on Android 9
+    // (« Cannot obtain node coordinator », found by the monkey test at first launch).
+    // Back does nothing here, as before (the assistant is left with « Passer »).
+    BackHandler {}
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+            LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (steps[step]) {
+                    Step.NETWORKS -> NetworksStep(vm)
+                    Step.FOLDER -> FolderStep(vm)
+                    Step.PERMISSIONS -> PermissionsStep()
+                    Step.PORT -> PortStep(vm)
+                    Step.EMULE -> EmuleStep(vm)
+                    Step.DONE -> DoneStep()
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ vm.finishOnboarding() }) { Text("Passer") }
-                    Spacer(Modifier.weight(1f))
-                    if (step > 0) TextButton({ step-- }) { Text("Précédent") }
-                    Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) "Suivant" else "Commencer") }
-                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.finishOnboarding() }) { Text("Passer") }
+                Spacer(Modifier.weight(1f))
+                if (step > 0) TextButton({ step-- }) { Text("Précédent") }
+                Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) "Suivant" else "Commencer") }
             }
         }
     }

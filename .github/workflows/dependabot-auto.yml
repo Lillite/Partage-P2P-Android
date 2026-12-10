@@ -13,9 +13,10 @@ jobs:
   auto:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'Lillite/Partage-P2P-Android'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a # v2.5.0
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - name: Choisir
         id: choix
         env:
