@@ -44,5 +44,39 @@ object FeedAlerts {
         }.onFailure { Journal.w("Flux", "Notification impossible : ${it.message}") }
     }
 
+    private const val RULES_CHANNEL = "flux-regles"
+    private const val RULES_ID = 4601
+
+    /**
+     * What a rule of the Flux did (FX-22): « téléchargement lancé », « à voir », or why it could
+     * not ([problem]). One notification per rule, the last items listed.
+     */
+    fun notifyRule(context: Context, t: fr.lillite.partage.core.feed.RuleTake, problem: String?) {
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(RULES_CHANNEL, "Règles du Flux", NotificationManager.IMPORTANCE_DEFAULT))
+            val settings = (context.applicationContext as? PartageApp)?.prefs?.settings?.value
+            val open = Intent(context, MainActivity::class.java)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(TransferNotifications.EXTRA_TAB, Tabs.FEED)
+            val pi = PendingIntent.getActivity(context, ("flux-regle-" + t.rule.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val what = when {
+                problem != null -> "à voir : $problem"
+                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD -> if (t.upgrade) "meilleure version téléchargée" else "téléchargement lancé"
+                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> "ajouté en pause"
+                t.action == fr.lillite.partage.core.feed.RuleAction.FAVORITE -> "ajouté aux favoris"
+                else -> t.reasons.lastOrNull()?.takeIf { it.startsWith("flux privé") }?.let { "à télécharger toi-même (flux privé)" } ?: "vient d'arriver"
+            }
+            val b = NotificationCompat.Builder(context, RULES_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setContentTitle("Règle « ${t.rule.name} » : $what")
+                .setContentText(t.item.title)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            if (settings != null) QuietHours.apply(context, settings, b, "règle(s) du Flux")
+            nm.notify("flux-regle-" + t.rule.id, RULES_ID, b.build())
+        }.onFailure { Journal.w("Flux", "Notification impossible : ${it.message}") }
+    }
+
     const val EXTRA_ALERT = "flux_alerte"
 }
