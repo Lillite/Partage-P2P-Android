@@ -1357,7 +1357,8 @@ class TorrentEngine(
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
-            val s = h.status()
+            // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
+            val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
             val id = idOf(h)
             if (boost) boostIfStarving(id, h, s)
             val m = meta[id]
