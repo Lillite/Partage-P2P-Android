@@ -16,11 +16,22 @@ import java.time.format.DateTimeFormatter
 class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Long = System::currentTimeMillis) : FeedConnector {
     override val network = FeedNetwork.TORRENT
 
-    override fun sources(): List<FeedSourceInfo> = rss.feeds.map { f ->
-        FeedSourceInfo(
-            id = f.url, name = f.name, network = network, enabled = f.enabled,
-            itemCount = rss.items[f.url]?.size ?: 0,
-        )
+    override fun sources(): List<FeedSourceInfo> {
+        val t = now()
+        return rss.feeds.map { f ->
+            val h = rss.health(f)
+            val paused = rss.pausedMinutes(f, t)
+            FeedSourceInfo(
+                id = f.url, name = f.name, network = network, enabled = f.enabled,
+                account = rss.isPrivate(f),
+                lastRead = h.lastOk,
+                nextRead = if (f.enabled) t + rss.waitMinutes(f, t) * 60_000L else 0,
+                lastMillis = h.lastMillis,
+                itemCount = rss.items[f.url]?.size ?: h.items,
+                error = h.error,
+                pausedUntil = if (paused > 0) t + paused * 60_000L else 0,
+            )
+        }
     }
 
     override fun latest(): List<FeedItem> {
