@@ -107,7 +107,8 @@ fun RecommendedDialog(vm: MainViewModel, close: () -> Unit) {
                     Text("Rien à changer : tes réglages eMule sont déjà ceux recommandés pour ce téléphone.")
                 } else {
                     Text(
-                        "Ces réglages vont changer. Tes dossiers, ce que tu partages, ports, pseudo, amis, listes, VPN, forfait et messagerie restent tels quels ; la liste ci-dessous montre tout ce qui change. « Annuler » remet tout comme avant pendant 30 s.",
+                        "Ces réglages vont changer. Tes dossiers, ce que tu partages, ports, pseudo, amis, listes, VPN, forfait et messagerie restent tels quels ; " +
+                            "la liste ci-dessous montre tout ce qui change. « Annuler » remet tout comme avant pendant 30 s.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     changes.forEach { c ->
