@@ -1,0 +1,406 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 549e4f2..10c8a05 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -134,6 +134,7 @@ set(libtorrent_extensions_include_files
+ 	ut_pex.hpp
+ 	i2p_pex.hpp
+ 	i2p_dht.hpp
++	lt_tex.hpp
+ )
+ 
+ set(libtorrent_aux_include_files
+@@ -465,6 +466,7 @@ set(sources
+ 	ut_pex.cpp
+ 	i2p_pex.cpp
+ 	i2p_dht.cpp
++	lt_tex.cpp
+ 	ut_metadata.cpp
+ )
+ 
+diff --git a/Jamfile b/Jamfile
+index 530979c..004fd7d 100644
+--- a/Jamfile
++++ b/Jamfile
+@@ -959,6 +959,7 @@ SOURCES =
+ 	ut_pex
+ 	i2p_pex
+ 	i2p_dht
++	lt_tex
+ 	ut_metadata
+ 	smart_ban
+ 	;
+diff --git a/include/libtorrent/extensions/lt_tex.hpp b/include/libtorrent/extensions/lt_tex.hpp
+new file mode 100644
+index 0000000..dbfebe6
+--- /dev/null
++++ b/include/libtorrent/extensions/lt_tex.hpp
+@@ -0,0 +1,44 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#ifndef TORRENT_LT_TEX_EXTENSION_HPP_INCLUDED
++#define TORRENT_LT_TEX_EXTENSION_HPP_INCLUDED
++
++#ifndef TORRENT_DISABLE_EXTENSIONS
++
++#include "libtorrent/config.hpp"
++
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace libtorrent {
++
++	struct torrent_plugin;
++	struct torrent_handle;
++	struct client_data_t;
++
++	// Tracker exchange, BEP 28 (``lt_tex``, the extension of libtorrent 0.16 to
++	// 1.1). Peers tell each other the trackers of a torrent that work. Never for
++	// a private torrent, nor for one whose peer exchange is off
++	// (torrent_flags::disable_pex), nor for an I2P torrent without mixed mode.
++	//
++	// The trackers received are not added to the torrent: they are queued for
++	// the application (pop_tex_trackers()), which checks them before any use. A
++	// peer cannot make us announce to an address of its choosing.
++	TORRENT_EXPORT std::shared_ptr<torrent_plugin> create_lt_tex_plugin(torrent_handle const&, client_data_t);
++
++	// the tracker URLs received from peers since the last call (at most 1000
++	// are kept between two calls)
++	TORRENT_EXPORT std::vector<std::string> pop_tex_trackers();
++}
++
++#endif // TORRENT_DISABLE_EXTENSIONS
++
++#endif // TORRENT_LT_TEX_EXTENSION_HPP_INCLUDED
+diff --git a/src/lt_tex.cpp b/src/lt_tex.cpp
+new file mode 100644
+index 0000000..1893d26
+--- /dev/null
++++ b/src/lt_tex.cpp
+@@ -0,0 +1,298 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++Based on lt_trackers.cpp (libtorrent 1.1), Copyright (c) 2007-2016, Arvid Norberg
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#include "libtorrent/config.hpp"
++
++#ifndef TORRENT_DISABLE_EXTENSIONS
++
++#include "libtorrent/aux_/peer_connection.hpp"
++#include "libtorrent/aux_/bt_peer_connection.hpp"
++#include "libtorrent/peer_connection_handle.hpp"
++#include "libtorrent/bencode.hpp"
++#include "libtorrent/bdecode.hpp"
++#include "libtorrent/aux_/torrent.hpp"
++#include "libtorrent/extensions.hpp"
++#include "libtorrent/extensions/lt_tex.hpp"
++#include "libtorrent/aux_/socket_io.hpp"
++#include "libtorrent/aux_/escape_string.hpp" // for need_encoding
++#include "libtorrent/aux_/parse_url.hpp"
++#include "libtorrent/announce_entry.hpp"
++#include "libtorrent/hasher.hpp"
++#include "libtorrent/aux_/time.hpp"
++
++#include <algorithm>
++#include <mutex>
++#include <set>
++
++namespace libtorrent {
++namespace {
++
++	char const extension_name[] = "lt_tex";
++	enum
++	{
++		// the message id libtorrent 1.1 used, kept for its peers
++		extension_index = 19,
++		// trackers in one message
++		max_send = 100,
++		// trackers taken from one torrent's peers, per session
++		max_received_per_torrent = 100,
++		// a message larger than this is an attack, not a tracker list
++		max_message = 64 * 1024,
++	};
++
++	std::mutex g_received_mutex;
++	std::vector<std::string> g_received;
++
++	// trackers worth telling others about: the torrent's own, and those that
++	// answered at least once
++	// (announce_entry::verified is never set by libtorrent 2.1: a tracker has
++	// answered when one of its endpoints got a reply and has not failed since)
++	bool send_tracker(lt::announce_entry const& e)
++	{
++		if (e.source & lt::announce_entry::source_torrent) return true;
++		for (auto const& ep : e.endpoints)
++			for (auto const& ih : ep.info_hashes)
++				if (ih.fails == 0 && (ih.start_sent || ih.scrape_complete >= 0 || ih.scrape_incomplete >= 0))
++					return true;
++		return false;
++	}
++
++	bool exchange_allowed(aux::torrent const& t)
++	{
++		if (t.valid_metadata() && t.torrent_file().priv()) return false;
++		// private by its tracker (the application sets disable_pex), or peer
++		// exchange turned off by the user: no tracker exchange either
++		if (t.flags() & torrent_flags::disable_pex) return false;
++		if (t.is_i2p() && !t.settings().get_bool(settings_pack::allow_i2p_mixed)) return false;
++		return true;
++	}
++
++	struct lt_tex_plugin final : torrent_plugin
++	{
++		explicit lt_tex_plugin(aux::torrent& t) : m_torrent(t) {}
++
++		lt_tex_plugin& operator=(lt_tex_plugin const&) = delete;
++
++		std::shared_ptr<peer_plugin> new_connection(peer_connection_handle const& pc) override;
++
++		// every minute: the trackers that became worth sending
++		void tick() override
++		{
++			if (++m_ticks < 60 && m_built) return;
++			m_ticks = 0;
++			m_built = true;
++			refresh();
++		}
++
++		// adds the trackers that became worth sending; also done when a peer
++		// connects, so that a short connection gets the latest list
++		void refresh()
++		{
++			if (!exchange_allowed(m_torrent)) return;
++
++			bool changed = false;
++			for (auto const& ae : m_torrent.trackers())
++			{
++				if (!send_tracker(ae)) continue;
++				if (int(m_sent.size()) >= 1000) break;
++				if (!m_sent_set.insert(ae.url).second) continue;
++				// only grows: each peer remembers how far it got
++				m_sent.push_back(ae.url);
++				changed = true;
++			}
++			if (changed) update_list_hash();
++		}
++
++		void update_list_hash()
++		{
++			std::vector<std::string> sorted = m_sent;
++			std::sort(sorted.begin(), sorted.end());
++			hasher h;
++			for (auto const& u : sorted) h.update(u);
++			m_list_hash = h.final();
++		}
++
++		// trackers from position [from], at most max_send of them
++		std::vector<char> list_from(std::size_t const from) const
++		{
++			entry tex;
++			entry::list_type& added = tex["added"].list();
++			for (std::size_t i = from; i < m_sent.size() && int(added.size()) < max_send; ++i)
++				added.push_back(m_sent[i]);
++			std::vector<char> out;
++			bencode(std::back_inserter(out), tex);
++			return out;
++		}
++
++		void received(std::string const& url)
++		{
++			if (m_received >= max_received_per_torrent) return;
++			++m_received;
++			std::lock_guard<std::mutex> l(g_received_mutex);
++			if (g_received.size() < 1000) g_received.push_back(url);
++		}
++
++		bool received_full() const { return m_received >= max_received_per_torrent; }
++
++		aux::torrent& m_torrent;
++		// trackers announced to peers (diff base)
++		std::vector<std::string> m_sent;
++		std::set<std::string> m_sent_set;
++		int m_ticks = 0;
++		bool m_built = false;
++		int m_received = 0;
++		sha1_hash m_list_hash;
++	};
++
++	struct lt_tex_peer_plugin final : peer_plugin
++	{
++		lt_tex_peer_plugin(aux::torrent& t, aux::bt_peer_connection& pc, lt_tex_plugin& tp)
++			: m_torrent(t), m_pc(pc), m_tp(tp) {}
++
++		lt_tex_peer_plugin& operator=(lt_tex_peer_plugin const&) = delete;
++
++		void add_handshake(entry& h) override
++		{
++			if (!exchange_allowed(m_torrent)) return;
++			entry& messages = h["m"];
++			messages[extension_name] = extension_index;
++			h["tr"] = m_tp.m_list_hash.to_string();
++		}
++
++		bool on_extension_handshake(bdecode_node const& h) override
++		{
++			m_message_index = 0;
++			if (h.type() != bdecode_node::dict_t) return false;
++			bdecode_node const messages = h.dict_find_dict("m");
++			if (!messages) return false;
++			std::int64_t const index = messages.dict_find_int_value(extension_name, -1);
++			if (index <= 0 || index > 255) return false;
++			m_message_index = int(index);
++			// same list on both sides: only the changes are sent
++			string_view const hash = h.dict_find_string_value("tr");
++			if (hash.size() == 20 && !m_tp.m_sent.empty() && sha1_hash(hash) == m_tp.m_list_hash)
++				m_sent_upto = m_tp.m_sent.size();
++			return true;
++		}
++
++		bool on_extended(int const length, int const msg, span<char const> body) override
++		{
++			if (msg != extension_index) return false;
++			if (m_message_index == 0) return false;
++			if (length > max_message)
++			{
++				m_pc.disconnect(errors::invalid_lt_tracker_message, operation_t::bittorrent, peer_connection_interface::peer_error);
++				return true;
++			}
++			if (int(body.size()) < length) return true;
++			// read but ignored when the exchange is not allowed for this torrent
++			if (!exchange_allowed(m_torrent) || m_tp.received_full()) return true;
++
++			bdecode_node tex;
++			error_code ec;
++			int const ret = bdecode(body.begin(), body.end(), tex, ec);
++			if (ret != 0 || tex.type() != bdecode_node::dict_t)
++			{
++				m_pc.disconnect(errors::invalid_lt_tracker_message, operation_t::bittorrent, peer_connection_interface::peer_error);
++				return true;
++			}
++			bdecode_node const added = tex.dict_find_list("added");
++			if (!added) return true;
++
++			int const n = std::min(added.list_size(), int(max_send));
++			for (int i = 0; i < n; ++i)
++			{
++				string_view const v = added.list_string_value_at(i);
++				if (v.empty() || v.size() > 300) continue;
++				std::string const url(v);
++				// no binary data
++				if (need_encoding(url.c_str(), int(url.size()))) continue;
++				error_code err;
++				std::string protocol, auth, hostname, path;
++				int port;
++				std::tie(protocol, auth, hostname, port, path) = aux::parse_url_components(url, err);
++				if (err || hostname.empty() || !auth.empty()) continue;
++				if (protocol != "udp" && protocol != "http" && protocol != "https") continue;
++				if (port == 0) continue;
++#ifndef TORRENT_DISABLE_LOGGING
++				m_pc.peer_log(peer_log_alert::incoming_message, peer_log_alert::extensions, "LT_TEX %s", url.c_str());
++#endif
++				m_tp.received(url);
++			}
++			return true;
++		}
++
++		// every minute (as peer exchange): the full list first, then the changes
++		void tick() override
++		{
++			if (!m_message_index) return;
++			if (++m_ticks <= 60) return;
++			m_ticks = 0;
++			if (!exchange_allowed(m_torrent)) return;
++			// the first message holds the whole list, the next ones what was added since
++			if (m_sent_upto >= m_tp.m_sent.size()) return;
++			send(m_tp.list_from(m_sent_upto));
++			m_sent_upto = std::min(m_tp.m_sent.size(), m_sent_upto + std::size_t(max_send));
++		}
++
++	private:
++
++		void send(std::vector<char> const& tex_msg)
++		{
++			if (tex_msg.empty()) return;
++			char msg[6];
++			char* ptr = msg;
++			aux::write_uint32(1 + 1 + int(tex_msg.size()), ptr);
++			aux::write_uint8(aux::bt_peer_connection::msg_extended, ptr);
++			aux::write_uint8(m_message_index, ptr);
++			m_pc.send_buffer(msg);
++			m_pc.send_buffer(tex_msg);
++#ifndef TORRENT_DISABLE_LOGGING
++			m_pc.peer_log(peer_log_alert::outgoing_message, peer_log_alert::extensions, "LT_TEX %d bytes", int(tex_msg.size()));
++#endif
++		}
++
++		aux::torrent& m_torrent;
++		aux::bt_peer_connection& m_pc;
++		lt_tex_plugin& m_tp;
++		int m_message_index = 0;
++		// the first message is sent 5 seconds after the handshake: two seeds
++		// close their connection as soon as both are complete
++		int m_ticks = 55;
++		// trackers of the torrent's list this peer already got
++		std::size_t m_sent_upto = 0;
++	};
++
++	std::shared_ptr<peer_plugin> lt_tex_plugin::new_connection(peer_connection_handle const& pc)
++	{
++		if (pc.type() != connection_type::bittorrent) return {};
++		refresh();
++		auto* c = static_cast<aux::bt_peer_connection*>(pc.native_handle().get());
++		return std::make_shared<lt_tex_peer_plugin>(m_torrent, *c, *this);
++	}
++} // anonymous namespace
++
++	std::shared_ptr<torrent_plugin> create_lt_tex_plugin(torrent_handle const& th, client_data_t)
++	{
++		aux::torrent* t = th.native_handle().get();
++		if (t->valid_metadata() && t->torrent_file().priv()) return {};
++		return std::make_shared<lt_tex_plugin>(*t);
++	}
++
++	std::vector<std::string> pop_tex_trackers()
++	{
++		std::lock_guard<std::mutex> l(g_received_mutex);
++		std::vector<std::string> out;
++		out.swap(g_received);
++		return out;
++	}
++}
++
++#endif // TORRENT_DISABLE_EXTENSIONS
+diff --git a/src/session_params.cpp b/src/session_params.cpp
+index 81db6c8..147f436 100644
+--- a/src/session_params.cpp
++++ b/src/session_params.cpp
+@@ -15,6 +15,7 @@ see LICENSE file.
+ #include "libtorrent/extensions/i2p_pex.hpp"
+ #include "libtorrent/extensions/i2p_dht.hpp"
+ #include "libtorrent/extensions/ut_pex.hpp"
++#include "libtorrent/extensions/lt_tex.hpp"
+ #include "libtorrent/extensions/ut_metadata.hpp"
+ #include "libtorrent/extensions/smart_ban.hpp"
+ 
+@@ -34,6 +35,7 @@ std::vector<std::shared_ptr<plugin>> default_plugins(
+ 		std::make_shared<wrapper>(create_i2p_dht_plugin),
+ #endif
+ 		std::make_shared<wrapper>(create_ut_pex_plugin),
++		std::make_shared<wrapper>(create_lt_tex_plugin),
+ 		std::make_shared<wrapper>(create_ut_metadata_plugin),
+ 		std::make_shared<wrapper>(create_smart_ban_plugin)
+ 	};

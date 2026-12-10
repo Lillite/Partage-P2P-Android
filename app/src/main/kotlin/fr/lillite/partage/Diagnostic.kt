@@ -29,7 +29,7 @@ object Diagnostic {
             runCatching {
                 val rt = Runtime.getRuntime()
                 w.write("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio\n")
-                val stat = android.os.StatFs(app.engines.downloadRoot.absolutePath)
+                val stat = android.os.StatFs(app.engines.btDownloadDir.absolutePath)
                 w.write("Stockage libre : ${stat.availableBytes / 1048576} Mio\n")
             }
 
@@ -40,6 +40,7 @@ object Diagnostic {
                 w.write("$n : ${s.headline} (en marche : ${s.running})\n"); s.details.forEach { w.write("    $it\n") }
             }
             runCatching { w.write("Index DHT : ${e.torrent.crawl.value}\n") }
+            runCatching { w.write("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}\n") }
 
             section("Transferts")
             e.transfers.value.forEach { t ->

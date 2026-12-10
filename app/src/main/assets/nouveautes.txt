@@ -55,3 +55,9 @@
 # Mise à jour en un geste et historique des nouveautés
 - Quand une nouvelle version sort, une fenêtre s'ouvre dans l'appli : « Télécharger et installer » suffit, sans passer par les réglages. « Plus tard » ou « Ignorer cette version » restent possibles.
 - Après chaque mise à jour, une fenêtre montre ce qui a changé ; « Toutes les versions » retrace les nouveautés de chaque version précédente (aussi dans Réglages › Nouveautés).
+
+# Fichiers .torrent et seedbox
+- Partout où tu touches un torrent (recherche, ajout, fiche, sélection), tu peux aussi enregistrer le fichier .torrent sur le téléphone, le partager à une autre appli ou copier son lien magnet.
+- Un lien magnet seul devient un vrai fichier .torrent : l'appli demande d'abord ses informations aux pairs.
+- Avant de partager un torrent privé, un avertissement rappelle que ta clé personnelle est dedans.
+- Envoi direct vers ta seedbox d'un appui : qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 et Synology, avec dossier, catégorie, pause et ordre des morceaux au choix. Identifiants chiffrés sur le téléphone, guide pour les obtenir (Réglages › Seedbox).

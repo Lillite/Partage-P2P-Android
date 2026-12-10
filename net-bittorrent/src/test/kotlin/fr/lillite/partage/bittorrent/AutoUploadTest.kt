@@ -1,0 +1,86 @@
+package fr.lillite.partage.bittorrent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+/**
+ * OPT-3 on a simulated line: an uplink of [capacity] behind a modem queue of [bufferMs]
+ * (bufferbloat, as on ADSL and 4G boxes). Seeding would send far more than the line takes.
+ * Without the controller the queue stays full and every round trip waits behind it.
+ */
+class AutoUploadTest {
+    private class Line(var capacity: Int, val bufferMs: Int = 2000, val baseRtt: Int = 40) {
+        var queue = 0.0
+        val rtt: Int get() = baseRtt + (queue * 1000 / capacity).toInt()
+        /** One tenth of a second: what [limit] (0 = none) lets through for a demand of [demand]; returns the rate accepted. */
+        fun tick(limit: Int, demand: Int): Double {
+            val dt = 0.1
+            val offered = (if (limit > 0) minOf(limit, demand) else demand) * dt
+            val room = capacity * bufferMs / 1000.0 - queue + capacity * dt
+            val accepted = minOf(offered, room)
+            queue = maxOf(0.0, queue + accepted - capacity * dt)
+            return accepted / dt
+        }
+    }
+
+    private class Run(val rtts: List<Int>, val uploads: List<Double>)
+
+    /** [seconds] of seeding, a step every 2 s as in the engine; [auto] = controller on. */
+    private fun simulate(line: Line, auto: AutoUpload?, seconds: Int, demand: Int, change: ((Int) -> Unit)? = null): Run {
+        val rnd = Random(3)
+        val rtts = ArrayList<Int>(); val ups = ArrayList<Double>()
+        var limit = 0; var sent = 0.0
+        for (t in 0 until seconds * 10) {
+            change?.invoke(t / 10)
+            sent += line.tick(limit, demand)
+            if (t % 20 == 19) {
+                val rate = sent / 20; sent = 0.0
+                val rtt = line.rtt + rnd.nextInt(-5, 6)
+                rtts += rtt; ups += rate
+                if (auto != null) limit = auto.step(t * 100L, rtt, rate.toInt())
+            }
+        }
+        return Run(rtts, ups)
+    }
+
+    private fun List<Int>.median() = sorted()[size / 2]
+
+    @Test fun keepsTheLineResponsiveAndStillShares() {
+        val capacity = 125_000 // 1 Mbit/s
+        val without = simulate(Line(capacity), null, 300, demand = 10 * capacity)
+        val auto = AutoUpload()
+        val with = simulate(Line(capacity), auto, 300, demand = 10 * capacity)
+        val lastWithout = without.rtts.takeLast(60); val lastWith = with.rtts.takeLast(60)
+        val share = with.uploads.takeLast(60).average() / capacity
+        println("OPT-3 : délai médian ${lastWithout.median()} ms sans, ${lastWith.median()} ms avec ; envoi à ${"%.0f".format(share * 100)} % de la ligne ; limite ${auto.limit / 1024} Kio/s")
+        assertTrue("sans contrôle, la file du modem reste pleine", lastWithout.median() > 1500)
+        assertTrue("délai médian ${lastWith.median()} ms", lastWith.median() < 40 + 200)
+        assertTrue("on partage encore : ${share * 100} %", share >= 0.7)
+    }
+
+    @Test fun leavesAFreeLineAlone() {
+        val auto = AutoUpload()
+        simulate(Line(125_000), auto, 300, demand = 60_000)
+        assertEquals(0, auto.limit)
+    }
+
+    @Test fun followsALineThatSlowsDown() {
+        val auto = AutoUpload()
+        val line = Line(250_000)
+        val run = simulate(line, auto, 400, demand = 2_000_000) { s -> if (s == 200) line.capacity = 60_000 }
+        val after = run.rtts.takeLast(50)
+        println("OPT-3 : après une ligne passée de 2 Mbit/s à 480 kbit/s, délai médian ${after.median()} ms, limite ${auto.limit / 1024} Kio/s")
+        assertTrue("délai médian ${after.median()} ms", after.median() < 40 + 250)
+        assertTrue("limite ${auto.limit}", auto.limit in 16 * 1024..70_000)
+    }
+
+    @Test fun neverBelowTheFloor() {
+        val auto = AutoUpload(floor = 16 * 1024)
+        var now = 0L
+        auto.step(now, 40, 1000) // a quiet moment: baseline 40 ms
+        repeat(50) { now += 2000; auto.step(now, 3000, 20_000) }
+        assertEquals(16 * 1024, auto.limit)
+    }
+}

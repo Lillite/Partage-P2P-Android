@@ -311,7 +311,7 @@ class Community(
 
     override fun onHelloDone(c: PeerConnection) {
         val u = user(c)
-        if (c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)) partageUsers.add(u)
+        if (Ed2kLinks.isPartage(c)) partageUsers.add(u)
         seen(c)
         val ip = c.socketAddress()?.address?.hostAddress
         // what we wanted to tell this client once connected
@@ -392,7 +392,7 @@ class Community(
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
         val friend = friendOf(u, ip, c.remotePoint().port)
         // A directory member may write to the other members: that is what the directory is for.
-        val member = cfg.directoryMember && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
+        val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
         val port = c.remotePoint().port
         // a message we already have (sent again because our receipt got lost)
@@ -1000,7 +1000,7 @@ class Community(
             2 -> true
             1 -> friend
             else -> false
-        } || (config.directoryOpen && c.remote().named.containsKey(Ed2kLinks.TAG_VERSION))
+        } || (config.directoryOpen && Ed2kLinks.isPartage(c))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         // files for some people only are listed to them alone (CF-25, attachments)
         val files = shared().filter { privateFiles.mayGet(it.known.md4Hex, u) { h -> isFriend(h) } }.take(MAX_LISTED)
@@ -1059,7 +1059,7 @@ class Community(
 
     private fun chat(body: ByteArray) = RawPacket(EMULE, OP_PPCHAT, body)
 
-    private fun partage(c: PeerConnection) = c.remote().named.containsKey(Ed2kLinks.TAG_VERSION)
+    private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
 
     private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
 

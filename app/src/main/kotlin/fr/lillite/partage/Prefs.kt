@@ -1,6 +1,8 @@
 package fr.lillite.partage
 
 import android.content.Context
+import androidx.core.content.edit
+import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +36,8 @@ data class AddPreset(
 
 @Serializable
 data class EmuleSettings(
-    /** eMule on mobile data: off by default (battery, data plan, CGNAT gives a low ID anyway). */
-    val onMobile: Boolean = false,
+    /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
+    val onMobile: Boolean = true,
     // ---- Connection (step 10) ----
     /** TCP port; 0 until the first start picks one at random (10000–60000). */
     val tcpPort: Int = 0,
@@ -56,7 +58,7 @@ data class EmuleSettings(
     val autoConnect: Boolean = true,
     val favoritesOnly: Boolean = false,
     val secondaryWifi: Int = 3,
-    val secondaryMobile: Int = 0,
+    val secondaryMobile: Int = 3,
     val globalSearch: Boolean = true,
     val udpSources: Boolean = true,
     val updateListOnStart: Boolean = true,
@@ -83,21 +85,21 @@ data class EmuleSettings(
     /** Share the verified parts of files still downloading (eMule does, it helps rare files). */
     val shareIncomplete: Boolean = true,
     /** Hash new shared files only while charging (MD4 + AICH reads the whole file). */
-    val hashOnlyCharging: Boolean = true,
+    val hashOnlyCharging: Boolean = false,
     val uploadEnabled: Boolean = true,
-    /** Upload on mobile data: off by default (data plan). */
-    val uploadOnMobile: Boolean = false,
+    /** Upload on mobile data (eMule credits: who sends gets more). */
+    val uploadOnMobile: Boolean = true,
     /** Upload limits in KiB/s; 0 = no limit. On Wi-Fi, [AUTO_LIMIT] = 80 % of the line's capacity. */
     val uploadLimitWifi: Int = AUTO_LIMIT,
     /** Line capacity in KiB/s, given by the user; 0 = the measured one (speed test on Wi-Fi). */
     val lineDownKb: Int = 0,
     val lineUpKb: Int = 0,
-    val uploadLimitMobile: Int = 50,
+    val uploadLimitMobile: Int = 0,
     /** Download limits in KiB/s; 0 = no limit. */
     val downloadLimitWifi: Int = 0,
     val downloadLimitMobile: Int = 0,
-    /** eMule's 1:3 / 1:4 rule: a small upload limit caps the download. */
-    val crossLimits: Boolean = true,
+    /** eMule's 1:3 / 1:4 rule: a small upload limit caps the download (off: the download is never held back). */
+    val crossLimits: Boolean = false,
     /** Scheduler rules, one per line (Schedule.encode). */
     val schedule: List<String> = emptyList(),
     /** Adaptive upload: 0 off, 1 latency (USS), 2 whole device (NAFC). */
@@ -287,6 +289,8 @@ data class EmuleSettings(
     /** eMule's automatic priority (high when rare, low when common) for new downloads. */
     val autoPriority: Boolean = true,
     val firstLastFirst: Boolean = true,
+    /** Intelligent Chunk Selection (eMule mods): parts finished one by one, rare ones first. */
+    val ics: Boolean = true,
     /** A4AF: 0 automatic, 1 to the rarest file, 2 manual. */
     val a4afMode: Int = 0,
     /** Sources per file and in all (0 = no limit: a rare file never loses a source). */
@@ -301,7 +305,7 @@ data class EmuleSettings(
     val dropRankAbove: Int = 0,
     /** Source saver: sources kept between two runs. */
     val saveSources: Boolean = true,
-    val savedSourcesPerFile: Int = 500,
+    val savedSourcesPerFile: Int = 5_000,
     /** Copy finished files to this SAF folder too (empty = they stay in Téléchargements/eMule). */
     val finishedFolder: String = "",
     // ---- Rates (step 10) ----
@@ -313,7 +317,7 @@ data class EmuleSettings(
     val altPercent: Int = 50,
     // ---- Mobile data and battery (step 10) ----
     /** eMule pauses past this much mobile data in a month, MiB (0 = no quota). */
-    val mobileQuotaMb: Int = 5_120,
+    val mobileQuotaMb: Int = 0,
     /** Pause eMule while the phone is hot (Android's thermal state, severe and above). */
     val heatPause: Boolean = true,
     // ---- Files and storage (step 10) ----
@@ -331,7 +335,8 @@ data class EmuleSettings(
     val clientSourcesMinutes: Int = 40,
     /** Name and mod other clients see. */
     val nickname: String = "Partage P2P",
-    val modShown: String = "Partage P2P",
+    /** Anti-leech mods ban "Partage P2P" (ModName): older saved values are shown as ModName.DEFAULT. */
+    val modShown: String = fr.lillite.partage.ed2k.ModName.DEFAULT,
     // ---- Profile and display (step 10, ED-78) ----
     /** Last profile applied (EmuleProfile name). */
     val profile: String = "MAX_SPEED",
@@ -345,13 +350,24 @@ data class EmuleSettings(
      * saved before it get no source, search or drop limits, and at least the new connection
      * values; later choices of his are kept (limitsRev = 1).
      */
-    fun unlimited(): EmuleSettings = if (limitsRev >= 1) this else copy(
+    fun unlimited(): EmuleSettings = (if (limitsRev >= 1) this else copy(
         maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
         dropNoNeededMinutes = 0, dropFullQueue = false, dropRankAbove = 0,
         savedSourcesPerFile = maxOf(savedSourcesPerFile, 500),
         maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
         limitsRev = 1,
-    )
+    )).let { e ->
+        // limitsRev 2 (Idriss, 9 Dec. 2026: everything at full by default): values still at the
+        // old cautious defaults move to the new ones; a value he chose himself stays.
+        if (e.limitsRev >= 2) e else e.copy(
+            onMobile = true, uploadOnMobile = true,
+            uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
+            mobileQuotaMb = if (e.mobileQuotaMb == 5_120) 0 else e.mobileQuotaMb,
+            secondaryMobile = if (e.secondaryMobile == 0) 3 else e.secondaryMobile, crossLimits = false, hashOnlyCharging = false,
+            savedSourcesPerFile = if (e.savedSourcesPerFile == 500) 5_000 else e.savedSourcesPerFile,
+            limitsRev = 2,
+        )
+    }
 
     /**
      * Lists of server and nodes.dat addresses with what a new version adds (once: an address
@@ -382,14 +398,21 @@ data class UserSettings(
     val theme: String = "system",
     /** Material You colours from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = true,
+    /**
+     * Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may
+     * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
+     */
+    val keepAwake: Boolean = true,
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
-    /** Pause every transfer below this battery level when not charging; 0 turns the rule off. */
-    val lowBatteryPercent: Int = 15,
-    /** Start the transfer service when the phone boots. */
-    val startOnBoot: Boolean = false,
+    /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
+    val lowBatteryPercent: Int = 0,
+    /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
+    val ipv6Firewall: Boolean = true,
+    /** Start the transfer service when the phone boots: transfers go on after a restart. */
+    val startOnBoot: Boolean = true,
     /** Remote control page for a computer on the same network. */
     val webUi: Boolean = false,
     val webUiPort: Int = 8080,
@@ -408,6 +431,16 @@ data class UserSettings(
     val indexers: List<Indexer> = emptyList(),
     /** Built-in public catalogues the user switched off, by name. */
     val disabledSources: Set<String> = emptySet(),
+    /** Where BitTorrent downloads go by default; empty: the phone's public Download folder. */
+    val btFolder: String = "",
+    /**
+     * Where eMule downloads go; empty: Download/eMule. eMule shares everything in its folder, so it
+     * gets its own sub-folder: the rest of Download is not shared.
+     */
+    val emuleFolder: String = "",
+    /** Folders the browser shows first (absolute paths). */
+    val favoriteFolders: List<String> = emptyList(),
+    val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
     // ---- Search (eMule step 7) ----
@@ -474,7 +507,35 @@ data class UserSettings(
     val autoDownloadUpdate: Boolean = true,
     /** What happens to finished files (lot F). */
     val files: FilesSettings = FilesSettings(),
-)
+    /**
+     * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
+     * ([maxed]); 2 once the DHT routers added that day were given to them.
+     */
+    val defaultsRev: Int = 0,
+) {
+    /**
+     * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
+     * Settings saved before it move to the new values where they still hold the old defaults.
+     */
+    fun maxed(): UserSettings {
+        val s = if (defaultsRev >= 1) this else copy(
+            lowBatteryPercent = if (lowBatteryPercent == 15) 0 else lowBatteryPercent,
+            startOnBoot = true,
+            // only the values still at the former MAX_SPEED preset move: a field the user set stays
+            bt = bt?.let { b -> if (b.profile == BtProfile.MAX_SPEED) b.movedToProfile(BtProfile.MAX_SPEED, BtSettings.MAX_SPEED_BEFORE_DEC_2026) else b },
+            defaultsRev = 1,
+        )
+        if (s.defaultsRev >= 2) return s
+        // the new DHT routers join the saved list (the ones the user removed stay removed)
+        return s.copy(
+            bt = s.bt?.let { b -> b.copy(dhtBootstrapNodes = b.dhtBootstrapNodes + BtSettings.DHT_ROUTERS_ADDED_DEC_2026.filter { it !in b.dhtBootstrapNodes }) },
+            defaultsRev = 2,
+        )
+    }
+}
+
+/** Settings read back from storage, moved once to the defaults of 9 Dec. 2026 (« tout à fond »). */
+fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
@@ -527,14 +588,25 @@ class Prefs(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
-    private fun load(): UserSettings =
-        (prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() } ?: UserSettings())
-            .let { it.copy(emule = it.emule.unlimited().withSources()) }
+    /** Writes [s], keeping the settings this version does not know (written by a newer one). */
+    private fun store(s: UserSettings) {
+        val encoded = json.encodeToString(UserSettings.serializer(), s)
+        prefs.edit { putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)) }
+    }
+
+    private fun load(): UserSettings {
+        val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
+        val settings = migrate(saved ?: UserSettings())
+        // The one-time moves to the new defaults are written back at once, so the stored file
+        // (export, backup, settings shared between processes) holds what the app really uses.
+        if (saved != null && settings != saved) store(settings)
+        return settings
+    }
 
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
-        prefs.edit().putString("v1", json.encodeToString(UserSettings.serializer(), next)).apply()
+        store(next)
         _settings.value = next
         if (next != before) runCatching { logChanges(before, next) }
     }
@@ -550,4 +622,21 @@ class Prefs(context: Context) {
         val changed = (x.keys + y.keys).filter { x[it] != y[it] }
         fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
     }
+}
+
+/**
+ * [encoded] with the keys of [old] that it lacks, at every level: settings saved by a newer
+ * version (installed, then replaced by an older test build) survive a write by this one.
+ */
+fun keepUnknownKeys(old: String?, encoded: String): String {
+    if (old.isNullOrBlank()) return encoded
+    fun merge(o: kotlinx.serialization.json.JsonElement, n: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        if (o !is kotlinx.serialization.json.JsonObject || n !is kotlinx.serialization.json.JsonObject) return n
+        val out = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(n)
+        for ((k, v) in o) out[k] = n[k]?.let { merge(v, it) } ?: v
+        return kotlinx.serialization.json.JsonObject(out)
+    }
+    return runCatching {
+        merge(Json.parseToJsonElement(old), Json.parseToJsonElement(encoded)).toString()
+    }.getOrDefault(encoded)
 }

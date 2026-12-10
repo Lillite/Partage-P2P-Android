@@ -38,6 +38,28 @@ data class PortMapping(
         if (lifetimeSeconds <= 0) Long.MAX_VALUE else obtainedAtMillis + lifetimeSeconds * 500
 }
 
+/**
+ * A hole in the router's IPv6 firewall: no address translation in IPv6, but most boxes drop
+ * unsolicited incoming connections unless the app asks (UPnP WANIPv6FirewallControl or PCP).
+ */
+data class Pinhole(
+    val protocol: MapProtocol,
+    val address: java.net.Inet6Address,
+    val port: Int,
+    val method: MapMethod,
+    val lifetimeSeconds: Long,
+    /** UPnP's UniqueID, used to renew and delete; null for PCP. */
+    val uniqueId: String? = null,
+    val obtainedAtMillis: Long = System.currentTimeMillis(),
+) {
+    fun renewAtMillis(): Long = obtainedAtMillis + lifetimeSeconds.coerceAtLeast(60) * 500
+}
+
+sealed interface PinholeResult {
+    data class Opened(val pinhole: Pinhole) : PinholeResult
+    data class Failed(val reasons: List<String>) : PinholeResult
+}
+
 sealed interface MapResult {
     data class Mapped(val mapping: PortMapping) : MapResult
     /** Every method failed; one human-readable reason per method tried. */
@@ -93,6 +115,115 @@ class PortMapper(
      */
     fun natPmpOn(gw: InetAddress, protocol: MapProtocol, internalPort: Int, suggestedExternal: Int, lifetimeSeconds: Long): PortMapping =
         natPmp(gw, protocol, internalPort, suggestedExternal, lifetimeSeconds)
+
+    /**
+     * Opens [port] in the router's IPv6 firewall for [address] (one of this device's global
+     * IPv6 addresses): PCP first (to [gateway6], else the PCP anycast address 2001:1::1, RFC 7723),
+     * then UPnP IGD 2 (WANIPv6FirewallControl). [existing] renews a hole instead of opening a new one.
+     */
+    fun openPinhole(
+        protocol: MapProtocol, address: java.net.Inet6Address, port: Int, lifetimeSeconds: Long = 7200,
+        gateway6: InetAddress? = null, existing: Pinhole? = null,
+    ): PinholeResult {
+        require(port in 1..65535)
+        val reasons = mutableListOf<String>()
+        val pcpTargets = listOfNotNull(gateway6, PCP_ANYCAST6).distinct()
+        if (existing == null || existing.method == MapMethod.PCP) for (gw in pcpTargets) {
+            val r = runCatching { pcp6(gw, protocol, address, port, lifetimeSeconds) }
+            r.onSuccess { log("PCP : pare-feu IPv6 ouvert pour [${address.hostAddress}]:$port ${protocol.name}"); return PinholeResult.Opened(it) }
+            reasons += "PCP (${gw.hostAddress}) : " + why(r.exceptionOrNull())
+        }
+        if (existing == null || existing.method == MapMethod.UPNP) {
+            val r = runCatching { upnpPinhole(protocol, address, port, lifetimeSeconds, existing?.uniqueId) }
+            r.onSuccess { log("UPnP : pare-feu IPv6 ouvert pour [${address.hostAddress}]:$port ${protocol.name}"); return PinholeResult.Opened(it) }
+            reasons += "UPnP : " + why(r.exceptionOrNull())
+        }
+        log("Pare-feu IPv6 : [${address.hostAddress}]:$port ${protocol.name} non ouvert · " + reasons.joinToString(" · "))
+        return PinholeResult.Failed(reasons)
+    }
+
+    /** Closes a hole; failures are ignored (it expires with its lease). */
+    fun closePinhole(h: Pinhole, gateway6: InetAddress? = null) {
+        runCatching {
+            when (h.method) {
+                MapMethod.PCP -> pcp6(gateway6 ?: PCP_ANYCAST6, h.protocol, h.address, h.port, 0)
+                MapMethod.UPNP -> h.uniqueId?.let { id -> fw6()?.let { soap(it, "DeletePinhole", listOf("UniqueID" to id)) } }
+                MapMethod.NAT_PMP -> Unit
+            }
+            log("${h.method.label} : pare-feu IPv6 refermé pour [${h.address.hostAddress}]:${h.port} ${h.protocol.name}")
+        }
+    }
+
+    private fun why(t: Throwable?) = t?.let { (it as? MappingException)?.message ?: it.javaClass.simpleName + (it.message?.let { m -> " : $m" } ?: "") } ?: "?"
+
+    /** PCP MAP for an IPv6 address: the suggested external address is the address itself (a pinhole). */
+    private fun pcp6(gw: InetAddress, p: MapProtocol, client: java.net.Inet6Address, port: Int, lifetime: Long): Pinhole {
+        DatagramSocket(InetSocketAddress(client, 0)).use { s ->
+            s.connect(InetSocketAddress(gw, natPort))
+            val nonce = ByteArray(12).also(random::nextBytes)
+            val req = ByteBuffer.allocate(60)
+            req.put(2).put(1).putShort(0).putInt(lifetime.toInt())
+            req.put(client.address)
+            req.put(nonce).put(p.iana.toByte()).put(0).putShort(0)
+            req.putShort(port.toShort()).putShort(port.toShort())
+            req.put(client.address)
+            val res = exchange(s, req.array(), minLength = 60) { r -> r[0].toInt() == 2 && r[1].toInt() and 0xFF == 0x81 && r.copyOfRange(24, 36).contentEquals(nonce) }
+                ?: throw MappingException("pas de réponse")
+            val result = res[3].toInt() and 0xFF
+            if (result != 0) throw MappingException(PCP_ERRORS[result] ?: "erreur $result")
+            val life = ByteBuffer.wrap(res).getInt(4).toLong() and 0xFFFFFFFFL
+            return Pinhole(p, client, port, MapMethod.PCP, life)
+        }
+    }
+
+    /** UPnP control point of WANIPv6FirewallControl, found once (null when the router has none). */
+    @Volatile private var fw6Cache: Igd? = null
+
+    private fun fw6(): Igd? = fw6Cache
+
+    private fun upnpPinhole(p: MapProtocol, client: java.net.Inet6Address, port: Int, lifetime: Long, renewId: String?): Pinhole {
+        val dev = fw6Cache ?: discoverFw6().also { fw6Cache = it }
+        val lease = lifetime.coerceIn(1, 86_400)
+        if (renewId != null) {
+            runCatching { soap(dev, "UpdatePinhole", listOf("UniqueID" to renewId, "NewLeaseTime" to lease.toString())) }
+                .onSuccess { return Pinhole(p, client, port, MapMethod.UPNP, lease, renewId) }
+        }
+        val status = runCatching { soap(dev, "GetFirewallStatus", emptyList()) }.getOrNull()
+        if (status?.get("InboundPinholeAllowed") == "0") {
+            throw MappingException(if (status["FirewallEnabled"] == "0") "pare-feu IPv6 déjà ouvert (rien à faire)" else "la box interdit l'ouverture du pare-feu IPv6 (réglage de la box)")
+        }
+        val out = soap(dev, "AddPinhole", listOf(
+            "RemoteHost" to "", "RemotePort" to "0",
+            "InternalClient" to client.hostAddress.substringBefore('%'), "InternalPort" to port.toString(),
+            "Protocol" to p.iana.toString(), "LeaseTime" to lease.toString(),
+        ))
+        val id = out["UniqueID"]?.takeIf { it.isNotBlank() } ?: throw MappingException("la box n'a pas donné d'identifiant")
+        return Pinhole(p, client, port, MapMethod.UPNP, lease, id)
+    }
+
+    private fun discoverFw6(): Igd {
+        val gw = gateway() ?: throw MappingException("aucune box détectée")
+        val locations = ssdpSearch(listOf(
+            "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1",
+            "urn:schemas-upnp-org:device:InternetGatewayDevice:2",
+        ))
+        if (locations.isEmpty()) throw MappingException("aucun routeur UPnP n'a répondu")
+        val candidates = locations.mapNotNull { loc ->
+            val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
+            if (!isLocal(host)) null else loc to host
+        }.sortedByDescending { it.second == gw }
+        for ((loc, host) in candidates) {
+            runCatching {
+                val (base, services) = services(loc)
+                val ctl = services.firstOrNull { it.first.startsWith("urn:schemas-upnp-org:service:WANIPv6FirewallControl:") } ?: return@runCatching null
+                val control = URI(base).resolve(ctl.second).toString()
+                if (!isLocal(InetAddress.getByName(URI(control).host))) return@runCatching null
+                val local = DatagramSocket().use { it.connect(InetSocketAddress(host, 9)); it.localAddress }
+                Igd(control, ctl.first, local)
+            }.getOrNull()?.let { return it }
+        }
+        throw MappingException("la box ne propose pas l'ouverture du pare-feu IPv6 (UPnP IGD 2)")
+    }
 
     /** Removes a mapping; failures are ignored (the lease expires anyway). */
     fun unmap(m: PortMapping) {
@@ -202,9 +333,25 @@ class PortMapper(
         listOf("NewRemoteHost" to "", "NewExternalPort" to port.toString(), "NewProtocol" to p.name)
 
     private fun discover(gw: InetAddress): Igd {
+        val locations = ssdpSearch(listOf("urn:schemas-upnp-org:device:InternetGatewayDevice:2", "urn:schemas-upnp-org:device:InternetGatewayDevice:1"))
+        if (locations.isEmpty()) throw MappingException("aucun routeur UPnP n'a répondu")
+        // Only a device on the local network may be asked: never follow a location to the Internet.
+        val candidates = locations.mapNotNull { loc ->
+            val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
+            if (!isLocal(host)) null else loc to host
+        }.sortedByDescending { it.second == gw }
+        var last: Throwable? = null
+        for ((loc, host) in candidates) {
+            runCatching { return describe(loc, host) }.onFailure { last = it }
+        }
+        throw (last as? MappingException) ?: MappingException("aucun routeur UPnP compatible" + (last?.message?.let { " ($it)" } ?: ""))
+    }
+
+    /** SSDP M-SEARCH for each search target; the LOCATION of every answer within 2.5 s. */
+    private fun ssdpSearch(targets: List<String>): Set<String> {
         val locations = LinkedHashSet<String>()
         DatagramSocket().use { s ->
-            for (st in listOf("urn:schemas-upnp-org:device:InternetGatewayDevice:2", "urn:schemas-upnp-org:device:InternetGatewayDevice:1")) {
+            for (st in targets) {
                 val msg = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $st\r\n\r\n".toByteArray()
                 s.send(DatagramPacket(msg, msg.size, ssdpTarget))
             }
@@ -221,28 +368,25 @@ class PortMapper(
                     ?.substringAfter(':')?.trim()?.let(locations::add)
             }
         }
-        if (locations.isEmpty()) throw MappingException("aucun routeur UPnP n'a répondu")
-        // Only a device on the local network may be asked: never follow a location to the Internet.
-        val candidates = locations.mapNotNull { loc ->
-            val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
-            if (!isLocal(host)) null else loc to host
-        }.sortedByDescending { it.second == gw }
-        var last: Throwable? = null
-        for ((loc, host) in candidates) {
-            runCatching { return describe(loc, host) }.onFailure { last = it }
-        }
-        throw (last as? MappingException) ?: MappingException("aucun routeur UPnP compatible" + (last?.message?.let { " ($it)" } ?: ""))
+        return locations
     }
 
-    private fun describe(location: String, host: InetAddress): Igd {
-        val xml = http(location, null, null)
-        val doc = secureXml(xml)
+    /** Base URL and (serviceType, controlURL) of every service a device description lists. */
+    private fun services(location: String): Pair<String, List<Pair<String, String>>> {
+        val doc = secureXml(http(location, null, null))
         val base = doc.getElementsByTagName("URLBase").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() } ?: location
         val services = doc.getElementsByTagName("service")
-        val found = (0 until services.length).mapNotNull { i ->
+        return base to (0 until services.length).mapNotNull { i ->
             val e = services.item(i) as Element
             val type = e.getElementsByTagName("serviceType").item(0)?.textContent?.trim() ?: return@mapNotNull null
             val ctl = e.getElementsByTagName("controlURL").item(0)?.textContent?.trim() ?: return@mapNotNull null
+            type to ctl
+        }
+    }
+
+    private fun describe(location: String, host: InetAddress): Igd {
+        val (base, all) = services(location)
+        val found = all.mapNotNull { (type, ctl) ->
             val rank = when {
                 type.startsWith("urn:schemas-upnp-org:service:WANIPConnection:2") -> 0
                 type.startsWith("urn:schemas-upnp-org:service:WANIPConnection:1") -> 1
@@ -310,6 +454,9 @@ class PortMapper(
     class MappingException(message: String, val upnpCode: Int? = null) : Exception(message)
 
     companion object {
+        /** PCP server anycast address (RFC 7723), for when the IPv6 router is not known. */
+        val PCP_ANYCAST6: InetAddress = InetAddress.getByName("2001:1::1")
+
         private val PCP_ERRORS = mapOf(
             1 to "version non prise en charge", 2 to "refusé par la box", 3 to "requête invalide",
             4 to "opération non prise en charge", 7 to "option non prise en charge", 8 to "option invalide",
@@ -324,6 +471,10 @@ class PortMapper(
             606 to "action non autorisée", 714 to "aucune redirection de ce port", 715 to "adresse distante non prise en charge",
             716 to "port externe non pris en charge", 718 to "port déjà redirigé vers un autre appareil",
             724 to "port interne et externe doivent être égaux", 725 to "baux permanents seulement",
+            // WANIPv6FirewallControl
+            701 to "plus de place pour d'autres ouvertures", 702 to "pare-feu IPv6 coupé (rien à faire)",
+            703 to "la box interdit l'ouverture du pare-feu IPv6 (réglage de la box)", 704 to "ouverture inconnue",
+            705 to "protocole non pris en charge", 706 to "port interne obligatoire", 709 to "aucun trafic reçu",
         )
 
         private fun mapped(a: InetAddress): ByteArray = when (a) {

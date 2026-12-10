@@ -144,6 +144,8 @@ public final class Tag implements Serializable {
     public static final byte ET_COMPATIBLECLIENT     = (byte)0x26;
     public static final byte ET_FEATURES             = (byte)0x27;
     public static final byte ET_MOD_VERSION          = CT_MOD_VERSION;
+    /** Intelligent Chunk Selection (eMule mods, eMuleAI): 1 = we send and read OP_FILEINCSTATUS. */
+    public static final byte ET_INCOMPLETEPARTS      = (byte)0x3D;
 
     public static final byte ST_SERVERNAME         = (byte)0x01; // <string>
     // Unused (0x02-0x0A)

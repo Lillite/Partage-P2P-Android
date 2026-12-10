@@ -65,7 +65,8 @@ class SettingsTest {
         val mine = BtSettings(encryption = Encryption.REQUIRED, dht = false).withProfile(BtProfile.MAX_SPEED)
         assertEquals(Encryption.REQUIRED, mine.encryption)
         assertFalse(mine.dht)
-        assertEquals(1500, mine.connectionsLimit)
+        assertEquals(2000, mine.connectionsLimit)
+        assertTrue(mine.multipleConnectionsPerIp)
     }
 
     @Test fun rawOverridesReachAnySetting() {

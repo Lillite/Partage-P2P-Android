@@ -110,7 +110,7 @@ data class Ed2kOptions(
     val diskBufferMb: Int = 32,
     /** Name and mod other clients see (never "eMule": NF-02). */
     val nickname: String = "Partage P2P",
-    val modName: String = "Partage P2P",
+    val modName: String = ModName.DEFAULT,
     /** Minutes between source requests to servers (never under 14) and exchanges with a client (never under 40). */
     val serverSourcesMinutes: Int = 20,
     val sxClientMinutes: Int = 40,
@@ -126,7 +126,7 @@ data class Ed2kOptions(
  */
 class Ed2kEngine(
     private val dataDir: File,
-    private val downloadDir: File,
+    downloadDir: File,
     /** The user's server list (server.met), shared with the eMule tab. */
     val serverList: ServerList,
     /** eMule nodes.dat shipped with the app, used when the saved Kad state is empty. */
@@ -177,11 +177,44 @@ class Ed2kEngine(
     /** NF-09: seals the RSA key on disk (Android Keystore in the app); null keeps eMule's plain cryptkey.dat. */
     sealer: SecretSealer? = null,
 ) : TransferEngine {
+    /**
+     * Folder of new downloads (the user can change it). Downloads in progress stay where they are
+     * and move here when they finish; earlier folders are remembered, so their files keep being
+     * resumed and shared.
+     */
+    @Volatile var downloadDir: File = downloadDir
+        set(v) {
+            val old = field
+            field = v
+            runCatching { v.mkdirs() }
+            if (old.absolutePath != v.absolutePath) rememberFolder(old)
+            scope.launch(Dispatchers.IO) { runCatching { shared.rescan() } }
+        }
+    private val foldersFile = File(dataDir, "dossiers-precedents.txt")
+
+    /** Adds a folder that may still hold downloads of ours (an earlier download folder). */
+    @Synchronized
+    fun rememberFolder(f: File) {
+        val known = previousFolders().map { it.absolutePath }
+        if (f.absolutePath in known || f.absolutePath == downloadDir.absolutePath) return
+        runCatching { dataDir.mkdirs(); foldersFile.writeText((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
+    }
+
+    private fun previousFolders(): List<File> =
+        runCatching { foldersFile.readLines().filter { it.isNotBlank() }.map(::File) }.getOrDefault(emptyList())
+
+    /** The current download folder first, then the earlier ones that still exist. */
+    fun downloadFolders(): List<File> =
+        (listOf(downloadDir) + previousFolders().filter { it.isDirectory }).distinctBy { it.absolutePath }
+
     override val network = NetworkId.ED2K
     private val identityStore = IdentityStore(dataDir, sealer)
 
     /** Ports and switches; the ports change when a VPN forwards other ones (restartOnPorts). */
     @Volatile private var options: Ed2kOptions = options
+
+    /** eD2k TCP port while the engine runs (also the port of the IPv6 links), else 0. */
+    val runningTcpPort: Int get() = if (session != null) options.tcpPort else 0
     val currentOptions: Ed2kOptions get() = options
 
     /**
@@ -329,7 +362,7 @@ class Ed2kEngine(
             it.serverSourcesMinutes = o.serverSourcesMinutes
             it.sxClientMinutes = o.sxClientMinutes
             it.clientName = o.nickname.ifBlank { "Partage P2P" }
-            it.modName = o.modName.ifBlank { "Partage P2P" }
+            it.modName = ModName.shown(o.modName)
         }
         _rates.value = RateStatus(
             upLimit = if (pause) 0 else up, downLimit = if (pause) 0 else down,
@@ -451,6 +484,20 @@ class Ed2kEngine(
         bind = { session?.bindAddress },
         firewalled = { !kadTcpOpen() },
         blocked = { a -> peerFilter.blocked(a) },
+    )
+
+    /** eMuleAI's NAT traversal between low IDs (rendezvous through Kad buddies, uTP). */
+    val emuleAiNatT = EmuleAiNatT(
+        sendClientUdp = { op, p, to -> kad?.sendClientUdpNow(op, p, to) ?: false },
+        sendFrame = { type, p, to -> kad?.sendNatFrame(type, p, to) ?: false },
+        userHash = { userHash().getValue() },
+        cryptOptions = { connectOptions() },
+        publicIp = { kadExternalAddress?.takeIf { it.isNotBlank() && it != "0.0.0.0" }?.let { runCatching { java.net.InetAddress.getByName(it) }.getOrNull() } },
+        kadPort = { options.kadPort },
+        firewalled = { !kadTcpOpen() },
+        blocked = { a -> peerFilter.blocked(a) },
+        onOutgoing = { c, user, file -> links.bridgeSource(c, user, file, overKad = true) },
+        onIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
     )
 
     /**
@@ -786,7 +833,7 @@ class Ed2kEngine(
         val st = Settings().apply {
             userAgent = userHash()
             clientName = options.nickname.ifBlank { "Partage P2P" }
-            modName = options.modName.ifBlank { "Partage P2P" }
+            modName = ModName.shown(options.modName)
             listenPort = options.tcpPort
             udpPort = options.udpPort
             sessionConnectionsLimit = options.connections
@@ -808,7 +855,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
-        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers))
+        s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers, emuleAiNatT))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.serverNatT = serverNatT
         s.serverIpv6 = serverIpv6
@@ -844,8 +891,11 @@ class Ed2kEngine(
         antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
+        buddy.onRendezvous = emuleAiNatT::onRendezvous
+        buddy.onOtherClientUdp = emuleAiNatT::onClientUdp
         links.allowed = bind == null
         links.config = linksConfig()
+        applyEmuleAiNatT()
         scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
         uploads.country = geoIp::country
         s.peerFilter = peerFilter
@@ -892,6 +942,7 @@ class Ed2kEngine(
         unmapPorts()
         srv.stop()
         links.stop()
+        emuleAiNatT.reset()
         lanCast.stop(); lanGiven.clear()
         runCatching {
             val saved = java.util.concurrent.CountDownLatch(1)
@@ -915,7 +966,7 @@ class Ed2kEngine(
         _state.value = Ed2kState(ports = ports())
     }
 
-    fun close() { stop(); scope.cancel() }
+    fun close() { stop(); emuleAiNatT.close(); scope.cancel() }
 
     /** Connects to a specific server, picked by the user: it becomes the primary one. */
     fun connect(server: ServerEntry) {
@@ -1003,7 +1054,7 @@ class Ed2kEngine(
     private fun applySources(s: Session) {
         val c = sourceConfig()
         val d = downloadConfig()
-        s.configure { c.applyTo(it); it.a4afMode = d.a4af.ordinal }
+        s.configure { c.applyTo(it); it.a4afMode = d.a4af.ordinal; it.ics = d.ics }
     }
 
     // ---- downloads manager: priorities, categories, queue, completion, history ----
@@ -1487,7 +1538,7 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
-                if (tick % 30 == 8) { links.config = linksConfig(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
+                if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
                 if (tick % 25 == 3) { applySecurity(); applySources(s); offerIfDue(s); applyProxy(s) }
@@ -1712,7 +1763,7 @@ class Ed2kEngine(
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
     private fun shareSources(): List<ShareSource> {
         val skip = activePaths
-        val own = ShareScan.files(listOf(downloadDir), recursive = true, exclude = shareExclude(), skip = skip)
+        val own = ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip)
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
         // attachments: private to their recipients (never published, see Community.privateFiles)
         val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
@@ -2037,6 +2088,16 @@ class Ed2kEngine(
 
     // ---- Kad ----
 
+    /**
+     * eMuleAI's NAT traversal follows the NAT traversal setting. Off when obfuscation is
+     * required (eMule over uTP is never obfuscated) and through a VPN binding (the bridge to
+     * jed2k needs the loopback, like our own NAT traversal).
+     */
+    /** Over the Kad socket only (bound with the rest of Kad): stays on when our other sockets are off for a binding. */
+    private fun applyEmuleAiNatT() {
+        emuleAiNatT.enabled = links.config.natTraversal && security().obfuscation < 3
+    }
+
     /** eMule's GetMyConnectOptions(true, true): crypt supported / requested / required, direct UDP callback. */
     private fun connectOptions(): Int {
         val o = security().obfuscation.coerceIn(0, 3)
@@ -2122,7 +2183,7 @@ class Ed2kEngine(
 
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), options.tcpPort, options.kadPort, connectOptions(), kadReach(), links.tags())
+        return KadMe(userHash(), options.tcpPort, options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
     }
 
     /** Called for each file another client publishes at our Kad node (from Kad's thread: keep it short). */
@@ -2140,6 +2201,7 @@ class Ed2kEngine(
         t.buddyListener = buddy
         // Files other clients publish at our node: the live feed shows them (Kad's only « what's new »).
         t.publishListener = java.util.function.Consumer { e -> onKadPublished?.let { f -> runCatching { f(hit(e, NetworkId.KAD, "Kad (publié chez nous)")) } } }
+        t.natFrameHandler = DhtTracker.NatFrameHandler { type, payload, from -> emuleAiNatT.onNatFrame(type, payload, from) }
         t.guard.isAllowLan = options.kadLan
         t.guard.setBlocked { a -> peerFilter.blocked(a) }
         t.start()
@@ -2199,6 +2261,9 @@ class Ed2kEngine(
 
     /** Runs the Kad firewall test now (Kad screen). */
     fun kadRecheckFirewall(): Boolean = kad?.let { runCatching { it.checkFirewall() }.isSuccess } ?: false
+
+    /** Tests: our Kad ID (to write a nodes.dat for another client). */
+    internal val kadSelfId: KadId? get() = kadId
 
     /** Tests: pretend Kad found our TCP port closed (or open); null for real checks. */
     internal fun kadForceFirewalled(firewalled: Boolean?) { kad?.forceFirewalled(firewalled) }
@@ -2343,7 +2408,7 @@ class Ed2kEngine(
                 }
                 // The serialized form keeps the path only; reattach the file handler.
                 val target = File(atp.filepath.asString())
-                require(target.canonicalPath.startsWith(downloadDir.canonicalPath + File.separator)) { "Chemin hors du dossier" }
+                require(downloadFolders().any { target.canonicalPath.startsWith(it.canonicalPath + File.separator) }) { "Chemin hors du dossier" }
                 atp.setExternalFileHandler(DesktopFileHandler(target))
                 val h = s.addTransfer(atp)
                 restoreMeta(f.name.removeSuffix(".atp"), h)

@@ -83,6 +83,7 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
+    val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
 
     WhileVisible(id) {
         while (true) {
@@ -115,13 +116,22 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                             item("Réannoncer") { vm.background { vm.bt.reannounce(id) } }()
                             item("Haut de la file") { vm.background { vm.bt.queueTop(id) } }()
                             item("Bas de la file") { vm.background { vm.bt.queueBottom(id) } }()
+                            item("Enregistrer le fichier .torrent…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SAVE) }()
+                            item("Partager le fichier .torrent…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SHARE) }()
+                            item("Envoyer à ma seedbox…") { torrentFiles.fromTransfer(id, t?.name ?: "Torrent", fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) }()
                             item("Limites de débit…") { dialog = "limits" }()
                             item("Déplacer les fichiers…") { dialog = "move" }()
                             item("Catégorie et étiquettes…") { onClose(); onCategory() }()
-                            item("Copier le lien magnet") {
+                            item("Copier le lien magnet court") {
+                                (detail?.magnetShort ?: detail?.magnet)?.let {
+                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", it))
+                                    vm.copyMessage("Lien magnet court copié (trackers du torrent et 20 meilleurs trackers publics)")
+                                }
+                            }()
+                            item("Copier le lien magnet complet") {
                                 detail?.magnet?.let {
                                     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", it))
-                                    vm.copyMessage("Lien magnet copié")
+                                    vm.copyMessage("Lien magnet complet copié (tous les trackers)")
                                 }
                             }()
                         }
@@ -172,13 +182,12 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
             )
         }
         "move" -> {
-            var path by remember { mutableStateOf(t?.savePath.orEmpty()) }
-            AlertDialog(
-                onDismissRequest = { dialog = null },
-                title = { Text("Déplacer les fichiers") },
-                text = { OutlinedTextField(path, { path = it }, label = { Text("Nouveau dossier") }) },
-                confirmButton = { TextButton({ val p = path.trim(); vm.background { vm.bt.move(id, p) }; dialog = null }, enabled = path.isNotBlank()) { Text("Déplacer") } },
-                dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
+            FolderBrowserDialog(
+                vm = vm,
+                title = "Déplacer les fichiers vers…",
+                start = t?.savePath,
+                close = { dialog = null },
+                pick = { f -> val p = f.absolutePath; vm.background { vm.bt.move(id, p) }; dialog = null },
             )
         }
     }
@@ -283,6 +292,10 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
     }
 }
 
+/** Address without the port: "1.2.3.4:6881" → "1.2.3.4", "[2001:db8::1]:6881" → "2001:db8::1". */
+internal fun peerHost(address: String): String =
+    if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
+
 @Composable
 private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
     var adding by remember { mutableStateOf(false) }
@@ -298,11 +311,14 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
         items(d.peers.distinctBy { it.address }, key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(vm.flag(peerHost(p.address)) + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
                     Text("Bannir", Modifier.clickable { vm.ban(p.address) }.padding(start = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
-                Text("${p.client} · ${p.connection} · ${p.source}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(p.client, p.connection, p.encryption, p.source).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "↓ ${Format.rate(p.downRate.toLong())} · ↑ ${Format.rate(p.upRate.toLong())} · reçu ${Format.size(p.downloaded)} · envoyé ${Format.size(p.uploaded)}" +
                         if (p.flags.isNotEmpty()) " · ${p.flags}" else "",
@@ -349,6 +365,15 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                 TextButton({ adding = true }) { Text("Ajouter des trackers") }
                 TextButton({ seedAdding = true }) { Text("Ajouter un web seed") }
             }
+            val added = d.trackers.count { it.addedByApp }
+            if (added > 0 || d.restingTrackers > 0) {
+                Text(
+                    "$added tracker(s) public(s) ajouté(s) par l'appli" +
+                        if (d.restingTrackers > 0) " · ${d.restingTrackers} au repos pour ce torrent (ils ne connaissent personne ; retour dans 24 h, ou tout de suite si le torrent manque de pairs)" else "",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         items(d.trackers.distinctBy { it.url }, key = { it.url }) { tr ->
             Column(Modifier.fillMaxWidth().clickable { editing = tr.url }.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -360,7 +385,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                     else -> "pas encore contacté"
                 }
                 Text(
-                    "Niveau ${tr.tier} · $state" + (tr.nextAnnounceIn?.let { " · prochaine annonce dans ${duration(it)}" } ?: "") +
+                    "Niveau ${tr.tier} · $state" + (if (tr.addedByApp) " · ajouté par l'appli" else "") + (tr.nextAnnounceIn?.let { " · prochaine annonce dans ${duration(it)}" } ?: "") +
                         if (tr.message.isNotBlank()) " · ${tr.message}" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (!tr.working && tr.fails > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

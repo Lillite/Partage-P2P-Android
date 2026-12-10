@@ -31,6 +31,8 @@ class TransferService : LifecycleService() {
     private lateinit var wifi: WifiManager.WifiLock
     /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
     private val autoPaused = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
+    /** Transfers already paused during the current hold (see [update]). */
+    private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -65,7 +67,7 @@ class TransferService : LifecycleService() {
                 val t = System.currentTimeMillis()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
-                if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() } } }
+                if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
                 if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
                 if (t - lastWidget >= 10_000) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) }; Widgets.refreshAll(this@TransferService) }
@@ -109,11 +111,16 @@ class TransferService : LifecycleService() {
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         val app = application as PartageApp
+        // nothing is held once the service is gone: no stale « Transferts en pause » banner
+        app.engines.held.value = null
+        app.engines.holdOverridden = false
         app.io.launch { runCatching { app.engines.stop() }.onFailure { fr.lillite.partage.core.Journal.e("Service", "Arrêt des réseaux", it) } }
         super.onDestroy()
     }
 
     @Volatile private var lastBusy = true
+    /** The cause of the current hold: a new one is not covered by a « Démarrer quand même » given for the last. */
+    @Volatile private var holdCause: String? = null
     /** The screen came on: refresh now instead of at the end of an idle minute. */
     private val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -133,11 +140,19 @@ class TransferService : LifecycleService() {
             prefs.lowBatteryPercent > 0 && !battery.charging && battery.percent in 0 until prefs.lowBatteryPercent -> "batterie sous ${prefs.lowBatteryPercent} %"
             else -> null
         }
-        val wifiOnlyBlocked = blockedBy != null
-        if (blockedBy != lastBlocked) {
-            fr.lillite.partage.core.Journal.i("Service", if (blockedBy == null) "Transferts autorisés" else "Transferts en pause : $blockedBy (batterie ${battery.percent} %, en charge ${battery.charging})")
-            lastBlocked = blockedBy
+        // « Démarrer quand même » lifts the hold until its cause goes away or another one comes.
+        if (blockedBy != holdCause) { app.engines.holdOverridden = false; holdCause = blockedBy }
+        val wifiOnlyBlocked = blockedBy != null && !app.engines.holdOverridden
+        app.engines.held.value = if (!wifiOnlyBlocked) null else when {
+            blockedBy!!.startsWith("batterie") -> "batterie à ${battery.percent} %, sous le seuil de ${prefs.lowBatteryPercent} % choisi dans les réglages"
+            else -> blockedBy
         }
+        val logged = blockedBy?.let { if (app.engines.holdOverridden) "$it, levé à la main" else it }
+        if (logged != lastBlocked) {
+            fr.lillite.partage.core.Journal.i("Service", if (logged == null) "Transferts autorisés" else "Transferts en pause : $logged (batterie ${battery.percent} %, en charge ${battery.charging})")
+            lastBlocked = logged
+        }
+        if (blockedBy == null) pausedThisHold.clear()
         // Every change of state of a transfer (started, paused, finished, error…).
         val now = list.associate { (it.network to it.id) to it }
         now.forEach { (k, t) ->
@@ -147,9 +162,12 @@ class TransferService : LifecycleService() {
         (lastStates.keys - now.keys).forEach { k -> fr.lillite.partage.core.Journal.i("Transferts", "${k.first.label} ${k.second} retiré") }
         lastStates.clear(); now.forEach { (k, t) -> lastStates[k] = t.state }
         // Pause and resume take the session lock: off the main thread.
-        if (wifiOnlyBlocked && active.isNotEmpty()) {
-            active.forEach { autoPaused += it.network to it.id }
-            app.io.launch { active.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
+        // Each transfer is paused once per hold: one the user starts again by hand (resume, force
+        // start) is left running, instead of being paused again two seconds later.
+        val toPause = if (wifiOnlyBlocked) active.filter { pausedThisHold.add(it.network to it.id) } else emptyList()
+        if (toPause.isNotEmpty()) {
+            toPause.forEach { autoPaused += it.network to it.id }
+            app.io.launch { toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
         }
         if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
             val back = list.filter { (it.network to it.id) in autoPaused }
@@ -159,10 +177,11 @@ class TransferService : LifecycleService() {
         // eMule's uploads to other clients keep the phone awake too (sharing is what earns credits).
         val busy = !wifiOnlyBlocked && (active.isNotEmpty() || runCatching { app.engines.ed2k.uploadState.value.uploads.isNotEmpty() }.getOrDefault(false))
         lastBusy = busy
-        if (busy && !wake.isHeld) wake.acquire(6 * 3600_000L)
-        if (!busy && wake.isHeld) wake.release()
-        if (busy && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
-        if ((!busy || app.link.value != Link.WIFI) && wifi.isHeld) wifi.release()
+        val awake = busy && app.prefs.settings.value.keepAwake
+        if (awake && !wake.isHeld) wake.acquire(6 * 3600_000L)
+        if (!awake && wake.isHeld) wake.release()
+        if (awake && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
+        if ((!awake || app.link.value != Link.WIFI) && wifi.isHeld) wifi.release()
 
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }

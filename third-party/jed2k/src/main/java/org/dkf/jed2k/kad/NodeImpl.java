@@ -50,6 +50,63 @@ public class NodeImpl implements ReqDispatcher {
     private Set<Endpoint> routerNodes = new TreeSet<>();
     boolean initialBootstrapRequired = true;
     private final FirewallCheck firewall = new FirewallCheck();
+
+    /**
+     * eMule and eMuleAI refuse a serving buddy whose IP they asked for a Kad firewall check
+     * less than 180 s ago (CClientList::IsKadFirewallCheckIP), but they still accept an answer
+     * to their KADEMLIA_FINDBUDDY_REQ for 180 s. So an answer that would fall in that window
+     * waits until it ends, when the request is still tracked on their side.
+     */
+    public static final long FIREWALL_COLLISION_MS = 182_000;
+    /**
+     * Longest wait after their request. They track it for 180 s, but a firewalled requester sits
+     * behind a NAT or firewall whose UDP mapping toward us may not outlive 2 minutes of silence
+     * (Linux conntrack: 120 s), so a later answer would most likely be dropped on the way.
+     */
+    public static final long ANSWER_DEADLINE_MS = 100_000;
+    private final Map<Integer, Long> firewallRequestAt = new HashMap<>();
+    private final List<DelayedAnswer> delayedAnswers = new LinkedList<>();
+
+    private static final class DelayedAnswer {
+        final long due;
+        final Serializable packet;
+        final InetSocketAddress to;
+        DelayedAnswer(long due, Serializable packet, InetSocketAddress to) {
+            this.due = due; this.packet = packet; this.to = to;
+        }
+    }
+
+    /** a firewall check request from this IP: remembered so a buddy answer can avoid the collision */
+    void firewallRequestFrom(int ip, long now) {
+        firewallRequestAt.put(ip, now);
+        if (firewallRequestAt.size() > 256) {
+            firewallRequestAt.values().removeIf(t -> now - t > FIREWALL_COLLISION_MS);
+        }
+    }
+
+    /**
+     * When to send a buddy answer to a request received now from this IP: now, or the end of
+     * the collision window; -1 when that would be too late for them to accept it.
+     */
+    long buddyAnswerTime(int ip, long now) {
+        return buddyAnswerTime(firewallRequestAt.get(ip), now);
+    }
+
+    public static long buddyAnswerTime(Long at, long now) {
+        if (at == null || now - at >= FIREWALL_COLLISION_MS) return now;
+        long due = at + FIREWALL_COLLISION_MS;
+        return due - now <= ANSWER_DEADLINE_MS ? due : -1;
+    }
+
+    private void sendDelayedAnswers(long now) {
+        for (Iterator<DelayedAnswer> it = delayedAnswers.iterator(); it.hasNext(); ) {
+            DelayedAnswer d = it.next();
+            if (d.due > now) continue;
+            it.remove();
+            log.debug("[node] delayed buddy answer to {}", d.to);
+            tracker.write(d.packet, d.to);
+        }
+    }
     /** Our eD2k user hash and connect options, sent in firewall checks; null disables them. */
     private volatile Hash clientHash = null;
     private volatile byte connectOptions = 0;
@@ -137,6 +194,7 @@ public class NodeImpl implements ReqDispatcher {
     public void tick() {
         assert !isAborted();
         rpc.tick();
+        if (!delayedAnswers.isEmpty()) sendDelayedAnswers(Time.currentTimeHiRes());
         log.trace("[node] routing table size {}", table.getSize());
 
         if (!runningRequests.isEmpty()) {
@@ -321,13 +379,25 @@ public class NodeImpl implements ReqDispatcher {
             } else if (s instanceof Kad2FindBuddyReq) {
                 firewall.request(ep.getIP());
                 Kad2FindBuddyReq req = (Kad2FindBuddyReq) s;
-                if (bl != null && bl.onFindBuddyRequest(req, address)) {
+                long now = Time.currentTimeHiRes();
+                long when = buddyAnswerTime(ep.getIP(), now);
+                // the listener learns when we answer, so it waits for the connection from then on
+                if (bl != null && when >= now && bl.onFindBuddyRequest(req, address, when - now)) {
                     Kad2FindBuddyRes res = new Kad2FindBuddyRes();
                     res.setBuddyId(req.getBuddyId());
                     res.setUserId(new KadId(clientHash));
                     res.setTcpPort(tcpPort);
                     res.setOptions(connectOptions & 0xFF);
-                    tracker.write(res, address);
+                    if (when == now) {
+                        tracker.write(res, address);
+                    } else {
+                        // they asked us for a firewall check moments ago: answering now would be refused
+                        log.debug("[node] buddy answer to {} delayed {} ms (firewall check collision)", address, when - now);
+                        delayedAnswers.removeIf(d -> d.to.equals(address));
+                        delayedAnswers.add(new DelayedAnswer(when, res, address));
+                    }
+                } else if (when < now) {
+                    log.debug("[node] buddy request from {} too close to its firewall check, not answered", address);
                 }
             } else if (bl != null) {
                 firewall.request(ep.getIP());
@@ -339,6 +409,7 @@ public class NodeImpl implements ReqDispatcher {
         if (s instanceof KadFirewalledReq) {
             // Kad 1 form (eMule and aMule still send it): same answer as KADEMLIA_FIREWALLED2_REQ
             firewall.request(ep.getIP());
+            firewallRequestFrom(ep.getIP(), Time.currentTimeHiRes());
             Kad2FirewalledRes kfr = new Kad2FirewalledRes();
             kfr.setIp(ep.getIP());
             tracker.write(kfr, address);
@@ -671,6 +742,7 @@ public class NodeImpl implements ReqDispatcher {
         assert tracker != null;
         final Endpoint ep = Endpoint.fromInet(address);
         log.debug("[node] firewalled request received {}", address);
+        firewallRequestFrom(ep.getIP(), Time.currentTimeHiRes());
         Kad2FirewalledRes kfr = new Kad2FirewalledRes();
         // the packet class writes it in host order, as eMule does
         kfr.setIp(ep.getIP());

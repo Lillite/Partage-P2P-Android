@@ -1,0 +1,68 @@
+# Moteur natif (libtorrent)
+
+L'appli compile elle-même libtorrent et ses liaisons Java au lieu d'utiliser les paquets
+libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérieur à la 2.1.0
+(pas de disque pread multi-fils, pas les correctifs de sécurité des 2.1.1 à 2.1.3).
+
+- `versions.properties` : versions épinglées (libtorrent, Boost, OpenSSL, NDK, SWIG). Un robot
+  hebdomadaire (`veille-natif.yml`) ouvre un ticket quand une version plus récente sort.
+- `build-native.sh <cible>` : compile `libtorrent4j.so` pour `android-arm64`, `android-arm`,
+  `android-x86_64` (APK) ou `linux-x86_64` (tests JVM). Sortie : `native/out/<cible>/`.
+- `patches/libtorrent/` : nos correctifs de libtorrent, appliqués par le script après le
+  téléchargement des sources. Chacun n'entre qu'avec un gain mesuré ou une fonction vérifiée
+  par un test :
+  `0001-udp-receive-buffer-floor.patch` donne au socket UDP (tout l'uTP et la DHT) au moins
+  2 Mo de tampon de réception quand aucune taille n'est réglée : uTP passe de 89 Mbit/s
+  (médiane, pertes de paquets) à 800 Mbit/s stables entre deux sessions (PerformanceTest).
+  Le système plafonne ce tampon (rmem_max ; 256 Ko par défaut dans Android, souvent relevé
+  par le fabricant) : même à 256 Ko, la médiane mesurée reste 800 Mbit/s, avec 2 essais sur 5
+  plus lents.
+  `0002-peer-info-webrtc-flag.patch` marque les pairs joints par WebRTC (bit 21 de
+  `peer_info::flags`) pour afficher « WebTorrent » dans l'onglet Pairs (PeerFlagsTest).
+  `0003-bep31-tracker-retry-in.patch` lit la clé « retry in » (BEP 31) d'une réponse d'échec
+  d'un tracker : nombre de minutes, ou « never » (7 jours) ; sans elle, l'attente habituelle
+  reste. Le plancher de 5 min (min_announce_interval) s'applique toujours (TrackerRetryTest).
+  `0004-i2p-datagram-subsessions-and-i2p-dht.patch` : avec un routeur SAM 3.3 (i2pd, I2P
+  Java), la session I2P devient une session MASTER avec la sous-session de flux habituelle et
+  deux sous-sessions de datagrammes (signés sur le port de requêtes, bruts sur le port + 1)
+  renvoyées vers des ports locaux de l'appli ; ajoute l'extension « i2p_dht » d'i2psnark (les
+  pairs I2P s'échangent les ports de leur DHT) et `add_i2p_dht_peer`. La DHT I2P elle-même est
+  en Kotlin (`net-bittorrent/.../i2p/I2pDht.kt`). Routeur plus ancien : session de flux simple,
+  comme avant (I2pDhtSamTest, I2psnarkInteropTest). Le même correctif ouvre trois sous-sessions
+  de plus pour les trackers UDP sur I2P (Datagram2 pour la connexion, Datagram3 pour l'annonce,
+  réponses brutes, sur un port à part) et `add_i2p_tracker_peer` ; libtorrent refuse toujours
+  lui-même les adresses udp://nom.i2p, c'est `I2pUdpTracker.kt` qui leur annonce
+  (I2pUdpTrackerTest, I2pDhtSamTest.torrentFindsPeersThroughAnI2pUdpTracker).
+  `0005-no-holepunch-on-private-torrents.patch` : pas de perçage de NAT (ut_holepunch) pour un
+  torrent privé, ni pour un torrent que l'appli a reconnu privé par son tracker (elle le marque
+  disable_dht + disable_pex) : l'extension n'est pas proposée, ses messages sont ignorés et
+  aucun rendez-vous n'est demandé (PrivateTorrentTest).
+  `0006-remove-one-tracker.patch` : `lt::remove_tracker(handle, url)` (en-tête
+  `remove_tracker.hpp`, hors de la vue de SWIG ; liaison `remove_tracker_ex` dans libtorrent.hpp) retire un seul tracker ;
+  les autres gardent leur état (prochaine annonce, échecs, délai « retry in » du correctif 0003)
+  et rien n'est réannoncé, alors que `replace_trackers` remet tout à zéro et réannonce partout.
+  Sert à la mise au repos par torrent des trackers publics (TrackerRest). Test :
+  `test_tracker_list.cpp` (test_remove), passé sur libtorrent 2.1.3 + correctifs 0001 à 0005.
+  `0007-bep28-tracker-exchange.patch` : échange de trackers entre pairs (BEP 28, extension
+  `lt_tex` de libtorrent 0.16 à 1.1, retirée depuis), greffon par défaut. Envoie les trackers du
+  .torrent et ceux qui ont répondu (au plus 100 par message, premier envoi 5 s après la poignée de
+  main, puis les ajouts chaque minute). Jamais pour un torrent privé, ni avec disable_pex, ni pour
+  un torrent I2P sans mode mixte. Les adresses reçues sont contrôlées (udp/http/https, port, pas
+  d'identifiants, 300 caractères) et mises en file (`pop_tex_trackers()`, liaison
+  `pop_tex_trackers_ex`) : jamais ajoutées au torrent, l'appli les teste avant tout usage.
+  Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
+  = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
+  Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
+- `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
+  le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
+  Correctif `patches/i2pd/0001-sam-subsession-datagram-version.patch` : dans une session MASTER,
+  i2pd 3.0 envoie tous les datagrammes au format de la première sous-session créée (Datagram1) ;
+  il envoie désormais chaque datagramme au format de la sous-session qui l'émet (Datagram2,
+  Datagram3), ce qu'exigent les trackers UDP sur I2P. Non testable hors du réseau I2P (pas de
+  tunnels sans réseau) : vérifié par relecture du code d'i2pd ; à proposer à i2pd avec l'accord
+  d'Idriss.
+- `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
+  fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
+  le job « Liaisons » de la CI échoue si elles ne correspondent plus.
+- `.github/workflows/moteur-natif.yml` compile les quatre cibles (mises en cache selon ces
+  fichiers) ; `build.yml` les récupère avant les tests et l'APK.
