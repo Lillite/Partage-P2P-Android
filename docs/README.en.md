@@ -51,3 +51,13 @@ python3 .github/scripts/verifier-confidentialite.py   # nothing private in the d
 python3 .github/scripts/reglages.py                   # REGLAGES.md up to date (--ecrire to regenerate it)
 python3 .github/scripts/verifier-origines.py --liens  # links in PROJETS.md (weekly robot)
 ```
+
+## Personal data (DP requirements document)
+
+The repository is public: no personal data of a real person linked to the project is written in it (first name, last name, email address, city, a device described as theirs…), neither in files nor in pull request titles, descriptions and commits. We write "the maintainer"; tests and examples use made-up values (`utilisateur`, `Exemple`, `@example.org`).
+
+The `.github/workflows/donnees-personnelles.yml` robot checks this on every pull request (files, title, description, branch, commit messages and authors), on every push to main, and every day on everything already published (PRs, issues, comments, reviews, release notes). The names and email addresses to protect come from the repository secret `PARTAGE_NOMS_PRIVES` (comma-separated words), never from the repository, not even hashed; its messages never quote what they found and mask it in the logs. A merge made on the website with a public email address is only reported as a warning: enable "Keep my email addresses private" in the GitHub settings of the account that merges. A PR's code is never checked out with the secret in a privileged context: for a PR from a fork (no secret), files are only checked after review and by the daily run on main.
+
+```sh
+PARTAGE_NOMS_PRIVES="Nom1, Nom2" python3 .github/scripts/verifier-donnees-personnelles.py --arbre .
+```
