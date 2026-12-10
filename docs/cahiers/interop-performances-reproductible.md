@@ -1,6 +1,6 @@
 # Cahier des charges : interopérabilité, performances publiques, compilations reproductibles
 
-Demandé par Idriss le 10 déc. 2026 (« Oui, vas-y, tu ajoutes tout ça »). Accepté d'avance selon les règles du projet. Uniquement des ajouts : aucun robot, test, réglage ou fichier existant n'est retiré ni allégé (`interop-emuleai.yml`, `performances.yml`, `build.yml`, les tests aMule, eMuleAI et i2psnark restent tels quels et sont réutilisés).
+Demandé par le mainteneur le 10 déc. 2026. Accepté d'avance selon les règles du projet. Uniquement des ajouts : aucun robot, test, réglage ou fichier existant n'est retiré ni allégé (`interop-emuleai.yml`, `performances.yml`, `build.yml`, les tests aMule, eMuleAI et i2psnark restent tels quels et sont réutilisés).
 
 But : montrer aux développeurs P2P, preuves à l'appui et en continu, que Partage P2P parle correctement avec les vrais clients du marché, que ses performances sont suivies version par version, et que n'importe qui peut recompiler l'APK publié au bit près.
 
@@ -11,7 +11,7 @@ But : montrer aux développeurs P2P, preuves à l'appui et en continu, que Parta
 | TC-1 | Branche de données `tableaux` (sans historique de code) qui garde tous les résultats publiés : un dossier par tableau (`interop/`, `performances/`, `reproductible/`), un fichier JSON « derniers résultats », un historique JSONL (une ligne par exécution, jamais réécrit), un badge au format shields.io « endpoint ». Lisible directement sur GitHub même sans GitHub Pages. |
 | TC-2 | Script unique `.github/scripts/tableaux.py` (Python standard, sans dépendance) : ajoute une exécution à l'historique, régénère les pages HTML et les badges, écrit un résumé Markdown dans le journal de l'exécution. |
 | TC-3 | Pages HTML statiques, autonomes (aucun script ni police ni ressource externe), graphiques en SVG produits par le script, mode clair et sombre automatiques, lisibles sur téléphone, accessibles (titres, textes alternatifs, tableaux lisibles par un lecteur d'écran), bilingues FR/EN (titres et légendes). Page d'accueil qui relie les trois tableaux. |
-| TC-4 | Publication sur GitHub Pages par un workflow réutilisable `publier-tableaux.yml` : si Pages n'est pas encore activé, le robot le dit dans le journal et réussit quand même (les données restent dans la branche `tableaux`). Activation par Idriss : une seule fois, Settings › Pages › Source « GitHub Actions » (seul réglage hors de portée de Claude). |
+| TC-4 | Publication sur GitHub Pages par un workflow réutilisable `publier-tableaux.yml` : si Pages n'est pas encore activé, le robot le dit dans le journal et réussit quand même (les données restent dans la branche `tableaux`). Activation par le mainteneur : une seule fois, Settings › Pages › Source « GitHub Actions » (seul réglage hors de portée de Claude). |
 | TC-5 | Écritures jamais annulées (aucun groupe de concurrence partagé : GitHub annulerait une publication en attente), poussée avec nouvel essai et reprise sur la dernière version (5 essais), jamais de poussée forcée. |
 | TC-6 | Sécurité : seuls les déclenchements de `main` (planifiés, poussée, manuels) écrivent ; une PR calcule et affiche mais n'écrit jamais. Jetons au minimum par job, actions épinglées par SHA, `persist-credentials: false` sauf le job qui pousse, aucune donnée externe interprétée comme du code, conforme à actionlint et zizmor. |
 | TC-7 | Badges dans le README (FR et EN) : interopérabilité, performances (démarrage), taille de l'APK, reproductible. Lien de chaque badge vers sa page. |
@@ -82,6 +82,6 @@ But : montrer aux développeurs P2P, preuves à l'appui et en continu, que Parta
 
 Chaque ligne TC, IO, TP, RP a un test automatique (tests Python `.github/scripts/tests/`, test JVM, ou étape de vérification d'un robot) ; la PR contient le tableau « ligne du cahier / test / résultat ». Relecture indépendante avant de passer la PR en prête. Aucun écran de l'appli n'est modifié : pas de captures d'écran à joindre. Fusion autonome quand tout est vert.
 
-## G. Ce qu'il reste à Idriss
+## G. Ce qu'il reste au mainteneur
 
 Une seule action, quand il veut : Settings › Pages › Source « GitHub Actions ». Sans elle, tout fonctionne et les données sont lisibles dans la branche `tableaux`, mais les pages web ne sont pas en ligne.
