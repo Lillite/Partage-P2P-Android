@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.alert.Alert
@@ -58,7 +59,40 @@ internal class Ed2kServers(
     val list: ServerList,
     private val policy: () -> ServerPolicy,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Where the last server that gave us a high ID is kept (CX-14); null keeps it in memory only. */
+    private val lastHighFile: java.io.File? = null,
 ) {
+    /** Last server that gave a high ID, and when (ms): tried first at the next start (CX-14). */
+    @Volatile private var lastHigh: Pair<String, Long>? = runCatching {
+        lastHighFile?.takeIf { it.isFile }?.readText()?.trim()?.split('\t')?.takeIf { it.size == 2 }
+            ?.let { (id, at) -> at.toLongOrNull()?.let { id to it } }
+    }.getOrNull()
+
+    internal val lastHighId: String? get() = lastHigh?.first
+
+    private fun rememberHigh(id: String) {
+        val t = now()
+        if (lastHigh?.first == id && t - (lastHigh?.second ?: 0) < 3_600_000L) return
+        lastHigh = id to t
+        lastHighFile?.let { f -> runCatching { f.writeTextAtomically("$id\t$t") }.onFailure { Journal.w(TAG, "Dernier serveur non mémorisé : ${it.message}") } }
+    }
+
+    /**
+     * The last server that gave a high ID, when it may go before the usual order: still in the
+     * list and allowed, not busy, not just failed, seen within [LAST_HIGH_MAX_AGE], and of the
+     * same priority (and favourite rank) as the one the usual order would pick, so the user's
+     * priorities always win.
+     */
+    private fun lastHighCandidate(c: List<ServerEntry>, usual: ServerEntry?, busy: Set<String>): ServerEntry? {
+        val (id, at) = lastHigh ?: return null
+        if (now() - at > LAST_HIGH_MAX_AGE) return null
+        val e = c.firstOrNull { it.id == id } ?: return null
+        if (e.id in busy || recentlyFailed(e.id) || e.fails >= BACKOFF_FAILS) return null
+        if (usual != null && (ServerList.prioRank(e.priority) > ServerList.prioRank(usual.priority) || (usual.static && !e.static))) return null
+        if (usual != null && policy().preferred.isNotEmpty() && usual.id in policy().preferred && e.id !in policy().preferred) return null
+        return e
+    }
+
     private var session: Session? = null
     private var udp: ServerUdp? = null
     private val slots = ConcurrentHashMap<String, ServerSlot>()
@@ -178,8 +212,10 @@ internal class Ed2kServers(
             if (r.id !in busy) { openPrimary(r); return }
         }
         val c = tcpCandidates()
+        val usual = c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
         val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
-            ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
+            ?: lastHighCandidate(c, usual, busy)
+            ?: usual
             ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
             ?: return
         openPrimary(next)
@@ -233,6 +269,7 @@ internal class Ed2kServers(
         runCatching { onLogin() }
         // the ports may have opened while this login was on its way (CX-8)
         if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
+        if (slot.primary && Ed2kState.isHighId(a.userId)) rememberHigh(slot.entry.id)
         val kind = if (slot.primary) "principal" else "secondaire"
         Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
             (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
@@ -506,6 +543,8 @@ internal class Ed2kServers(
         const val RETRY_DELAY = 2 * 60_000L
         /** A server is logged in to again after a network change at most once in this time. */
         const val NETWORK_RESUME_GAP = 60_000L
+        /** The last high-ID server goes first only if it gave that ID within this time (CX-14). */
+        const val LAST_HIGH_MAX_AGE = 7 * 24 * 3_600_000L
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()

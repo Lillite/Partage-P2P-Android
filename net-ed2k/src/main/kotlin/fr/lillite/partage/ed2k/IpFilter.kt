@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -36,11 +37,25 @@ class IpFilter(private val dir: File) {
 
     private val file get() = File(dir, "ipfilter.dat")
 
-    /** Loads the saved list (raw bytes kept as downloaded so the level can change later). */
+    private val cacheFile get() = File(dir, "ipfilter.cache")
+
+    /** How the last load went: from the binary cache (CX-29) or by reading the text list. */
+    @Volatile var loadedFromCache = false; private set
+
+    /**
+     * Loads the saved list (raw bytes kept as downloaded so the level can change later). The
+     * merged ranges are also kept in a binary cache (CX-29): the next start reads it instead of
+     * parsing the whole text list again, as long as the list and the level are the same. The
+     * filter is in place when this returns, either way.
+     */
     fun load() {
         val f = file
         if (!f.isFile) return
-        runCatching { apply(f.readBytes()) }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
+        loadedFromCache = runCatching { readCache(f) }.onFailure { Journal.w(TAG, "Cache du filtre IP illisible, liste relue", it) }.getOrDefault(false)
+        if (!loadedFromCache) {
+            runCatching { apply(f.readBytes()) }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
+            writeCache(f)
+        }
         updated = f.lastModified()
         source = runCatching { File(dir, "ipfilter.source").readText().trim().ifEmpty { null } }.getOrNull()
     }
@@ -57,6 +72,7 @@ class IpFilter(private val dir: File) {
         val tmp = File(dir, "ipfilter.dat.tmp")
         tmp.writeBytes(text)
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        writeCache(file)
         File(dir, "ipfilter.source").writeText(from ?: "")
         updated = System.currentTimeMillis(); source = from
         return n
@@ -78,11 +94,11 @@ class IpFilter(private val dir: File) {
     }
 
     /** Applies the current level again (the raw list is kept on disk). */
-    fun reapply() { runCatching { if (file.isFile) apply(file.readBytes()) } }
+    fun reapply() { runCatching { if (file.isFile) { apply(file.readBytes()); writeCache(file) } } }
 
     fun clear() {
         starts = LongArray(0); ends = LongArray(0); reasons = arrayOf()
-        file.delete(); File(dir, "ipfilter.source").delete()
+        file.delete(); cacheFile.delete(); File(dir, "ipfilter.source").delete()
         updated = 0; source = null
     }
 
@@ -135,8 +151,58 @@ class IpFilter(private val dir: File) {
         return ss.size
     }
 
+    // ---- binary cache (CX-29) ----
+
+    /** Writes the ranges in force, tied to [src] (size, date) and the level they were read at. */
+    private fun writeCache(src: File) {
+        runCatching {
+            val s = starts; val e = ends; val r = reasons
+            val names = LinkedHashMap<String, Int>()
+            val idx = IntArray(r.size) { i -> names.getOrPut(r[i]) { names.size } }
+            cacheFile.writeAtomically { raw ->
+                java.io.DataOutputStream(java.io.BufferedOutputStream(raw, 1 shl 16)).let { out ->
+                    out.writeInt(CACHE_MAGIC); out.writeInt(level)
+                    out.writeLong(src.length()); out.writeLong(src.lastModified())
+                    out.writeInt(s.size)
+                    for (v in s) out.writeInt(v.toInt())
+                    for (v in e) out.writeInt(v.toInt())
+                    out.writeInt(names.size)
+                    for (n in names.keys) out.writeUTF(if (n.length > 1000) n.substring(0, 1000) else n)
+                    for (v in idx) out.writeInt(v)
+                    out.flush()
+                }
+            }
+        }.onFailure { cacheFile.delete(); Journal.w(TAG, "Cache du filtre IP non écrit", it) }
+    }
+
+    /** Installs the cached ranges when they match [src] and the level; false otherwise (nothing changed). */
+    private fun readCache(src: File): Boolean {
+        val c = cacheFile
+        if (!c.isFile) return false
+        java.io.DataInputStream(java.io.BufferedInputStream(c.inputStream(), 1 shl 16)).use { inp ->
+            if (inp.readInt() != CACHE_MAGIC || inp.readInt() != level) return false
+            if (inp.readLong() != src.length() || inp.readLong() != src.lastModified()) return false
+            val n = inp.readInt()
+            require(n in 0..MAX_RANGES) { "taille $n" }
+            val ss = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
+            val ee = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
+            val m = inp.readInt()
+            require(m in 0..n.coerceAtLeast(1)) { "noms $m" }
+            val names = Array(m) { inp.readUTF() }
+            val rr = Array(n) { names[inp.readInt()] }
+            for (i in 1 until n) require(ss[i] > ee[i - 1]) { "plages non triées" }
+            for (i in 0 until n) require(ee[i] >= ss[i]) { "plage inversée" }
+            starts = ss; ends = ee; reasons = rr
+        }
+        Journal.i(TAG, "Filtre IP : ${starts.size} plages (niveau < $level), depuis le cache")
+        return true
+    }
+
     companion object {
         private const val TAG = "eMule sécurité"
+        /** « PFC1 »: version 1 of the binary cache. */
+        private const val CACHE_MAGIC = 0x50464331
+        private const val MAX_RANGES = 20_000_000
         /** eMule's default: ranges with a level below 127 are blocked. */
         const val DEFAULT_LEVEL = 127
         const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"

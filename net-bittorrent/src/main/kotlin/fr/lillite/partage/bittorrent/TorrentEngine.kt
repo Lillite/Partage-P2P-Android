@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.readUpTo
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -110,6 +111,65 @@ class TorrentEngine(
     /** Port actually used this session (differs from the setting when it is 0 or random). */
     @Volatile private var sessionPort: Int = 0
 
+    /**
+     * Port drawn for the « 0 = au hasard » setting, kept from one start to the next as qBittorrent
+     * does (CX-11): trackers, the DHT and known peers still have our address after a restart, and
+     * the box keeps one mapping. « Port aléatoire à chaque démarrage » still draws a new one each time.
+     */
+    private val portFile = File(dataDir, "port-ecoute")
+    @Volatile private var portFromMemory = false
+
+    internal fun startPort(): Int {
+        portFromMemory = false
+        return when {
+            settings.randomPortOnStart -> randomPort()
+            settings.listenPort != 0 -> settings.listenPort
+            else -> rememberedPort()?.also { portFromMemory = true } ?: randomPort().also { rememberPort(it) }
+        }
+    }
+
+    private fun randomPort() = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).random()
+
+    private fun rememberedPort(): Int? = runCatching {
+        portFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in RANDOM_PORT_FIRST..RANDOM_PORT_LAST }
+    }.getOrNull()
+
+    private fun rememberPort(port: Int) {
+        runCatching { portFile.writeTextAtomically(port.toString()) }.onFailure { Journal.w(TAG, "Port d'écoute non mémorisé", it) }
+    }
+
+    /**
+     * The kept port is taken by another app: a new one is drawn and kept, once per start, so the
+     * session never stays deaf on a busy port (a fixed port chosen by the user is left as it is).
+     */
+    private fun onListenFailed(a: org.libtorrent4j.alerts.ListenFailedAlert) {
+        val port = runCatching { a.port() }.getOrDefault(-1)
+        Journal.w(TAG, "Écoute impossible sur le port $port : ${runCatching { a.error().message }.getOrDefault("?")}")
+        if (!portFromMemory || port != sessionPort || portRedrawn) return
+        portRedrawn = true
+        scope.launch {
+            synchronized(sessionLock) {
+                if (!session.isRunning) return@synchronized
+                val p = randomPort()
+                rememberPort(p)
+                portFromMemory = false
+                sessionPort = p
+                session.applySettings(effectivePack())
+                Journal.i(TAG, "Port gardé occupé : nouveau port $p, mémorisé")
+            }
+        }
+    }
+    @Volatile private var portRedrawn = false
+    /** The DHT table was saved once it reached [DHT_EARLY_SAVE_NODES] in this run (CX-17). */
+    @Volatile private var dhtSavedEarly = false
+    /** Network changes that asked libtorrent to map the ports again (test hook, CX-5). */
+    @Volatile internal var reopenedWithMapping = 0
+        private set
+    /** Threshold of [DHT_EARLY_SAVE_NODES], lowered by tests that have no DHT around. */
+    @Volatile internal var dhtEarlySaveNodes = DHT_EARLY_SAVE_NODES
+    @Volatile internal var dhtEarlySaves = 0
+        private set
+
     /** Port libtorrent listens on (TCP and UDP, IPv4 and IPv6), or 0 while stopped. */
     val listenPort: Int get() = if (session.isRunning) sessionPort else 0
 
@@ -164,6 +224,7 @@ class TorrentEngine(
             AlertType.DHT_DIRECT_RESPONSE.swig(),
             AlertType.TRACKER_REPLY.swig(),
             AlertType.TRACKER_ERROR.swig(),
+            AlertType.LISTEN_FAILED.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
@@ -179,6 +240,7 @@ class TorrentEngine(
             }
             if (alert is org.libtorrent4j.alerts.DhtSampleInfohashesAlert) { onSamples(alert); return }
             if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
+            if (alert is org.libtorrent4j.alerts.ListenFailedAlert) { synchronized(alertLock) { if (!closing) onListenFailed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
                 if (closing) return
@@ -243,16 +305,14 @@ class TorrentEngine(
 
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
+        dhtSavedEarly = false; portRedrawn = false
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
-        sessionPort = when {
-            settings.randomPortOnStart || settings.listenPort == 0 -> (49152..65535).random()
-            else -> settings.listenPort
-        }
-        Journal.i(TAG, "État de session " + if (params != null) "restauré" else "neuf" + ", port $sessionPort")
+        sessionPort = startPort()
+        Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
         sp.settings = effectivePack()
         // before the I2P session opens: it adds the DHT's datagram subsessions
         syncI2pDht()
@@ -370,7 +430,10 @@ class TorrentEngine(
         val hadLimit = autoUploadApplied != 0
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
         if (hadLimit) session.applySettings(effectivePack())
-        session.reopenNetworkSockets()
+        // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
+        // rather than left to the default argument of libtorrent's reopen_network_sockets.
+        session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
+        reopenedWithMapping++
         var n = 0
         forEachHandle { h ->
             if (idOf(h) in fetching || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
@@ -1328,6 +1391,14 @@ class TorrentEngine(
                     if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
                     if (n % 30 == 5) runCatching { checkFreeSpace() }
                     if (n % 600 == 300) saveSessionState()
+                    // CX-17: the DHT table is saved as soon as it first holds enough nodes, not only after
+                    // 5 then every 10 minutes: a kill in the first minutes no longer loses a fresh table.
+                    if (!dhtSavedEarly && n % 5 == 2 && runCatching { session.dhtNodes() }.getOrDefault(0) >= dhtEarlySaveNodes) {
+                        dhtSavedEarly = true
+                        saveSessionState()
+                        Journal.i(TAG, "Table DHT enregistrée tôt ($dhtEarlySaveNodes nœuds atteints)")
+                        dhtEarlySaves++
+                    }
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
@@ -2131,9 +2202,15 @@ class TorrentEngine(
         startPaused = false
         Journal.i(TAG, "Reprise de ${files.size} torrent(s)" + if (safe) " en pause (l'appli s'est fermée brutalement la dernière fois)" else "")
         var held = 0
-        files.forEach { f ->
+        // CX-16: every file is read first, then the active downloads go to the session before the
+        // shares, so with hundreds of seeds the torrent being downloaded gets its peers first.
+        val read = files.map { f ->
             val ec = error_code()
-            val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
+            Triple(f, libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec), ec)
+        }
+        val ordered = read.sortedBy { (_, atp, ec) -> if (ec.value() == 0 && isActiveDownload(atp)) 0 else 1 }
+        lastRestoreOrder = ordered.filter { it.third.value() == 0 }.map { it.second.info_hashes.get_best().to_hex() }
+        ordered.forEach { (f, atp, ec) ->
             if (ec.value() == 0) {
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
                 if (isPrivate(atp)) resumePrivate(atp) else restoring += atp.info_hashes.get_best().to_hex()
@@ -2151,6 +2228,20 @@ class TorrentEngine(
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
     }
+
+    /** Order in which the last start gave the torrents to libtorrent (test hook, CX-16). */
+    @Volatile internal var lastRestoreOrder: List<String> = emptyList()
+        private set
+
+    /** A torrent that is downloading: not paused, not in seed mode, and missing pieces (or its file list). */
+    private fun isActiveDownload(atp: add_torrent_params): Boolean = runCatching {
+        if (atp.flags.and_(TorrentFlags.PAUSED).non_zero()) return false
+        if (atp.flags.and_(TorrentFlags.SEED_MODE).non_zero()) return false
+        val ti = atp.ti_ptr() ?: return true
+        val have = atp.get_have_pieces()
+        val pieces = ti.num_pieces()
+        !(have.size() >= pieces && have.count() >= pieces)
+    }.getOrDefault(false)
 
     /** A torrent added before the history existed gets its line, dated from its own add. */
     private fun backfillHistory(atp: add_torrent_params) {
@@ -2220,3 +2311,10 @@ private val LOCAL_RANGES = listOf(
  */
 internal fun isAnswer(n: org.libtorrent4j.swig.bdecode_node): Boolean =
     n.type() == org.libtorrent4j.swig.bdecode_node.type_t.dict_t && n.dict_size() > 0
+
+/** Range « 0 = au hasard » draws from (dynamic ports, RFC 6335), CX-11. */
+internal const val RANDOM_PORT_FIRST = 49152
+internal const val RANDOM_PORT_LAST = 65535
+
+/** Nodes in the DHT table at which it is saved early, once per start (CX-17). */
+internal const val DHT_EARLY_SAVE_NODES = 50

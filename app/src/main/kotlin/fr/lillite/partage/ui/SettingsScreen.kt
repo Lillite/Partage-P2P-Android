@@ -444,6 +444,7 @@ private fun AppSettings(vm: MainViewModel) {
             ) { batteryDialog = true }
             Toggle("Démarrer avec le téléphone", "Relance les transferts après un redémarrage", s.startOnBoot) { v -> vm.update { it.copy(startOnBoot = v) } }
             Toggle("Démarrer les réseaux à l'ouverture", "BitTorrent et eMule se connectent dès que l'appli s'ouvre, sans attendre une recherche ou un téléchargement", s.startOnOpen) { v -> vm.update { it.copy(startOnOpen = v) } }
+            Toggle("Démarrer BitTorrent et eMule en même temps", "Les deux réseaux démarrent ensemble au lieu de l'un après l'autre : l'appli est prête plus vite", s.parallelStart) { v -> vm.update { it.copy(parallelStart = v) } }
             Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }

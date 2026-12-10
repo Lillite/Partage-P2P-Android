@@ -1,0 +1,43 @@
+package fr.lillite.partage.core
+
+/**
+ * Runs the start of several networks at the same time (CX-15): BitTorrent opens its native
+ * session and reads its resume data while eMule loads its IP filter and server list, so the
+ * whole start lasts as long as the slowest network instead of the sum of all.
+ *
+ * Each block runs on its own named thread except the last one, which runs on the caller's thread
+ * (the one the « démarrage bloqué » watchdog follows). A block that throws never stops the others:
+ * its error is returned, in the order the blocks were given. The call returns once all are done.
+ */
+object ParallelStart {
+    /** Threads running a start block right now, for the stuck-start report. */
+    val helpers: Set<Thread> get() = synchronized(running) { running.toSet() }
+    private val running = HashSet<Thread>()
+
+    class Step(val name: String, val block: () -> Unit)
+
+    /** Runs [steps] together; returns each step's error (null when it went well), in order. */
+    fun run(steps: List<Step>, parallel: Boolean = true): List<Throwable?> {
+        if (steps.isEmpty()) return emptyList()
+        val errors = arrayOfNulls<Throwable>(steps.size)
+        fun runOne(i: Int) {
+            try { steps[i].block() } catch (t: Throwable) {
+                if (t is VirtualMachineError && t !is OutOfMemoryError) throw t
+                errors[i] = t
+            }
+        }
+        if (!parallel || steps.size == 1) {
+            steps.indices.forEach(::runOne)
+            return errors.toList()
+        }
+        val threads = steps.indices.toList().dropLast(1).map { i ->
+            Thread({
+                synchronized(running) { running += Thread.currentThread() }
+                try { runOne(i) } finally { synchronized(running) { running -= Thread.currentThread() } }
+            }, "demarrage-" + steps[i].name.lowercase().filter { it.isLetterOrDigit() }).apply { start() }
+        }
+        runOne(steps.lastIndex)
+        threads.forEach { it.join() }
+        return errors.toList()
+    }
+}

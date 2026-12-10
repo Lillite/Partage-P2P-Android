@@ -7,6 +7,7 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -289,7 +290,7 @@ class Ed2kEngine(
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy)
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"))
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -1590,6 +1591,9 @@ class Ed2kEngine(
                 if (tick % 3000 == 60) mediaExtractor?.let { ex -> scope.launch(Dispatchers.IO) { runCatching { mediaInfo.fill(shared.files.value.map { it.known }, ex) } } }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                // CX-13: 20 s after the start, no contact answered (all the saved ones are gone):
+                // nodes.dat (user's, then the app's) joins in, whatever the bootstrap timer says.
+                if (tick == KAD_FALLBACK_TICK) kad?.let { kadFallback(it) }
                 if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
@@ -2507,6 +2511,20 @@ class Ed2kEngine(
         }
     }
 
+    /** Saved contacts all silent 20 s after the start: the nodes.dat contacts are added too (CX-13). */
+    internal fun kadFallback(t: DhtTracker): Boolean {
+        val live = runCatching { t.routingTableSize.left }.getOrDefault(0)
+        if (live > 0) return false
+        Journal.i(TAG, "Kad : aucun contact enregistré n'a répondu en 20 s, ajout des nodes.dat")
+        runCatching { t.bootstrap(emptyList()) }
+        userNodes()?.let { addNodesDat(t, it) }
+        bundledNodes()?.let { addNodesDat(t, it) }
+        kadFallbacks++
+        return true
+    }
+    @Volatile internal var kadFallbacks = 0
+        private set
+
     private fun userNodes(): ByteArray? = runCatching { userNodesFile.takeIf { it.isFile }?.readBytes() }.getOrNull()
 
     private fun addNodesDat(t: DhtTracker, bytes: ByteArray) {
@@ -2539,7 +2557,8 @@ class Ed2kEngine(
         data.entries = t.trackerState
         val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         data.put(buf)
-        kadFile.writeBytes(buf.array())
+        // Atomic (CX-12): a kill during the write used to leave a cut file, and the next start lost its Kad id and contacts.
+        kadFile.writeBytesAtomically(buf.array())
     }
 
     // ---- persistence ----
@@ -2620,6 +2639,8 @@ class Ed2kEngine(
     companion object {
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
+        /** Engine ticks (200 ms each) after the start at which a silent Kad gets the nodes.dat contacts (20 s, CX-13). */
+        const val KAD_FALLBACK_TICK = 100
         const val CHRONO_START = "eMule · démarrage"
         const val CHRONO_NETWORK = "eMule · changement de réseau"
 
