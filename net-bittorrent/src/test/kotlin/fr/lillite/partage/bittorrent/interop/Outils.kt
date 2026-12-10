@@ -69,11 +69,16 @@ object Outils {
 
     fun attendre(secondes: Int, quoi: String, condition: () -> Boolean) {
         val fin = System.currentTimeMillis() + secondes * 1000L
+        var derniere: Throwable? = null
         while (System.currentTimeMillis() < fin) {
-            if (runCatching(condition).getOrDefault(false)) return
+            val r = runCatching(condition)
+            if (r.getOrDefault(false)) return
+            r.exceptionOrNull()?.let { derniere = it }
             Thread.sleep(500)
         }
-        throw AssertionError("Délai dépassé ($secondes s) : $quoi")
+        // The last error seen while waiting says why (refused connection, HTTP answer…).
+        val pourquoi = derniere?.let { " ; dernière erreur : ${it.javaClass.simpleName} ${it.message.orEmpty().take(300)}" }.orEmpty()
+        throw AssertionError("Délai dépassé ($secondes s) : $quoi$pourquoi")
     }
 
     fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->

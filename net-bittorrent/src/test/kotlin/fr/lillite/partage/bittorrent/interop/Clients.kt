@@ -100,7 +100,10 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
             )
             // 5.x answers 204 and names the cookie per port (QBT_SID_<port>); older ones 200 and « SID ».
             cookie = r.headers().allValues("set-cookie").firstOrNull { "SID=" in it.substringBefore(';') }?.substringBefore(';').orEmpty()
-            r.statusCode() in 200..299 && cookie.isNotEmpty()
+            check(r.statusCode() in 200..299 && cookie.isNotEmpty()) {
+                "HTTP ${r.statusCode()} « ${r.body().take(200)} », cookies ${r.headers().allValues("set-cookie").map { it.substringBefore('=') }}"
+            }
+            true
         }
         val prefs = """{"listen_port":$port,"random_port":false,"upnp":false,"dht":false,"pex":false,"lsd":false,
             "encryption":${if (chiffrementExige) 1 else 0},"bittorrent_protocol":0,"anonymous_mode":false,
@@ -226,7 +229,6 @@ class Rtorrent(travail: File, image: String) : ClientExterne(travail, image) {
             system.daemon.set = true
             log.open_file = "journal", /w/rtorrent.log
             log.add_output = "info", "journal"
-            log.add_output = "tracker_info", "journal"
             schedule2 = watch_directory, 1, 1, ((load.start, (cat, "/w/watch/*.torrent")))
         """.trimIndent() + "\n")
         lancerConteneur(nouveauNom(), "--user", "${Outils.uid()}:${Outils.gid()}", "-e", "HOME=/w", "-e", "TERM=dumb",
@@ -320,6 +322,8 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
         commande("""set "Default save path" "/w/dl" string""")
         commande("set \"Use default data dir\" true boolean")
         commande("set \"network.transport.encrypted.require\" $chiffrementExige boolean")
+        // A complete torrent with no known peer stays « queued » (never announced) by default.
+        commande("set \"StartStopManager_bAutoStart0Peers\" true boolean")
         commande("""set "network.transport.encrypted.min_level" "RC4" string""")
     }
 
@@ -332,7 +336,11 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
     override fun version(): String = Regex("""BiglyBT (\d+(\.\d+)+)""").find(sortie)?.groupValues?.get(1)
         ?: docker("run", "--rm", "--entrypoint", "cat", image, "/opt/biglybt/version.txt", delaiS = 60).second.trim()
 
-    override fun ajouter(torrent: File) { commande("add -o /w/dl /w/t/${copierTorrent(torrent).name}") }
+    override fun ajouter(torrent: File) {
+        commande("add -o /w/dl /w/t/${copierTorrent(torrent).name}")
+        // Seeding side: start it at once, whatever the queue rules say.
+        commande("forcestart all")
+    }
     override fun ajouterMagnet(lien: String) { commande("add -o /w/dl $lien") }
 
     override fun close() {
