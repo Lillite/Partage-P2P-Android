@@ -45,7 +45,7 @@ object LeakTest {
         fun dns(list: List<Network>) = list.flatMap { n -> runCatching { cm.getLinkProperties(n)?.dnsServers.orEmpty() }.getOrDefault(emptyList()) }
             .mapNotNull { it.hostAddress }.distinct()
         val lp = runCatching { cm.getLinkProperties(cm.activeNetwork) }.getOrNull()
-        val privateDns = lp?.takeIf { it.isPrivateDnsActive }?.let { it.privateDnsServerName ?: "automatique" }
+        val privateDns = if (android.os.Build.VERSION.SDK_INT >= 28) lp?.takeIf { it.isPrivateDnsActive }?.let { it.privateDnsServerName ?: "automatique" } else null
         // Several direct addresses (IPv4 and IPv6): a leak on either counts.
         val verdicts = (directs.ifEmpty { listOf(null) }).map { LeakCheck.judge(vpnUp, it, seen, dns(vpnNets), dns(others), privateDns) }
         val worst = verdicts.firstOrNull { it.level == LeakCheck.Level.LEAK } ?: verdicts.firstOrNull { it.level == LeakCheck.Level.OK } ?: verdicts.first()
