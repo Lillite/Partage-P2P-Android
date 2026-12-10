@@ -1,6 +1,8 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.TorrentFiles
 import kotlinx.serialization.Serializable
+import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentBuilder
 import org.libtorrent4j.swig.create_flags_t
 import java.io.File
@@ -144,7 +146,136 @@ data class CreateRequest(
      * and only when the "public trackers in created torrents" setting is on).
      */
     val addPublicTrackers: Boolean = true,
+    /** The "source" key of the info dictionary (cross-seeding tag asked by private trackers). */
+    val sourceTag: String = "",
+    /** Writes the creation date (off: the file says nothing about when it was made). */
+    val includeCreationDate: Boolean = true,
+    /** Symbolic links are kept as links instead of their content (libtorrent "symlinks"). */
+    val symlinks: Boolean = false,
+    /** v1 only: files aligned on pieces with pad files, as v2 does (libtorrent "canonical_files"). */
+    val canonicalFiles: Boolean = false,
+    /** Leaves out the executable and hidden attributes of files (libtorrent "no_attributes"). */
+    val noAttributes: Boolean = false,
+    /** DHT nodes written in the file, "host:port" (public torrents only: never for a private one). */
+    val dhtNodes: List<String> = emptyList(),
+    /** BEP 38: v1 info hashes (40 hex characters) of torrents sharing files with this one. */
+    val similar: List<String> = emptyList(),
+    /** BEP 38: collection names this torrent belongs to. */
+    val collections: List<String> = emptyList(),
+    /** Absolute paths (files or folders) under [source] left out of the torrent. */
+    val excluded: Set<String> = emptySet(),
+    /**
+     * When set, only these files (absolute paths) under [source] go in the torrent: the files shared
+     * from another app, or those checked on the screen. Safer than [excluded] for a big folder: a
+     * file the screen never listed cannot slip in.
+     */
+    val included: Set<String>? = null,
+    /** When the new torrent is shared at once: super-seeding (initial seeding), category and tags. */
+    val seedSuperSeeding: Boolean = false,
+    val seedCategory: String = "",
+    val seedTags: Set<String> = emptySet(),
 )
+
+/** Pure rules of the "Create a torrent" screen, tested without libtorrent. */
+object CreateRules {
+    private val trackerSchemes = listOf("udp://", "http://", "https://", "wss://")
+    private val seedSchemes = listOf("http://", "https://")
+    private val hex40 = Regex("[0-9a-fA-F]{40}")
+
+    /**
+     * The piece size libtorrent 2.x picks by itself (create_torrent with piece_size 0): about
+     * sqrt(total) * 10 bytes, from 16 KiB up to 16 MiB.
+     */
+    fun autoPieceSize(totalSize: Long): Int {
+        val table = longArrayOf(2_684_355, 10_737_418, 42_949_673, 171_798_692, 687_194_767, 2_748_779_069, 10_995_116_278, 43_980_465_111, 175_921_860_444, 703_687_441_777)
+        var i = 0
+        for (limit in table) { if (limit >= totalSize) break; i++ }
+        return (16 * 1024) shl i
+    }
+
+    /** Pieces of a torrent of [totalSize] bytes cut in [pieceSize] (0 = automatic). */
+    fun pieceCount(totalSize: Long, pieceSize: Int): Long {
+        val p = (if (pieceSize > 0) pieceSize else autoPieceSize(totalSize)).toLong()
+        return if (totalSize <= 0) 0 else (totalSize + p - 1) / p
+    }
+
+    private fun lines(text: String) = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Tracker lines that no client can announce to (not udp, http, https or wss). */
+    fun invalidTrackers(text: String): List<String> = lines(text).filter { l -> trackerSchemes.none { l.startsWith(it, ignoreCase = true) } || l.length <= 8 }
+
+    /** Web seed lines that are not http or https addresses. */
+    fun invalidWebSeeds(text: String): List<String> = lines(text).filter { l -> seedSchemes.none { l.startsWith(it, ignoreCase = true) } || l.length <= 8 }
+
+    /** "host:port" or "[ipv6]:port" → (host, port), null when it is not one. */
+    fun parseNode(line: String): Pair<String, Int>? {
+        val l = line.trim()
+        val host: String
+        val portText: String
+        if (l.startsWith("[")) {
+            host = l.substringAfter('[').substringBefore(']')
+            portText = l.substringAfter("]:", "")
+        } else {
+            if (l.count { it == ':' } != 1) return null
+            host = l.substringBefore(':'); portText = l.substringAfter(':')
+        }
+        val port = portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        if (host.isEmpty() || host.any { it.isWhitespace() }) return null
+        return host to port
+    }
+
+    fun invalidNodes(text: String): List<String> = lines(text).filter { parseNode(it) == null }
+
+    fun invalidSimilar(text: String): List<String> = lines(text).filter { !hex40.matches(it) }
+
+    /** Whether libtorrent may put [path] in the torrent: hidden names and excluded paths stay out. */
+    fun accepts(path: String, excluded: Set<String>, skipHidden: Boolean): Boolean =
+        Filter(null, excluded, null, skipHidden).accepts(path)
+
+    /**
+     * The file filter given to libtorrent, built once per creation: it is asked for every file and
+     * folder, so each answer walks up the path's folders with set lookups (never a scan of the list).
+     * [root] (the chosen file or folder) is always accepted, even when its name is hidden.
+     */
+    class Filter(root: String?, excluded: Set<String>, included: Set<String>?, private val skipHidden: Boolean) {
+        private val root = root?.let { File(it).absolutePath.trimEnd('/') }
+        private val excluded = excluded.mapTo(HashSet()) { File(it).absolutePath.trimEnd('/') }
+        private val includedFiles = included?.mapTo(HashSet()) { File(it).absolutePath }
+        /** Every folder that holds an included file, so that libtorrent walks down to it. */
+        private val includedDirs = includedFiles?.let { files ->
+            HashSet<String>().also { dirs -> files.forEach { var p = File(it).parent; while (p != null && dirs.add(p)) p = File(p).parent } }
+        }
+
+        fun accepts(path: String): Boolean {
+            val f = File(path).absoluteFile
+            val abs = f.path.trimEnd('/')
+            if (abs == root) return true
+            if (skipHidden && f.name.startsWith(".")) return false
+            if (excluded.isNotEmpty()) {
+                var p: String? = abs
+                while (p != null && p != root) { if (p in excluded) return false; p = File(p).parent }
+            }
+            val files = includedFiles ?: return true
+            return abs in files || includedDirs!!.contains(abs)
+        }
+    }
+
+    /** What is left out when only [keep] of [all] files are wanted. */
+    fun excludedFor(all: Collection<String>, keep: Set<String>): Set<String> = all.filterTo(LinkedHashSet()) { it !in keep }
+
+    /**
+     * Enforces the private-torrent rule whatever the screen sent: a private torrent never gets
+     * public trackers nor DHT nodes (its peers must come from its own tracker only).
+     */
+    fun sanitize(req: CreateRequest): CreateRequest = if (!req.isPrivate) req else req.copy(addPublicTrackers = false, dhtNodes = emptyList())
+
+    /** Of several shared files, the folder they all sit in, or null when they are in different folders. */
+    fun commonFolder(paths: List<String>): String? {
+        if (paths.isEmpty()) return null
+        val parents = paths.map { File(it).absoluteFile.parent ?: return null }.toSet()
+        return parents.singleOrNull()
+    }
+}
 
 object TorrentCreator {
     /** Piece sizes offered in the UI, 16 KiB to 64 MiB. */
@@ -164,21 +295,32 @@ object TorrentCreator {
             TorrentVersion.HYBRID -> {}
         }
         if (req.includeModificationTimes) flags = flags.or_(TorrentBuilder.MODIFICATION_TIME)
+        if (req.symlinks) flags = flags.or_(TorrentBuilder.SYMLINKS)
+        if (req.canonicalFiles && req.version == TorrentVersion.V1) flags = flags.or_(TorrentBuilder.CANONICAL_FILES)
+        if (req.noAttributes) flags = flags.or_(org.libtorrent4j.swig.create_torrent.no_attributes)
+        val r = CreateRules.sanitize(req)
         val b = TorrentBuilder()
-            .path(req.source)
+            .path(r.source)
             .flags(flags)
-            .pieceSize(req.pieceSize)
-            .comment(req.comment)
-            .creator(req.creator)
-            .setPrivate(req.isPrivate)
-        req.trackers.forEachIndexed { tier, urls -> urls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addTracker(it, tier) } }
-        req.webSeeds.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.forEach { b.addUrlSeed(it) }
+            .pieceSize(r.pieceSize)
+            .comment(r.comment)
+            .creator(r.creator)
+            .setPrivate(r.isPrivate)
+        // libtorrent writes the date only when it is above zero
+        if (!r.includeCreationDate) b.creationDate(0)
+        r.trackers.forEachIndexed { tier, urls -> urls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addTracker(it, tier) } }
+        r.webSeeds.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.forEach { b.addUrlSeed(it) }
+        r.dhtNodes.mapNotNull(CreateRules::parseNode).forEach { (h, p) -> b.addNode(org.libtorrent4j.Pair(h, p)) }
+        r.similar.map { it.trim() }.filter { it.length == 40 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
+            .forEach { b.addSimilarTorrent(Sha1Hash.parseHex(it)) }
+        r.collections.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addCollection(it) }
+        val filter = CreateRules.Filter(r.source.absolutePath, r.excluded, r.included, r.skipHidden)
         b.listener(object : TorrentBuilder.Listener {
             override fun accept(filename: String): Boolean =
-                !cancelled() && !(req.skipHidden && File(filename).name.startsWith("."))
+                !cancelled() && filter.accepts(filename)
             override fun progress(piece: Int, total: Int) { runCatching { progress(piece, total) } }
         })
-        val out = b.generate().entry().bencode()
+        val out = TorrentFiles.withInfoSource(b.generate().entry().bencode(), r.sourceTag)
         if (cancelled()) throw CancellationException()
         return out
     }
