@@ -373,6 +373,29 @@ internal class Ed2kServers(
         connectNext()
     }
 
+    /**
+     * The user asks to reconnect (a « Reconnecter » button): the same server is logged in to again,
+     * never twice in [RETRY_DELAY] (anti-ban, same rule as every automatic reconnection). Returns 0
+     * when the reconnection started, else the ms left before it is allowed; with no server open, the
+     * usual choice of server runs.
+     */
+    fun reconnectPrimary(): Long {
+        val s = session ?: return 0
+        val p = primary
+        if (p == null) { userStopped = false; connectNext(); return 0 }
+        val t = now()
+        val last = maxOf(lastRelog, p.since)
+        if (t - last < RETRY_DELAY) return RETRY_DELAY - (t - last)
+        lastRelog = t
+        Journal.i(TAG, "Reconnexion demandée à ${p.entry.name}")
+        closing += p.entry.id
+        slots.remove(p.entry.id)
+        s.disconnectFrom()
+        resumeEntry = p.entry
+        connectNext()
+        return 0
+    }
+
     /** Logs in now when no primary link is open or being opened (the ports just opened). */
     fun connectIfIdle() { if (primary == null) connectNext() }
 

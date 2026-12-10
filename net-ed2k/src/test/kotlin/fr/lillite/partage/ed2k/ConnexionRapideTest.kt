@@ -318,4 +318,41 @@ class ConnexionRapideTest {
         MethodMemory.InFile(f).put("192.168.1.1|wlan0", fr.lillite.partage.core.net.MapMethod.UPNP)
         assertEquals(fr.lillite.partage.core.net.MapMethod.UPNP, MethodMemory.InFile(f).get("192.168.1.1|wlan0"))
     }
+
+    // ---- Lot 2, for the « eMule prêt à l'emploi » screen: structured port state and its two buttons ----
+
+    @Test fun portStatusAndRetryButton() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 50).also { closers += it }
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        assertEquals(PortStatus.UNKNOWN, e.state.value.portStatus)
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portStatus == PortStatus.OPEN }
+        assertEquals(listOf(fr.lillite.partage.core.net.MapMethod.PCP), e.state.value.portMethods)
+        waitFor(what = "connexion") { e.state.value.server != null }
+        val before = box.requests.get()
+        assertTrue(e.retryPortMapping())
+        waitFor(what = "ports rouverts") { box.requests.get() > before && e.state.value.portStatus == PortStatus.OPEN }
+        assertEquals("aucune reconnexion pour une ID déjà haute", 1, srv.logins.get())
+        e.reconfigure(e.options.copy(portMapping = false, noMappingReason = "données mobiles"))
+        waitFor(what = "état coupé") { e.state.value.portStatus == PortStatus.OFF }
+        assertFalse("rien à réessayer, réglage coupé", e.retryPortMapping())
+    }
+
+    @Test fun reconnectButtonKeepsTheTwoMinuteRule() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = false, gateway = { null })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        val wait = e.reconnectServer()
+        assertTrue("trop tôt : délai restant renvoyé ($wait ms)", wait in 1..Ed2kServers.RETRY_DELAY)
+        Thread.sleep(1_000)
+        assertEquals("aucune nouvelle connexion", 1, srv.logins.get())
+        // with no server at all, the button simply connects
+        e.disconnectServers()
+        waitFor(what = "déconnecté") { e.state.value.server == null }
+        assertEquals(0L, e.reconnectServer())
+        waitFor(what = "reconnecté") { e.state.value.server != null }
+    }
 }

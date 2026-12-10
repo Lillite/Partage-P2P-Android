@@ -1010,6 +1010,25 @@ class Ed2kEngine(
         srv.connect(server)
     }
 
+    /**
+     * « Reconnecter »: logs in to the current server again, at most once in 2 minutes per server
+     * (anti-ban). Returns 0 when it started, else the ms to wait before it is allowed.
+     */
+    fun reconnectServer(): Long = if (session == null) 0 else srv.reconnectPrimary()
+
+    /**
+     * « Réessayer l'ouverture du port »: forgets what is known of the box and opens the ports again,
+     * without restarting eMule; once they are open, a low-ID login gets its one reconnection for a
+     * high ID (same rules as at start). False when eMule is stopped or the setting is off.
+     */
+    fun retryPortMapping(): Boolean {
+        if (session == null || !options.portMapping) return false
+        Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé")
+        mappingJob?.cancel()
+        mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+        return true
+    }
+
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
 
@@ -1714,6 +1733,8 @@ class Ed2kEngine(
             upRate = rates.right,
             ports = ports(),
             portMapping = mappingNote,
+            portStatus = portStatus(),
+            portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
             transfers = _transfers.value.size,
         )
@@ -2146,6 +2167,20 @@ class Ed2kEngine(
     }
 
     /** Opens or forgets the router's ports after [Ed2kOptions.portMapping] changed while running. */
+    /** Structured twin of [mappingNote], for the screens. */
+    private fun portStatus(): PortStatus {
+        if (session == null) return PortStatus.UNKNOWN
+        if (!options.portMapping) return PortStatus.OFF
+        val open = mappings.size
+        return when {
+            open == 0 && mappingJob?.isActive == true -> PortStatus.PENDING
+            open == 0 && mappingNote == null -> PortStatus.UNKNOWN
+            open == 0 -> PortStatus.CLOSED
+            open < runCatching { wantedMappings().size }.getOrDefault(open) -> PortStatus.PARTIAL
+            else -> PortStatus.OPEN
+        }
+    }
+
     private fun applyPortMapping() {
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
