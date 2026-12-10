@@ -171,7 +171,7 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
-            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.DhtGetPeersAlert && alert !is org.libtorrent4j.alerts.DhtAnnounceAlert && alert !is org.libtorrent4j.alerts.DhtLiveNodesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert && alert !is org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && !isNoisyAlert(alert)) {
                 Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
@@ -945,22 +945,28 @@ class TorrentEngine(
             scope.launch(Dispatchers.IO) {
                 while (isActive) {
                     // Workers past the first two only run at the faster pace (RS-9).
-                    if (worker >= META_WORKERS && !(settings.dhtIndexer && crawlBoosted())) { delay(30_000); continue }
-                    val h = metaQueue.receiveCatching().getOrNull() ?: break
-                    queuedHashes -= h
-                    if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) continue
-                    val p = runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull() ?: continue
-                    fetched.incrementAndGet()
-                    val files = p.files.filter { !it.padding }
-                    val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
-                    if (release.banned) continue
-                    // A private torrent seen on the DHT leaked from its tracker: never spread further.
-                    if (p.isPrivate) continue
-                    val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
-                    if (dhtIndex.add(entry)) onDhtFound?.let { f -> runCatching { f(entry) } }
+                    if (worker >= META_WORKERS && !(settings.dhtIndexer && crawlBoosted())) {
+                        delay(30_000)
+                    } else {
+                        indexHash(metaQueue.receiveCatching().getOrNull() ?: return@launch)
+                    }
                 }
             }
         }
+    }
+
+    /** Fetches one queued torrent's metadata and adds it to the DHT index (never a banned or private one). */
+    private suspend fun indexHash(h: String) {
+        queuedHashes -= h
+        if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) return
+        val p = runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull() ?: return
+        fetched.incrementAndGet()
+        val files = p.files.filter { !it.padding }
+        val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
+        // A private torrent seen on the DHT leaked from its tracker: never spread further.
+        if (release.banned || p.isPrivate) return
+        val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
+        if (dhtIndex.add(entry)) onDhtFound?.let { f -> runCatching { f(entry) } }
     }
 
     /**
@@ -2327,3 +2333,9 @@ internal const val CRAWL_RATE_BOOSTED = 10
 /** Metadata fetches (BEP 9) of the index at once, normally and on the charger (RS-9). */
 internal const val META_WORKERS = 2
 internal const val META_WORKERS_BOOSTED = 8
+
+/** Alerts too frequent for the debug log (DHT traffic of other nodes, cache flushes). */
+private fun isNoisyAlert(a: Alert<*>): Boolean =
+    a is org.libtorrent4j.alerts.DhtSampleInfohashesAlert || a is org.libtorrent4j.alerts.DhtGetPeersAlert ||
+        a is org.libtorrent4j.alerts.DhtAnnounceAlert || a is org.libtorrent4j.alerts.DhtLiveNodesAlert ||
+        a is org.libtorrent4j.alerts.CacheFlushedAlert || a is org.libtorrent4j.alerts.DhtDirectResponseAlert

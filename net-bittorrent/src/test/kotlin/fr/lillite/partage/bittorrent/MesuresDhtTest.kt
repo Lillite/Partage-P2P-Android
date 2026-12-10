@@ -49,14 +49,19 @@ class MesuresDhtTest {
         repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-dht.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
-            """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},"entendus":${r.passive},"metadonnees":${r.fetched},"echantillonsV6":${r.sampledV6},"departsTable":${r.liveNodes},"premierPairMs":[${r.firstPeerMs.joinToString(",") { it?.toString() ?: "null" }}]}"""
+            val firstPeer = r.firstPeerMs.joinToString(",") { it?.toString() ?: "null" }
+            """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},""" +
+                """"entendus":${r.passive},"metadonnees":${r.fetched},"echantillonsV6":${r.sampledV6},"departsTable":${r.liveNodes},"premierPairMs":[$firstPeer]}"""
         })
         val table = buildString {
             appendLine("### Banc RS lot 1 (DHT réelle, $minutes min par variante, $rounds tours)")
             appendLine()
             appendLine("| Variante | Indexés | Indexés/heure | Échantillons | Entendus (RS-8) | Métadonnées | Échantillons IPv6 | Départs (table DHT) | 1er pair (ms) |")
             appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-            rows.forEach { r -> appendLine("| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${r.passive} | ${r.fetched} | ${r.sampledV6} | ${r.liveNodes} | ${r.firstPeerMs.joinToString(" / ") { it?.toString() ?: "—" }} |") }
+            rows.forEach { r ->
+                val firstPeer = r.firstPeerMs.joinToString(" / ") { it?.toString() ?: "—" }
+                appendLine("| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${r.passive} | ${r.fetched} | ${r.sampledV6} | ${r.liveNodes} | $firstPeer |")
+            }
             fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
             val a = med("A"); val b = med("B")
             appendLine()
