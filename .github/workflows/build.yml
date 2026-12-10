@@ -116,7 +116,30 @@ jobs:
         env:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
-        run: ./gradlew :app:assembleDebug :extension-rar:assembleDebug
+        # Compilé dans l'environnement figé (reproductible/Dockerfile, cahier RP-5) : n'importe qui peut
+        # recompiler cet APK au bit près (scripts/verifier-reproductible.sh). --rerun-tasks : rien de ce que
+        # la compilation des tests ci-dessus a produit hors de l'environnement figé n'est réutilisé.
+        run: reproductible/compiler.sh ./gradlew --no-daemon --no-build-cache --rerun-tasks :app:assembleDebug :extension-rar:assembleDebug
+      # Kit de reproduction (RP-6) : tout ce qui, en plus du commit, est entré dans cet APK.
+      - name: Kit de reproduction
+        env:
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+        run: |
+          k="$RUNNER_TEMP/reproduction"
+          rm -rf "$k" && mkdir -p "$k/fichiers"
+          for f in core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json app/src/main/assets/server.met app/src/main/assets/nodes.dat; do
+            mkdir -p "$k/fichiers/$(dirname "$f")" && cp "$f" "$k/fichiers/$f"
+          done
+          python3 -I .github/scripts/kit-reproduction.py --sortie "$k/manifeste.json" --commit "$GITHUB_SHA" \
+            --build "$GITHUB_RUN_NUMBER" --relais "${PARTAGE_RELAIS_URL:-}" --fichiers "$k/fichiers" \
+            --apk app/build/outputs/apk/debug extension-rar/build/outputs/apk/debug --natif native/out/jniLibs \
+            --image "$(docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep '^partage-repro:' | head -1)"
+          cat "$k/manifeste.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproduction
+          path: ${{ runner.temp }}/reproduction/
+          retention-days: 14
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
@@ -235,6 +258,19 @@ jobs:
         with:
           name: extension-rar
           path: extension
+      # Kit de reproduction publié avec la release (RP-6) : scripts/verifier-reproductible.sh le lit.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: reproduction
+          path: reproduction
+      - name: Joindre le kit de reproduction
+        if: hashFiles('reproduction/manifeste.json') != ''
+        run: |
+          # Même étiquette que les APK préparés ci-dessus (lue sur leur nom).
+          tag=$(ls dist/PartageP2P-*.apk | head -1 | sed -E 's#^dist/PartageP2P-(.*)-(arm64-v8a|armeabi-v7a|x86_64|universal)\.apk$#\1#; s#^dist/PartageP2P-(.*)\.apk$#\1#')
+          (cd reproduction && zip -qrX "../dist/PartageP2P-${tag}-reproduction.zip" .)
+          ls -la dist/*reproduction*
       - name: Publier la release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,6 +325,7 @@ jobs:
           Preuve d'origine : chaque APK a une attestation signée (onglet Actions › Attestations du dépôt) ;
           vérification : \`gh attestation verify FICHIER.apk -R ${GITHUB_REPOSITORY}\`.
           Liste des composants (SBOM, CycloneDX) : fichier \`-sbom.cdx.json\` ci-dessous.
+          Compilation reproductible : n'importe qui peut recompiler ces APK au bit près (signature mise à part) avec \`scripts/verifier-reproductible.sh ${tag}\` et le fichier \`-reproduction.zip\` ci-dessous (voir docs/REPRODUCTIBLE.md).
           **Extension RAR** (facultative) : le fichier \`ExtensionRAR-…apk\` ouvre les archives RAR, même protégées par un mot de passe. Le plus simple est de l'installer depuis l'appli (Réglages › Fichiers terminés › Extension RAR), qui vérifie sa signature. Elle utilise UnRAR, d'Alexander Roshal, sous sa propre licence (voir l'extension) ; son code à nous est sous Apache-2.0.
 
           Changements : voir les pull requests fusionnées dans ce commit.

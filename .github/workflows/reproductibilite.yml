@@ -1,0 +1,266 @@
+# Compilations reproductibles (cahier RP-1 à RP-10).
+# (a) Double compilation : sur une PR qui touche la compilation, chaque semaine et à la main, tout ce
+#     qui entre dans l'APK (moteur natif des 3 processeurs, APK de l'appli, extension RAR) est compilé
+#     deux fois dans des conditions différentes (machine Ubuntu 24.04 puis 26.04, dossier, utilisateur,
+#     masque de droits, nombre de cœurs, heure), puis comparé fichier par fichier.
+# (b) Release : après chaque compilation de main publiée, la release est recompilée par
+#     scripts/verifier-reproductible.sh (comme le ferait n'importe qui) et comparée au bit près aux APK
+#     publiés, signature mise à part. Résultat dans le tableau public « reproductible » (badge du README),
+#     ticket si une release n'est pas reproductible.
+# (c) La distribution Gradle téléchargée par gradlew est vérifiée par sa somme sha256 officielle (RP-4).
+name: Compilations reproductibles
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: "Étiquette d'une release à vérifier (vide : double compilation)"
+        required: false
+        default: ''
+  workflow_run:  # zizmor: ignore[dangerous-triggers] code de la branche par défaut seulement ; la release est cherchée par son commit dans NOS releases
+    workflows: ['Compilation et tests']
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - 'reproductible/**'
+      - 'scripts/verifier-reproductible.sh'
+      - 'native/build-native.sh'
+      - 'native/versions.properties'
+      - 'native/patches/**'
+      - 'native/i2pd/**'
+      - 'extension-rar/build.gradle.kts'
+      - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - '.github/workflows/reproductibilite.yml'
+      - '.github/scripts/comparer-apk.py'
+      - '.github/scripts/kit-reproduction.py'
+permissions:
+  contents: read
+concurrency:
+  group: reproductible-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  wrapper:
+    name: Distribution Gradle vérifiée (sha256)
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Somme officielle de la distribution
+        run: |
+          p=gradle/wrapper/gradle-wrapper.properties
+          url=$(sed -n 's/^distributionUrl=//p' "$p" | sed 's/\\:/:/g')
+          attendu=$(curl -fsSL --retry 5 "$url.sha256")
+          present=$(sed -n 's/^distributionSha256Sum=//p' "$p")
+          echo "Somme officielle de $(basename "$url") : $attendu"
+          if [ -z "$present" ]; then
+            echo "::error file=$p::distributionSha256Sum absent : ajouter distributionSha256Sum=$attendu"
+            exit 1
+          fi
+          [ "$present" = "$attendu" ] || { echo "::error file=$p::somme $present différente de la somme officielle $attendu"; exit 1; }
+          echo "Somme vérifiée."
+
+  natif:
+    name: Natif ${{ matrix.cible }}, passe ${{ matrix.passe }}
+    if: github.event_name != 'workflow_run' && (github.event_name != 'workflow_dispatch' || inputs.etiquette == '')
+    runs-on: ${{ matrix.passe == 1 && 'ubuntu-24.04' || 'ubuntu-26.04' }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        passe: [1, 2]
+        cible: [android-arm64, android-arm, android-x86_64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compiler dans l'environnement figé
+        id: compil
+        env:
+          PASSE: ${{ matrix.passe }}
+          CIBLE: ${{ matrix.cible }}
+        run: .github/scripts/compiler-passe.sh "$PASSE" . native/build-native.sh "$CIBLE"
+      - name: Bibliothèques produites
+        env:
+          DOSSIER: ${{ steps.compil.outputs.dossier }}
+          CIBLE: ${{ matrix.cible }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/natif"
+          cp -r "$DOSSIER/native/out/jniLibs" "$DOSSIER/native/out/i2pd-assets" "$RUNNER_TEMP/natif/"
+          sha256sum "$DOSSIER"/native/out/"$CIBLE"/*.so
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repro-natif-${{ matrix.passe }}-${{ matrix.cible }}
+          path: ${{ runner.temp }}/natif/
+          retention-days: 7
+          if-no-files-found: error
+
+  apk:
+    name: APK, passe ${{ matrix.passe }}
+    needs: natif
+    runs-on: ${{ matrix.passe == 1 && 'ubuntu-24.04' || 'ubuntu-26.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        passe: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: repro-natif-${{ matrix.passe }}-*
+          path: native/out
+          merge-multiple: true
+      - name: APK dans l'environnement figé
+        id: compil
+        env:
+          PASSE: ${{ matrix.passe }}
+        run: .github/scripts/compiler-passe.sh "$PASSE" . ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug
+      - name: Fichiers produits
+        env:
+          DOSSIER: ${{ steps.compil.outputs.dossier }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sortie/apk" "$RUNNER_TEMP/sortie/natif"
+          cp "$DOSSIER"/app/build/outputs/apk/debug/*.apk "$DOSSIER"/extension-rar/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/sortie/apk/"
+          cp -r "$DOSSIER"/native/out/jniLibs/. "$RUNNER_TEMP/sortie/natif/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repro-sortie-${{ matrix.passe }}
+          path: ${{ runner.temp }}/sortie/
+          retention-days: 7
+          if-no-files-found: error
+
+  comparer:
+    name: Comparaison des deux compilations
+    needs: apk
+    if: always() && needs.apk.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write   # branche de données « tableaux » (jamais depuis une PR)
+      issues: write
+    concurrency:
+      group: tableaux
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: repro-sortie-*
+          path: sorties
+      - name: Fichier par fichier
+        id: comparaison
+        run: |
+          echo '{"mode": "double", "tag": "double compilation"}' > resultat.json
+          if python3 -I .github/scripts/comparer-apk.py --dossiers --json resultat.json sorties/repro-sortie-1 sorties/repro-sortie-2; then
+            echo "identique=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "identique=non" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tableau public
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          TABLEAUX_LECTURE_SEULE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/publier-tableaux.sh reproductible --resultat resultat.json --execution "$EXECUTION"
+      - name: Diagnostic détaillé (diffoscope) en cas d'écart
+        if: steps.comparaison.outputs.identique == 'non'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends diffoscope >/dev/null || true
+          for f in sorties/repro-sortie-1/apk/*.apk; do
+            g="sorties/repro-sortie-2/apk/$(basename "$f")"
+            cmp -s "$f" "$g" && continue
+            timeout 900 diffoscope --text - --max-report-size 200000 "$f" "$g" | head -c 60000 || true
+          done
+      - name: Ticket (exécution planifiée)
+        if: github.event_name == 'schedule' && steps.comparaison.outputs.identique == 'non'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/signaler.sh "Compilation non reproductible" "Deux compilations du même commit ont donné des fichiers différents (voir la comparaison et le rapport diffoscope dans le journal)."
+      - name: Résultat
+        if: steps.comparaison.outputs.identique == 'non'
+        run: |
+          echo "::error::Les deux compilations diffèrent : voir le tableau ci-dessus."
+          exit 1
+
+  release:
+    name: Release recompilée et comparée
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+       && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && inputs.etiquette != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write   # branche de données « tableaux »
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release à vérifier
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEMANDE: ${{ inputs.etiquette }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -n "$DEMANDE" ]; then
+            tag=$DEMANDE
+          else
+            # La release créée par cette compilation de main (build.yml la crée avec --target <commit>).
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "map(select(.target_commitish == \"$SHA\")) | .[0].tag_name // empty")
+          fi
+          case "$tag" in ''|*[!A-Za-z0-9._-]*) echo "Aucune release à vérifier pour ce commit."; echo "tag=" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
+          echo "Release : $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Recompiler et comparer (comme n'importe qui)
+        id: verif
+        if: steps.release.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if scripts/verifier-reproductible.sh "$TAG" --depot "$GITHUB_REPOSITORY" --json "$RUNNER_TEMP/resultat.json" --travail "$RUNNER_TEMP/verif"; then
+            echo "identique=oui" >> "$GITHUB_OUTPUT"
+          else
+            code=$?
+            [ -f "$RUNNER_TEMP/resultat.json" ] || { echo "::error::Vérification impossible (code $code)"; exit 1; }
+            echo "identique=non" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tableau public
+        if: always() && steps.release.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f "$RUNNER_TEMP/resultat.json" ] || { echo "Pas de résultat."; exit 0; }
+          .github/scripts/publier-tableaux.sh reproductible --resultat "$RUNNER_TEMP/resultat.json" --execution "$EXECUTION"
+      - name: Ticket si la release n'est pas reproductible
+        if: steps.verif.outputs.identique == 'non'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          .github/scripts/signaler.sh "Release non reproductible" "La release $TAG recompilée depuis son commit ne donne pas les mêmes APK (voir le journal de l'exécution)."
+          exit 1
+
+  pages:
+    needs: [comparer, release]
+    if: always() && github.event_name != 'pull_request' && (needs.comparer.result == 'success' || needs.release.result == 'success')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publier-tableaux.yml

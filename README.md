@@ -1,5 +1,10 @@
 # Partage P2P
 
+[![Interopérabilité](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Lillite/Partage-P2P-Android/tableaux/interop/badge.json)](https://lillite.github.io/Partage-P2P-Android/interop/)
+[![Démarrage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Lillite/Partage-P2P-Android/tableaux/performances/badge-demarrage.json)](https://lillite.github.io/Partage-P2P-Android/performances/)
+[![Taille de l'APK](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Lillite/Partage-P2P-Android/tableaux/performances/badge-taille.json)](https://lillite.github.io/Partage-P2P-Android/performances/)
+[![Reproductible](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Lillite/Partage-P2P-Android/tableaux/reproductible/badge.json)](https://lillite.github.io/Partage-P2P-Android/reproductible/)
+
 Client Android de partage de fichiers multi-réseaux. Une seule recherche interroge tous les réseaux et catalogues actifs, et chaque téléchargement part sur le réseau qui convient.
 
 > **Version 1.0.0-alpha1 — refonte complète.** Le projet est désormais un vrai projet Android Studio. Les moteurs tournent dans l'application elle-même au lieu de programmes externes, et aucun binaire tiers déjà compilé n'est copié dans le dépôt. L'ancienne version reste dans l'historique de la branche `main`.
@@ -65,6 +70,19 @@ Prérequis : JDK 17 ou plus récent, et le SDK Android (plateforme 36).
 ```
 
 Un APK par architecture (arm64-v8a, armeabi-v7a, x86_64), plus un APK universel. Android 9 ou plus récent.
+
+### Compilations reproductibles / Reproducible builds
+
+Chaque APK publié peut être recompilé par n'importe qui, au bit près (signature mise à part) : `scripts/verifier-reproductible.sh <étiquette>` (Docker suffit). Détails : [docs/REPRODUCTIBLE.md](docs/REPRODUCTIBLE.md).
+Every published APK can be rebuilt bit for bit by anyone (signature aside): `scripts/verifier-reproductible.sh <tag>` (Docker is enough).
+
+## Tableaux publics / Public dashboards
+
+Mis à jour automatiquement par la CI, avec tout leur historique ([docs/TABLEAUX.md](docs/TABLEAUX.md)) :
+[interopérabilité](https://lillite.github.io/Partage-P2P-Android/interop/) (chaque nuit, échanges réels avec qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI et i2psnark),
+[performances](https://lillite.github.io/Partage-P2P-Android/performances/) (démarrage, fluidité, mémoire, débits, taille de l'APK, version par version),
+[compilations reproductibles](https://lillite.github.io/Partage-P2P-Android/reproductible/).
+Les données brutes sont aussi dans la branche [`tableaux`](https://github.com/Lillite/Partage-P2P-Android/tree/tableaux).
 
 ## Licences
 

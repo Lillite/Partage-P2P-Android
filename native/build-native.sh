@@ -17,6 +17,22 @@ JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK" "$OUT"
 cd "$WORK"
 
+# Reproducible output (cahier RP-2): same bytes whatever the machine, the folder, the user, the
+# time zone or the language. Absolute paths are rewritten in debug info and macros, dates come
+# from native/versions.properties (SOURCE_DATE_EPOCH, also read by clang for __DATE__/__TIME__), archives
+# carry no time stamp. In the CI the Android targets are built in reproductible/Dockerfile.
+export LC_ALL=C TZ=UTC
+umask 022
+# Fixed in versions.properties (not the commit date): the compiled engine is cached per set of
+# versions, so its bytes must not depend on the commit that happened to build it.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+  SOURCE_DATE_EPOCH=$(prop source_date_epoch); SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
+fi
+export SOURCE_DATE_EPOCH
+export ZERO_AR_DATE=1
+PREFIX_MAP="-ffile-prefix-map=$repo=/partage"
+case "$WORK" in "$repo"/*) ;; *) PREFIX_MAP="$PREFIX_MAP -ffile-prefix-map=$WORK=/partage-work" ;; esac
+
 fetch() { # url file sum-key: the archive must match its sha256 in versions.properties
   [ -f "$2" ] || curl -fsSL --retry 5 --retry-delay 5 -o "$2.part" "$1" && { [ -f "$2" ] || mv "$2.part" "$2"; }
   local want got
@@ -94,7 +110,7 @@ if [ ! -f "$ossl_prefix/lib/libssl.a" ]; then
     cd "openssl-build-$target"
     if [ -n "$triple" ]; then export CC=$ANDROID_TOOLCHAIN/bin/${triple}${API}-clang; fi
     ./Configure "$ossl_target" no-shared no-makedepend no-ui-console \
-      no-zlib no-zlib-dynamic no-docs no-tests no-apps -fno-strict-aliasing -fvisibility=hidden -O3 -fPIC $ossl_flags \
+      no-zlib no-zlib-dynamic no-docs no-tests no-apps -fno-strict-aliasing -fvisibility=hidden -O3 -fPIC $ossl_flags $PREFIX_MAP \
       --prefix="$ossl_prefix" --libdir=lib >/dev/null
     make -j"$JOBS" build_libs >/dev/null 2>&1 || make -j1 build_libs
     make install_dev >/dev/null
@@ -116,7 +132,7 @@ lto_link="-Wl,--gc-sections -Wl,--exclude-libs,ALL"
 case "$target" in android-*) lto_link="$lto_link -Wl,--icf=all" ;; esac
 "$BOOST_ROOT/b2" -j"$JOBS" --user-config="config/$jam" variant=release toolset="$toolset" \
   target-os="${target%%-*}" location="$WORK/bin/$target" iostream=on \
-  lto=on "cxxflags=-ffunction-sections -fdata-sections" "linkflags=$lto_link"
+  lto=on "cxxflags=-ffunction-sections -fdata-sections $PREFIX_MAP" "cflags=$PREFIX_MAP" "linkflags=$lto_link"
 # Every Java_* entry point of the bindings must survive the dead-code removal.
 want=$(grep -c '^SWIGEXPORT .*JNICALL Java_' libtorrent_jni.cpp)
 got=$("$NM" -D --defined-only "$WORK/bin/$target/libtorrent4j.so" | grep -c ' Java_')
@@ -142,7 +158,7 @@ boost_libs=$WORK/boost-libs-$target
 if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
   (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \
     toolset="$toolset" target-os="${target%%-*}" link=static runtime-link=shared variant=release \
-    cxxflags=-fPIC cflags=-fPIC --with-filesystem --with-program_options --with-atomic \
+    "cxxflags=-fPIC $PREFIX_MAP" "cflags=-fPIC $PREFIX_MAP" --with-filesystem --with-program_options --with-atomic \
     --build-dir="$WORK/boost-build-$target" --stagedir="$boost_libs" stage >/dev/null)
 fi
 cmake_args=()
@@ -156,7 +172,8 @@ if [ -n "$triple" ]; then
   unset CC CXX
 fi
 cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
-  -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
+  -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" \
+  -DCMAKE_C_FLAGS="$PREFIX_MAP" -DCMAKE_CXX_FLAGS="$PREFIX_MAP" >/dev/null
 cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
 i2so=$WORK/i2pd-build-$target/libi2pd4j.so
 "$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"

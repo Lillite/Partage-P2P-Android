@@ -1,0 +1,35 @@
+# Environnement de compilation figé de Partage P2P (cahier RP-1).
+# Tout ce qui entre dans l'APK publié est compilé ici, par la CI comme par n'importe qui
+# (scripts/verifier-reproductible.sh) : même JDK, mêmes paquets, mêmes outils Android.
+#   - JDK : Temurin 21.0.13.1+2 sur Ubuntu 24.04, image épinglée par son empreinte ;
+#   - paquets Ubuntu : figés à la date SNAPSHOT (snapshot.ubuntu.com) ;
+#   - outils Android : cmdline-tools vérifiés par sha256 ; les composants (NDK, plateforme,
+#     build-tools, CMake) aux versions exactes fixées par le projet, installés par compiler.sh ;
+#   - NDK r30 du moteur natif : téléchargé et vérifié par sha256 par native/build-native.sh ;
+#   - Gradle : distribution vérifiée par sha256 (gradle-wrapper.properties).
+FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
+
+ARG SNAPSHOT=20261201T000000Z
+ARG CMDLINE_TOOLS=13114758
+ARG CMDLINE_TOOLS_SHA256=
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/sdk ANDROID_SDK_ROOT=/sdk PATH=/opt/cmdline-tools/bin:$PATH
+
+# Paquets figés à la date SNAPSHOT : la même commande donne les mêmes versions dans un an.
+RUN apt-get update --snapshot "$SNAPSHOT" \
+ && apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
+      git curl ca-certificates unzip xz-utils zip perl make cmake ninja-build python3 python3-pip \
+      build-essential file \
+ && rm -rf /var/lib/apt/lists/*
+
+# Outils de comparaison (vérification par empreinte) : apksigcopier 1.1.1.
+RUN printf 'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b\n' > /tmp/req.txt \
+ && python3 -m pip install --no-cache-dir --break-system-packages --require-hashes -r /tmp/req.txt && rm /tmp/req.txt
+
+# cmdline-tools d'Android (sdkmanager) : somme vérifiée quand elle est connue, affichée sinon.
+RUN curl -fsSL --retry 5 -o /tmp/outils.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip" \
+ && somme=$(sha256sum /tmp/outils.zip | cut -d' ' -f1) && echo "cmdline-tools ${CMDLINE_TOOLS} : sha256 $somme" \
+ && { [ -z "$CMDLINE_TOOLS_SHA256" ] || [ "$somme" = "$CMDLINE_TOOLS_SHA256" ] || { echo "Somme fausse" >&2; exit 1; }; } \
+ && unzip -q /tmp/outils.zip -d /opt && rm /tmp/outils.zip
+
+WORKDIR /src
