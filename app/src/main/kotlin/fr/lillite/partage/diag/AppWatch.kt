@@ -59,15 +59,22 @@ object AppWatch {
     /** Called by MainActivity.onCreate: the first screen is also timed from here. */
     fun activityCreated() { if (activityAt == 0L) activityAt = SystemClock.uptimeMillis() }
 
+    /** Whether Android started the process for a screen (Android 15+), null when unknown. */
+    private val startedForScreen = kotlinx.coroutines.CompletableDeferred<Boolean?>()
+
     fun firstFrame() {
         if (drawn) return
         drawn = true
         val now = SystemClock.uptimeMillis()
         val ms = now - Process.getStartUptimeMillis()
         val sinceActivity = activityAt.takeIf { it > 0 }?.let { now - it }
-        val f = fr.lillite.partage.core.PhoneEvents.firstScreen(ms, sinceActivity)
-        Journal.event(Journal.Level.INFO, "Interface", f.text, "ms" to ms, "ecranMs" to sinceActivity)
-        if (f.slow) Journal.anomaly("démarrage lent", "appli", "L'appli a mis ${(sinceActivity ?: ms) / 1000} s à afficher son premier écran")
+        // Measured on the main thread, written off it once the start reason is known.
+        scope.launch {
+            val forScreen = kotlinx.coroutines.withTimeoutOrNull(3_000) { startedForScreen.await() }
+            val f = fr.lillite.partage.core.PhoneEvents.firstScreen(ms, sinceActivity, forScreen)
+            Journal.event(Journal.Level.INFO, "Interface", f.text, "ms" to ms, "ecranMs" to sinceActivity, "pourEcran" to forScreen)
+            if (f.slow) Journal.anomaly("démarrage lent", "appli", "L'appli a mis ${f.ms / 1000} s à afficher son premier écran")
+        }
     }
 
     // ---- StrictMode (JR-30): debuggable builds only, noted in the log, never a crash ----
@@ -153,12 +160,13 @@ object AppWatch {
         // DG-16: why Android started the process (Android 15+): a screen opened by the user, or the
         // transfer service restarted after a crash, the phone booting… Read off the main thread.
         if (Build.VERSION.SDK_INT >= 35) scope.launch {
-            runCatching {
-                am.getHistoricalProcessStartReasons(1).firstOrNull()?.let { i ->
+            val reason = runCatching {
+                am.getHistoricalProcessStartReasons(1).firstOrNull()?.also { i ->
                     Journal.event(Journal.Level.INFO, "Appli", "Raison du lancement : ${startReason(i.reason)}", "raison" to i.reason, "type" to i.startType)
-                }
-            }
-        }
+                }?.reason
+            }.getOrNull()
+            startedForScreen.complete(reason?.let(::forScreen))
+        } else startedForScreen.complete(null)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_LOW); addAction(Intent.ACTION_BATTERY_OKAY)
@@ -203,6 +211,10 @@ object AppWatch {
             }
         }
     }
+
+    @androidx.annotation.RequiresApi(35)
+    private fun forScreen(r: Int): Boolean = r == android.app.ApplicationStartInfo.START_REASON_LAUNCHER ||
+        r == android.app.ApplicationStartInfo.START_REASON_LAUNCHER_RECENTS || r == android.app.ApplicationStartInfo.START_REASON_START_ACTIVITY
 
     @androidx.annotation.RequiresApi(35)
     private fun startReason(r: Int): String = when (r) {

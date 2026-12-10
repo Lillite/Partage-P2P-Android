@@ -23,4 +23,16 @@ class PhoneEventsTest {
         assertEquals("Stockage presque plein : 120 Mio libres dans le dossier de téléchargement, 900 Mio en vidant les caches",
             PhoneEvents.storageLow(120, atLaunch = false, allocatableMio = 900))
     }
+
+    /** Relecture : un lancement lent par l'icône (Application.onCreate compris) reste signalé. */
+    @Test fun aSlowLaunchFromTheIconIsStillFlagged() {
+        // The screen opened right after the process (slow app start): the whole time counts.
+        val f = PhoneEvents.firstScreen(6500, 5200)
+        assertEquals(true, f.slow); assertEquals(6500L, f.ms)
+        // Android 15+ says the process was started for the screen: whole time, whatever the gap.
+        assertEquals(true, PhoneEvents.firstScreen(7000, 900, startedForScreen = true).slow)
+        // Started by the service, screen opened later: only the screen time counts.
+        assertEquals(false, PhoneEvents.firstScreen(7000, 900, startedForScreen = false).slow)
+        assertEquals(900L, PhoneEvents.firstScreen(7000, 900, startedForScreen = false).ms)
+    }
 }

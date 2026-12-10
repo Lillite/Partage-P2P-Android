@@ -585,10 +585,16 @@ object Tabs {
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    /** DG-13: seals the secrets of the stored document (Keystore); null when the Keystore fails: then they stay as before. */
+    /**
+     * DG-13: seals the secrets of the stored document (Keystore). Creating it never fails (the key
+     * is made on first use): a Keystore failure shows up when sealing, and is reported then.
+     */
     private val sealer: KeystoreSealer? = runCatching { KeystoreSealer("partage-reglages") }.getOrNull()
-    /** A sealed secret did not open in this run (declared before [_settings]: load() sets it). */
-    @Volatile private var unopened = false
+    /** Paths of the sealed secrets that did not open in this run (declared before [_settings]: load() sets it). */
+    private val unopened = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Sealed form already on disk of each plain secret: an unchanged secret is not sealed again at each write. */
+    private val sealedOf = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var sealFailed = false
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
@@ -597,11 +603,25 @@ class Prefs(context: Context) {
         val encoded = json.encodeToString(UserSettings.serializer(), s)
         val old = prefs.getString("v1", null)
         val merged = keepUnknownKeys(old, encoded)
-        var out = sealer?.let { k -> fr.lillite.partage.core.SealedFields.seal(merged, k::seal) } ?: merged
+        val written = HashMap<String, String>()
+        var out = sealer?.let { k ->
+            fr.lillite.partage.core.SealedFields.seal(merged, { b -> k.seal(b) }, failed = ::sealFailure,
+                known = { plain -> sealedOf[plain] }, done = { plain, sealed -> written[plain] = sealed })
+        } ?: merged
         // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
         // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
-        if (unopened && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old)
+        if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
         prefs.edit { putString("v1", out) }
+        // Only the secrets written now stay known: an old value is forgotten once replaced.
+        sealedOf.keys.retainAll(written.keys)
+        sealedOf.putAll(written)
+    }
+
+    private fun sealFailure(field: String) {
+        if (sealFailed) return
+        sealFailed = true
+        fr.lillite.partage.core.Journal.anomaly("secret non scellé", field,
+            "Le Keystore n'a pas pu sceller un secret des réglages ($field) : gardé en clair cette fois, scellé au prochain enregistrement réussi", keyPrivate = false)
     }
 
     private fun load(): UserSettings {
@@ -618,12 +638,13 @@ class Prefs(context: Context) {
     /** The stored document with its sealed secrets opened (DG-13); plain values pass as they are. */
     private fun opened(raw: String): String {
         if (!raw.contains(fr.lillite.partage.core.SealedFields.PREFIX)) return raw
-        val k = sealer ?: return fr.lillite.partage.core.SealedFields.open(raw, { error("Keystore indisponible") }) { lostSecret(it) }
-        return fr.lillite.partage.core.SealedFields.open(raw, k::open) { lostSecret(it) }
+        val k = sealer
+        return fr.lillite.partage.core.SealedFields.open(raw, { b -> k?.open(b) ?: error("Keystore indisponible") },
+            opened = { plain, sealed -> sealedOf[plain] = sealed }) { field, path -> lostSecret(field, path) }
     }
 
-    private fun lostSecret(field: String) {
-        unopened = true
+    private fun lostSecret(field: String, path: String) {
+        unopened += path
         fr.lillite.partage.core.Journal.anomaly("secret illisible", field,
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }

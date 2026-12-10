@@ -46,4 +46,16 @@ class SealedSettingsTest {
         assertTrue("preview hors de la coroutine", body.indexOf("engines.torrent.preview(") > launch)
         assertTrue(src.contains("previewJob?.cancel()"))
     }
+
+    /** Relecture : un résultat en retard (fichier ou magnet précédent) ne remplace jamais la feuille d'un autre ajout. */
+    @Test fun aLateResultNeverLandsOnAnotherSheet() {
+        val src = File("src/main/kotlin/fr/lillite/partage/MainViewModel.kt").readText()
+        val file = src.substringAfter("fun openAddFile(").substringBefore("\n    fun ")
+        assertTrue(file.contains("addTokens.incrementAndGet()") && file.contains("updateAdd(token)"))
+        assertTrue("le magnet en cours doit être annulé", file.contains("metadataJob?.cancel()"))
+        assertTrue("égalité de data class", !file.contains("compareAndSet"))
+        val link = src.substringAfter("metadataJob = viewModelScope.launch {").substringBefore("\n    fun ")
+        assertTrue(link.contains("updateAdd(token)") && !link.contains("_addRequest.value?.copy"))
+        assertTrue(src.contains("cur.token == token"))
+    }
 }
