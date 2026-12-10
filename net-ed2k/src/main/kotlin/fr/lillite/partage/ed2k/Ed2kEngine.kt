@@ -819,8 +819,9 @@ class Ed2kEngine(
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
-        KadAsk.launch(KAD_SEARCH_WAIT) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
+        // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
         return withTimeoutOrNull(left) { done.await() } ?: emptyList()
     }

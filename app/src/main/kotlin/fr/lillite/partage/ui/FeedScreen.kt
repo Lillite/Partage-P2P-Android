@@ -933,7 +933,8 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
 @Composable
 private fun RecommendedFeeds(vm: MainViewModel, model: FeedModel, followed: Set<String>) {
     val catalog by model.recommended.collectAsState()
-    LaunchedEffect(Unit) { model.loadRecommended() }
+    // relecture : relu à chaque changement des flux suivis (un site activé entre-temps apparaît)
+    LaunchedEffect(followed) { model.loadRecommended() }
     var open by rememberSaveable { mutableStateOf(followed.isEmpty()) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()

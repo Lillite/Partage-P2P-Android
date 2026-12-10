@@ -65,6 +65,12 @@ class FluxRecommandesTest {
         assertEquals(3, FluxRecommandes.firstRun(0, emptyList(), c).size)
     }
 
+    @Test fun freeSitesAreOfferedBeforeTheSiteListIsDownloaded() {
+        // installation neuve : la liste des sites est vide, les sites libres activés sont quand même ajoutés
+        val c = FluxRecommandes.catalog(emptyList(), CardigannCatalog.DEFAULT_ON, internetArchive = true)
+        assertEquals(setOf("linuxtracker", "academictorrents", FluxRecommandes.ARCHIVE), FluxRecommandes.firstRun(0, emptyList(), c).map { it.id }.toSet())
+    }
+
     @Test fun firstRunAddsNothingWhenTheUserHasFeeds() {
         val c = FluxRecommandes.catalog(sites, enabled, internetArchive = true)
         assertTrue(FluxRecommandes.firstRun(0, listOf("https://exemple.test/rss"), c).isEmpty())

@@ -207,6 +207,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             when {
                 list.isEmpty() -> "Aucun flux prêt à l'emploi : active des sites dans Réglages › Recherche"
                 n == 0 -> "Déjà suivi${if (list.size > 1) "s" else ""}"
+                !app.prefs.settings.value.bittorrent -> "$n flux ajouté(s) : ils seront lus quand BitTorrent sera activé"
                 else -> "$n flux ajouté(s) : leurs nouveautés arrivent dans « Tout »"
             }
         }.getOrElse { "Ajout impossible : ${it.message}" }

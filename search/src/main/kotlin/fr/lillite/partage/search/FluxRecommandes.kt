@@ -20,6 +20,9 @@ object FluxRecommandes {
     /** Contenu libre : ajouté d'office la première fois. */
     val FREE = listOf("linuxtracker", "academictorrents", ARCHIVE)
 
+    /** Noms des sites libres, pour les proposer avant même que la liste des sites soit téléchargée (installation neuve). */
+    private val FREE_NAMES = mapOf("linuxtracker" to "LinuxTracker", "academictorrents" to "Academic Torrents")
+
     enum class Theme(val label: String) {
         FREE("Contenu libre"), ANIME("Anime et culture japonaise"), SERIES("Séries"), BOOKS("Livres et livres audio"),
         MUSIC("Musique"), GAMES("Jeux et logiciels"), RUSSIAN("Sites russophones"), ASIAN("Sites chinois et coréens"), GENERAL("Généralistes"),
@@ -62,6 +65,8 @@ object FluxRecommandes {
             .distinctBy { it.id }
             .map { Entry(it.id, it.name, THEMES[it.id] ?: Theme.GENERAL) }
             .toMutableList()
+        // relecture : la liste des sites n'est pas encore là au tout premier lancement ; les sites libres activés restent proposés
+        FREE_NAMES.forEach { (id, name) -> if (id in enabled && list.none { it.id == id }) list += Entry(id, name, Theme.FREE) }
         if (internetArchive) list += Entry(ARCHIVE, "Internet Archive", Theme.FREE)
         return list.sortedWith(compareBy<Entry>({ it.theme.ordinal }, { it.name.lowercase() }))
     }

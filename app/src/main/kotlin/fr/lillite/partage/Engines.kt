@@ -1570,7 +1570,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
     suspend fun siteRecent(id: String): List<fr.lillite.partage.search.RssItem>? {
         // DG-18: Internet Archive's latest additions are a ready-made feed too
-        val source = (if (id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE) InternetArchiveSource() else sites.sourceFor(id))
+        val source = (if (id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE) { if (!prefs.settings.value.internetArchive) return null; InternetArchiveSource() } else sites.sourceFor(id))
             as? fr.lillite.partage.core.RecentSource ?: return null
         return source.recent().map { h ->
             val magnet = h.link.takeIf { it.startsWith("magnet:") }
