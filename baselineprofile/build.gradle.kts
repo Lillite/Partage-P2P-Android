@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "fr.lillite.partage.baselineprofile"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         // Le profil de démarrage s'enregistre à partir d'Android 9.

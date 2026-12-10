@@ -16,9 +16,9 @@ val keystorePath: String? = providers.environmentVariable("PARTAGE_KEYSTORE").or
 
 android {
     namespace = "fr.lillite.partage.rar"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     // Fixée ici : la CI l'installe avant Gradle (.github/actions/ndk), avec plusieurs essais.
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "fr.lillite.partage.rar"
@@ -39,7 +39,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = "4.1.2"
         }
     }
 

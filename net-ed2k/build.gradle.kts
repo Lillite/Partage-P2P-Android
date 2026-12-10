@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "fr.lillite.partage.ed2k"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 28 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

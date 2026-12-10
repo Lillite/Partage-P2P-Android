@@ -10,11 +10,13 @@ updates:
       interval: daily
       time: "05:00"
       timezone: Europe/Paris
-    # Attendre quelques jours après la sortie d'une version : les versions retirées ou
-    # corrigées en urgence le lendemain ne nous atteignent pas.
+    # Attendre 3 jours après la sortie d'une version : les versions retirées ou corrigées en
+    # urgence (attaques de la chaîne d'approvisionnement, repérées en 1 à 3 jours) ne nous
+    # atteignent pas, sans retarder le reste (le mainteneur veut tout à jour au plus vite).
+    # Les mises à jour de SÉCURITÉ ne sont jamais retardées (Dependabot les ouvre aussitôt).
     cooldown:
-      default-days: 7
-      semver-major-days: 7
+      default-days: 3  # zizmor: ignore[dependabot-cooldown] 3 j choisis par le mainteneur (voir plus haut)
+      semver-major-days: 3  # zizmor: ignore[dependabot-cooldown] idem
     open-pull-requests-limit: 10
     groups:
       androidx:
@@ -28,12 +30,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
       time: "05:00"
       timezone: Europe/Paris
     cooldown:
-      default-days: 7
+      default-days: 3  # zizmor: ignore[dependabot-cooldown] 3 j choisis par le mainteneur (voir plus haut)
     groups:
       actions:
         update-types: [minor, patch]
