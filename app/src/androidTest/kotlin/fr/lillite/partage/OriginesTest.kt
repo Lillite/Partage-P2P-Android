@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,7 +75,10 @@ class OriginesTest {
         afficher(sombre = false)
         compose.onNodeWithTag("recherche-origines").performTextInput("ED-01")
         compose.waitForIdle()
+        // Le clavier peut couvrir la liste : on fait défiler jusqu'à la ligne avant de la regarder.
+        compose.onNodeWithTag("liste-fonctions").performScrollToNode(hasText("ED-01 ·", substring = true))
         compose.onNode(hasText("ED-01 ·", substring = true)).assertIsDisplayed()
+        compose.onNode(hasText("ED-02 ·", substring = true)).assertDoesNotExist()
     }
 
     @Test
