@@ -23,6 +23,11 @@ public class Settings {
     public boolean lanSources = false;
     /** Source exchange (SX) with other clients, both ways, and the size of our answers. */
     public boolean sourceExchange = true;
+    /**
+     * Intelligent Chunk Selection (eMule mods): we tell clients that announce it which parts we
+     * have started, read theirs, and pick parts to finish them, then spread them (see PiecePicker).
+     */
+    public boolean ics = true;
     public int sourceExchangeMaxAnswer = 500;
     /** Dropping of useless sources: no needed part for this long (minutes, 0: never). */
     public int dropNoNeededMinutes = 30;

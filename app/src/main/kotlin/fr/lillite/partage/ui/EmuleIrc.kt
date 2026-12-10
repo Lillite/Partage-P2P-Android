@@ -81,7 +81,7 @@ fun EmuleIrcTab(vm: MainViewModel) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
             items(lines) { l ->
                 val link = Regex("ed2k://\\\\|[^\\\\s]+").find(l.text)?.value
-                Column(Modifier.fillMaxWidth().let { m -> if (link != null) m.clickable { vm.openAddLink(link) } else m }.padding(horizontal = 16.dp, vertical = 2.dp)) {
+                Column(Modifier.fillMaxWidth().let { m -> if (link != null) m.clickable { vm.openAddLink(link, originDetail = "IRC") } else m }.padding(horizontal = 16.dp, vertical = 2.dp)) {
                     Text(
                         (if (l.from.isNotEmpty()) "<${l.from}> " else "") + l.text,
                         style = MaterialTheme.typography.bodyMedium,

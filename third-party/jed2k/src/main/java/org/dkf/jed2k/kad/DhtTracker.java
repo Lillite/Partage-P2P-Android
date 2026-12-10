@@ -34,7 +34,7 @@ public class DhtTracker extends Thread {
     private NodeImpl node;
     private ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<Runnable>();
     private Selector selector = null;
-    private DatagramChannel channel = null;
+    private volatile DatagramChannel channel = null;
     private SelectionKey key = null;
     private int listenPort;
     private boolean aborted = false;
@@ -227,6 +227,16 @@ public class DhtTracker extends Thread {
                     }
                 }
                 if (plain == null) {
+                    // eMule's Kad packets to us are keyed with our Kad id (the id we sent in our hello)
+                    try {
+                        java.nio.ByteBuffer idWire = java.nio.ByteBuffer.allocate(16);
+                        node.getSelf().put(idWire);
+                        plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(raw, raw.length, idWire.array());
+                    } catch (JED2KException e) {
+                        plain = null;
+                    }
+                }
+                if (plain == null) {
                     log.debug("[tracker] undecodable packet from {} hash {} raw {}", address, ours, org.dkf.jed2k.Utils.byte2String(raw));
                     return;
                 }
@@ -234,9 +244,26 @@ public class DhtTracker extends Thread {
                 incomingBuffer.put(plain);
                 incomingBuffer.flip();
             }
+            // eMuleAI NAT traversal frames (uTP, capabilities, key): bulk data, no request limit.
+            // Read before the header: frame type 0x00 (uTP) is the header's "undefined" opcode.
+            if (incomingBuffer.remaining() >= 2 && incomingBuffer.get(incomingBuffer.position()) == (byte) 0xB2) {
+                byte frame = incomingBuffer.get(incomingBuffer.position() + 1);
+                incomingBuffer.position(incomingBuffer.position() + 2);
+                NatFrameHandler nh = natFrameHandler;
+                if (nh != null) {
+                    byte[] payload = new byte[incomingBuffer.remaining()];
+                    incomingBuffer.get(payload);
+                    nh.onNatFrame(frame, payload, address);
+                }
+                return;
+            }
             incomingHeader.get(incomingBuffer);
             if (incomingHeader.key().protocol == (byte) 0xC5) {
-                if (!guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
+                // eMuleAI's hole punches come in bursts (12 and a port sweep) and only open NATs:
+                // they must not use up the client's allowance (its reasks, its endpoint hint)
+                byte op = incomingHeader.key().packet;
+                boolean natt = op == (byte) 0xA1 || op == (byte) 0xAA;
+                if (!natt && !guard.allowRequest(address, KadGuard.Kind.BUDDY)) return;
                 // eMule client UDP (we announce the Kad port as our UDP port): not Kad
                 byte[] payload = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(payload);
@@ -270,8 +297,8 @@ public class DhtTracker extends Thread {
             // logged above or harmless: no stack trace on stderr (logcat noise)
             log.error("[tracker] exception {} on parse packet {}", e, incomingHeader);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
-        } catch (Exception e) {
-            // logged above or harmless: no stack trace on stderr (logcat noise)
+        } catch (Exception | AssertionError e) {
+            // one bad packet must never stop Kad (an AssertionError ended the tracker in a test)
             log.error("[tracker] unexpected error on parse packet {} {}", incomingHeader, e);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
         } finally {
@@ -514,6 +541,40 @@ public class DhtTracker extends Thread {
 
     public volatile ClientUdpHandler clientUdpHandler = null;
 
+    /** eMuleAI NAT traversal (protocol 0xB2 on the client UDP port): [type] is the frame type. */
+    public interface NatFrameHandler {
+        void onNatFrame(byte type, byte[] payload, InetSocketAddress from);
+    }
+
+    public volatile NatFrameHandler natFrameHandler = null;
+
+    /**
+     * Sends an eMuleAI NAT traversal frame (protocol 0xB2, never obfuscated) from the Kad socket,
+     * at once from the caller's thread: queued commands only run once a second, far too slow
+     * for a uTP stream. A full socket buffer drops the datagram (uTP resends). False when not sent.
+     */
+    public boolean sendNatFrame(final byte type, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xB2, type, payload, to);
+    }
+
+    /** Sends an eMule client UDP packet (0xC5) at once (hole punching cannot wait a second). */
+    public boolean sendClientUdpNow(final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xC5, opcode, payload, to);
+    }
+
+    private boolean sendNow(final byte protocol, final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        DatagramChannel c = channel;
+        if (c == null || !c.isOpen() || to == null || to.isUnresolved()) return false;
+        ByteBuffer b = ByteBuffer.allocate(2 + payload.length);
+        b.put(protocol).put(opcode).put(payload).flip();
+        try {
+            return c.send(b, to) > 0;
+        } catch (IOException | RuntimeException e) {
+            log.debug("[tracker] direct send to {} failed {}", to, e.toString());
+            return false;
+        }
+    }
+
     /** Kad protections: IP filter, bans, LAN contacts, request limits. */
     public KadGuard getGuard() {
         return node.getGuard();
@@ -571,19 +632,22 @@ public class DhtTracker extends Thread {
         t.setDaemon(true);
         return t;
     });
+    public static final long PROBE_EVERY_MS = 240_000;
     private final java.util.Map<InetAddress, Long> lastProbe = new java.util.HashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger pendingProbes = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * Someone asked us to test its TCP port: connect (no data is needed to prove it is open),
-     * then acknowledge to its Kad address. At most one test per address every 10 minutes.
+     * then acknowledge to its Kad address. At most one test per address every PROBE_EVERY_MS:
+     * shorter than our own recheck on a small network (FirewallCheck.RECHECK_SMALL_MS), else a
+     * node that asked us 5 minutes ago would get no acknowledgement and believe its port closed.
      */
     void probeTcp(final InetSocketAddress kadAddress, final int tcpPort) {
         final InetAddress ip = kadAddress.getAddress();
         if (ip == null || tcpPort <= 0) return;
         long now = Time.currentTime();
         Long last = lastProbe.get(ip);
-        if (last != null && now - last < 600_000) return;
+        if (last != null && now - last < PROBE_EVERY_MS) return;
         if (pendingProbes.get() >= 8) return;
         if (lastProbe.size() > 4096) lastProbe.clear();
         lastProbe.put(ip, now);

@@ -154,6 +154,11 @@ class AmuleSxTest {
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
+    /** aMule's temporary and finished files (a download stuck at completion shows there). */
+    private fun amuleFiles(): String = listOf("amule-tmp", "amule-recus").joinToString("\n") { d ->
+        "$d : " + (File(root, d).listFiles()?.joinToString { "${it.name} ${it.length()}" } ?: "absent")
+    }
+
     /** Linux only: TCP connections touching [port] (state, queues), to tell who stopped reading. */
     private fun tcpTo(port: Int): String = listOf("/proc/net/tcp", "/proc/net/tcp6").flatMap { n ->
         runCatching { File(n).readLines().drop(1) }.getOrDefault(emptyList())
@@ -281,7 +286,7 @@ class AmuleSxTest {
         waitFor("aMule a le fichier", 180_000, {
             b.uploadState.value.toString() + "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" +
                 fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it }.takeLast(300).joinToString("\n") +
-                "\n" + amuleLog()
+                "\n" + amuleFiles() + "\n" + amuleLog()
         }) { got.isFile && got.length() == data.size.toLong() }
         sampler.interrupt()
         assertArrayEquals(data, got.readBytes())

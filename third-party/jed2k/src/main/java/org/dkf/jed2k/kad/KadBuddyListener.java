@@ -11,8 +11,11 @@ import java.net.InetSocketAddress;
  * Called on the Kad thread: hand the work over to the session thread.
  */
 public interface KadBuddyListener {
-    /** A firewalled client asks us to be its buddy. Return true to accept (we then answer). */
-    boolean onFindBuddyRequest(Kad2FindBuddyReq req, InetSocketAddress from);
+    /**
+     * A firewalled client asks us to be its buddy. Return true to accept: we answer in
+     * [answerInMs] (0 = now; later when it asked us for a firewall check moments ago).
+     */
+    boolean onFindBuddyRequest(Kad2FindBuddyReq req, InetSocketAddress from, long answerInMs);
 
     /** A node accepted to be our buddy: connect to it over TCP. */
     void onFindBuddyResponse(Kad2FindBuddyRes res, InetSocketAddress from);

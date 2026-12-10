@@ -56,6 +56,16 @@ class TabsTest {
         assertEquals(listOf("feed", "files", "transfers"), Tabs.more(mine))
     }
 
+    @Test fun bb4TheSettingsMoveTheOrderOnceOnly() {
+        val saved = UserSettings(tabOrder = listOf("emule", "settings", "search", "home", "torrents"))
+        val once = migrate(saved)
+        assertEquals(1, once.barVersion)
+        assertEquals(listOf("emule", "feed", "search", "home", "torrents"), Tabs.bar(once.tabOrder))
+        // the user then puts Réglages back in the bar: a later launch keeps it
+        val mine = once.copy(tabOrder = listOf("settings", "home", "search", "torrents", "emule"))
+        assertEquals(mine, migrate(mine))
+    }
+
     @Test fun bb5EveryPageHasItsOwnIdForTheKeptState() {
         // KeptPages keeps one state per page id: ids must be distinct, labels too
         assertEquals(Tabs.ALL.size, Tabs.ALL.toSet().size)

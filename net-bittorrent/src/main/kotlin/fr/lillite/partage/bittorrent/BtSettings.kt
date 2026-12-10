@@ -10,6 +10,7 @@ import org.libtorrent4j.swig.settings_pack.enc_policy
 import org.libtorrent4j.swig.settings_pack.int_types
 import org.libtorrent4j.swig.settings_pack.seed_choking_algorithm_t
 import org.libtorrent4j.swig.settings_pack.string_types
+import org.libtorrent4j.swig.settings_pack.suggest_mode_t
 
 @Serializable
 enum class Encryption {
@@ -19,6 +20,18 @@ enum class Encryption {
     PREFERRED,
     /** Only encrypted connections: fewer peers, harder to throttle or inspect. */
     REQUIRED,
+}
+
+/**
+ * How libtorrent reads and writes the files. Memory-mapped files (libtorrent's mmap back-end)
+ * are not offered: on Android's shared storage (FUSE) a fault on a mapped page kills the app.
+ */
+@Serializable
+enum class DiskIo {
+    /** pread/pwrite on a pool of threads ([BtSettings.aioThreads], [BtSettings.hashingThreads]). */
+    PREAD,
+    /** Portable C file functions on one thread: slower, kept as a fallback. */
+    POSIX,
 }
 
 @Serializable
@@ -89,10 +102,34 @@ data class BtSettings(
     val uploadSlotsPerTorrent: Int = 8,
     val connectionsPerSecond: Int = 30,
     val peerConnectTimeout: Int = 10,
+    /**
+     * Peers contacted at once when a torrent starts, beyond the per-second pace; best equal to
+     * [connectionsPerTorrent] (everyone known is tried at once). Measured (StartTest, 200 dead
+     * peers and 1 seed, 9 runs): 30 → 3.4 s on average to the first data, 100 → 2.2 s (1 s or
+     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time.
+     */
+    val torrentConnectBoost: Int = 200,
     val peerTimeout: Int = 120,
     val requestTimeout: Int = 30,
     val multipleConnectionsPerIp: Boolean = false,
     val blockPrivilegedPorts: Boolean = false,
+    /** First local port of outgoing connections; 0 = chosen by the system. */
+    val outgoingPortMin: Int = 0,
+    /** Number of ports from [outgoingPortMin]; 0 = no range. */
+    val outgoingPortCount: Int = 0,
+    /** DSCP value (type of service) of peer traffic, 0 to 63. */
+    val peerDscp: Int = 1,
+    /** Socket buffers in KiB; 0 = system default. */
+    val socketSendBufferKiB: Int = 0,
+    val socketRecvBufferKiB: Int = 0,
+    /** Pending incoming connections the system keeps before they are accepted. */
+    val listenQueueSize: Int = 30,
+    /** NAT-PMP / PCP gateway address; empty = the default gateway. */
+    val natpmpGateway: String = "",
+    val natpmpLeaseSeconds: Int = 3600,
+    /** UPnP mapping lifetime; 0 = permanent (for routers that refuse a duration). */
+    val upnpLeaseSeconds: Int = 3600,
+    val upnpIgnoreNonRouters: Boolean = false,
 
     // Peer discovery
     val dht: Boolean = true,
@@ -105,14 +142,53 @@ data class BtSettings(
     val dhtMaxPeersReply: Int = 100,
     val dhtSearchBranching: Int = 10,
     val dhtAggressiveLookups: Boolean = true,
+    /** BEP 43: the node looks up and announces but answers no query, so others keep it out of their tables. */
+    val dhtReadOnly: Boolean = false,
+    /** Read-only DHT on mobile data only: less traffic and battery, the same peers found. */
+    val dhtReadOnlyOnMobile: Boolean = true,
+    /** WebTorrent (WebRTC): peers of browser swarms, through wss:// trackers. */
+    val webtorrent: Boolean = true,
+    /** Add the public WebTorrent trackers (wss://) to public torrents. */
+    val addWebTorrentTrackers: Boolean = true,
+    /** WebRTC offers per WebTorrent tracker announce. */
+    val webtorrentOffers: Int = 10,
+    val webtorrentTimeoutSeconds: Int = 120,
+    /** STUN server (host:port) WebRTC uses to cross NATs. */
+    val webtorrentStunServer: String = "stun.l.google.com:19302",
+    val maxWebSeedConnections: Int = 3,
+    val maxConcurrentHttpAnnounces: Int = 50,
+    val stopTrackerTimeout: Int = 2,
     val pex: Boolean = true,
     val lsd: Boolean = true,
     val announceToAllTrackers: Boolean = true,
     val announceToAllTiers: Boolean = true,
     val preferUdpTrackers: Boolean = true,
     val numWant: Int = 200,
+    /**
+     * Every working public tracker (catalogue checked each day, [PublicTrackers]) on every public
+     * torrent, from the moment it is added. Never on a private torrent.
+     */
     val addFallbackTrackers: Boolean = true,
+    /** The user's own list of trackers (HTTPS), added like the catalogue. */
     val fallbackTrackersUrl: String = Trackers.LIST_URL,
+    /** Public trackers over HTTP and HTTPS (a server that also answers over UDP is used over UDP). */
+    val publicTrackersHttp: Boolean = true,
+    /** I2P public trackers (with the built-in I2P router or an external one). */
+    val publicTrackersI2p: Boolean = true,
+    /** Trackers reachable over IPv6 only, when the device has IPv6. */
+    val publicTrackersIpv6: Boolean = true,
+    /** Yggdrasil trackers (200::/7), when a Yggdrasil address exists on the device. */
+    val publicTrackersYggdrasil: Boolean = true,
+    /**
+     * A public tracker that, after 3 announces, knows nobody for a torrent rests 24 hours for that
+     * torrent only ([fr.lillite.partage.core.trackers.TrackerRest]); back at once when the torrent
+     * lacks peers. Never for a tracker that knows the torrent, nor for a torrent we seed alone.
+     */
+    val publicTrackersRest: Boolean = true,
+    /** Trackers met in torrents and magnets are tested, then added like the catalogue's. */
+    val harvestTrackers: Boolean = true,
+    /** A public torrent created here carries every public tracker (one per tier). */
+    val publicTrackersOnCreate: Boolean = true,
     val boostBelowPeers: Int = 15,
     val boostIntervalMinutes: Int = 5,
     val reannounceOnIpChange: Boolean = true,
@@ -122,7 +198,14 @@ data class BtSettings(
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,
+    /**
+     * Lowers the upload limit by itself when sending clogs the line (round trips to DHT nodes far
+     * above those of the idle line), and raises it again once the line is free ([AutoUpload]).
+     */
+    val autoUploadLimit: Boolean = true,
     val rateLimitIpOverhead: Boolean = false,
+    /** Speed limits also cover peers on the local network (by default they are left free). */
+    val limitLanPeers: Boolean = false,
     /** Alternative limits ("turtle"), on by hand or on a timetable. Bytes per second, 0 = unlimited. */
     val altSpeed: Boolean = false,
     val altDownloadLimit: Int = 1024 * 1024,
@@ -145,17 +228,48 @@ data class BtSettings(
     val wholePiecesThreshold: Int = 20,
     val maxOutRequestQueue: Int = 1500,
     val autoSequential: Boolean = true,
+    /**
+     * First and last pieces of each wanted file before the others (as qBittorrent's option):
+     * a video can be previewed and an archive's index read early. About 1 % of each file,
+     * so the rarest-first order that keeps swarms healthy still drives everything else.
+     */
+    val firstLastPiecesFirst: Boolean = true,
     val maxPeerlistSize: Int = 8000,
+    /** Peer turnover: share of peers replaced (%) when the torrent is below [peerTurnoverCutoff] % of its rate cap. */
+    val peerTurnover: Int = 4,
+    val peerTurnoverCutoff: Int = 90,
+    val peerTurnoverIntervalSeconds: Int = 300,
+    /** Suggest pieces still in our read cache to peers (BEP 6 suggest). */
+    val suggestPieces: Boolean = false,
+    /** Announce a piece this many ms before it is fully written; 0 = off. */
+    val predictivePieceAnnounceMs: Int = 0,
 
     // Disk and memory
+    /** Read at engine start: changing it applies at the next start. */
+    val diskIo: DiskIo = DiskIo.PREAD,
     val aioThreads: Int = 4,
-    val hashingThreads: Int = 2,
+    /**
+     * Threads that check pieces (pread back-end); 0 = one per processor core, up to 8. Measured
+     * on a 4-core machine (1 GB, pread): 1 thread 555 MB/s, 2 → 1 065 MB/s, 4 → 1 834 MB/s.
+     */
+    val hashingThreads: Int = 0,
     val maxQueuedDiskMiB: Int = 4,
     val checkingMemBlocks: Int = 256,
     val sendBufferKiB: Int = 1024,
     val sendBufferLowKiB: Int = 64,
     val sendBufferFactor: Int = 150,
     val filePoolSize: Int = 100,
+    /** Reserve the whole size of new files when a torrent is added (less fragmentation, full space taken at once). */
+    val preallocate: Boolean = false,
+    /** Close the least recently used open file every N seconds; 0 = never. */
+    val closeFileIntervalSeconds: Int = 0,
+    /** How often resume data of changed torrents is saved. */
+    val resumeSaveIntervalMinutes: Int = 5,
+    /** Check the whole torrent again when it finishes. */
+    val recheckOnCompletion: Boolean = false,
+    /** Warn before adding a torrent that does not fit, and pause downloads when free space falls under [minFreeSpaceMiB]. */
+    val checkFreeSpace: Boolean = true,
+    val minFreeSpaceMiB: Int = 512,
 
     // Seeding
     /** Stop seeding auto-managed torrents at this ratio (1.5 = 150 %); 0 = never. */
@@ -175,9 +289,26 @@ data class BtSettings(
     val proxyTrackers: Boolean = true,
     val proxyHostnames: Boolean = true,
     val applyIpFilterToTrackers: Boolean = true,
+    /** Ban for 3 hours a peer that takes over 1.5 times the torrent while claiming under half of it (never a source). */
+    val banOverDownloaders: Boolean = true,
     /** Block list loaded from a file or URL (eMule .dat, PeerGuardian .p2p, CIDR). */
     val ipFilterEnabled: Boolean = false,
     val ipFilterUrl: String = "",
+    /** I2P router built into the app (i2pd, own process); its SAM bridge is 127.0.0.1:[I2P_SAM_PORT]. */
+    val i2pBuiltIn: Boolean = false,
+    /** Torrents found on I2P and on the public network use both (more sources, less anonymity). */
+    val i2pMixed: Boolean = true,
+    /** DHT of i2psnark on I2P: peers of I2P torrents without any tracker. */
+    val i2pDht: Boolean = true,
+    /** Built-in router bandwidth (KB/s), share of it for other users' tunnels, transit on or off. */
+    val i2pBandwidthKBps: Int = 512,
+    val i2pSharePercent: Int = 50,
+    val i2pTransit: Boolean = true,
+    /** I2P tunnels (SAM session): count 1-16 and hops 0-7 each way. */
+    val i2pInboundQuantity: Int = 3,
+    val i2pOutboundQuantity: Int = 3,
+    val i2pInboundLength: Int = 3,
+    val i2pOutboundLength: Int = 3,
 
     // Expert
     val alertQueueSize: Int = 5000,
@@ -190,13 +321,68 @@ data class BtSettings(
             profile = p,
             connectionsLimit = base.connectionsLimit, connectionsPerTorrent = base.connectionsPerTorrent,
             uploadSlots = base.uploadSlots, uploadSlotsPerTorrent = base.uploadSlotsPerTorrent,
-            connectionsPerSecond = base.connectionsPerSecond, activeDownloads = base.activeDownloads,
+            connectionsPerSecond = base.connectionsPerSecond, torrentConnectBoost = base.torrentConnectBoost, activeDownloads = base.activeDownloads,
             activeSeeds = base.activeSeeds, activeLimit = base.activeLimit, numWant = base.numWant,
             maxOutRequestQueue = base.maxOutRequestQueue, maxPeerlistSize = base.maxPeerlistSize,
             aioThreads = base.aioThreads, hashingThreads = base.hashingThreads, maxQueuedDiskMiB = base.maxQueuedDiskMiB,
             checkingMemBlocks = base.checkingMemBlocks, sendBufferKiB = base.sendBufferKiB, filePoolSize = base.filePoolSize,
             dhtSearchBranching = base.dhtSearchBranching, dhtAggressiveLookups = base.dhtAggressiveLookups,
+            multipleConnectionsPerIp = base.multipleConnectionsPerIp, boostBelowPeers = base.boostBelowPeers,
+            dhtIndexer = base.dhtIndexer, dhtIndexerOnMobile = base.dhtIndexerOnMobile,
         )
+    }
+
+    /**
+     * Moves saved settings to [p]'s preset field by field, only where a field still holds the
+     * value of one of [olds] (the preset as earlier versions shipped it): a value the user changed
+     * stays (a field changed by hand does not change [profile]).
+     */
+    fun movedToProfile(p: BtProfile, olds: List<BtSettings>): BtSettings = preset(p).let { n ->
+        fun <T> m(cur: T, was: (BtSettings) -> T, now: T): T = if (olds.any { was(it) == cur }) now else cur
+        copy(
+            connectionsLimit = m(connectionsLimit, { it.connectionsLimit }, n.connectionsLimit),
+            connectionsPerTorrent = m(connectionsPerTorrent, { it.connectionsPerTorrent }, n.connectionsPerTorrent),
+            uploadSlots = m(uploadSlots, { it.uploadSlots }, n.uploadSlots),
+            uploadSlotsPerTorrent = m(uploadSlotsPerTorrent, { it.uploadSlotsPerTorrent }, n.uploadSlotsPerTorrent),
+            connectionsPerSecond = m(connectionsPerSecond, { it.connectionsPerSecond }, n.connectionsPerSecond),
+            torrentConnectBoost = m(torrentConnectBoost, { it.torrentConnectBoost }, n.torrentConnectBoost),
+            activeDownloads = m(activeDownloads, { it.activeDownloads }, n.activeDownloads),
+            activeSeeds = m(activeSeeds, { it.activeSeeds }, n.activeSeeds),
+            activeLimit = m(activeLimit, { it.activeLimit }, n.activeLimit),
+            numWant = m(numWant, { it.numWant }, n.numWant),
+            maxOutRequestQueue = m(maxOutRequestQueue, { it.maxOutRequestQueue }, n.maxOutRequestQueue),
+            maxPeerlistSize = m(maxPeerlistSize, { it.maxPeerlistSize }, n.maxPeerlistSize),
+            aioThreads = m(aioThreads, { it.aioThreads }, n.aioThreads),
+            hashingThreads = m(hashingThreads, { it.hashingThreads }, n.hashingThreads),
+            maxQueuedDiskMiB = m(maxQueuedDiskMiB, { it.maxQueuedDiskMiB }, n.maxQueuedDiskMiB),
+            checkingMemBlocks = m(checkingMemBlocks, { it.checkingMemBlocks }, n.checkingMemBlocks),
+            sendBufferKiB = m(sendBufferKiB, { it.sendBufferKiB }, n.sendBufferKiB),
+            filePoolSize = m(filePoolSize, { it.filePoolSize }, n.filePoolSize),
+            dhtSearchBranching = m(dhtSearchBranching, { it.dhtSearchBranching }, n.dhtSearchBranching),
+            dhtAggressiveLookups = m(dhtAggressiveLookups, { it.dhtAggressiveLookups }, n.dhtAggressiveLookups),
+            multipleConnectionsPerIp = m(multipleConnectionsPerIp, { it.multipleConnectionsPerIp }, n.multipleConnectionsPerIp),
+            boostBelowPeers = m(boostBelowPeers, { it.boostBelowPeers }, n.boostBelowPeers),
+            dhtIndexer = m(dhtIndexer, { it.dhtIndexer }, n.dhtIndexer),
+            dhtIndexerOnMobile = m(dhtIndexerOnMobile, { it.dhtIndexerOnMobile }, n.dhtIndexerOnMobile),
+        )
+    }
+
+    /** [hashingThreads], with 0 turned into one per core (at most 8). */
+    val effectiveHashingThreads: Int
+        get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+
+    /**
+     * How the app's own requests (tracker lists, catalogue, tests of harvested trackers, FTP web
+     * seeds) leave the phone when a proxy is set for BitTorrent: through it, never beside it.
+     * [java.net.Proxy.NO_PROXY] without a clearnet proxy; null when Java cannot use the proxy set
+     * (a user name: no per-connection login) and the request must not be made at all.
+     */
+    fun sideProxy(): java.net.Proxy? {
+        if (proxyType == ProxyType.NONE || proxyType == ProxyType.I2P) return java.net.Proxy.NO_PROXY
+        if (proxyHost.isBlank() || proxyPort !in 1..65535) return java.net.Proxy.NO_PROXY
+        if (proxyUser.isNotBlank()) return null
+        val at = java.net.InetSocketAddress.createUnresolved(proxyHost.trim(), proxyPort)
+        return java.net.Proxy(if (proxyType == ProxyType.HTTP) java.net.Proxy.Type.HTTP else java.net.Proxy.Type.SOCKS, at)
     }
 
     fun toSettingsPack(): SettingsPack {
@@ -227,13 +413,23 @@ data class BtSettings(
         i(int_types.connections_limit, connectionsLimit)
         i(int_types.unchoke_slots_limit, uploadSlots)
         i(int_types.connection_speed, connectionsPerSecond)
-        i(int_types.torrent_connect_boost, 30)
+        i(int_types.torrent_connect_boost, torrentConnectBoost)
         i(int_types.peer_connect_timeout, peerConnectTimeout)
         i(int_types.peer_timeout, peerTimeout)
         i(int_types.request_timeout, requestTimeout)
         i(int_types.piece_timeout, requestTimeout)
         b(bool_types.allow_multiple_connections_per_ip, multipleConnectionsPerIp)
         b(bool_types.no_connect_privileged_ports, blockPrivilegedPorts)
+        i(int_types.outgoing_port, outgoingPortMin.coerceIn(0, 65535))
+        i(int_types.num_outgoing_ports, if (outgoingPortMin > 0) outgoingPortCount.coerceIn(0, 65535 - outgoingPortMin) else 0)
+        i(int_types.peer_dscp, peerDscp.coerceIn(0, 63))
+        i(int_types.send_socket_buffer_size, socketSendBufferKiB.coerceAtLeast(0) * 1024)
+        i(int_types.recv_socket_buffer_size, socketRecvBufferKiB.coerceAtLeast(0) * 1024)
+        i(int_types.listen_queue_size, listenQueueSize.coerceIn(1, 10_000))
+        s(string_types.natpmp_gateway, natpmpGateway.trim())
+        i(int_types.natpmp_lease_duration, natpmpLeaseSeconds.coerceAtLeast(60))
+        i(int_types.upnp_lease_duration, upnpLeaseSeconds.coerceAtLeast(0))
+        b(bool_types.upnp_ignore_nonrouters, upnpIgnoreNonRouters)
         b(bool_types.close_redundant_connections, true)
         b(bool_types.smooth_connects, true)
         i(int_types.max_failcount, 3)
@@ -246,6 +442,11 @@ data class BtSettings(
         i(int_types.dht_max_peers_reply, dhtMaxPeersReply)
         i(int_types.dht_search_branching, dhtSearchBranching)
         b(bool_types.dht_aggressive_lookups, dhtAggressiveLookups)
+        b(bool_types.dht_read_only, dhtReadOnly)
+        i(int_types.max_webtorrent_offers, if (webtorrent) webtorrentOffers.coerceIn(1, 100) else 0)
+        i(int_types.webtorrent_connection_timeout, webtorrentTimeoutSeconds.coerceIn(5, 3600))
+        s(string_types.webtorrent_stun_server, webtorrentStunServer.trim())
+        i(int_types.max_web_seed_connections, maxWebSeedConnections.coerceIn(0, 100))
         i(int_types.dht_announce_interval, 10 * 60)
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)
@@ -254,8 +455,8 @@ data class BtSettings(
         b(bool_types.announce_to_all_tiers, announceToAllTiers)
         b(bool_types.prefer_udp_trackers, preferUdpTrackers)
         i(int_types.num_want, numWant)
-        i(int_types.max_concurrent_http_announces, 50)
-        i(int_types.stop_tracker_timeout, 2)
+        i(int_types.max_concurrent_http_announces, maxConcurrentHttpAnnounces.coerceIn(1, 1000))
+        i(int_types.stop_tracker_timeout, stopTrackerTimeout.coerceIn(0, 60))
         i(int_types.tracker_backoff, 150)
         b(bool_types.enable_ip_notifier, reannounceOnIpChange)
         b(bool_types.validate_https_trackers, validateHttpsTrackers)
@@ -292,16 +493,22 @@ data class BtSettings(
         b(bool_types.auto_sequential, autoSequential)
         i(int_types.max_peerlist_size, maxPeerlistSize)
         i(int_types.max_paused_peerlist_size, maxPeerlistSize / 4)
+        i(int_types.peer_turnover, peerTurnover.coerceIn(0, 100))
+        i(int_types.peer_turnover_cutoff, peerTurnoverCutoff.coerceIn(0, 100))
+        i(int_types.peer_turnover_interval, peerTurnoverIntervalSeconds.coerceIn(10, 86_400))
+        i(int_types.suggest_mode, if (suggestPieces) suggest_mode_t.suggest_read_cache.swigValue() else suggest_mode_t.no_piece_suggestions.swigValue())
+        i(int_types.predictive_piece_announce, predictivePieceAnnounceMs.coerceIn(0, 10_000))
 
         // Disk and memory
         i(int_types.aio_threads, aioThreads)
-        i(int_types.hashing_threads, hashingThreads)
+        i(int_types.hashing_threads, effectiveHashingThreads)
         i(int_types.max_queued_disk_bytes, maxQueuedDiskMiB * 1024 * 1024)
         i(int_types.checking_mem_usage, checkingMemBlocks)
         i(int_types.send_buffer_watermark, sendBufferKiB * 1024)
         i(int_types.send_buffer_low_watermark, sendBufferLowKiB * 1024)
         i(int_types.send_buffer_watermark_factor, sendBufferFactor)
         i(int_types.file_pool_size, filePoolSize)
+        i(int_types.close_file_interval, closeFileIntervalSeconds.coerceAtLeast(0))
 
         // Seeding
         i(int_types.share_ratio_limit, if (shareRatioLimit > 0f) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
@@ -341,10 +548,25 @@ data class BtSettings(
             ProxyType.HTTP -> if (auth) 5 else 4
             ProxyType.I2P -> 6
         }
+        // I2P goes through a SAM bridge, beside (not instead of) the clearnet proxy: the built-in
+        // router, or the I2P app given as "proxy" I2P.
+        if (i2pBuiltIn && proxyType != ProxyType.I2P) {
+            s(string_types.i2p_hostname, "127.0.0.1")
+            i(int_types.i2p_port, I2P_SAM_PORT)
+            b(bool_types.allow_i2p_mixed, i2pMixed)
+            i(int_types.i2p_inbound_quantity, i2pInboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_outbound_quantity, i2pOutboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_inbound_length, i2pInboundLength.coerceIn(0, 7))
+            i(int_types.i2p_outbound_length, i2pOutboundLength.coerceIn(0, 7))
+        }
         if (proxyType == ProxyType.I2P) {
             s(string_types.i2p_hostname, proxyHost)
             i(int_types.i2p_port, proxyPort)
-            b(bool_types.allow_i2p_mixed, true)
+            b(bool_types.allow_i2p_mixed, i2pMixed)
+            i(int_types.i2p_inbound_quantity, i2pInboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_outbound_quantity, i2pOutboundQuantity.coerceIn(1, 16))
+            i(int_types.i2p_inbound_length, i2pInboundLength.coerceIn(0, 7))
+            i(int_types.i2p_outbound_length, i2pOutboundLength.coerceIn(0, 7))
             return
         }
         i(int_types.proxy_type, type)
@@ -359,6 +581,15 @@ data class BtSettings(
     }
 
     companion object {
+        /** Connections on mobile data (see [preset], MOBILE_DATA). */
+        const val MOBILE_CONNECTIONS = 500
+        const val MOBILE_CONNECTIONS_PER_TORRENT = 200
+
+        /** SAM port of the built-in I2P router (127.0.0.1 only). */
+        const val I2P_SAM_PORT = 7656
+        /** HTTP proxy of the built-in I2P router, to reach .i2p sites. */
+        const val I2P_HTTP_PROXY_PORT = 4444
+
         val DHT_ROUTERS = listOf(
             "dht.libtorrent.org:25401",
             "router.bittorrent.com:6881",
@@ -366,32 +597,59 @@ data class BtSettings(
             "dht.transmissionbt.com:6881",
             "dht.aelitis.com:6881",
             "router.bitcomet.com:6881",
+            // added 9 Dec. 2026 (cahier « trackers publics » : nœuds d'amorçage en service)
+            "router.silotis.us:6881",
+            "dht.anacrolix.link:42069",
+            "router.bittorrent.cloud:42069",
         )
 
+        /** Routers added to [DHT_ROUTERS] on 9 Dec. 2026: given to settings saved before. */
+        val DHT_ROUTERS_ADDED_DEC_2026 = listOf("router.silotis.us:6881", "dht.anacrolix.link:42069", "router.bittorrent.cloud:42069")
+
         /** All values of a profile. */
+        /**
+         * MAX_SPEED as earlier versions shipped it (before 9 Dec. 2026), for [movedToProfile]:
+         * 4 hashing threads and no connect boost saved (the default) until the optimisations.
+         */
+        val MAX_SPEED_BEFORE_DEC_2026: List<BtSettings> get() = MAX_SPEED_DEC_2026_EARLY.let { listOf(it, it.copy(hashingThreads = 4, torrentConnectBoost = BtSettings().torrentConnectBoost)) }
+
+        private val MAX_SPEED_DEC_2026_EARLY: BtSettings get() = BtSettings(
+            profile = BtProfile.MAX_SPEED, dhtIndexer = true, dhtIndexerOnMobile = false, connectionsLimit = 1500, connectionsPerTorrent = 400,
+            uploadSlots = 50, uploadSlotsPerTorrent = 16, connectionsPerSecond = 100, torrentConnectBoost = 400, activeDownloads = 10,
+            activeSeeds = 10, activeLimit = 40, numWant = 400, maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8,
+            hashingThreads = 0, maxQueuedDiskMiB = 64, checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500,
+            dhtSearchBranching = 16, dhtAggressiveLookups = true, multipleConnectionsPerIp = false, boostBelowPeers = 15,
+        )
+
         fun preset(p: BtProfile): BtSettings = when (p) {
+            // Everything at its useful maximum (Idriss, 9 Dec. 2026: nothing to touch). Values past
+            // these gain nothing measured or exhaust the router (see BtSettingsCatalog).
             BtProfile.MAX_SPEED -> BtSettings(
-                profile = p, dhtIndexer = true, connectionsLimit = 1500, connectionsPerTorrent = 400, uploadSlots = 50, uploadSlotsPerTorrent = 16,
-                connectionsPerSecond = 100, activeDownloads = 10, activeSeeds = 10, activeLimit = 40, numWant = 400,
-                maxOutRequestQueue = 2000, maxPeerlistSize = 20000, aioThreads = 8, hashingThreads = 4, maxQueuedDiskMiB = 64,
-                checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
+                profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 2000, connectionsPerTorrent = 500,
+                uploadSlots = 50, uploadSlotsPerTorrent = 16, connectionsPerSecond = 100, torrentConnectBoost = 500,
+                activeDownloads = 20, activeSeeds = 50, activeLimit = 200, numWant = 400, multipleConnectionsPerIp = true,
+                boostBelowPeers = 50, maxOutRequestQueue = 2000, maxPeerlistSize = 50000, aioThreads = 8, hashingThreads = 0,
+                maxQueuedDiskMiB = 64, checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
             )
             BtProfile.BALANCED -> BtSettings(profile = p)
             BtProfile.BATTERY -> BtSettings(
                 profile = p, connectionsLimit = 150, connectionsPerTorrent = 60, uploadSlots = 8, uploadSlotsPerTorrent = 4,
-                connectionsPerSecond = 10, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
+                connectionsPerSecond = 10, torrentConnectBoost = 30, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
-            BtProfile.MOBILE_DATA -> BtSettings(
-                profile = p, connectionsLimit = 120, connectionsPerTorrent = 60, uploadSlots = 8, uploadSlotsPerTorrent = 4,
-                connectionsPerSecond = 15, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
-                maxOutRequestQueue = 800, maxPeerlistSize = 4000, aioThreads = 4, hashingThreads = 2, maxQueuedDiskMiB = 8,
-                checkingMemBlocks = 256, sendBufferKiB = 1024, filePoolSize = 60, dhtSearchBranching = 8,
+            // Mobile data, « à fond » too (Idriss, card of 9 Dec. 2026 11:50): every value of
+            // [MAX_SPEED] except the number of connections. That one is a real limit, not caution:
+            // behind a carrier's shared address (CGNAT) every peer takes one of the few hundred
+            // ports the carrier gives the phone, shared with eMule and every other app; past it,
+            // new connections (and the phone's other apps) fail.
+            BtProfile.MOBILE_DATA -> preset(BtProfile.MAX_SPEED).copy(
+                profile = p, connectionsLimit = MOBILE_CONNECTIONS, connectionsPerTorrent = MOBILE_CONNECTIONS_PER_TORRENT,
+                torrentConnectBoost = MOBILE_CONNECTIONS_PER_TORRENT,
             )
             BtProfile.POOR_LINK -> BtSettings(
                 profile = p, connectionsLimit = 50, connectionsPerTorrent = 30, uploadSlots = 4, uploadSlotsPerTorrent = 2,
-                connectionsPerSecond = 8, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
+                connectionsPerSecond = 8, torrentConnectBoost = 30, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
                 maxOutRequestQueue = 300, maxPeerlistSize = 2000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 256, filePoolSize = 40, dhtSearchBranching = 5,
                 peerConnectTimeout = 20, requestTimeout = 60, peerTimeout = 240,

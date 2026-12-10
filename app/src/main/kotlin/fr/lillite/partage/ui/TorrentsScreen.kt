@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -116,6 +117,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var filterMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -130,10 +132,12 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         .sortedWith(sort.comparator())
     val ids = selected.intersect(torrents.map { it.id }.toSet())
+    val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            HeldBanner(vm)
             if (selecting) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Annuler la sélection") }
@@ -151,6 +155,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             DropdownMenuItem({ Text("Haut de la file") }, { vm.background { ids.forEach { vm.bt.queueTop(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Bas de la file") }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
+                            DropdownMenuItem({ Text("Enregistrer les fichiers .torrent…") }, { torrentFiles.manyTransfers(ids); moreMenu = false })
                         }
                     }
                 }
@@ -162,6 +167,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Effacer") } },
                     )
+                    IconButton({ history = true }) { Icon(Icons.Default.History, "Historique des téléchargements") }
                     Box {
                         IconButton({ filterMenu = true }) { Icon(Icons.Default.FilterList, "Filtrer") }
                         DropdownMenu(filterMenu, { filterMenu = false }) {
@@ -235,9 +241,12 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             DropdownMenu(addMenu, { addMenu = false }) {
                 DropdownMenuItem({ Text("Coller un lien magnet ou .torrent") }, { pasteLink = true; addMenu = false })
                 DropdownMenuItem({ Text("Ouvrir un fichier .torrent") }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
+                DropdownMenuItem({ Text("Reprendre depuis l'historique") }, { history = true; addMenu = false })
             }
         }
     }
+
+    if (history) BtHistoryScreen(vm) { history = false }
 
     actionsFor?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
 

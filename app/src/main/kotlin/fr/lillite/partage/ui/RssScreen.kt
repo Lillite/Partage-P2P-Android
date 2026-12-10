@@ -84,7 +84,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
             }
             if (open == f.url) {
                 vm.rss.items[f.url].orEmpty().take(100).forEach { i ->
-                    Column(Modifier.fillMaxWidth().clickable { (i.magnet ?: i.torrentUrl)?.let { vm.openAddLink(it, i.title) } }.padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { (i.magnet ?: i.torrentUrl)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS) } }.padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
                         Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         Text(listOfNotNull(i.size.takeIf { it > 0 }?.let { Format.size(it) }, i.seeders.takeIf { it > 0 }?.let { "$it sources" }, i.published).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                     }
@@ -153,7 +153,7 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
                     OutlinedTextField(r.episodeFilter, { r = r.copy(episodeFilter = it) }, label = { Text("Épisodes (ex. 1x05-;2x01-2x08)") })
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.smartEpisodes, { r = r.copy(smartEpisodes = it) }); Text("Chaque épisode une seule fois") }
                     OutlinedTextField(r.category, { r = r.copy(category = it) }, label = { Text("Catégorie") }, singleLine = true)
-                    OutlinedTextField(r.savePath, { r = r.copy(savePath = it) }, label = { Text("Dossier (vide = par défaut)") }, singleLine = true)
+                    FolderField(vm, "Dossier", r.savePath, { r = r.copy(savePath = it) }, emptyLabel = "Dossier par défaut", defaultPath = vm.defaultSavePath())
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.startPaused, { r = r.copy(startPaused = it) }); Text("Ajouter en pause") }
                     Text("Flux surveillés (aucun coché = tous)", style = MaterialTheme.typography.labelLarge)
                     vm.rss.feeds.forEach { f ->

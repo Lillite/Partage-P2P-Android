@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Expert option: create torrents from, and download to, any folder (libtorrent needs real paths). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Android 9 and 10: downloads to the public Download folder. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <!-- Extension RAR (APK séparé, UnRAR) : la même permission « signature » est déclarée des deux
          côtés, pour que seules deux applis signées par la même clé se parlent, quel que soit l'ordre
@@ -42,6 +44,7 @@
     <application
         android:name=".PartageApp"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -107,6 +110,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Peer-to-peer file transfers that must keep their connections open while the screen is off." />
         </service>
+
+        <!-- Built-in I2P router (i2pd), in its own process: ending the process stops the router. -->
+        <service
+            android:name=".I2pService"
+            android:exported="false"
+            android:process=":i2p" />
 
         <service
             android:name=".PauseTile"

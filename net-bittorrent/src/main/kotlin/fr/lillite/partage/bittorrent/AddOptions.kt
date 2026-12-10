@@ -29,6 +29,10 @@ data class AddOptions(
     val superSeeding: Boolean = false,
     val category: String = "",
     val tags: Set<String> = emptySet(),
+    /** Where the torrent was found, kept in the history (search, DHT, site, RSS, link, file…). */
+    val origin: TorrentOrigin = TorrentOrigin.UNKNOWN,
+    /** Search source, site, feed… */
+    val originDetail: String = "",
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)
@@ -42,7 +46,10 @@ data class TorrentPreview(
     val totalSize: Long,
     val pieceLength: Int,
     val pieces: Int,
+    /** Private flag, or a known private tracker even without it (see PrivateTrackers). */
     val isPrivate: Boolean,
+    /** Trackers of the .torrent. */
+    val trackers: List<String> = emptyList(),
     val files: List<TorrentFileEntry>,
     /** Bencoded .torrent, kept so that adding needs no second download. */
     val torrentBytes: ByteArray,
