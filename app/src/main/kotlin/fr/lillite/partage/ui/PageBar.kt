@@ -91,8 +91,8 @@ private fun barLabel(text: String): (@Composable () -> Unit)? =
 
 /** AF-9, AF-26: without a label, TalkBack still says the page's name. */
 @Composable
-private fun barLabelModifier(text: String): Modifier =
-    if (Display.showLabel(LocalDisplay.current, selected = true)) Modifier else Modifier.semantics { contentDescription = text }
+private fun Modifier.barLabelSemantics(text: String): Modifier =
+    if (Display.showLabel(LocalDisplay.current, selected = true)) this else semantics { contentDescription = text }
 
 /**
  * The bottom bar (BB-1): the five chosen pages, then the fixed « Plus » button, whose badge
@@ -106,14 +106,14 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
     NavigationBar {
         bar.forEach { id ->
             NavigationBarItem(
-                current == id, { open(id) }, { PageIcon(id, badge(id)) }, barLabelModifier(Tabs.label(id)),
+                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
                 label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         NavigationBarItem(
             current in more, openMore,
             { BadgedBox(badge = { Tabs.moreBadge(order, badge).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
-            barLabelModifier("Plus"),
+            Modifier.barLabelSemantics("Plus"),
             label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
@@ -125,12 +125,12 @@ fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open:
     NavigationRail(Modifier.verticalScroll(rememberScrollState())) {
         Tabs.order(order).forEach { id ->
             NavigationRailItem(
-                current == id, { open(id) }, { PageIcon(id, badge(id)) }, barLabelModifier(Tabs.label(id)),
+                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
                 label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
             )
         }
         NavigationRailItem(
-            false, customize, { Icon(Icons.Default.DragHandle, null) }, barLabelModifier("Ordre"),
+            false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics("Ordre"),
             label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
         )
     }

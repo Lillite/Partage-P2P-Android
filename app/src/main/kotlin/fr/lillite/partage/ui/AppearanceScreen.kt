@@ -3,9 +3,12 @@
 package fr.lillite.partage.ui
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.os.Build
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.RequiresApi
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -57,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -278,7 +282,7 @@ private fun Preview(p: DisplaySettings) {
 /** AF-2, AF-4, AF-26: a percentage slider; [moving] while dragged (preview only), [done] once let go. */
 @Composable
 private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) -> Unit, done: (Int) -> Unit) {
-    var v by remember(value) { mutableStateOf(value) }
+    var v by remember(value) { mutableIntStateOf(value) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text("$title : ${Display.percentLabel(v)}", style = MaterialTheme.typography.titleMedium)
         Slider(
@@ -316,7 +320,7 @@ private fun Swatches(current: Int, pick: (Int) -> Unit) {
 /** AF-13: any hue, applied once the slider is let go. */
 @Composable
 private fun HueSlider(accent: Int, pick: (Int) -> Unit) {
-    var hue by remember(accent) { mutableStateOf(if (accent == 0) 0 else Display.hueOf(accent)) }
+    var hue by remember(accent) { mutableIntStateOf(if (accent == 0) 0 else Display.hueOf(accent)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Teinte libre", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(8.dp))
@@ -377,17 +381,31 @@ private fun Entry(title: String, summary: String, enabled: Boolean = true, onCli
     }
 }
 
-/** AF-14: the main colour of a picked image, read from a small copy (128 px), off the main thread. */
+/** AF-14: the main colour of a picked image, read from a small copy (about 128 px), off the main thread. */
 private fun imageColor(context: Context, uri: Uri): Int? = runCatching {
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+    val bitmap = if (Build.VERSION.SDK_INT >= 28) decodeSmall(context, uri) else decodeSmallOld(context, uri) ?: return@runCatching null
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    bitmap.recycle()
+    Display.dominantColor(pixels)
+}.getOrNull()
+
+/** Before Android 9: BitmapFactory, sampled down by powers of two. */
+private fun decodeSmallOld(context: Context, uri: Uri): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 128) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
+@RequiresApi(28)
+private fun decodeSmall(context: Context, uri: Uri): android.graphics.Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         val w = info.size.width.coerceAtLeast(1)
         val h = info.size.height.coerceAtLeast(1)
         val f = 128f / maxOf(w, h)
         if (f < 1f) decoder.setTargetSize((w * f).toInt().coerceAtLeast(1), (h * f).toInt().coerceAtLeast(1))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    bitmap.recycle()
-    Display.dominantColor(pixels)
-}.getOrNull()

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -171,13 +170,13 @@ fun DisplaySizes(s: DisplaySettings, content: @Composable () -> Unit) {
 
 /**
  * The window width in the phone's dp (AF-5). Before the first measure the window size is still 0:
- * the screen width of the configuration stands in, so the width guard holds from the first frame.
+ * the width of the screen stands in, so the width guard holds from the first frame.
  */
 @Composable
 @ReadOnlyComposable
 fun phoneWidthDp(phone: Density): Float {
     val measured = LocalWindowInfo.current.containerSize.width
-    return if (measured > 0) measured / phone.density else LocalConfiguration.current.screenWidthDp.toFloat()
+    return if (measured > 0) measured / phone.density else LocalContext.current.resources.displayMetrics.widthPixels / phone.density
 }
 
 /**
