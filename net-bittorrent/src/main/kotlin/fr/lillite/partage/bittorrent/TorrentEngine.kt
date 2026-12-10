@@ -649,7 +649,13 @@ class TorrentEngine(
             val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
-                addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED))
+                addTorrentBytesEx(
+                    bytes,
+                    AddOptions(
+                        savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED,
+                        superSeeding = req.seedSuperSeeding, category = req.seedCategory.trim(), tags = req.seedTags,
+                    ),
+                )
             }
             bytes
         }

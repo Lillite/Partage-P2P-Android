@@ -51,3 +51,14 @@
 - Un lien magnet seul devient un vrai fichier .torrent : l'appli demande d'abord ses informations aux pairs.
 - Avant de partager un torrent privé, un avertissement rappelle que ta clé personnelle est dedans.
 - Envoi direct vers ta seedbox d'un appui : qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 et Synology, avec dossier, catégorie, pause et ordre des morceaux au choix. Identifiants chiffrés sur le téléphone, guide pour les obtenir (Réglages › Seedbox).
+
+## 2026-12-10
+# Créer un torrent en un geste
+- « Créer un torrent » est dans le bouton « + » de l'onglet Torrents, comme le « + » d'eMule. Réglages › Outils le propose toujours.
+- Aussi sur l'Accueil, par un appui long sur l'icône de l'appli, et depuis le menu Partager d'une autre appli (« Créer un torrent avec ces fichiers »).
+- Choix des fichiers au sélecteur visuel (explorateur de l'appli ou sélecteur d'Android), puis fichier par fichier dans un dossier.
+- Avant la création : nombre de fichiers, taille et nombre de pièces. Les trackers ou web seeds mal écrits sont signalés.
+- Nouveaux champs : source (trackers privés), créateur, date de création, et options avancées (dates des fichiers, liens symboliques, nœuds DHT, torrents similaires, collections).
+- Partage immédiat avec super-seeding, catégorie et étiquettes ; le calcul continue fenêtre fermée et s'affiche en haut de l'onglet Torrents.
+- Une fois créé : empreintes, pièces, enregistrer ou partager le .torrent, copier le magnet, envoyer à ta seedbox. Tes derniers choix sont gardés pour la fois suivante.
+- Un torrent privé ne reçoit jamais de tracker public ni de nœud DHT.

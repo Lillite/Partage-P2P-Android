@@ -1,0 +1,81 @@
+package fr.lillite.partage
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Cahier CT: every way into « Créer un torrent » is wired, and none of the older entries went away.
+ * The screens are Compose code: these checks read their sources, as the « rien retiré » rule asks.
+ */
+class CreateTorrentEntriesTest {
+    private fun src(name: String) = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+
+    @Test fun ct1TheTorrentsAddMenuOffersCreationNextToTheOldEntries() {
+        val s = src("ui/TorrentsScreen.kt")
+        val menu = s.substringAfter("DropdownMenu(addMenu").substringBefore("if (history)")
+        assertTrue(menu.contains("Coller un lien magnet ou .torrent"))
+        assertTrue(menu.contains("Ouvrir un fichier .torrent"))
+        assertTrue(menu.contains("Reprendre depuis l'historique"))
+        assertTrue(menu.contains("CreateTorrentWindow.Entry.TORRENTS_MENU.label") && menu.contains("vm.openCreateTorrent()"))
+    }
+
+    @Test fun ct2TheWindowIsHostedOnceAboveEveryTab() {
+        assertTrue(src("MainActivity.kt").contains("fr.lillite.partage.ui.CreateTorrentHost(vm)"))
+        val tools = src("ui/ToolsScreens.kt")
+        assertTrue(tools.contains("fun CreateTorrentHost(vm: MainViewModel)"))
+        assertTrue(tools.contains("onDismissRequest = vm::closeCreateTorrent"))
+    }
+
+    @Test fun ct3SettingsToolsStillOpenTheScreen() {
+        val s = src("ui/SettingsScreen.kt")
+        assertTrue(s.contains("\"create\" -> CreateTorrentScreen(vm)"))
+        assertTrue(s.contains("Entry(\"Créer un torrent\""))
+        assertTrue(src("ui/UniversalSearch.kt").contains("\"Créer un torrent\" to \"create\""))
+    }
+
+    @Test fun ct4TheHomeScreenHasTheButton() {
+        val s = src("ui/HomeScreen.kt")
+        assertTrue(s.contains("vm.openCreateTorrent()"))
+        assertTrue(s.contains("Text(\"Torrents\")") && s.contains("Text(\"eMule\")"))
+    }
+
+    @Test fun ct5TheIconShortcutComesAfterTheOthers() {
+        val s = src("Shortcuts.kt")
+        assertTrue(s.indexOf("chats.forEach") < s.indexOf("\"creer-torrent\")"))
+        assertTrue(s.contains("Rechercher") && s.contains("\"Torrents\"") && s.contains("\"eMule\""))
+        assertTrue(src("MainActivity.kt").contains("Shortcuts.EXTRA_CREATE"))
+    }
+
+    @Test fun ct6TheShareDialogOffersATorrentAndStillSendsToFriends() {
+        val s = src("ui/Messaging.kt").substringAfter("fun ShareToFriendDialog")
+        assertTrue(s.contains("vm.createFromShared(uris)"))
+        assertTrue(s.contains("vm.sendWithFiles(host, port, name, text, uris)"))
+    }
+
+    @Test fun ct7TheTorrentsTabShowsTheCreationInProgress() {
+        assertTrue(src("ui/TorrentsScreen.kt").contains("CreationBanner(vm)"))
+        assertTrue(src("ui/ToolsScreens.kt").contains("fun CreationBanner(vm: MainViewModel)"))
+    }
+
+    @Test fun ct8ToCt22TheScreenKeepsItsOldControlsAndGetsTheNewOnes() {
+        val s = src("ui/ToolsScreens.kt").substringAfter("fun CreateTorrentScreen").substringBefore("private const val NO_PATH")
+        // before this change
+        listOf(
+            "Parcourir…", "AllFilesAccessButton()", "Taille des pièces", "Trackers (un par ligne", "Web seeds (un par ligne)", "Commentaire",
+            "Torrent privé", "Ajouter tous les trackers publics", "Partager tout de suite", "Créer le torrent", "Enregistrer le .torrent", "Nouveau", "Annuler",
+        ).forEach { assertTrue(it, s.contains(it)) }
+        // CT-8 to CT-22
+        listOf(
+            "pickFile.launch", "pickFolder.launch", "Tout cocher", "Tout décocher", "Ignorer les fichiers cachés", "CreateRules.autoPieceSize",
+            "CreateRules.invalidTrackers", "CreateRules.invalidWebSeeds", "Source (facultatif)", "Créé par", "Inscrire la date de création",
+            "Nœuds DHT", "Torrents similaires", "Collections", "Super-seeding", "Étiquettes", "TorrentFileChips", "Voir dans Torrents",
+            "vm.saveCreateMemory", "Aucun fichier coché",
+        ).forEach { assertTrue(it, s.contains(it)) }
+    }
+
+    @Test fun ct23TheNewsHaveADatedSection() {
+        val news = File("src/main/assets/nouveautes.txt").readText()
+        assertTrue(news.contains("## 2026-12-10\n# Créer un torrent en un geste"))
+    }
+}

@@ -1,0 +1,111 @@
+package fr.lillite.partage
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * The « Créer un torrent » window (CT-2): one full-screen window opened from the Torrents tab, the
+ * home screen, the app icon, the Android share menu or the banner, whatever screen is shown.
+ * Closing it never stops a creation in progress: that one lives in the view model.
+ */
+class CreateTorrentWindow {
+    /** [source]: a file or folder already chosen; [keep]: only these files of that folder are checked. */
+    data class Launch(val source: String?, val keep: Set<String>?, val serial: Long)
+
+    private val _open = MutableStateFlow<Launch?>(null)
+    val open: StateFlow<Launch?> = _open.asStateFlow()
+    private var serial = 0L
+
+    fun open(source: String? = null, keep: Set<String>? = null) {
+        // Reopened from the banner with nothing new: the window comes back as it was.
+        val current = _open.value
+        if (source == null && current != null) return
+        _open.value = Launch(source, keep, ++serial)
+    }
+
+    fun close() { _open.value = null }
+
+    /** Every place that opens the window, in the order the cahier lists them (CT-1, CT-4, CT-5, CT-6, CT-7). */
+    enum class Entry(val label: String) {
+        TORRENTS_MENU("Créer un torrent"),
+        HOME("Créer un torrent"),
+        ICON_SHORTCUT("Créer un torrent"),
+        SHARE_SHEET("Créer un torrent avec ces fichiers"),
+        BANNER("Création en cours"),
+    }
+}
+
+/**
+ * The last choices of the creation screen (CT-21), brought back the next time. The chosen file and
+ * the comment are never kept: they belong to one torrent only.
+ */
+@Serializable
+data class CreateTorrentMemory(
+    val trackers: String = "",
+    val webSeeds: String = "",
+    val version: String = "HYBRID",
+    val pieceSize: Int = 0,
+    val isPrivate: Boolean = false,
+    val publicTrackers: Boolean = true,
+    val seed: Boolean = true,
+    val sourceTag: String = "",
+    val creator: String = "Partage P2P",
+    val creationDate: Boolean = true,
+    val skipHidden: Boolean = true,
+    val modificationTimes: Boolean = false,
+    val symlinks: Boolean = false,
+    val canonicalFiles: Boolean = false,
+    val noAttributes: Boolean = false,
+    val dhtNodes: String = "",
+    val similar: String = "",
+    val collections: String = "",
+    val superSeeding: Boolean = false,
+    val category: String = "",
+    val tags: String = "",
+) {
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        /** A damaged or older saved text gives the defaults (or what can be read of it). */
+        fun fromJson(text: String?): CreateTorrentMemory =
+            text?.let { runCatching { json.decodeFromString(serializer(), it) }.getOrNull() } ?: CreateTorrentMemory()
+    }
+}
+
+/** Real paths of files shared by another app (CT-6, CT-8), without Android: tested on the computer. */
+object SharedPaths {
+    /**
+     * A document id of Android's storage provider ("primary:Download/a.mkv", "1234-ABCD:Films",
+     * "raw:/storage/emulated/0/x") → its path, null for a provider without real files (Drive…).
+     */
+    fun fromDocumentId(docId: String, primaryRoot: String): String? {
+        if (docId.startsWith("raw:")) return docId.removePrefix("raw:").takeIf { it.startsWith("/") }
+        val volume = docId.substringBefore(':', "")
+        if (volume.isEmpty()) return null
+        val rel = docId.substringAfter(':').trim('/')
+        val root = if (volume.equals("primary", ignoreCase = true)) primaryRoot.trimEnd('/') else "/storage/$volume"
+        if (!volume.equals("primary", ignoreCase = true) && !volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"))) return null
+        return if (rel.isEmpty()) root else "$root/$rel"
+    }
+
+    const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+}
+
+/** The files a torrent of [source] would hold: itself, or the folder's files (hidden ones left out when asked). */
+fun listForCreation(source: File, skipHidden: Boolean, limit: Int = 50_000): List<Pair<String, Long>> {
+    if (source.isFile) return listOf(source.absolutePath to source.length())
+    if (!source.isDirectory) return emptyList()
+    return source.walkTopDown()
+        .onEnter { d -> d == source || !(skipHidden && d.name.startsWith(".")) }
+        .filter { it.isFile && !(skipHidden && it.name.startsWith(".")) }
+        .take(limit)
+        .map { it.absolutePath to it.length() }
+        .sortedBy { it.first.lowercase() }
+        .toList()
+}

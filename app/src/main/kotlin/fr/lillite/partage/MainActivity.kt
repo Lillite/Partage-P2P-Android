@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(MessageActions.EXTRA_CHAT)?.let { vm.openChat(it); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // « Créer un torrent » from a long press on the app icon (CT-5).
+        if (intent?.getBooleanExtra(Shortcuts.EXTRA_CREATE, false) == true) { vm.goTo(Tabs.TORRENTS); vm.openCreateTorrent(); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
@@ -210,6 +212,8 @@ private fun Root(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     // Saving or sharing a .torrent from any screen: picker, share sheet, private-torrent warning.
     fr.lillite.partage.ui.TorrentFilesHost(vm)
+    // « Créer un torrent », opened from the Torrents tab, the home screen, the icon or the share menu.
+    fr.lillite.partage.ui.CreateTorrentHost(vm)
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
     // Back on another tab returns to the opening tab before leaving the app (CF-57).
     BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }

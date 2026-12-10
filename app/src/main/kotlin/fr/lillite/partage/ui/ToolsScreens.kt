@@ -7,7 +7,9 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -37,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,12 +50,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.TorrentFilesModel
 import fr.lillite.partage.bittorrent.CreateRequest
+import fr.lillite.partage.bittorrent.CreateRules
 import fr.lillite.partage.bittorrent.RateSchedule
 import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.bittorrent.TorrentVersion
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.TorrentFiles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -71,27 +80,113 @@ fun AllFilesAccessButton() {
 
 // ---- Create a torrent ----
 
+/**
+ * The « Créer un torrent » screen: Réglages › Outils, and the window opened from the Torrents tab,
+ * the home screen, the app icon and the share menu (CT-1 to CT-23). [launch] brings a file or
+ * folder already chosen (and, for a folder, the only files to check). [onShowTorrents] adds
+ * « Voir dans Torrents » once the new torrent is shared.
+ */
 @Composable
-fun CreateTorrentScreen(vm: MainViewModel) {
+fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorrentWindow.Launch? = null, onShowTorrents: (() -> Unit)? = null) {
     val state by vm.creation.collectAsState()
-    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    val mem = remember { vm.createMemory() }
+    var source by rememberSaveable(launch?.serial) { mutableStateOf(launch?.source) }
     var browsing by remember { mutableStateOf(false) }
-    var trackers by rememberSaveable { mutableStateOf("") }
-    var webSeeds by rememberSaveable { mutableStateOf("") }
+    var trackers by rememberSaveable { mutableStateOf(mem.trackers) }
+    var webSeeds by rememberSaveable { mutableStateOf(mem.webSeeds) }
     var comment by rememberSaveable { mutableStateOf("") }
-    var private by rememberSaveable { mutableStateOf(false) }
-    var version by rememberSaveable { mutableStateOf(TorrentVersion.HYBRID) }
-    var pieceSize by rememberSaveable { mutableIntStateOf(0) }
-    var seed by rememberSaveable { mutableStateOf(true) }
-    var publicTrackers by rememberSaveable { mutableStateOf(true) }
+    var private by rememberSaveable { mutableStateOf(mem.isPrivate) }
+    var version by rememberSaveable { mutableStateOf(TorrentVersion.entries.firstOrNull { it.name == mem.version } ?: TorrentVersion.HYBRID) }
+    var pieceSize by rememberSaveable { mutableIntStateOf(mem.pieceSize.takeIf { it == 0 || it in TorrentCreator.pieceSizes } ?: 0) }
+    var seed by rememberSaveable { mutableStateOf(mem.seed) }
+    var publicTrackers by rememberSaveable { mutableStateOf(mem.publicTrackers) }
     var pieceMenu by remember { mutableStateOf(false) }
+    // CT-15, CT-16, CT-18: what libtorrent can write, and how the new torrent is shared
+    var sourceTag by rememberSaveable { mutableStateOf(mem.sourceTag) }
+    var creator by rememberSaveable { mutableStateOf(mem.creator) }
+    var creationDate by rememberSaveable { mutableStateOf(mem.creationDate) }
+    var skipHidden by rememberSaveable { mutableStateOf(mem.skipHidden) }
+    var modTimes by rememberSaveable { mutableStateOf(mem.modificationTimes) }
+    var symlinks by rememberSaveable { mutableStateOf(mem.symlinks) }
+    var canonical by rememberSaveable { mutableStateOf(mem.canonicalFiles) }
+    var noAttributes by rememberSaveable { mutableStateOf(mem.noAttributes) }
+    var nodes by rememberSaveable { mutableStateOf(mem.dhtNodes) }
+    var similar by rememberSaveable { mutableStateOf(mem.similar) }
+    var collections by rememberSaveable { mutableStateOf(mem.collections) }
+    var superSeeding by rememberSaveable { mutableStateOf(mem.superSeeding) }
+    var category by rememberSaveable { mutableStateOf(mem.category) }
+    var tags by rememberSaveable { mutableStateOf(mem.tags) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var pickError by remember { mutableStateOf<String?>(null) }
+    // CT-9: files of the chosen folder, and those left out (unchecked)
+    var excluded by remember(source) { mutableStateOf<Set<String>>(emptySet()) }
+    var listing by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri -> uri?.let { vm.saveCreated(it) } }
+    // CT-8: Android's own pickers, turned into a real path of the phone
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        vm.pathOf(uri)?.let { source = it; pickError = null } ?: run { pickError = NO_PATH }
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        vm.pathOf(uri)?.let { source = it; pickError = null } ?: run { pickError = NO_PATH }
+    }
+    val files by produceState<List<Pair<String, Long>>?>(null, source, skipHidden) {
+        value = null
+        val s = source ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.listForCreation(File(s), skipHidden) }
+    }
+    // Shared from another app: only the shared files of their folder are checked (CT-6).
+    LaunchedEffect(files) {
+        val keep = launch?.keep ?: return@LaunchedEffect
+        val all = files ?: return@LaunchedEffect
+        if (source == launch?.source) excluded = CreateRules.excludedFor(all.map { it.first }, keep)
+    }
+    val isFolder = source?.let { File(it).isDirectory } == true
+    val kept = files.orEmpty().filter { it.first !in excluded }
+    val totalSize = kept.sumOf { it.second }
+    val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Fichier ou dossier à partager", style = MaterialTheme.typography.titleSmall)
         Text(source?.let(::displayPath) ?: "Aucun choisi", style = MaterialTheme.typography.bodyMedium)
-        Row { OutlinedButton({ browsing = true }) { Text("Parcourir…") } }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ browsing = true }) { Text("Parcourir…") }
+            OutlinedButton({ runCatching { pickFile.launch(arrayOf("*/*")) } }) { Text("Fichier (sélecteur d'Android)") }
+            OutlinedButton({ runCatching { pickFolder.launch(null) } }) { Text("Dossier (sélecteur d'Android)") }
+        }
+        pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         AllFilesAccessButton()
+        Check("Ignorer les fichiers cachés", skipHidden) { skipHidden = it }
+
+        // CT-9: file by file selection
+        if (isFolder) {
+            val all = files
+            if (all == null) Text("Lecture du dossier…", style = MaterialTheme.typography.bodySmall)
+            else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${kept.size} fichier(s) sur ${all.size} retenu(s)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ listing = !listing }) { Text(if (listing) "Masquer les fichiers" else "Choisir les fichiers") }
+                }
+                if (listing) {
+                    Row {
+                        TextButton({ excluded = emptySet() }) { Text("Tout cocher") }
+                        TextButton({ excluded = all.map { it.first }.toSet() }) { Text("Tout décocher") }
+                    }
+                    val root = source.orEmpty().trimEnd('/') + "/"
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                        items(all, key = { it.first }) { (path, size) ->
+                            val on = path !in excluded
+                            Row(Modifier.fillMaxWidth().clickable { excluded = if (on) excluded + path else excluded - path }, verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(on, { excluded = if (it) excluded - path else excluded + path })
+                                Text(path.removePrefix(root), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text(Format.size(size), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         Text("Version", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -109,49 +204,129 @@ fun CreateTorrentScreen(vm: MainViewModel) {
             Text("Taille des pièces : " + if (pieceSize == 0) "automatique" else Format.size(pieceSize.toLong()), Modifier.weight(1f))
             TextButton({ pieceMenu = true }) { Text("Changer") }
         }
+        // CT-11: what will be created
+        if (source != null && files != null) {
+            val chosen = if (pieceSize == 0) CreateRules.autoPieceSize(totalSize) else pieceSize
+            Text(
+                "${kept.size} fichier(s), ${Format.size(totalSize)} · pièces de ${Format.size(chosen.toLong())}" +
+                    (if (pieceSize == 0) " (automatique)" else "") + " · environ ${CreateRules.pieceCount(totalSize, pieceSize)} pièces",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text("Trackers (un par ligne, ligne vide = niveau suivant)") })
+        Invalid("Trackers non reconnus (udp, http, https ou wss attendus)", CreateRules.invalidTrackers(trackers))
         OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text("Web seeds (un par ligne)") })
+        Invalid("Web seeds non reconnus (adresses http ou https attendues)", CreateRules.invalidWebSeeds(webSeeds))
         OutlinedTextField(comment, { comment = it }, Modifier.fillMaxWidth(), label = { Text("Commentaire") })
+        OutlinedTextField(sourceTag, { sourceTag = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Source (facultatif)") })
+        Text("Étiquette demandée par certains trackers privés : les mêmes fichiers donnent alors un torrent qui leur est propre.", style = MaterialTheme.typography.bodySmall)
         Check("Torrent privé (DHT, PEX et LSD désactivés pour lui)", private) { private = it }
         if (!private) Check("Ajouter tous les trackers publics en service (un par niveau)", publicTrackers) { publicTrackers = it }
         Check("Partager tout de suite depuis cet emplacement", seed) { seed = it }
+        if (seed) {
+            Check("Super-seeding (envoi initial : chaque pièce part vers un seul pair à la fois)", superSeeding) { superSeeding = it }
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Catégorie") })
+            val known = vm.bt.meta.categories
+            if (known.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) { known.forEach { c -> TextButton({ category = c }) { Text(c) } } }
+            OutlinedTextField(tags, { tags = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Étiquettes (virgules)") })
+        }
+
+        // CT-15, CT-16: the rarer libtorrent options, folded
+        TextButton({ advanced = !advanced }) { Text(if (advanced) "Masquer les options avancées" else "Options avancées") }
+        if (advanced) {
+            OutlinedTextField(creator, { creator = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Créé par") })
+            Check("Inscrire la date de création", creationDate) { creationDate = it }
+            Check("Inscrire la date de modification des fichiers", modTimes) { modTimes = it }
+            Check("Garder les liens symboliques comme liens", symlinks) { symlinks = it }
+            Check("Sans attributs de fichier (exécutable, caché)", noAttributes) { noAttributes = it }
+            if (version == TorrentVersion.V1) Check("Aligner les fichiers sur les pièces (comme v2)", canonical) { canonical = it }
+            if (!private) {
+                OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text("Nœuds DHT (hôte:port, un par ligne)") })
+                Invalid("Nœuds non reconnus", CreateRules.invalidNodes(nodes))
+            }
+            OutlinedTextField(similar, { similar = it }, Modifier.fillMaxWidth(), label = { Text("Torrents similaires (empreinte v1, un par ligne)") })
+            Invalid("Empreintes non reconnues (40 caractères hexadécimaux)", CreateRules.invalidSimilar(similar))
+            OutlinedTextField(collections, { collections = it }, Modifier.fillMaxWidth(), label = { Text("Collections (une par ligne)") })
+        }
 
         if (state.running) {
-            Text("Calcul des empreintes de ${state.name}…")
+            Text("Calcul des empreintes de ${state.name}… " + (if (state.total > 0) "${state.piece * 100 / state.total} % (${state.piece} / ${state.total} pièces)" else ""))
             LinearProgressIndicator(progress = { if (state.total == 0) 0f else state.piece.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
             TextButton({ vm.cancelCreation() }) { Text("Annuler") }
+            Text("Tu peux fermer cette fenêtre : le calcul continue.", style = MaterialTheme.typography.bodySmall)
         } else {
+            if (isFolder && files != null && kept.isEmpty()) Text("Aucun fichier coché : coche au moins un fichier.", color = MaterialTheme.colorScheme.error)
             Button(
                 {
+                    vm.saveCreateMemory(
+                        fr.lillite.partage.CreateTorrentMemory(
+                            trackers = trackers, webSeeds = webSeeds, version = version.name, pieceSize = pieceSize, isPrivate = private,
+                            publicTrackers = publicTrackers, seed = seed, sourceTag = sourceTag, creator = creator, creationDate = creationDate,
+                            skipHidden = skipHidden, modificationTimes = modTimes, symlinks = symlinks, canonicalFiles = canonical,
+                            noAttributes = noAttributes, dhtNodes = nodes, similar = similar, collections = collections,
+                            superSeeding = superSeeding, category = category, tags = tags,
+                        ),
+                    )
                     vm.createTorrent(
                         CreateRequest(
                             source = File(source!!),
                             trackers = TorrentCreator.tiers(trackers),
                             webSeeds = webSeeds.lines(),
                             comment = comment.trim(),
+                            creator = creator.trim().ifEmpty { "Partage P2P" },
                             isPrivate = private,
                             version = version,
                             pieceSize = pieceSize,
+                            includeModificationTimes = modTimes,
+                            skipHidden = skipHidden,
                             addPublicTrackers = publicTrackers,
+                            sourceTag = sourceTag.trim(),
+                            includeCreationDate = creationDate,
+                            symlinks = symlinks,
+                            canonicalFiles = canonical,
+                            noAttributes = noAttributes,
+                            dhtNodes = if (private) emptyList() else nodes.lines().filter { it.isNotBlank() },
+                            similar = similar.lines().filter { it.isNotBlank() },
+                            collections = collections.lines().filter { it.isNotBlank() },
+                            excluded = if (isFolder) excluded else emptySet(),
+                            seedSuperSeeding = superSeeding,
+                            seedCategory = category,
+                            seedTags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
                         ),
                         seed,
                     )
                 },
-                enabled = source != null,
+                enabled = source != null && !(isFolder && files != null && kept.isEmpty()),
             ) { Text("Créer le torrent") }
         }
         state.error?.let { Text("Échec : $it", color = MaterialTheme.colorScheme.error) }
-        if (state.result != null) {
-            Text("Torrent créé" + if (seed) " et mis en partage." else ".")
+        state.result?.let { bytes ->
+            Text("Torrent créé" + if (state.seeded) " et mis en partage." else ".")
+            // CT-19: what was made, read in the file itself
+            val facts = remember(bytes) { runCatching { TorrentFiles.inspect(bytes) to TorrentFiles.layout(bytes) }.getOrNull() }
+            facts?.let { (info, layout) ->
+                Column {
+                    Text(info.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${layout.files} fichier(s), ${Format.size(layout.totalSize)} · ${layout.pieces} pièces de ${Format.size(layout.pieceLength)}" +
+                            (if (info.privateFlag) " · privé" else "") + (layout.source?.let { " · source $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    info.v1Hash?.let { Text("v1 : $it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    info.v2Hash?.let { Text("v2 : $it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            TorrentFileChips({ creationFiles.fromBytes(bytes, null, it) })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ save.launch(state.name + ".torrent") }) { Text("Enregistrer le .torrent") }
                 TextButton({ vm.resetCreation() }) { Text("Nouveau") }
+                if (state.seeded && onShowTorrents != null) TextButton(onShowTorrents) { Text("Voir dans Torrents") }
             }
         }
     }
     if (browsing) {
         FolderBrowserDialog(vm, "Fichier ou dossier à partager", source ?: vm.defaultSavePath(), close = { browsing = false }, pickFiles = true) {
-            source = it.absolutePath; browsing = false
+            source = it.absolutePath; browsing = false; pickError = null
         }
     }
     if (pieceMenu) AlertDialog(
@@ -161,12 +336,67 @@ fun CreateTorrentScreen(vm: MainViewModel) {
             LazyColumn {
                 item { Text("Automatique", Modifier.fillMaxWidth().clickable { pieceSize = 0; pieceMenu = false }.padding(10.dp)) }
                 items(TorrentCreator.pieceSizes) { s ->
-                    Text(Format.size(s.toLong()), Modifier.fillMaxWidth().clickable { pieceSize = s; pieceMenu = false }.padding(10.dp))
+                    Text(
+                        Format.size(s.toLong()) + if (files != null && totalSize > 0) " · ${CreateRules.pieceCount(totalSize, s)} pièces" else "",
+                        Modifier.fillMaxWidth().clickable { pieceSize = s; pieceMenu = false }.padding(10.dp),
+                    )
                 }
             }
         },
         confirmButton = { TextButton({ pieceMenu = false }) { Text("Fermer") } },
     )
+}
+
+private const val NO_PATH = "Cet emplacement n'a pas de chemin sur le téléphone (stockage en ligne ?) : choisis-le avec « Parcourir… »."
+
+/** Lines the engine would not use, shown instead of being dropped in silence (CT-14). */
+@Composable
+private fun Invalid(title: String, lines: List<String>) {
+    if (lines.isEmpty()) return
+    Text(title + " : " + lines.take(5).joinToString(", ") + if (lines.size > 5) "…" else "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}
+
+/**
+ * The full-screen « Créer un torrent » window (CT-2), shown once in the root above any tab. Back or
+ * the close button hides it; a creation in progress goes on (the Torrents tab shows it, CT-7).
+ */
+@Composable
+fun CreateTorrentHost(vm: MainViewModel) {
+    val launch by vm.createWindow.open.collectAsState()
+    val l = launch ?: return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = vm::closeCreateTorrent,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(vm::closeCreateTorrent) {
+                        androidx.compose.material3.Icon(Icons.Default.Close, "Fermer")
+                    }
+                    Text("Créer un torrent", style = MaterialTheme.typography.titleLarge)
+                }
+                CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }
+            }
+        }
+    }
+}
+
+/** While a torrent is being created, a line at the top of the Torrents tab; a touch reopens the window (CT-7). */
+@Composable
+fun CreationBanner(vm: MainViewModel) {
+    val state by vm.creation.collectAsState()
+    if (!state.running) return
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { vm.openCreateTorrent() }.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Création de ${state.name} : " + (if (state.total > 0) "${state.piece * 100 / state.total} %" else "préparation…"),
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+        )
+        Text("Ouvrir", color = MaterialTheme.colorScheme.primary)
+    }
 }
 
 @Composable

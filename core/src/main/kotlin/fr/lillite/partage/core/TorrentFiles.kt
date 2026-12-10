@@ -118,6 +118,71 @@ object TorrentFiles {
         return ByteArrayOutputStream().also { encode(out, it) }.toByteArray()
     }
 
+    /**
+     * Adds (or replaces) the "source" key of the info dictionary, the tag private trackers ask for
+     * so that the same files give a torrent of their own (cross-seeding). Every other value of the
+     * info dictionary is copied byte for byte; the torrent gets a new identity, which is the point.
+     * A blank [source] returns [bytes] unchanged.
+     */
+    fun withInfoSource(bytes: ByteArray, source: String): ByteArray {
+        val tag = source.trim()
+        if (tag.isEmpty()) return bytes
+        val top = decodeTop(bytes)
+        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException("Ce fichier .torrent n'a pas de dictionnaire info")
+        require(bytes[infoSpan.first] == 'd'.code.toByte()) { "Dictionnaire info invalide" }
+        // The info dictionary's own entries, each kept as raw bytes.
+        val info = linkedMapOf<String, Any>()
+        val r = Reader(bytes)
+        r.pos = infoSpan.first + 1
+        while (r.peek() != 'e'.code) {
+            val key = String(r.string(), Charsets.ISO_8859_1)
+            val start = r.pos
+            r.value(1)
+            info[key] = Raw(bytes.copyOfRange(start, r.pos))
+        }
+        info["source"] = utf8(tag)
+        val out = linkedMapOf<String, Any>()
+        top.spans.forEach { (k, span) -> out[k] = Raw(bytes.copyOfRange(span.first, span.last + 1)) }
+        out["info"] = info
+        return ByteArrayOutputStream().also { encode(out, it) }.toByteArray()
+    }
+
+    /** Size facts of a .torrent: shown once a torrent is created. */
+    data class Layout(val pieceLength: Long, val pieces: Int, val files: Int, val totalSize: Long, val source: String?)
+
+    /** Reads the piece length, piece count, files (pad files left out) and total size of [bytes]. */
+    fun layout(bytes: ByteArray): Layout {
+        val top = decodeTop(bytes)
+        @Suppress("UNCHECKED_CAST")
+        val info = top.values["info"] as? Map<String, Any> ?: throw IllegalArgumentException("Dictionnaire info invalide")
+        val pieceLength = info["piece length"] as? Long ?: throw IllegalArgumentException("Taille de pièce absente")
+        require(pieceLength > 0) { "Taille de pièce invalide" }
+        val sizes = mutableListOf<Long>()
+        val single = info["length"] as? Long
+        val v1Files = info["files"] as? List<*>
+        when {
+            single != null -> sizes += single
+            v1Files != null -> v1Files.forEach { f ->
+                val m = f as? Map<*, *> ?: return@forEach
+                val attr = text(m["attr"]).orEmpty()
+                if ('p' !in attr) (m["length"] as? Long)?.let(sizes::add)
+            }
+            else -> (info["file tree"] as? Map<*, *>)?.let { walkTree(it, sizes, 0) }
+        }
+        val total = sizes.sum()
+        val pieces = (info["pieces"] as? ByteArray)?.size?.div(20)
+            ?: sizes.sumOf { ((it + pieceLength - 1) / pieceLength).toInt() }
+        return Layout(pieceLength, pieces, sizes.size, total, text(info["source"]))
+    }
+
+    private fun walkTree(node: Map<*, *>, out: MutableList<Long>, depth: Int) {
+        require(depth < 64) { "Arborescence trop profonde" }
+        node.forEach { (k, v) ->
+            val child = v as? Map<*, *> ?: return@forEach
+            if (k == "") (child["length"] as? Long)?.let(out::add) else walkTree(child, out, depth + 1)
+        }
+    }
+
     /** True when a tracker address carries a personal key (passkey=…, or a long token with digits). */
     fun isPersonalTracker(url: String): Boolean {
         val u = url.lowercase()
