@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -89,7 +89,7 @@ jobs:
             echo
             echo "Télécharger l'artefact **cle-partage-p2p-sauvegarde** ci-dessous et le garder (Google Drive…) avec la phrase PHRASE_SAUVEGARDE."
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cle-partage-p2p-sauvegarde
           path: ${{ runner.temp }}/artefact/cle-partage-p2p.tar.gpg

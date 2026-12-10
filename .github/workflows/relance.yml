@@ -1,0 +1,66 @@
+# Relance automatique des robots tombés pour une raison qui n'est PAS un défaut du code :
+# machine de GitHub perdue ou arrêtée, coupure réseau pendant un téléchargement, Maven Central
+# saturé (429), émulateur qui ne démarre jamais. Seuls les jobs en échec sont relancés, deux fois
+# au plus. Un vrai échec (test, compilation, constat d'un outil) n'est JAMAIS relancé ici : il
+# reste rouge et visible. Les tests réseau instables ont leur propre relance (test-retry, build).
+name: Relance des robots
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : seuls l'API et les journaux sont lus
+    workflows:
+      - Compilation et tests
+      - Tests sur Android
+      - Performances
+      - Qualité du code
+      - Android Lint
+      - CodeQL
+      - Audit de l'APK
+      - Fuzzing
+      - Sécurité de la CI
+      - Dépendances
+      - Scorecard
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  relance:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write   # relancer les jobs en échec
+    steps:
+      - name: Panne passagère ou vrai échec ?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          NOM: ${{ github.event.workflow_run.name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Signes d'une panne de l'infrastructure (pas du code).
+          panne='The runner has received a shutdown signal|lost communication with the server|Runner .* did not respond|No space left on device|Could not resolve host|Connection reset by peer|Connection timed out|Received status code 429|status code 5[0-9][0-9]|Could not GET .*(429|50[0-9])|Read timed out|Failed to download|unable to access .*github.com|L.émulateur n.est jamais devenu prêt|Timeout waiting for emulator to boot|failed to start the emulator'
+          # Signes d'un vrai échec : on ne relance jamais dans ce cas.
+          vrai='tests completed, [0-9]+ failed|There were failing tests|FAILED$|Compilation error|e: file://|Analysis failed|::error::Le singe|Aucun test n.a tourné'
+          relancer=0
+          for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
+            journal=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/dev/null || true)
+            if [ -z "$journal" ]; then
+              echo "Job $job : aucun journal (machine perdue) : panne."
+              relancer=1
+            elif grep -Eq "$vrai" <<<"$journal"; then
+              echo "Job $job : vrai échec, pas de relance."
+              relancer=0
+              break
+            elif grep -Eq "$panne" <<<"$journal"; then
+              echo "Job $job : panne passagère : $(grep -Eo "$panne" <<<"$journal" | head -1)"
+              relancer=1
+            else
+              echo "Job $job : échec sans signe de panne, pas de relance."
+              relancer=0
+              break
+            fi
+          done
+          if [ "$relancer" = 1 ]; then
+            echo "::notice::$NOM : panne passagère, jobs en échec relancés."
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          fi

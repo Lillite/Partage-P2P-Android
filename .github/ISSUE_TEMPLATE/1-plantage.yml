@@ -1,0 +1,43 @@
+name: L'appli plante ou se ferme
+description: L'appli se ferme toute seule, se fige ou redémarre.
+title: "Plantage : "
+labels: [plantage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Le plus utile est le **fichier de diagnostic** : dans l'appli, **Réglages › Journal et diagnostic**,
+        activer « Journal détaillé », refaire ce qui plante, puis « Envoyer le diagnostic » et joindre le fichier ci-dessous.
+        Les rapports de plantage sont aussi dans **Réglages › Rapports de plantage**.
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Ce qui s'est passé
+      description: Ce que tu faisais juste avant (écran, bouton, téléchargement en cours…).
+      placeholder: "J'ai lancé le téléchargement d'un torrent, l'appli s'est fermée 3 secondes après."
+    validations:
+      required: true
+  - type: dropdown
+    id: souvent
+    attributes:
+      label: À quelle fréquence ?
+      options: [À chaque fois, Souvent, Une seule fois]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de l'appli
+      description: Le nom de l'APK installé (par exemple build 180), visible aussi dans les Releases.
+    validations:
+      required: true
+  - type: input
+    id: telephone
+    attributes:
+      label: Téléphone et version d'Android
+      placeholder: Pixel 9, Android 16
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Fichier de diagnostic ou rapport de plantage
+      description: Glisser le fichier ici, ou coller le texte du rapport.

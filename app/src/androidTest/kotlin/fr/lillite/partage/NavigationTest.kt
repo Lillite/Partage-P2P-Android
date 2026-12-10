@@ -1,0 +1,110 @@
+package fr.lillite.partage
+
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/** L'appli démarre sur un vrai Android, chaque onglet s'ouvre sans planter, et l'écran ne reste pas en mémoire. */
+@RunWith(AndroidJUnit4::class)
+class NavigationTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain
+        .outerRule(AutorisationsAccordees())
+        .around(AssistantDejaVu())
+        .around(compose)
+
+    private fun onglet(nom: String): SemanticsNodeInteraction =
+        compose.onNode(hasText(nom) and isSelectable() and hasAnyAncestor(hasTestTag("navigation")))
+
+    @Test
+    fun lesCinqOngletsSontVisibles() {
+        ONGLETS.forEach { onglet(it).assertIsDisplayed() }
+        onglet("Plus").assertIsDisplayed()
+        onglet("Recherche").assertIsSelected()
+    }
+
+    @Test
+    fun lesAutresPagesSOuvrentParPlus() {
+        // Pages hors de la barre (ordre par défaut) : ouvertes depuis le panneau « Plus ».
+        AUTRES_PAGES.forEach { nom ->
+            onglet("Plus").performClick()
+            compose.waitForIdle()
+            // Le panneau est la dernière fenêtre ouverte : sa tuile est le dernier nœud portant ce nom.
+            compose.onAllNodesWithText(nom).onLast().performClick()
+            compose.waitForIdle()
+            onglet("Plus").assertIsSelected()
+            compose.onRoot().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun chaqueOngletSOuvre() {
+        // Deux tours : on revient aussi sur un écran déjà ouvert.
+        repeat(2) {
+            ONGLETS.forEach { nom ->
+                onglet(nom).performClick()
+                compose.waitForIdle()
+                onglet(nom).assertIsSelected()
+                compose.onRoot().assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun leClavierNeFaitPasPlanterLaBarreDOnglets() {
+        // Clavier, manette ou télécommande : quitter le mode tactile ne doit rien faire planter.
+        Clavier.quitterLeModeTactile(compose)
+        onglet("Recherche").assertIsDisplayed()
+    }
+
+    @Test
+    fun lOngletResteChoisiApresUneRotation() {
+        onglet("eMule").performClick()
+        compose.waitForIdle()
+        // Recrée l'écran comme le fait Android lors d'une rotation ou d'un changement de thème.
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        onglet("eMule").assertIsSelected()
+    }
+
+    @Test
+    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
+    fun lAncienEcranEstLibereApresUneRotation() {
+        // Fuite de mémoire classique : un objet de longue durée (moteur, service…) garde une
+        // référence à l'écran. Après une rotation, l'ancien écran doit pouvoir être libéré.
+        var ancien: java.lang.ref.WeakReference<MainActivity>? = null
+        compose.activityRule.scenario.onActivity { ancien = java.lang.ref.WeakReference(it) }
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        val limite = System.currentTimeMillis() + 10_000
+        while (ancien?.get() != null && System.currentTimeMillis() < limite) {
+            Runtime.getRuntime().gc()
+            Runtime.getRuntime().runFinalization()
+            Thread.sleep(200)
+        }
+        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après la rotation (fuite)", ancien?.get())
+    }
+
+    private companion object {
+        // Ordre par défaut de la barre (Tabs.ALL : cinq pages, puis « Plus ») ; « Recherche » reste
+        // l'onglet d'ouverture par défaut.
+        val ONGLETS = listOf("Accueil", "Recherche", "Flux", "Torrents", "eMule")
+        val AUTRES_PAGES = listOf("Réglages", "Mes fichiers", "Transferts")
+    }
+}

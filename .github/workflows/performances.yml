@@ -1,0 +1,110 @@
+# Mesure des performances sur un émulateur Android, avec la version optimisée de l'appli (R8) :
+# 1. produit le profil de démarrage (Baseline Profile) en parcourant l'appli ;
+# 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
+# 3. compare aux mesures de la dernière version de main et prévient (sans jamais bloquer)
+#    si quelque chose se dégrade de plus de 25 %.
+# Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
+# Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
+name: Performances
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '7 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: performances-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # libtorrent compilé par nos soins (native/), en cache : le même que build.yml.
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
+  mesures:
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write   # ticket si le passage du lundi trouve un problème
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Image d'émulateur
+        id: image
+        run: .github/scripts/image-emulateur.sh 36 default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compiler la version optimisée et les mesures
+        run: ./gradlew :app:assembleNonMinifiedRelease :app:assembleBenchmarkRelease :baselineprofile:assemble
+      - name: Mesures précédentes (dernière version de main)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mesures-main
+          key: mesures-main-${{ github.run_id }}
+          restore-keys: mesures-main-
+      - name: Profil de démarrage et mesures sur l'émulateur
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 6144M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/performances-emulateur.sh
+      - name: Comparer avec main
+        id: comparaison
+        if: always() && hashFiles('mesures/*.json') != ''
+        run: |
+          python3 .github/scripts/comparer-mesures.py mesures mesures-main | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+          if grep -q "(dégradé)" comparaison.md; then echo "degrade=oui" >> "$GITHUB_OUTPUT"; fi
+      - name: Signaler (exécution du lundi)
+        if: github.event_name == 'schedule' && (failure() || steps.comparaison.outputs.degrade == 'oui')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Performances : dégradation ou échec des mesures" "Les mesures du lundi sur main ont échoué, ou une mesure s'est dégradée de plus de 25 % (voir le tableau dans le journal de l'exécution)."
+      - name: Garder ces mesures comme référence
+        if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
+        run: rm -rf mesures-main && cp -r mesures mesures-main
+      - if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mesures-main
+          key: mesures-main-${{ github.run_id }}
+      - name: Résultats
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performances
+          path: |
+            mesures/
+            app/src/release/generated/baselineProfiles/
+            baselineprofile/build/outputs/
+          retention-days: 30
+          if-no-files-found: ignore

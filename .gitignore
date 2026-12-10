@@ -12,4 +12,7 @@ captures/
 native/work/
 native/out/
 fuzz/.cifuzz-corpus/
+
+# Caches Python (scripts de la CI)
 __pycache__/
+*.pyc
