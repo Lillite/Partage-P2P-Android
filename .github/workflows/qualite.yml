@@ -73,7 +73,8 @@ jobs:
     needs: moteur
     name: Couverture des tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Normalement ~30 min depuis les tests du moteur BitTorrent sous Kover : 3 fois plus au moins.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
