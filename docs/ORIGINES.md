@@ -43,7 +43,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc. 2026) | 174 | 38 | 2 | 133 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
-| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026) | 83 | 0 | 22 | 61 | 0 |
+| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026) | 88 | 0 | 22 | 66 | 0 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
@@ -55,7 +55,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **885** | **578** | **48** | **214** | **45** |
+| **Total** | | **890** | **578** | **48** | **219** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -658,6 +658,11 @@ Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc.
 | PF-C8 | Formateurs réutilisés dans les listes | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
 | PF-C9 | Images matricielles en WebP sans perte quand c'est plus léger | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
 | PF-C10 | Animations et effets gardés tels quels | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C11 | Onglet touché sélectionné dès l'image suivante, page composée après, lectures disque hors du fil principal | Retour du mainteneur (10 déc. 2026) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C12 | Mesure du changement d'onglet (section Partage.onglet, images en retard) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C13 | Recherche sans à-coups : traitement des résultats hors du fil principal, lots, clés de liste | Retour du mainteneur (10 déc. 2026) | — | — | Compose, coroutines | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C14 | Mesure de la recherche (saisie, rafale de résultats factices, défilement) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C15 | Audit de latence de toute l'appli, chaque point corrigé et mesuré | Demande du mainteneur (10 déc. 2026) | — | — | Compose, StrictMode, Macrobenchmark | — | app | — | Réimplémentation | Prévu, lots 2 et 3 |
 | PF-D1 | StrictMode en débogage, et en version optimisée avec le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
 | PF-D2 | Ni runBlocking ni Thread.sleep sur le fil principal | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
 | PF-D3 | Pools adaptés sans parallélisme abaissé | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 4 |
