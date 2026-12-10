@@ -240,10 +240,11 @@ class TransferService : LifecycleService() {
     }
 
     companion object {
-        /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
         /** The service is up (so « Tout arrêter » goes through it). */
         @Volatile var running = false
             private set
+
+        /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
         val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         private const val ID = 1
         private const val CHANNEL = "transferts"

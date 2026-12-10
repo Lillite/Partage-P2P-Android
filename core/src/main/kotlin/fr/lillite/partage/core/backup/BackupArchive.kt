@@ -23,13 +23,15 @@ import javax.crypto.spec.SecretKeySpec
 object BackupArchive {
     private val MAGIC = "PPSAV1\n".toByteArray(Charsets.US_ASCII)
     const val ROUNDS = 310_000
+
     /** Refuses archives bigger than this (a backup holds settings and lists, not downloads). */
     const val MAX_BYTES = 512L * 1024 * 1024
     const val EXTENSION = "ppsav"
+
     /** Magic, salt, rounds, nonce and tag: a file not longer than this holds nothing. */
     const val HEADER_BYTES = 7 + 16 + 4 + 12 + 16
 
-    class WrongPassword : Exception("Mot de passe incorrect ou fichier abîmé")
+    class WrongPassword(cause: Throwable? = null) : Exception("Mot de passe incorrect ou fichier abîmé", cause)
     class NotABackup : Exception("Ce fichier n'est pas une sauvegarde de Partage P2P")
 
     fun zip(parts: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bo ->
@@ -79,7 +81,7 @@ object BackupArchive {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(password, salt, rounds), GCMParameterSpec(128, iv))
         c.updateAAD(file.copyOfRange(0, o))
-        return try { c.doFinal(file, o, file.size - o) } catch (e: javax.crypto.AEADBadTagException) { throw WrongPassword() }
+        return try { c.doFinal(file, o, file.size - o) } catch (e: javax.crypto.AEADBadTagException) { throw WrongPassword(e) }
     }
 
     fun isBackup(file: ByteArray): Boolean =

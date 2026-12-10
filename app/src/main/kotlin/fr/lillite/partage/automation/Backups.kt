@@ -45,6 +45,7 @@ object Backups {
     /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */
     private val SKIP_DIRS = setOf("telechargements", "journal", "plantages", "i2pd", "passage", "cache")
     private val SKIP_FILES = setOf("ed2k/cryptkey.dat", "ed2k/cryptkey.sealed", "seedbox.json", "webui-totp.bin.tmp", "sauvegarde-mdp.bin")
+
     /** In these folders, only the top-level files (definitions and databases are downloaded again). */
     private val TOP_ONLY = setOf("cardigann", "medias")
     private const val MAX_FILE = 16L * 1024 * 1024
@@ -114,35 +115,45 @@ object Backups {
             require(f.path.startsWith(root.path + File.separator)) { "chemin refusé : $rel" }
             return f
         }
-        for ((name, bytes) in parts) runCatching {
-            when {
-                name.startsWith("fichiers/") -> target(name.removePrefix("fichiers/")).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
-                name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
-                name.startsWith("scelles/") -> {
-                    val rel = name.removePrefix("scelles/")
-                    val alias = SEALED[rel] ?: return@runCatching
-                    target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, KeystoreSealer(alias).seal(bytes)) }
-                }
-                name == "emule-identite.txt" -> engines.ed2k.importIdentity(String(bytes))
-                name == "secrets/virustotal.txt" -> engines.fileKeys.virusTotal = String(bytes)
-                name == "secrets/seedbox.json" -> {
-                    val store = fr.lillite.partage.SeedboxStore(context)
-                    val arr = org.json.JSONArray(String(bytes))
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        val kind = runCatching { fr.lillite.partage.search.seedbox.SeedboxKind.valueOf(o.getString("kind")) }.getOrNull() ?: continue
-                        store.save(fr.lillite.partage.search.seedbox.SeedboxConfig(
-                            o.getString("id"), o.getString("name"), kind, o.getString("url"), o.optString("username"), o.optString("secret"),
-                            fr.lillite.partage.search.seedbox.SendOptions(o.optString("folder"), o.optString("label"), o.optBoolean("paused"), o.optBoolean("sequential")),
-                        ))
+        for ((name, bytes) in parts) {
+            runCatching {
+                when {
+                    name.startsWith("fichiers/") -> target(name.removePrefix("fichiers/")).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+
+                    name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
+
+                    name.startsWith("scelles/") -> {
+                        val rel = name.removePrefix("scelles/")
+                        val alias = SEALED[rel] ?: return@runCatching
+                        target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, KeystoreSealer(alias).seal(bytes)) }
                     }
+
+                    name == "emule-identite.txt" -> engines.ed2k.importIdentity(String(bytes))
+
+                    name == "secrets/virustotal.txt" -> engines.fileKeys.virusTotal = String(bytes)
+
+                    name == "secrets/seedbox.json" -> {
+                        val store = fr.lillite.partage.SeedboxStore(context)
+                        val arr = org.json.JSONArray(String(bytes))
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val kind = runCatching { fr.lillite.partage.search.seedbox.SeedboxKind.valueOf(o.getString("kind")) }.getOrNull() ?: continue
+                            store.save(fr.lillite.partage.search.seedbox.SeedboxConfig(
+                                o.getString("id"), o.getString("name"), kind, o.getString("url"), o.optString("username"), o.optString("secret"),
+                                fr.lillite.partage.search.seedbox.SendOptions(o.optString("folder"), o.optString("label"), o.optBoolean("paused"), o.optBoolean("sequential")),
+                            ))
+                        }
+                    }
+
+                    name == "reglages.json" -> restoreSettings(context, prefs, Json.parseToJsonElement(String(bytes)) as JsonObject)
+
+                    name.startsWith("transferts/") -> Handovers.placeTransfer(context, engines, name, bytes)
+
+                    else -> return@runCatching
                 }
-                name == "reglages.json" -> restoreSettings(context, prefs, Json.parseToJsonElement(String(bytes)) as JsonObject)
-                name.startsWith("transferts/") -> Handovers.placeTransfer(context, engines, name, bytes)
-                else -> return@runCatching
-            }
-            n++
-        }.onFailure { Journal.w(TAG, "Élément non restauré : $name (${it.message})") }
+                n++
+            }.onFailure { Journal.w(TAG, "Élément non restauré : $name (${it.message})") }
+        }
         Journal.i(TAG, "Sauvegarde restaurée : $n élément(s)")
         return n
     }
@@ -155,9 +166,12 @@ object Backups {
         val granted = runCatching { context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet() }.getOrDefault(emptySet())
         fun fix(saved: JsonElement, mine: JsonElement?): JsonElement = when {
             saved is JsonObject -> JsonObject(saved.mapValues { (k, v) -> fix(v, (mine as? JsonObject)?.get(k)) })
+
             saved is JsonPrimitive && saved.isString && saved.content.startsWith("content://") && saved.content !in granted -> mine ?: JsonPrimitive("")
+
             saved is JsonArray && saved.any { it is JsonPrimitive && it.isString && it.content.startsWith("content://") } ->
                 JsonArray(saved.filter { !(it is JsonPrimitive && it.isString && it.content.startsWith("content://")) || (it as JsonPrimitive).content in granted })
+
             else -> saved
         }
         prefs.update { cur -> runCatching { prefs.fromJson(fix(saved, prefs.toJson(cur))) }.getOrDefault(cur) }
@@ -215,6 +229,7 @@ object Backups {
     }
 
     private val _lastError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
     /** The last failure of a scheduled backup, for the screen (null: the last one went through). */
     val lastError: kotlinx.coroutines.flow.StateFlow<String?> = _lastError
 

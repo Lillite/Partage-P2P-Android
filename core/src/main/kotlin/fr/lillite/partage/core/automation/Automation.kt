@@ -44,8 +44,11 @@ object NetworkProfiles {
                 if (ssid == null) null
                 else rules.firstOrNull { it.match == "wifi:$ssid" } ?: rules.firstOrNull { it.match == "wifi-public" }
             }
+
             NetContext.Kind.MOBILE -> rules.firstOrNull { it.match == "mobile" }
+
             NetContext.Kind.ETHERNET -> rules.firstOrNull { it.match == "ethernet" }
+
             NetContext.Kind.NONE -> null
         }
         return Decision(rule, rule?.profile?.takeIf { it.isNotBlank() }, rule?.requireVpn == true && !ctx.vpn)
@@ -80,6 +83,7 @@ sealed interface AutoEvent {
     data object AllDone : AutoEvent
     data class Network(val ctx: NetContext) : AutoEvent
     data object VpnDown : AutoEvent
+
     /** A minute of the day went by (0..1439). */
     data class Minute(val minuteOfDay: Int) : AutoEvent
 }

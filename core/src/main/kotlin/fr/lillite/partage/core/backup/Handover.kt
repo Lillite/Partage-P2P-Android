@@ -143,12 +143,17 @@ object Handover {
         private val socket = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(bind, 0)) }
         val port: Int get() = socket.localPort
         private val started = now()
+
         @Volatile var served = 0; private set
+
         @Volatile var closed = false; private set
+
         /** Called with each item sent, for the progress on screen. */
         @Volatile var onSent: ((String, Long) -> Unit)? = null
+
         /** Called when the other device says it has everything (« /fin »): the offer is closed. */
         @Volatile var onFinished: (() -> Unit)? = null
+
         /** The one device this offer serves: the first that shows the right token. */
         @Volatile private var client: InetAddress? = null
 
@@ -189,6 +194,7 @@ object Handover {
                     header(out)
                     sendEncrypted(key, "liste", list.toByteArray().inputStream(), out)
                 }
+
                 method == "GET" && route == "/f" -> {
                     val name = q["n"] ?: return
                     val all = items()
@@ -200,6 +206,7 @@ object Handover {
                     served++
                     onSent?.invoke(name, all[i].size)
                 }
+
                 method == "POST" && route == "/envoi" && receive != null -> {
                     val name = q["n"] ?: return
                     require(len in 0..BackupArchive.MAX_BYTES)
@@ -208,11 +215,13 @@ object Handover {
                     receive.invoke(name, bo.toByteArray())
                     out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
                 }
+
                 route == "/fin" -> {
                     out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
                     close()
                     onFinished?.invoke()
                 }
+
                 else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
             }
         }

@@ -164,7 +164,7 @@ class HandoverTest {
         val data = mapOf("sauvegarde" to ByteArray(3_000_000) { (it % 251).toByte() }, "transferts/a.part" to "abc".toByteArray())
         val got = HashMap<String, ByteArray>()
         val server = Handover.Server({ data.map { Handover.Item(it.key, it.value.size.toLong()) } }, { data[it]?.inputStream() }, { n, b -> got[n] = b },
-            bind = java.net.InetAddress.getLoopbackAddress())
+            bind = java.net.InetAddress.getLoopbackAddress(),)
         server.use {
             val offer = server.offer("127.0.0.1", "sync")
             val c = Handover.Client(offer)

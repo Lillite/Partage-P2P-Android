@@ -114,6 +114,7 @@ object Handovers {
                         require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
                         val bo = java.io.ByteArrayOutputStream(); c.fetch(item, i, bo); parts.putAll(BackupArchive.unzip(bo.toByteArray()))
                     }
+
                     item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { c.fetchToFile(item, i, it) }
                 }
                 done += item.size

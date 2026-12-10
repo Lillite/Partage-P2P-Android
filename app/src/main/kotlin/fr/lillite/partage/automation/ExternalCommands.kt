@@ -65,22 +65,27 @@ class ExternalCommands : BroadcastReceiver() {
                     .forEach { t -> runCatching { engines.engineFor(t).pause(t.id) } }
                 "ok"
             }
+
             "reprise" -> {
                 engines.transfers.value.filter { it.state == TransferState.PAUSED }.forEach { t -> runCatching { engines.engineFor(t).resume(t.id) } }
                 "ok"
             }
+
             "lien" -> {
                 require(value.startsWith("magnet:", ignoreCase = true) || value.startsWith("ed2k://", ignoreCase = true)) { "lien magnet ou ed2k attendu" }
                 runCatching { fr.lillite.partage.TransferService.start(app) }
                 engines.download(value)
                 "ajouté"
             }
+
             "profil" -> {
                 val p = app.prefs.settings.value.profiles.firstOrNull { it.name.equals(value, ignoreCase = true) || it.id == value } ?: error("profil inconnu")
                 engines.automation.applyProfile(p.id, "commande externe")
                 "ok"
             }
+
             "etat" -> "ok"
+
             else -> error("commande inconnue")
         }
     }
@@ -89,6 +94,7 @@ class ExternalCommands : BroadcastReceiver() {
         const val ACTION = "fr.lillite.partage.COMMANDE"
         const val ACTION_STATE = "fr.lillite.partage.ETAT"
         private const val TAG = "Commande externe"
+
         @Volatile private var lastRefusalLog = 0L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val sealer by lazy { KeystoreSealer("partage-commande") }

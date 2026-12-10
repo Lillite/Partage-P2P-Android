@@ -44,6 +44,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     // ---- CF-67 / CF-68 ----
 
     private val historyFile = File(context.filesDir, "historique-reglages.tsv")
+
     /** Read from its file by [start], off the main thread, before any change is recorded. */
     val history = SettingsHistory()
     private val _historyCount = MutableStateFlow(0)
@@ -63,9 +64,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     }
 
     /** CF-67: every setting that differs from its default value. */
-    fun changes(cur: UserSettings = prefs.settings.value): List<SettingsDiff.Change> {
-        return SettingsDiff.diff(defaults(cur), prefs.toJson(cur)).filterNot { isState(it.path) }
-    }
+    fun changes(cur: UserSettings = prefs.settings.value): List<SettingsDiff.Change> = SettingsDiff.diff(defaults(cur), prefs.toJson(cur)).filterNot { isState(it.path) }
 
     /** Puts one setting back to its default value. */
     fun revert(path: String) = setPath(path, SettingsDiff.flatten(defaults())[path])
@@ -137,9 +136,11 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     // ---- Network (CF-66) ----
 
     @Volatile var netContext = NetContext(NetContext.Kind.NONE); private set
-    private val _net = MutableStateFlow(netContext)
+    private val _network = MutableStateFlow(netContext)
+
     /** The network now, for the screens. */
-    val network: StateFlow<NetContext> = _net
+    val network: StateFlow<NetContext> = _network
+
     @Volatile private var lastNetworkProfile: String? = null
 
     /** Wi-Fi public without the VPN that its rule asks for: the networks wait (see Engines.killSwitchReason). */
@@ -150,7 +151,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         // Android hides the Wi-Fi name in the background: the same Wi-Fi keeps the name read before.
         val ctx = if (given.kind == NetContext.Kind.WIFI && given.ssid == null && before.kind == NetContext.Kind.WIFI) given.copy(ssid = before.ssid) else given
         netContext = ctx
-        _net.value = ctx
+        _network.value = ctx
         val d = NetworkProfiles.choose(prefs.settings.value.networkRules, ctx)
         holdForVpn = d.holdForVpn
         engines.automationHold = d.holdForVpn
@@ -190,15 +191,22 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         Journal.i("Automatisation", AutoRules.describe(r) { id -> prefs.settings.value.profiles.firstOrNull { it.id == id }?.name ?: id })
         when (r.action) {
             "SPEED_MAX" -> prefs.update { it.copy(bt = it.bt?.copy(altSpeed = false), emule = it.emule.copy(altRates = false)) }
+
             "SPEED_TURTLE" -> prefs.update { it.copy(bt = it.bt?.copy(altSpeed = true), emule = it.emule.copy(altRates = true)) }
+
             "PAUSE_ALL" -> engines.transfers.value.filter { it.state != TransferState.FINISHED && it.state != TransferState.SEEDING && it.state != TransferState.PAUSED && it.state != TransferState.ERROR }
                 .forEach { t -> pausedByRule += t.network to t.id; runCatching { engines.engineFor(t).pause(t.id) } }
+
             // Everything paused, except what a hold of the service keeps paused (it would pause it again at once).
             "RESUME_ALL" -> engines.transfers.value.filter { it.state == TransferState.PAUSED && (it.network to it.id) !in fr.lillite.partage.TransferService.AUTO_PAUSED }
                 .forEach { t -> pausedByRule -= t.network to t.id; runCatching { engines.engineFor(t).resume(t.id) } }
+
             "PROFILE" -> applyProfile(r.target, "règle « ${r.name.ifBlank { AutoRules.TRIGGERS[r.trigger] ?: r.trigger }} »")
+
             "MOVE_AND_SHARE" -> (e as? AutoEvent.DownloadDone)?.let { moveAndShare(File(it.path), r.target) }
+
             "NOTIFY" -> notify("Règle « ${r.name.ifBlank { "automatique" }} »", AutoRules.describe(r))
+
             "STOP_APP" -> stopApp("règle automatique")
         }
     }
@@ -286,6 +294,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     // ---- CF-85: traffic of both networks ----
 
     private val trafficFile = File(context.filesDir, "statistiques-trafic.tsv")
+
     /** Read from its file by [start], off the main thread. */
     val traffic = TrafficHistory()
 
@@ -309,7 +318,9 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 Intent.ACTION_POWER_CONNECTED -> if (lastCharging != true) { lastCharging = true; event(AutoEvent.Charger(true)) }
+
                 Intent.ACTION_POWER_DISCONNECTED -> if (lastCharging != false) { lastCharging = false; event(AutoEvent.Charger(false)) }
+
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                     if (level < 0 || scale <= 0) return
