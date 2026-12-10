@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -48,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -647,11 +649,27 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     listOfNotNull(
                         if (!s.enabled) "en pause" else null,
                         if (muted) "masqué de la liste" else null,
+                        if (s.account) "à compte, lecture seule" else null,
                         "${s.itemCount} élément(s) au dernier relevé",
-                        s.error?.let { "erreur : $it" },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                 )
+                // FX-15: the health of the feed
+                val now = System.currentTimeMillis()
+                Text(
+                    listOfNotNull(
+                        if (s.lastRead > 0) "lu ${ago(s.lastRead, now)}" else if (!s.id.startsWith("direct:")) "jamais lu" else null,
+                        s.lastMillis.takeIf { it > 0 }?.let { "en ${if (it < 1_000) "$it ms" else "${it / 1_000} s"}" },
+                        if (s.enabled && s.nextRead > now + 60_000) "prochain relevé dans ${durationLabel(s.nextRead - now)}" else if (s.enabled && s.nextRead > 0) "relevé au prochain passage" else null,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (s.pausedUntil > now) Text(
+                    "Le site a demandé de ralentir : pause encore ${durationLabel(s.pausedUntil - now)}, par prudence",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
+                )
+                s.error?.let { Text("Dernière erreur : $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             var menu by remember { mutableStateOf(false) }
             Box {
@@ -670,7 +688,8 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(manage) { Text("Ajouter ou gérer les flux et les règles") }
+                Button({ dialog = "add" }) { Icon(Icons.Default.Add, null); Text(" Ajouter un flux") }
+                OutlinedButton(manage) { Text("Gérer les flux et les règles") }
                 OutlinedButton({ model.refresh() }) { Icon(Icons.Default.Refresh, null); Text(" Actualiser") }
                 OutlinedButton({ importer.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "*/*")) }) { Text("Importer OPML") }
                 OutlinedButton({ exporter.launch("flux-partage-p2p.opml") }) { Text("Exporter OPML") }
@@ -698,6 +717,26 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         }
         items(loose, key = { "s:" + it.id }) { SourceRow(it.id) }
         item {
+            // FX-26: the live feed of the search, origin by origin, in the Flux
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("En direct dans le Flux", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Aucune requête de plus aux sites : ils restent lus à leur rythme, écran de recherche « En direct » ouvert.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                fr.lillite.partage.core.FeedOrigin.entries.forEach { o ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(o.label)
+                            Text(o.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) })
+                    }
+                }
+            }
+        }
+        item {
             HorizontalDivider(Modifier.padding(top = 8.dp))
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Historique", style = MaterialTheme.typography.titleSmall)
@@ -714,6 +753,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         }
     }
     when (dialog) {
+        "add" -> AddFeedDialog(model, settings.folders.map { it.name }, vm::copyMessage) { dialog = null }
         "folder" -> {
             var name by remember { mutableStateOf("") }
             AlertDialog(
@@ -744,4 +784,101 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             { f -> model.setFolder(id, f) },
         ) { folderFor = null }
     }
+}
+
+/** « il y a 5 min », « il y a 2 h », « hier »… */
+private fun ago(t: Long, now: Long): String {
+    val d = (now - t).coerceAtLeast(0)
+    return when {
+        d < 60_000 -> "à l'instant"
+        else -> "il y a " + durationLabel(d)
+    }
+}
+
+/** 90 000 ms → « 2 min », 5 400 000 → « 1 h 30 », in days past 48 h. */
+private fun durationLabel(ms: Long): String {
+    val min = (ms + 59_999) / 60_000
+    return when {
+        min < 60 -> "$min min"
+        min < 48 * 60 -> "${min / 60} h" + if (min % 60 > 0) " ${(min % 60).toString().padStart(2, '0')}" else ""
+        else -> "${min / (24 * 60)} j"
+    }
+}
+
+/**
+ * FX-13: adds a feed. The address is read once to show its type (RSS, Atom, Torznab, Newznab) and
+ * its first 10 items before anything is saved. An address with a personal key is sealed by the
+ * Keystore, read with care (30 min at least, one request at a time) and never downloads by itself.
+ */
+@Composable
+private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (String) -> Unit, close: () -> Unit) {
+    var url by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var account by rememberSaveable { mutableStateOf(false) }
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<fr.lillite.partage.search.RssAutomation.Preview?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val valid = url.trim().let { it.startsWith("https://") || it.startsWith("http://") }
+    val keyed = valid && fr.lillite.partage.search.RssAutomation.looksPrivate(url.trim())
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Ajouter un flux") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Colle l'adresse du flux : sur le site, cherche « RSS » (souvent une icône orange ou une page « Flux RSS » de ton profil) et copie le lien. Les adresses Torznab de Jackett ou Prowlarr marchent aussi.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    url, { url = it; preview = null; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Adresse du flux") },
+                    trailingIcon = { TextButton({ clipboard.getText()?.text?.let { url = it.trim(); preview = null; error = null } }) { Text("Coller") } },
+                )
+                if (keyed || account) Text(
+                    "Cette adresse contient ta clé personnelle : elle sera chiffrée sur le téléphone, jamais exportée, lue au plus toutes les 30 minutes, et rien ne se téléchargera tout seul depuis ce flux (activable flux par flux).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(account || keyed, { account = it }, enabled = !keyed)
+                    Text("Site à compte (tracker privé)", style = MaterialTheme.typography.bodyMedium)
+                }
+                OutlinedButton({
+                    busy = true; error = null
+                    model.preview(url.trim(), account) { r ->
+                        busy = false
+                        r.onSuccess { p -> preview = p; if (name.isBlank()) name = p.title.orEmpty() }.onFailure { error = it.message ?: "lecture impossible" }
+                    }
+                }, enabled = valid && !busy) { Text(if (busy) "Lecture…" else "Aperçu") }
+                error?.let { Text("Lecture impossible : $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                preview?.let { p ->
+                    Text("Type : ${p.kind.label}" + (p.ttlMinutes?.let { " · le site demande une lecture toutes les $it min au plus" } ?: ""), style = MaterialTheme.typography.labelMedium)
+                    if (p.kind == fr.lillite.partage.search.FeedProbe.Kind.NOT_A_FEED) Text(
+                        "Cette adresse ne donne pas un flux (page de connexion ou page web ?). Vérifie le lien copié.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (p.kind == fr.lillite.partage.search.FeedProbe.Kind.NEWZNAB) Text(
+                        "Flux Usenet : ses éléments s'afficheront dans le Flux ; leur téléchargement arrivera avec le module Usenet.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    p.items.forEach { i ->
+                        Text("• " + i.title + if (i.size > 0) " (${Format.size(i.size)})" else "", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (p.items.isEmpty()) Text("Aucun élément pour l'instant.", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nom") })
+                if (folders.isNotEmpty()) {
+                    Text("Dossier", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(folder == null, { folder = null }, { Text("Aucun") })
+                        folders.forEach { f -> FilterChip(folder == f, { folder = f }, { Text(f) }) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({ model.addFeed(url.trim(), name.trim(), account, folder, message); close() }, enabled = valid) { Text("Ajouter") }
+        },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }

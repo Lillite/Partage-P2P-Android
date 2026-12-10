@@ -104,3 +104,42 @@ class SearchWidget : AppWidgetProvider() {
         }
     }
 }
+
+/**
+ * FX-25: the Flux on the home screen: its unread count and the last items arrived. Refreshed
+ * after each reading of the feeds; the store is read off the main thread.
+ */
+class FluxWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val pending = goAsync()
+        Thread { try { refresh(context) } finally { pending.finish() } }.start()
+    }
+
+    companion object {
+        private val rows = listOf(R.id.element0, R.id.element1, R.id.element2, R.id.element3)
+
+        /** Call off the main thread: the first call reads the Flux from disk. */
+        fun refresh(context: Context) {
+            val ids = Widgets.ids(context, FluxWidget::class.java)
+            if (ids.isEmpty()) return
+            val app = context.applicationContext as PartageApp
+            val hub = app.engines.flux
+            val muted = hub.book.settings.mutedSources
+            val unread = hub.store.unread(muted)
+            val latest = hub.store.query(fr.lillite.partage.core.feed.FeedFilter(), fr.lillite.partage.core.feed.FeedSort.DATE, limit = 40)
+                .filter { i -> i.seen.any { it.sourceId !in muted } }.take(rows.size)
+            val discreet = app.prefs.settings.value.privateLockScreen
+            val v = RemoteViews(context.packageName, R.layout.widget_flux)
+            v.setTextViewText(R.id.titre, if (unread == 0) "Flux" else "Flux · $unread non lu" + if (unread > 1) "s" else "")
+            v.setTextViewText(R.id.vide, if (latest.isEmpty()) "Rien de reçu pour l'instant" else "")
+            v.setViewVisibility(R.id.vide, if (latest.isEmpty()) View.VISIBLE else View.GONE)
+            rows.forEachIndexed { i, row ->
+                val item = latest.getOrNull(i)
+                v.setViewVisibility(row, if (item == null || discreet) View.GONE else View.VISIBLE)
+                if (item != null) v.setTextViewText(row, (if (item.read) "" else "• ") + item.title)
+            }
+            v.setOnClickPendingIntent(R.id.widget_racine, Widgets.open(context, 7104) { putExtra(TransferNotifications.EXTRA_TAB, Tabs.FEED) })
+            AppWidgetManager.getInstance(context).updateAppWidget(ids, v)
+        }
+    }
+}

@@ -83,6 +83,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
 
     private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         runCatching { f(); reload(force = true) }.onFailure { Journal.w("Flux", it.message ?: "erreur") }
+        runCatching { FluxWidget.refresh(app) } // FX-25: read states and counts on the home screen too
     }
 
     fun setFilter(f: FeedFilter) { _filter.value = f; work { } }
@@ -103,6 +104,17 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     /** « Me prévenir quand ça sort » (FX-3). */
     fun addAlert(text: String, name: String = text) = work { hub.book.addAlert(text, name, _filter.value) }
     fun removeAlert(id: Long) = work { hub.book.removeAlert(id) }
+    /**
+     * FX-24: « Suivre dans le Flux » from Recherche: the search's words become an alert on what
+     * every feed brings (no filter of the Flux kept). Nothing is asked to any site.
+     */
+    fun followSearch(text: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val t = text.trim()
+        val msg = if (t.isEmpty()) "Rien à suivre" else if (hub.book.settings.alerts.any { it.text.equals(t, ignoreCase = true) }) "« $t » est déjà suivi dans le Flux"
+        else { hub.book.addAlert(t, t, FeedFilter()); reload(force = true); "« $t » suivi dans le Flux : tu seras prévenu dès qu'un flux l'apporte" }
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
     fun setAlert(id: Long, on: Boolean) = work { hub.book.setAlert(id, on) }
 
     /** Opens an alert: its search in the list, its « new » marks forgotten. */
@@ -131,6 +143,31 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     /** Puts [source] in [folder] (null: out of every folder). */
     fun setFolder(source: String, folder: String?) = updateSettings { s ->
         s.copy(folders = s.folders.map { f -> if (f.name == folder) f.copy(sources = (f.sources - source) + source) else f.copy(sources = f.sources - source) })
+    }
+
+    /** FX-26: an origin of the live feed (DHT, Kad, sites…) in the Flux or not; none by default. */
+    fun setLive(origin: String, on: Boolean) = updateSettings { s -> s.copy(liveOrigins = if (on) s.liveOrigins + origin else s.liveOrigins - origin) }
+
+    /** FX-13: what [url] gives, read once, before it is added; the answer comes back on the main thread. */
+    fun preview(url: String, account: Boolean, done: (Result<fr.lillite.partage.search.RssAutomation.Preview>) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val r = runCatching { app.engines.rss.preview(url, account) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(r) }
+    }
+
+    /**
+     * FX-13: adds the feed (an address with a key is sealed by the Keystore, read with care and never
+     * downloads by itself), optionally in a folder, then reads it.
+     */
+    fun addFeed(url: String, name: String, account: Boolean, folder: String?, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = runCatching {
+            val f = app.engines.rss.addFeed(url, name, account = account || fr.lillite.partage.search.RssAutomation.looksPrivate(url))
+            if (folder != null) hub.book.update { s -> s.copy(folders = s.folders.map { if (it.name == folder) it.copy(sources = it.sources - f.url + f.url) else it }) }
+            runCatching { app.engines.checkRss() }
+            "Flux « ${f.name} » ajouté"
+        }.getOrElse { "Ajout impossible : ${it.message}" }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
 
     fun clearHistory() = work { hub.store.clear() }

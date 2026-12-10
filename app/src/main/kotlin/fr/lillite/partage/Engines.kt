@@ -1238,12 +1238,30 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.core.feed.FeedHub(
             fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
             fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
-        ) { listOf(fr.lillite.partage.search.RssFeedConnector(rss)) }
+        ) {
+            listOf(
+                fr.lillite.partage.search.RssFeedConnector(rss),
+                // FX-26: the live feed, for the origins the user turned on (none by default)
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed) { flux.book.settings.liveOrigins },
+            )
+        }
+    }
+
+    init {
+        // FX-26: what the live feed brings enters the Flux once a minute, only when an origin is on.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                if (runCatching { flux.book.settings.liveOrigins.isNotEmpty() }.getOrDefault(false)) collectFeed()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
     }
 
     /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
     fun collectFeed() {
         runCatching { FeedAlerts.notify(context, flux.collect()) }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
+        runCatching { FluxWidget.refresh(context) }
     }
 
     init {
