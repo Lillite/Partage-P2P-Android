@@ -70,6 +70,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Activity | androidx.activity:activity-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.13.0 | Apache-2.0 | app |
 | AndroidX Lifecycle | androidx.lifecycle:lifecycle-runtime-compose, lifecycle-viewmodel-compose, lifecycle-service | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.11.1 | Apache-2.0 | app (service de fond) |
 | AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | app |
+| AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.19.1 | Apache-2.0 | app |
 | AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | réglages |
 | OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
