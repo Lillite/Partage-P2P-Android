@@ -44,7 +44,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
-| [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) | 90 | 59 | 9 | 21 | 1 |
+| [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) | 90 | 74 | 1 | 14 | 1 |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) | 62 | 57 | 2 | 1 | 2 |
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 0 | 0 | 26 | 0 |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 0 | 7 | 0 | 0 |
