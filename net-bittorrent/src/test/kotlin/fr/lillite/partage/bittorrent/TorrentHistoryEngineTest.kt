@@ -14,7 +14,7 @@ import java.nio.file.Files
 import kotlin.random.Random
 
 /**
- * The engine feeds the BitTorrent history (Idriss, 9 Dec. 2026): every torrent added is kept with
+ * The engine feeds the BitTorrent history (maintainer's rule, 9 Dec. 2026): every torrent added is kept with
  * its origin, its own trackers and a copy of its .torrent, still there after removal and after a
  * restart, and can be added again from it.
  */
