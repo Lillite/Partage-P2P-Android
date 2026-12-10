@@ -231,10 +231,10 @@ fun EmuleStep(vm: MainViewModel) {
         style = MaterialTheme.typography.bodySmall,
     )
     if (s.kad) Text(st.kad?.let { "Kad : ${it.contacts} contacts" + if (it.firewalled) ", derrière un pare-feu" else ", ouvert" } ?: "Kad démarre…", style = MaterialTheme.typography.bodySmall)
-    st.server?.let { link ->
-        Text(if (link.highId) "ID haute" else "ID basse", fontWeight = FontWeight.SemiBold)
+    st.server?.let { srv ->
+        Text(if (srv.highId) "ID haute" else "ID basse", fontWeight = FontWeight.SemiBold)
         Text(
-            if (link.highId) fr.lillite.partage.ed2k.EmuleHealth.HIGH_ID
+            if (srv.highId) fr.lillite.partage.ed2k.EmuleHealth.HIGH_ID
             else fr.lillite.partage.ed2k.EmuleHealth.LOW_ID + if (link == fr.lillite.partage.Link.MOBILE) " " + fr.lillite.partage.ed2k.EmuleHealth.CGNAT else "",
             style = MaterialTheme.typography.bodySmall,
         )
