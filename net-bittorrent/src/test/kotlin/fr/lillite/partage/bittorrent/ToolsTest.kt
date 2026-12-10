@@ -129,6 +129,13 @@ class ToolsTest {
         val total = 700_000L + 200_000L + "liner notes".length
         assertEquals(CreateRules.autoPieceSize(total).toLong(), fr.lillite.partage.core.TorrentFiles.layout(auto).pieceLength)
         assertEquals(total, fr.lillite.partage.core.TorrentFiles.layout(auto).totalSize)
+        // and on a bigger (sparse) file, where the table moves past 16 KiB
+        val big = File(root, "big.bin").also { java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(45_000_000) } }
+        assertEquals(128L * 1024, CreateRules.autoPieceSize(big.length()).toLong())
+        assertEquals(CreateRules.autoPieceSize(big.length()).toLong(), fr.lillite.partage.core.TorrentFiles.layout(TorrentCreator.create(CreateRequest(big, version = TorrentVersion.V1))).pieceLength)
+        // CT-6: a share's include-list keeps only those files, even in a folder with more
+        val shared = TorrentCreator.create(CreateRequest(folder, included = setOf(File(folder, "notes/c.txt").absolutePath)))
+        assertEquals(listOf("c.txt"), engineFreePaths(shared))
 
         // CT-15 and CT-16: source, creator, no date, nodes, similar torrents, collections, flags
         val similar = "0123456789abcdef0123456789abcdef01234567"

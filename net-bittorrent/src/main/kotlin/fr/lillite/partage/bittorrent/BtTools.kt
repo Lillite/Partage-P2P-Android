@@ -164,6 +164,12 @@ data class CreateRequest(
     val collections: List<String> = emptyList(),
     /** Absolute paths (files or folders) under [source] left out of the torrent. */
     val excluded: Set<String> = emptySet(),
+    /**
+     * When set, only these files (absolute paths) under [source] go in the torrent: the files shared
+     * from another app, or those checked on the screen. Safer than [excluded] for a big folder: a
+     * file the screen never listed cannot slip in.
+     */
+    val included: Set<String>? = null,
     /** When the new torrent is shared at once: super-seeding (initial seeding), category and tags. */
     val seedSuperSeeding: Boolean = false,
     val seedCategory: String = "",
@@ -223,12 +229,35 @@ object CreateRules {
     fun invalidSimilar(text: String): List<String> = lines(text).filter { !hex40.matches(it) }
 
     /** Whether libtorrent may put [path] in the torrent: hidden names and excluded paths stay out. */
-    fun accepts(path: String, excluded: Set<String>, skipHidden: Boolean): Boolean {
-        val f = File(path)
-        if (skipHidden && f.name.startsWith(".")) return false
-        if (excluded.isEmpty()) return true
-        val abs = f.absolutePath
-        return excluded.none { e -> abs == e || abs.startsWith(e.trimEnd('/') + "/") }
+    fun accepts(path: String, excluded: Set<String>, skipHidden: Boolean): Boolean =
+        Filter(null, excluded, null, skipHidden).accepts(path)
+
+    /**
+     * The file filter given to libtorrent, built once per creation: it is asked for every file and
+     * folder, so each answer walks up the path's folders with set lookups (never a scan of the list).
+     * [root] (the chosen file or folder) is always accepted, even when its name is hidden.
+     */
+    class Filter(root: String?, excluded: Set<String>, included: Set<String>?, private val skipHidden: Boolean) {
+        private val root = root?.let { File(it).absolutePath.trimEnd('/') }
+        private val excluded = excluded.mapTo(HashSet()) { File(it).absolutePath.trimEnd('/') }
+        private val includedFiles = included?.mapTo(HashSet()) { File(it).absolutePath }
+        /** Every folder that holds an included file, so that libtorrent walks down to it. */
+        private val includedDirs = includedFiles?.let { files ->
+            HashSet<String>().also { dirs -> files.forEach { var p = File(it).parent; while (p != null && dirs.add(p)) p = File(p).parent } }
+        }
+
+        fun accepts(path: String): Boolean {
+            val f = File(path).absoluteFile
+            val abs = f.path.trimEnd('/')
+            if (abs == root) return true
+            if (skipHidden && f.name.startsWith(".")) return false
+            if (excluded.isNotEmpty()) {
+                var p: String? = abs
+                while (p != null && p != root) { if (p in excluded) return false; p = File(p).parent }
+            }
+            val files = includedFiles ?: return true
+            return abs in files || includedDirs!!.contains(abs)
+        }
     }
 
     /** What is left out when only [keep] of [all] files are wanted. */
@@ -285,10 +314,10 @@ object TorrentCreator {
         r.similar.map { it.trim() }.filter { it.length == 40 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
             .forEach { b.addSimilarTorrent(Sha1Hash.parseHex(it)) }
         r.collections.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addCollection(it) }
-        val excluded = r.excluded.mapTo(HashSet()) { File(it).absolutePath }
+        val filter = CreateRules.Filter(r.source.absolutePath, r.excluded, r.included, r.skipHidden)
         b.listener(object : TorrentBuilder.Listener {
             override fun accept(filename: String): Boolean =
-                !cancelled() && CreateRules.accepts(filename, excluded, r.skipHidden)
+                !cancelled() && filter.accepts(filename)
             override fun progress(piece: Int, total: Int) { runCatching { progress(piece, total) } }
         })
         val out = TorrentFiles.withInfoSource(b.generate().entry().bencode(), r.sourceTag)

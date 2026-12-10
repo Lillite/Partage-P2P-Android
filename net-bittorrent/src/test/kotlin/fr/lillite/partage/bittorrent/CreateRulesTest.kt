@@ -27,6 +27,32 @@ class CreateRulesTest {
         assertEquals(setOf("/r/b", "/r/c"), CreateRules.excludedFor(listOf("/r/a", "/r/b", "/r/c"), setOf("/r/a")))
     }
 
+    @Test fun ct9OnlyIncludedFilesAndTheirFoldersPass() {
+        val f = CreateRules.Filter("/r/share", emptySet(), setOf("/r/share/a.jpg", "/r/share/deep/x/b.jpg"), skipHidden = true)
+        assertTrue(f.accepts("/r/share"))
+        assertTrue(f.accepts("/r/share/a.jpg"))
+        assertTrue(f.accepts("/r/share/deep"))
+        assertTrue(f.accepts("/r/share/deep/x"))
+        assertTrue(f.accepts("/r/share/deep/x/b.jpg"))
+        assertFalse(f.accepts("/r/share/c.jpg"))
+        assertFalse(f.accepts("/r/share/other"))
+        assertFalse(f.accepts("/r/share/deep/y.jpg"))
+    }
+
+    @Test fun ct9ExclusionUnderTheRootOnlyAndRootAlwaysAccepted() {
+        // the chosen item itself is kept even with a hidden name
+        assertTrue(CreateRules.Filter("/r/.secret", emptySet(), null, skipHidden = true).accepts("/r/.secret"))
+        val f = CreateRules.Filter("/r/share", setOf("/r/share/sub/"), null, skipHidden = true)
+        assertFalse(f.accepts("/r/share/sub/z/c.jpg"))
+        assertTrue(f.accepts("/r/share/z/c.jpg"))
+        // many exclusions stay fast: a set lookup per folder level
+        val many = (0 until 200_000).map { "/r/share/f$it" }.toSet()
+        val big = CreateRules.Filter("/r/share", many, null, skipHidden = false)
+        val t0 = System.nanoTime()
+        repeat(200_000) { big.accepts("/r/share/g$it") }
+        assertTrue((System.nanoTime() - t0) < 5_000_000_000L)
+    }
+
     @Test fun ct10HiddenFilesFollowTheCase() {
         assertFalse(CreateRules.accepts(File("/r/.hidden").path, emptySet(), skipHidden = true))
         assertTrue(CreateRules.accepts(File("/r/.hidden").path, emptySet(), skipHidden = false))

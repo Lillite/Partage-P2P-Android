@@ -1291,9 +1291,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val createWindow = CreateTorrentWindow()
 
-    fun openCreateTorrent(source: String? = null, keep: Set<String>? = null) {
+    fun openCreateTorrent(source: String? = null, keep: Set<String>? = null, resume: Boolean = false) {
         fr.lillite.partage.core.Journal.action("créer un torrent")
-        createWindow.open(source, keep)
+        createWindow.open(source, keep, resume)
     }
 
     fun closeCreateTorrent() = createWindow.close()
@@ -1309,7 +1309,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * The real path of a file or folder given by Android's pickers or by another app (CT-6, CT-8),
      * null when it has none on the phone (a cloud provider, an app's private file).
      */
-    fun pathOf(uri: android.net.Uri): String? = runCatching {
+    fun pathOf(uri: android.net.Uri): String? = runCatching { rawPathOf(uri) }.getOrNull()?.let { p ->
+        // the real place (« .. » and links resolved), never one of the app's own folders
+        val canonical = runCatching { java.io.File(p).canonicalPath }.getOrNull() ?: return@let null
+        val own = listOfNotNull(app.applicationInfo.dataDir, app.filesDir.parent, app.cacheDir.absolutePath, app.getExternalFilesDir(null)?.parent, app.obbDir?.absolutePath)
+            .mapNotNull { runCatching { java.io.File(it).canonicalPath }.getOrNull() }
+        canonical.takeUnless { SharedPaths.isPrivateToApp(it, own) }
+    }
+
+    /** [pathOf] off the main thread (a media provider is asked through a query), then [done] on it. */
+    fun resolvePath(uri: android.net.Uri, done: (String?) -> Unit) {
+        viewModelScope.launch { done(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pathOf(uri) }) }
+    }
+
+    private fun rawPathOf(uri: android.net.Uri): String? = runCatching {
         val primary = android.os.Environment.getExternalStorageDirectory().absolutePath
         when {
             uri.scheme == "file" -> uri.path
@@ -1324,7 +1337,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             uri.authority == "media" || uri.authority == "com.android.providers.media.documents" -> mediaPath(uri)
             else -> null
         }
-    }.getOrNull()?.takeIf { java.io.File(it).exists() }
+    }.getOrNull()
 
     @Suppress("DEPRECATION")
     private fun mediaPath(uri: android.net.Uri): String? {

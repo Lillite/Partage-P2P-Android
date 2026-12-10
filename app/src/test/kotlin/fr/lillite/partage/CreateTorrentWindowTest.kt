@@ -33,6 +33,39 @@ class CreateTorrentWindowTest {
         assertTrue(w.open.value!!.serial > first!!.serial)
     }
 
+    @Test fun ct7TheBannerBringsBackTheLastFileAfterTheWindowWasClosed() {
+        val w = CreateTorrentWindow()
+        w.open("/s/Films", setOf("/s/Films/a.mkv"))
+        w.close()
+        w.open(resume = true)
+        assertEquals("/s/Films", w.open.value!!.source)
+        assertEquals(setOf("/s/Films/a.mkv"), w.open.value!!.keep)
+        w.close()
+        w.open() // the Torrents menu: a blank form
+        assertNull(w.open.value!!.source)
+    }
+
+    @Test fun ct6AFileOfTheAppItselfIsNeverShared() {
+        val own = listOf("/data/user/0/fr.lillite.partage", "/storage/emulated/0/Android/data/fr.lillite.partage")
+        assertTrue(SharedPaths.isPrivateToApp("/data/user/0/fr.lillite.partage/shared_prefs/x.xml", own))
+        assertTrue(SharedPaths.isPrivateToApp("/data/user/0/fr.lillite.partage", own))
+        assertTrue(SharedPaths.isPrivateToApp("/storage/emulated/0/Android/data/fr.lillite.partage/files/a", own))
+        assertFalse(SharedPaths.isPrivateToApp("/data/user/0/fr.lillite.partagex/a", own))
+        assertFalse(SharedPaths.isPrivateToApp("/storage/emulated/0/Download/a.mkv", own))
+    }
+
+    @Test fun ct9AHugeFolderIsCutAndSaidSo() {
+        val root = kotlin.io.path.createTempDirectory("ctbig").toFile()
+        repeat(12) { File(root, "f$it.txt").writeText("x") }
+        val l = listForCreationEx(root, skipHidden = true, limit = 10)
+        assertEquals(10, l.files.size)
+        assertTrue(l.truncated)
+        assertTrue(l.isFolder)
+        assertTrue(l.readable)
+        assertFalse(listForCreationEx(root, skipHidden = true, limit = 12).truncated)
+        assertFalse(listForCreationEx(File(root, "absent"), skipHidden = true).readable)
+    }
+
     @Test fun ct21LastChoicesComeBackButNotTheFileNorTheComment() {
         val m = CreateTorrentMemory(trackers = "udp://t.example:1/announce", version = "V2", pieceSize = 1 shl 20, isPrivate = true, sourceTag = "S", superSeeding = true, tags = "a, b")
         assertEquals(m, CreateTorrentMemory.fromJson(m.toJson()))

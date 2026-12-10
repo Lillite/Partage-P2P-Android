@@ -19,12 +19,18 @@ class CreateTorrentWindow {
     private val _open = MutableStateFlow<Launch?>(null)
     val open: StateFlow<Launch?> = _open.asStateFlow()
     private var serial = 0L
+    private var last: Launch? = null
 
-    fun open(source: String? = null, keep: Set<String>? = null) {
-        // Reopened from the banner with nothing new: the window comes back as it was.
+    /**
+     * Opens the window. [resume] (the banner, CT-7): with nothing new, the last file or folder comes
+     * back, and the creation in progress shows on it; the other fields come from the last choices.
+     */
+    fun open(source: String? = null, keep: Set<String>? = null, resume: Boolean = false) {
         val current = _open.value
         if (source == null && current != null) return
-        _open.value = Launch(source, keep, ++serial)
+        val prev = last
+        _open.value = (if (source == null && resume && prev != null) Launch(prev.source, prev.keep, ++serial) else Launch(source, keep, ++serial))
+            .also { last = it }
     }
 
     fun close() { _open.value = null }
@@ -84,6 +90,15 @@ object SharedPaths {
      * A document id of Android's storage provider ("primary:Download/a.mkv", "1234-ABCD:Films",
      * "raw:/storage/emulated/0/x") → its path, null for a provider without real files (Drive…).
      */
+    /**
+     * Whether [path] (canonical) is one of the app's own folders: a file shared by another app from
+     * there (file:///data/data/…, « .. ») must never become a public torrent.
+     */
+    fun isPrivateToApp(path: String, privateRoots: List<String>): Boolean {
+        val p = path.trimEnd('/')
+        return privateRoots.map { it.trimEnd('/') }.filter { it.isNotEmpty() }.any { r -> p == r || p.startsWith("$r/") }
+    }
+
     fun fromDocumentId(docId: String, primaryRoot: String): String? {
         if (docId.startsWith("raw:")) return docId.removePrefix("raw:").takeIf { it.startsWith("/") }
         val volume = docId.substringBefore(':', "")
@@ -98,14 +113,25 @@ object SharedPaths {
 }
 
 /** The files a torrent of [source] would hold: itself, or the folder's files (hidden ones left out when asked). */
-fun listForCreation(source: File, skipHidden: Boolean, limit: Int = 50_000): List<Pair<String, Long>> {
-    if (source.isFile) return listOf(source.absolutePath to source.length())
-    if (!source.isDirectory) return emptyList()
-    return source.walkTopDown()
+fun listForCreation(source: File, skipHidden: Boolean, limit: Int = 50_000): List<Pair<String, Long>> =
+    listForCreationEx(source, skipHidden, limit).files
+
+/**
+ * What the creation screen shows of [source] (CT-9, CT-11, CT-22): its files sorted by path, whether
+ * the [limit] cut the list (then only the listed, checked files go in the torrent), whether it is a
+ * folder, and whether the app may read it at all (no « all files » access: nothing readable).
+ */
+data class CreationListing(val files: List<Pair<String, Long>>, val truncated: Boolean, val isFolder: Boolean, val readable: Boolean)
+
+fun listForCreationEx(source: File, skipHidden: Boolean, limit: Int = 50_000): CreationListing {
+    if (source.isFile) return CreationListing(listOf(source.absolutePath to source.length()), false, false, source.canRead())
+    if (!source.isDirectory) return CreationListing(emptyList(), false, false, false)
+    val all = source.walkTopDown()
         .onEnter { d -> d == source || !(skipHidden && d.name.startsWith(".")) }
         .filter { it.isFile && !(skipHidden && it.name.startsWith(".")) }
-        .take(limit)
+        .take(limit + 1)
         .map { it.absolutePath to it.length() }
-        .sortedBy { it.first.lowercase() }
         .toList()
+    val files = all.take(limit).sortedBy { it.first.lowercase() }
+    return CreationListing(files, all.size > limit, true, source.canRead() && source.list() != null)
 }

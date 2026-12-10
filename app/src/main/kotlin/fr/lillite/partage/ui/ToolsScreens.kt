@@ -37,12 +37,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,33 +120,40 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     var tags by rememberSaveable { mutableStateOf(mem.tags) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var pickError by remember { mutableStateOf<String?>(null) }
-    // CT-9: files of the chosen folder, and those left out (unchecked)
-    var excluded by remember(source) { mutableStateOf<Set<String>>(emptySet()) }
+    // CT-9: files of the chosen folder, and those left out (unchecked); kept across a rotation
+    var excluded by rememberSaveable(source, saver = listSaver<MutableState<Set<String>>, String>({ it.value.toList() }, { mutableStateOf(it.toSet()) })) { mutableStateOf<Set<String>>(emptySet()) }
+    // a share's files are checked once, when the folder is first listed (not again on later changes)
+    var keepApplied by rememberSaveable(source) { mutableStateOf(launch?.keep == null || source != launch?.source) }
     var listing by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri -> uri?.let { vm.saveCreated(it) } }
     // CT-8: Android's own pickers, turned into a real path of the phone
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        vm.pathOf(uri)?.let { source = it; pickError = null } ?: run { pickError = NO_PATH }
+        vm.resolvePath(uri) { p -> if (p != null) { source = p; pickError = null } else pickError = NO_PATH }
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        vm.pathOf(uri)?.let { source = it; pickError = null } ?: run { pickError = NO_PATH }
+        vm.resolvePath(uri) { p -> if (p != null) { source = p; pickError = null } else pickError = NO_PATH }
     }
-    val files by produceState<List<Pair<String, Long>>?>(null, source, skipHidden) {
+    val listing by produceState<fr.lillite.partage.CreationListing?>(null, source, skipHidden) {
         value = null
         val s = source ?: return@produceState
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.listForCreation(File(s), skipHidden) }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.listForCreationEx(File(s), skipHidden) }
     }
+    val files = listing?.files
     // Shared from another app: only the shared files of their folder are checked (CT-6).
     LaunchedEffect(files) {
-        val keep = launch?.keep ?: return@LaunchedEffect
         val all = files ?: return@LaunchedEffect
-        if (source == launch?.source) excluded = CreateRules.excludedFor(all.map { it.first }, keep)
+        if (keepApplied) return@LaunchedEffect
+        val keep = launch?.keep ?: return@LaunchedEffect
+        excluded = CreateRules.excludedFor(all.map { it.first }, keep)
+        keepApplied = true
     }
-    val isFolder = source?.let { File(it).isDirectory } == true
-    val kept = files.orEmpty().filter { it.first !in excluded }
-    val totalSize = kept.sumOf { it.second }
+    val isFolder = listing?.isFolder == true
+    val kept = remember(files, excluded) { files.orEmpty().filter { it.first !in excluded } }
+    val totalSize = remember(kept) { kept.sumOf { it.second } }
+    // Nothing may be created before the folder is read and a share's selection applied (no whole folder by mistake).
+    val ready = source != null && listing != null && keepApplied && listing?.readable == true && kept.isNotEmpty()
     val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,6 +165,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             OutlinedButton({ runCatching { pickFolder.launch(null) } }) { Text("Dossier (sélecteur d'Android)") }
         }
         pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (listing?.readable == false) Text("L'appli ne peut pas lire cet emplacement : autorise l'accès à tous les fichiers ci-dessous.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         AllFilesAccessButton()
         Check("Ignorer les fichiers cachés", skipHidden) { skipHidden = it }
 
@@ -164,6 +174,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             val all = files
             if (all == null) Text("Lecture du dossier…", style = MaterialTheme.typography.bodySmall)
             else {
+                if (listing?.truncated == true) Text("Dossier très grand : seuls les ${all.size} premiers fichiers sont listés, et seuls ceux cochés iront dans le torrent.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${kept.size} fichier(s) sur ${all.size} retenu(s)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     TextButton({ listing = !listing }) { Text(if (listing) "Masquer les fichiers" else "Choisir les fichiers") }
@@ -255,7 +266,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             TextButton({ vm.cancelCreation() }) { Text("Annuler") }
             Text("Tu peux fermer cette fenêtre : le calcul continue.", style = MaterialTheme.typography.bodySmall)
         } else {
-            if (isFolder && files != null && kept.isEmpty()) Text("Aucun fichier coché : coche au moins un fichier.", color = MaterialTheme.colorScheme.error)
+            if (isFolder && files != null && listing?.readable == true && kept.isEmpty()) Text("Aucun fichier coché : coche au moins un fichier.", color = MaterialTheme.colorScheme.error)
             Button(
                 {
                     vm.saveCreateMemory(
@@ -289,6 +300,8 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                             similar = similar.lines().filter { it.isNotBlank() },
                             collections = collections.lines().filter { it.isNotBlank() },
                             excluded = if (isFolder) excluded else emptySet(),
+                            // a cut listing or a share: only what the screen listed and checked
+                            included = if (isFolder && (listing?.truncated == true || launch?.keep != null && source == launch?.source)) kept.map { it.first }.toSet() else null,
                             seedSuperSeeding = superSeeding,
                             seedCategory = category,
                             seedTags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
@@ -296,7 +309,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                         seed,
                     )
                 },
-                enabled = source != null && !(isFolder && files != null && kept.isEmpty()),
+                enabled = ready,
             ) { Text("Créer le torrent") }
         }
         state.error?.let { Text("Échec : $it", color = MaterialTheme.colorScheme.error) }
@@ -388,7 +401,7 @@ fun CreationBanner(vm: MainViewModel) {
     val state by vm.creation.collectAsState()
     if (!state.running) return
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { vm.openCreateTorrent() }.padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { vm.openCreateTorrent(resume = true) }.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
