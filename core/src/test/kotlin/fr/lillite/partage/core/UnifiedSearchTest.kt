@@ -175,4 +175,32 @@ class UnifiedSearchTest {
         assertEquals(1, last.hits.size)
         assertEquals(SourceState.Done(1), last.sources["P"])
     }
+
+    /** A live search asks again and puts the files published since in the list; paused, it asks nothing. */
+    @Test fun liveSearchFindsNewFilesWithoutRunningAgain() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val published = java.util.concurrent.CopyOnWriteArrayList(listOf(hit("S", "debian 1", 5, ContentId.BtInfoHash("%040x".format(1)))))
+        val src = object : SearchSource {
+            override val name = "S"
+            override val network = NetworkId.BITTORRENT
+            override val liveEveryMillis = 50L
+            override fun search(query: SearchQuery): Flow<SearchHit> = flow { calls++; published.toList().forEach { emit(it) } }
+        }
+        val live = kotlinx.coroutines.flow.MutableStateFlow(1)
+        val seen = java.util.concurrent.CopyOnWriteArrayList<SearchSnapshot>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            UnifiedSearch(listOf(src), publishEveryMillis = 20).run(SearchQuery("debian"), live = live).collect { seen += it }
+        }
+        withTimeout(5_000) { while (seen.lastOrNull()?.hits?.size != 1) delay(10) }
+        published += hit("S", "debian 2 nouveau", 9, ContentId.BtInfoHash("%040x".format(2)))
+        withTimeout(5_000) { while (seen.last().hits.size != 2) delay(10) }
+        assertTrue("la recherche vivante reste ouverte", job.isActive)
+        // paused: no more requests
+        live.value = 0
+        delay(200)
+        val frozen = calls
+        delay(400)
+        assertEquals(frozen, calls)
+        job.cancel()
+    }
 }

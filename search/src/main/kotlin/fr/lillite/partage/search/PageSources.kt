@@ -151,6 +151,7 @@ object RssSources {
     fun bt4g() = RssSearchSource("BT4G (DHT)", "https://bt4gprx.com/search?q={q}&page=rss")
     fun limeTorrents() = RssSearchSource("LimeTorrents", "https://www.limetorrents.lol/searchrss/{q}/")
     fun torrentDownloads() = RssSearchSource("TorrentDownloads", "https://www.torrentdownloads.pro/rss.xml?type=search&search={q}")
-    fun animeTosho() = RssSearchSource("AnimeTosho (anime)", "https://feed.animetosho.org/rss2?q={q}")
+    /** AnimeTosho left animetosho.org for animetosho.net (Prowlarr's definition, Dec. 2026): its Torznab feed, no key. */
+    fun animeTosho() = TorznabSource("AnimeTosho (anime)", "https://feed.animetosho.net/api/torznab", "")
     fun all(): List<SearchSource> = listOf(bt4g(), limeTorrents(), torrentDownloads(), animeTosho(), RssSearchSource.nyaa())
 }

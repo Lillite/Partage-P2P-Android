@@ -1,0 +1,101 @@
+package fr.lillite.partage.core
+
+/** What a work is, for the media databases. */
+enum class WorkKind(val label: String, val category: Category) {
+    MOVIE("Film", Category.VIDEO),
+    SERIES("Série", Category.VIDEO),
+    ANIME("Animé", Category.VIDEO),
+    MUSIC("Musique", Category.AUDIO),
+    BOOK("Livre", Category.DOCUMENT),
+    GAME("Jeu", Category.PROGRAM),
+    OTHER("Autre", Category.ALL),
+}
+
+/**
+ * A work as a media database describes it (film, series, anime, album, book…): its titles in every
+ * language, year, picture and identifiers, from which the file search is built.
+ */
+data class Work(
+    val title: String,
+    val kind: WorkKind,
+    val year: Int? = null,
+    val originalTitle: String? = null,
+    /** Other titles (other languages, romaji, synonyms), most useful first. */
+    val altTitles: List<String> = emptyList(),
+    val overview: String? = null,
+    val poster: String? = null,
+    val ids: WorkIds = WorkIds(),
+    /** Number of seasons (series) or episodes (anime), when known. */
+    val seasons: Int = 0,
+    val episodes: Int = 0,
+    /** Author, artist or studio. */
+    val creator: String? = null,
+    /** Databases that gave it. */
+    val sources: Set<String> = emptySet(),
+    /** Page of the work on the database that gave it. */
+    val page: String? = null,
+) {
+    /** The titles to search files with: the main one, the original, then the others, without repeats. */
+    fun searchTitles(max: Int = 4): List<String> =
+        (listOf(title) + listOfNotNull(originalTitle) + altTitles).map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { normalize(it) }.take(max)
+
+    /** The file search for this work: its identifiers go to the sites that take them, with the title. */
+    fun query(title: String = this.title, season: Int = 0, episode: Int = 0): SearchQuery = SearchQuery(
+        text = title,
+        category = kind.category,
+        ids = ids.copy(year = ids.year ?: year),
+        season = season,
+        episode = episode,
+    )
+}
+
+/** A media database (TMDB, TVmaze, AniList…). */
+interface MediaDb {
+    val name: String
+    /** Kinds of works it knows. */
+    val kinds: Set<WorkKind>
+    suspend fun search(text: String): List<Work>
+}
+
+/** One answer per work: the same identifiers (or the same title and year) from two databases make one card. */
+object WorkMerger {
+    fun merge(works: List<Work>): List<Work> {
+        val out = ArrayList<Work>()
+        for (w in works) {
+            val i = out.indexOfFirst { same(it, w) }
+            if (i < 0) out += w else out[i] = combine(out[i], w)
+        }
+        return out
+    }
+
+    private fun same(a: Work, b: Work): Boolean {
+        val x = a.ids; val y = b.ids
+        if (x.imdb != null && x.imdb == y.imdb) return true
+        if (x.tvdb != null && x.tvdb == y.tvdb) return true
+        if (x.mal != null && x.mal == y.mal) return true
+        if (x.anilist != null && x.anilist == y.anilist) return true
+        if (x.musicbrainz != null && x.musicbrainz == y.musicbrainz) return true
+        if (x.tmdb != null && x.tmdb == y.tmdb && a.kind == b.kind) return true
+        return a.kind == b.kind && a.year != null && a.year == b.year && normalize(a.title) == normalize(b.title)
+    }
+
+    private fun combine(a: Work, b: Work) = a.copy(
+        year = a.year ?: b.year,
+        originalTitle = a.originalTitle ?: b.originalTitle,
+        altTitles = (a.altTitles + listOfNotNull(b.title, b.originalTitle) + b.altTitles).distinctBy { normalize(it) }.filter { normalize(it) != normalize(a.title) },
+        overview = a.overview ?: b.overview,
+        poster = a.poster ?: b.poster,
+        ids = WorkIds(
+            imdb = a.ids.imdb ?: b.ids.imdb, tmdb = a.ids.tmdb ?: b.ids.tmdb, tvdb = a.ids.tvdb ?: b.ids.tvdb,
+            tvmaze = a.ids.tvmaze ?: b.ids.tvmaze, trakt = a.ids.trakt ?: b.ids.trakt, douban = a.ids.douban ?: b.ids.douban,
+            anilist = a.ids.anilist ?: b.ids.anilist, mal = a.ids.mal ?: b.ids.mal, anidb = a.ids.anidb ?: b.ids.anidb,
+            musicbrainz = a.ids.musicbrainz ?: b.ids.musicbrainz, year = a.ids.year ?: b.ids.year,
+        ),
+        seasons = maxOf(a.seasons, b.seasons),
+        episodes = maxOf(a.episodes, b.episodes),
+        creator = a.creator ?: b.creator,
+        sources = a.sources + b.sources,
+        page = a.page ?: b.page,
+    )
+}
