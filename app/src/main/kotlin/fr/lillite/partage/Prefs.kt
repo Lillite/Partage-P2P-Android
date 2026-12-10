@@ -718,6 +718,8 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
+    // one change at a time: BitTorrent and eMule start on two threads and both may save settings (CX-15)
+    @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)

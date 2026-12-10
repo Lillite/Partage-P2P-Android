@@ -38,7 +38,11 @@ object ParallelStart {
         // known before they run: the stuck-start report sees them from their first instant
         synchronized(running) { running += threads }
         try {
-            threads.forEach { it.start() }
+            threads.forEachIndexed { i, t ->
+                // no thread to be had (memory): that step runs here instead, before the last one
+                val started = runCatching { t.start() }.isSuccess
+                if (!started) runOne(i)
+            }
             runOne(steps.lastIndex)
         } finally {
             // the caller never returns (nor lets go of its lock) while a helper still starts its network
