@@ -40,6 +40,8 @@ class DhtHarvestTest {
         val src = File("src/main/kotlin/fr/lillite/partage/bittorrent/TorrentEngine.kt").readText()
         assertTrue(src.contains("AlertType.DHT_GET_PEERS.swig()"))
         assertTrue(src.contains("AlertType.DHT_ANNOUNCE.swig()"))
+        // the crawler starts from our routing table (bench: 0 samples from the routers alone)
+        assertTrue(src.contains("AlertType.DHT_STATS.swig()") && src.contains("AlertType.DHT_LIVE_NODES.swig()"))
     }
 
     /** RS-9 and RS-13: the faster pace needs both the option and the charger (on Wi-Fi, decided by the app). */

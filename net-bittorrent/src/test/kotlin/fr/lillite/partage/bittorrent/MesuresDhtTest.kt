@@ -11,12 +11,12 @@ import java.nio.file.Files
  * workflow mesures-sources.yml (MESURES=1): the usual tests never touch the Internet.
  *
  * Variant A is the engine as before the RS lot for what can be switched off (no passive harvest, normal
- * pace, 8 Kio/s DHT; the IPv6 bootstrap filter and the queue fix stay on in both);
+ * pace, 8 Kio/s DHT; the IPv6 bootstrap filter, the queue fix and the routing-table start stay on in both);
  * variant B is the RS lot. They run one after the other, in alternating order, [rounds] times, each
  * on a fresh DHT node and an empty index. Only metadata is fetched: no content is downloaded.
  */
 class MesuresDhtTest {
-    data class Row(val variant: String, val minutes: Int, val indexed: Int, val sampled: Long, val passive: Long, val fetched: Long, val sampledV6: Long, val firstPeerMs: List<Long?>)
+    data class Row(val variant: String, val minutes: Int, val indexed: Int, val sampled: Long, val passive: Long, val fetched: Long, val sampledV6: Long, val liveNodes: Long, val firstPeerMs: List<Long?>)
 
     /** Freely licensed test torrents (WebTorrent's samples: Big Buck Bunny, Sintel), for the time to the first peer. */
     private val probes = listOf("dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", "08ada5a7a6183aae1e09d831df6748d566095a10")
@@ -37,7 +37,7 @@ class MesuresDhtTest {
             }
             Thread.sleep(minutes * 60_000L)
             val c = e.crawl.value
-            Row(if (b) "B (lot RS)" else "A (avant)", minutes, e.dhtIndex.size, c.sampled, c.passive, c.fetched, c.sampledV6, first)
+            Row(if (b) "B (lot RS)" else "A (avant)", minutes, e.dhtIndex.size, c.sampled, c.passive, c.fetched, c.sampledV6, e.liveNodesSeen.get(), first)
         } finally { e.close(); root.deleteRecursively() }
     }
 
@@ -49,14 +49,14 @@ class MesuresDhtTest {
         repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-dht.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
-            """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},"entendus":${r.passive},"metadonnees":${r.fetched},"echantillonsV6":${r.sampledV6},"premierPairMs":[${r.firstPeerMs.joinToString(",") { it?.toString() ?: "null" }}]}"""
+            """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},"entendus":${r.passive},"metadonnees":${r.fetched},"echantillonsV6":${r.sampledV6},"departsTable":${r.liveNodes},"premierPairMs":[${r.firstPeerMs.joinToString(",") { it?.toString() ?: "null" }}]}"""
         })
         val table = buildString {
             appendLine("### Banc RS lot 1 (DHT réelle, $minutes min par variante, $rounds tours)")
             appendLine()
-            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | Entendus (RS-8) | Métadonnées | Échantillons IPv6 | 1er pair (ms) |")
-            appendLine("| --- | --- | --- | --- | --- | --- | --- | --- |")
-            rows.forEach { r -> appendLine("| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${r.passive} | ${r.fetched} | ${r.sampledV6} | ${r.firstPeerMs.joinToString(" / ") { it?.toString() ?: "—" }} |") }
+            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | Entendus (RS-8) | Métadonnées | Échantillons IPv6 | Départs (table DHT) | 1er pair (ms) |")
+            appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+            rows.forEach { r -> appendLine("| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${r.passive} | ${r.fetched} | ${r.sampledV6} | ${r.liveNodes} | ${r.firstPeerMs.joinToString(" / ") { it?.toString() ?: "—" }} |") }
             fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
             val a = med("A"); val b = med("B")
             appendLine()

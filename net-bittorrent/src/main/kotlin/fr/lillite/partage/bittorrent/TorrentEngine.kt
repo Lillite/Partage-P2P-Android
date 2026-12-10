@@ -152,6 +152,8 @@ class TorrentEngine(
             AlertType.DHT_SAMPLE_INFOHASHES.swig(),
             AlertType.DHT_GET_PEERS.swig(),
             AlertType.DHT_ANNOUNCE.swig(),
+            AlertType.DHT_STATS.swig(),
+            AlertType.DHT_LIVE_NODES.swig(),
             AlertType.CACHE_FLUSHED.swig(),
             AlertType.TORRENT_ERROR.swig(),
             AlertType.TORRENT_FINISHED.swig(),
@@ -163,7 +165,7 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
-            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.DhtGetPeersAlert && alert !is org.libtorrent4j.alerts.DhtAnnounceAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert && alert !is org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert && alert !is org.libtorrent4j.alerts.DhtGetPeersAlert && alert !is org.libtorrent4j.alerts.DhtAnnounceAlert && alert !is org.libtorrent4j.alerts.DhtLiveNodesAlert && alert !is org.libtorrent4j.alerts.CacheFlushedAlert && alert !is org.libtorrent4j.alerts.DhtDirectResponseAlert) {
                 Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
@@ -177,6 +179,9 @@ class TorrentEngine(
             // RS-8: info-hashes other nodes look up or announce through us, for the index.
             if (alert is org.libtorrent4j.alerts.DhtGetPeersAlert) { runCatching { onPassiveHash(alert.infoHash().toHex()) }; return }
             if (alert is org.libtorrent4j.alerts.DhtAnnounceAlert) { runCatching { onPassiveHash(alert.infoHash().toHex()) }; return }
+            // The crawler starts from our own routing table (see bootstrapCrawl).
+            if (alert is org.libtorrent4j.alerts.DhtStatsAlert) { runCatching { onDhtStats(alert) }; return }
+            if (alert is org.libtorrent4j.alerts.DhtLiveNodesAlert) { runCatching { onLiveNodes(alert) }; return }
             if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
@@ -946,7 +951,40 @@ class TorrentEngine(
         }
     }
 
+    /**
+     * The crawler's starting points. The bootstrap routers do not answer BEP 51 (the RS bench saw
+     * 0 samples in 30 min when the crawler started from them alone), so the live nodes of our own
+     * routing table are asked for too: post_dht_stats gives our node ids, dht_live_nodes their tables.
+     */
+    @Volatile private var liveNodesAskedAt = 0L
+
+    private fun onDhtStats(a: org.libtorrent4j.alerts.DhtStatsAlert) {
+        if (!settings.dhtIndexer) return
+        val nid = org.libtorrent4j.swig.sha1_hash(a.swig().nid)
+        if (nid.is_all_zeros()) return
+        scope.launch(Dispatchers.IO) { synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().dht_live_nodes(nid) } } }
+    }
+
+    private fun onLiveNodes(a: org.libtorrent4j.alerts.DhtLiveNodesAlert) {
+        val added = synchronized(crawlNodes) {
+            a.nodes().count { p ->
+                val ep = p.second
+                val key = ep.address().toString() + ":" + ep.port()
+                if (crawlNodes.size < 5000 && key !in crawlAsked) { crawlNodes.add(ep.address().toString() to ep.port()); true } else false
+            }
+        }
+        liveNodesSeen.addAndGet(added.toLong())
+    }
+
+    /** Starting points taken from our routing table (diagnostics and bench). */
+    internal val liveNodesSeen = java.util.concurrent.atomic.AtomicLong()
+
     private fun bootstrapCrawl() {
+        val now = System.currentTimeMillis()
+        if (now - liveNodesAskedAt > 30_000) {
+            liveNodesAskedAt = now
+            synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
+        }
         val targets = bootstrapTargets(settings.dhtBootstrapNodes.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
             runCatching { java.net.InetAddress.getAllByName(h).toList() }.getOrDefault(emptyList())
         }
