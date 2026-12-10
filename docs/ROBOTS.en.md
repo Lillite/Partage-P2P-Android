@@ -70,7 +70,7 @@ never a real failure.
 | Android Lint | `lint.yml` | push to `main`, PR to `main` | permissions, too-recent APIs, leaks, accessibility |
 | Dependencies | `dependances.yml` | push to `main`, PR to `main` | full graph for Dependabot; refusal of an added library carrying a high or critical vulnerability |
 | Dependabot auto-merge | `dependabot-auto.yml` | Dependabot PRs | merge once CI is green: patch versions always (except libtorrent4j), minor except the Android plugin, Kotlin and libtorrent4j, major never (reviewed) |
-| Fuzzing | `fuzzing.yml` | every Monday, PRs touching `fuzz/` or this robot | Jazzer on eD2k and Kad packets, magnet and ed2k links, search expressions |
+| Fuzzing | `fuzzing.yml` | every Monday, PRs touching `fuzz/` or this robot | Jazzer on eD2k and Kad packets, magnet and ed2k links, search expressions, messaging frames (`PartageFuzzTest.chatFrames`) and shared index (`PartageFuzzTest.sharedIndex`) |
 | eMuleAI interoperability | `interop-emuleai.yml` | every Tuesday, PRs touching NAT-T, uTP, the buddy, jed2k's Kad or this test | real eMuleAI 1.6 under Wine: Kad buddy, relayed rendezvous, uTP, full download |
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
 | Scorecard | `scorecard.yml` | push to `main`, every Monday | repository security practices (OpenSSF) |
