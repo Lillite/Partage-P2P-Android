@@ -51,7 +51,7 @@ But : montrer aux développeurs P2P, preuves à l'appui et en continu, que Parta
 
 | N° | Exigence |
 |---|---|
-| RP-1 | Environnement de compilation figé : `reproductible/Dockerfile` (image Temurin 21.0.13.1+2 sur Ubuntu 24.04 épinglée par empreinte, paquets Ubuntu figés à une date par snapshot.ubuntu.com, SDK Android sans outil flottant : composants téléchargés par AGP aux versions fixées par le projet, NDK r30 du moteur vérifié par sha256 comme aujourd'hui). |
+| RP-1 | Environnement de compilation figé : `reproductible/Dockerfile` (image Temurin version 21.0.13.1+2 sur Ubuntu 24.04 épinglée par empreinte, paquets Ubuntu figés à une date par snapshot.ubuntu.com, SDK Android sans outil flottant : composants téléchargés par AGP aux versions fixées par le projet, NDK r30 du moteur vérifié par sha256 comme aujourd'hui). |
 | RP-2 | Moteur natif (libtorrent, Boost, OpenSSL, i2pd, liaisons libtorrent4j) déterministe : chemins de compilation effacés (`-ffile-prefix-map`), `SOURCE_DATE_EPOCH` (date du commit), fuseau UTC, langue C, umask fixe, archives statiques déterministes ; compilé dans l'environnement figé pour les 3 ABI Android. Le natif Linux des tests JVM reste compilé comme aujourd'hui. Clé du cache incluant l'environnement. |
 | RP-3 | Extension RAR (UnRAR via CMake/NDK) : mêmes options de chemins effacés. |
 | RP-4 | Somme sha256 de la distribution Gradle dans `gradle-wrapper.properties` (vérifiée à chaque téléchargement ; Dependabot la tient à jour). |

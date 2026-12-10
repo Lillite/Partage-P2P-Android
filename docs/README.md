@@ -1,0 +1,60 @@
+# Documentation de Partage P2P
+
+Index de la documentation du dépôt. Elle s'adresse d'abord aux développeurs avancés et aux
+spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entrée.
+
+## Disponible
+
+| Document | Contenu |
+|---|---|
+| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
+| [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
+| [serveurs-emule.md](serveurs-emule.md) | Recensement des serveurs eD2k publics et des sources d'amorçage Kad. |
+| [../native/README.md](../native/README.md) | Moteurs natifs (libtorrent, Boost, OpenSSL, i2pd), compilation et correctifs maison. |
+| [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
+| [../relais/README.md](../relais/README.md) | Relais des rapports de bug (Cloudflare Worker). |
+
+## Prévu (lots suivants de la documentation)
+
+- **Architecture** : modules, fils d'exécution, flux de données, frontière entre l'appli Android
+  et les moteurs indépendants d'Android ; décisions d'architecture (ADR) ; correctifs de
+  libtorrent et d'i2pd avec la mesure ou le test qui les justifie.
+- **Réglages** : chaque réglage, sa valeur par défaut et son effet, vérifié contre le code.
+- **Compiler et robots** : compilation locale et en CI, chaque robot et ce qu'il vérifie,
+  harnais de test et pièges connus (aMule, natif, émulateurs).
+- **Contribuer** : guide du développeur, conventions, ajouter une fonction, un réseau, un réglage.
+- **Fonctions, protocoles, sécurité** : fonctions par réseau et par écran ; protocoles
+  implémentés (BEP, eD2k/Kad, NAT-T eMuleAI, ICS, DHT I2P) ; spécifications publiques de nos
+  extensions (annuaire Kad, messagerie, échange d'index) rédigées comme des normes ; sécurité et
+  vie privée.
+- **Versions anglaises** de chaque document.
+- **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
+  des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
+- Interopérabilité nocturne, tableau de performances et builds reproductibles : publiés par un
+  chantier dédié ; cet index y renverra dès que leurs pages existent.
+
+## Signaler un manque
+
+Une fonction, un mod eMule, un client BitTorrent ou un projet absent de ces documents se signale
+avec le formulaire de ticket « Fonction, mod ou client manquant ». Une origine introuvable n'est
+jamais inventée : elle est listée dans la section « Origine non retrouvée » d'ORIGINES.md.
+
+## Règles de mise à jour (pour chaque pull request)
+
+1. Toute fonction ajoutée ou modifiée a sa ligne dans [ORIGINES.md](ORIGINES.md), avec son
+   identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
+2. Toute dépendance, action GitHub, image Docker ou composant natif ajouté ou mis à jour est
+   reporté dans [PROJETS.md](PROJETS.md).
+3. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
+   ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
+   IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
+   inventés.
+
+Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pull request) :
+
+```sh
+python3 .github/scripts/verifier-origines.py          # identifiants et dépendances documentés
+python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
+python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
+```

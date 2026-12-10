@@ -1,0 +1,38 @@
+name: Traduction
+description: Un texte de l'appli est mal traduit, absent dans une langue, ou proposer une nouvelle langue.
+title: "Traduction : "
+labels: [traduction]
+body:
+  - type: input
+    id: langue
+    attributes:
+      label: Langue
+      placeholder: "anglais, espagnol, arabe…"
+    validations:
+      required: true
+  - type: dropdown
+    id: genre
+    attributes:
+      label: Demande
+      options:
+        - "Texte mal traduit"
+        - "Texte non traduit"
+        - "Texte coupé ou trop long à l'écran"
+        - "Nouvelle langue"
+        - "Documentation"
+        - "Autre"
+    validations:
+      required: true
+  - type: textarea
+    id: texte
+    attributes:
+      label: Texte actuel et proposition
+      description: L'écran où il apparaît, le texte affiché, et la traduction proposée.
+    validations:
+      required: true
+  - type: checkboxes
+    id: aide
+    attributes:
+      label: Participation
+      options:
+        - label: Je veux bien aider à traduire cette langue.

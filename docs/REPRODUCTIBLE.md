@@ -23,7 +23,7 @@ Il affiche `REPRODUCTIBLE` (code 0) ou les différences (code 1). En cas d'écar
 
 | Élément | Comment |
 |---|---|
-| JDK | Temurin 21.0.13.1+2, image Docker épinglée par son empreinte (`reproductible/Dockerfile`) |
+| JDK | Temurin version 21.0.13.1+2, image Docker épinglée par son empreinte (`reproductible/Dockerfile`) |
 | Paquets Ubuntu | figés à une date par snapshot.ubuntu.com |
 | Gradle | version du wrapper, distribution vérifiée par sa somme sha256 |
 | Bibliothèques Java/Kotlin | versions exactes de `gradle/libs.versions.toml` |
@@ -63,4 +63,4 @@ Ce travail est la base d'une publication sur F-Droid avec **notre** signature (�
 
 # Reproducible builds (English)
 
-Anyone can rebuild a published Partage P2P APK and get **the same bytes**, signature aside: `scripts/verifier-reproductible.sh <tag>` (Docker, git, curl, python3, unzip; ~25 GB, 1–3 h). It downloads the release and its reproduction kit (build number, bug-report relay address, the day's tracker catalogue and eMule lists, sha256 of every output), checks out the exact commit, rebuilds everything — native engine included — in the pinned environment (`reproductible/Dockerfile`: Temurin 21.0.13.1+2 by digest, Ubuntu packages frozen by snapshot.ubuntu.com, exact Android tools, path-independent and date-fixed native build), and compares each APK entry by entry and with `apksigcopier compare`. CI does the same after every release and runs a weekly double build under different conditions (`.github/workflows/reproductibilite.yml`).
+Anyone can rebuild a published Partage P2P APK and get **the same bytes**, signature aside: `scripts/verifier-reproductible.sh <tag>` (Docker, git, curl, python3, unzip; ~25 GB, 1–3 h). It downloads the release and its reproduction kit (build number, bug-report relay address, the day's tracker catalogue and eMule lists, sha256 of every output), checks out the exact commit, rebuilds everything — native engine included — in the pinned environment (`reproductible/Dockerfile`: Temurin version 21.0.13.1+2 by digest, Ubuntu packages frozen by snapshot.ubuntu.com, exact Android tools, path-independent and date-fixed native build), and compares each APK entry by entry and with `apksigcopier compare`. CI does the same after every release and runs a weekly double build under different conditions (`.github/workflows/reproductibilite.yml`).

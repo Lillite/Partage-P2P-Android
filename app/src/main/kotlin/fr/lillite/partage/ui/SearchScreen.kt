@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Search
@@ -84,6 +87,10 @@ import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.search.ReleaseCriteria
+import fr.lillite.partage.core.search.ResultSort
+import fr.lillite.partage.wishes.SavedFilter
+import fr.lillite.partage.wishes.WishCriteria
 
 /** How far ahead the sources are asked for more, in results. */
 private const val AHEAD = 20
@@ -123,18 +130,27 @@ private data class Filters(
 
     val releaseActive get() = kinds.isNotEmpty() || minRes > 0 || lang.isNotEmpty()
 
+    /** What the names must say; the same rules as the saved filters and the wishlist. */
+    val release get() = ReleaseCriteria(kinds, minRes, lang)
+
     /** Applied to the results on the screen, without searching again. */
-    fun keeps(hit: MergedHit): Boolean {
-        val r = Classifier.classify(hit.title)
-        if (kinds.isNotEmpty() && r.kind !in kinds) return false
-        if (minRes > 0 && (r.resolution ?: 0) < minRes) return false
-        return when (lang) {
-            "" -> true
-            "multi" -> r.multi
-            "vostfr" -> r.frenchTag?.startsWith("VOST") == true || r.frenchTag == "SUBFRENCH"
-            "fr" -> "fr" in r.languages && r.frenchTag?.startsWith("VOST") != true && r.frenchTag != "SUBFRENCH" || r.multi && r.frenchTag != null
-            else -> lang in r.languages
-        }
+    fun keeps(hit: MergedHit): Boolean = release.keeps(hit.title)
+
+    /** Kept under a name (CF-40). */
+    fun saved(name: String) = SavedFilter(name, minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes, kinds.map { it.name }.toSet(), minRes, lang)
+
+    /** Starting point of a wish (CF-43): what of these filters a wish can keep. */
+    fun wish() = WishCriteria(
+        kinds = kinds.map { it.name }.toSet(), minRes = minRes, lang = lang,
+        minSizeMb = minMb.toDoubleOrNull()?.toInt() ?: 0, maxSizeMb = maxMb.toDoubleOrNull()?.toInt() ?: 0,
+        minSources = (minSources.toIntOrNull() ?: 1).coerceAtLeast(1),
+    )
+
+    companion object {
+        fun of(f: SavedFilter) = Filters(
+            f.minMb, f.maxMb, f.ext, f.minSources, f.minComplete, f.codec, f.minBitrate, f.minMinutes,
+            f.kinds.mapNotNull { k -> ContentKind.entries.firstOrNull { it.name == k } }.toSet(), f.minRes, f.lang,
+        )
     }
 
     fun query(text: String, category: Category) = SearchQuery(
@@ -168,6 +184,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         try { kotlinx.coroutines.awaitCancellation() } finally { vm.setSearchScreenOpen(false) }
     }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    // CF-39: results chosen by a long press, downloaded together
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var wishing by rememberSaveable { mutableStateOf(false) }
+    var workOfHit by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(Filters()) }
     val settings by vm.settings.collectAsState()
     val tabs by vm.searchTabs.collectAsState()
@@ -184,9 +204,12 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     fun run(newTab: Boolean = false) {
         if (text.isBlank()) return
         focus.clearFocus()
+        picked = emptySet()
         if (worksMode) { vm.searchWorks(text); return }
         runCatching { filters.query(text, category) }.onSuccess { vm.search(it, newTab) }
     }
+    // CF-41: what is said is searched at once
+    val voice = rememberVoiceSearch { said -> text = said; run() }
 
     Column(modifier.fillMaxSize()) {
         if (tabs.isNotEmpty()) SearchTabs(tabs, currentId, vm) { text = it.query.text; category = it.query.category }
@@ -198,12 +221,16 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 singleLine = true,
                 label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") } },
+                trailingIcon = {
+                    if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") }
+                    else if (voice != null) IconButton(voice) { Icon(Icons.Default.Mic, "Recherche vocale") }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { run() }),
             )
             IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
             IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
+            IconButton({ wishing = true }, enabled = text.isNotBlank() && !worksMode) { Icon(Icons.Default.StarBorder, "Ajouter à ma liste de souhaits") }
         }
         val pastShown = suggestions.filterNot { it.text.equals(text.trim(), ignoreCase = true) && it.kind == (if (worksMode) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES) }
         if (focused && pastShown.isNotEmpty()) {
@@ -274,7 +301,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 FilterChip(selected = category == c, onClick = { category = c; run() }, label = { Text(label) })
             }
         }
-        if (showFilters) FiltersPanel(filters, { filters = it }) { run() }
+        if (showFilters) FiltersPanel(filters, { filters = it }, settings.savedFilters, vm) { run() }
 
         val s = current?.snapshot
         if (worksMode) {
@@ -286,7 +313,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             // One live list: new results go into their place as they arrive, without a touch. The list keeps
             // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
             // seconds. Pages would make rows hop from one page to the next as better results arrive.
-            val hits = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
+            val filtered = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
+            // CF-37 order, CF-38 « Masquer ce que j'ai déjà »
+            val sort = ResultSort.of(settings.searchSort)
+            val hits = remember(filtered, sort, settings.hideOwned) { shownHits(filtered, sort, settings.hideOwned) }
+            LaunchedEffect(current.id, s.query) { picked = emptySet() }
             val listState = rememberLazyListState()
             LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
             // When each result first showed; the first burst (the opening second) is not lit.
@@ -326,9 +357,16 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                                 (if (!s.finished) " · la liste se complète en direct" else if (settings.liveSearch) " · en direct : les nouveaux fichiers arrivent seuls" else ""),
                             Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                         )
+                        if (s.hits.isNotEmpty()) SortAndOwnedRow(vm)
                     }
                     items(hits, key = { it.key }) { hit ->
-                        NewGlow(isNew(hit.key)) { HitRow(hit, fresh = isNew(hit.key), origins = settings.showOrigins) { chosen = hit.key } }
+                        val isPicked = hit.key in picked
+                        NewGlow(isNew(hit.key)) {
+                            HitRow(
+                                hit, fresh = isNew(hit.key), origins = settings.showOrigins, selected = isPicked,
+                                onLongClick = { picked = if (isPicked) picked - hit.key else picked + hit.key },
+                            ) { if (picked.isNotEmpty()) picked = if (isPicked) picked - hit.key else picked + hit.key else chosen = hit.key }
+                        }
                         HorizontalDivider()
                     }
                     item(key = "suite") {
@@ -358,8 +396,17 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
+                if (picked.isNotEmpty()) Box(Modifier.align(Alignment.BottomCenter)) {
+                    SelectionBar(
+                        picked.size,
+                        onDownload = { vm.downloadAll(s.hits.filter { it.key in picked }); picked = emptySet() },
+                        // « Tout » never takes a known or suspected fake: those are chosen one by one, knowingly
+                        onAll = { picked = hits.filter { h -> HitMark.FAKE !in h.check.marks && HitMark.SUSPECT !in h.check.marks }.map { it.key }.toSet() },
+                        onClear = { picked = emptySet() },
+                    )
+                }
             }
-            s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm) { chosen = null } }
+            s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }) { chosen = null } }
         } else {
             // Before any search: the sites can already be chosen.
             if (settings.searchBittorrent) SearchSitesButton(vm, null)
@@ -375,6 +422,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     }
 
     if (showMediaDbs) MediaDbsDialog(vm) { showMediaDbs = false }
+    if (wishing) WishDialog(vm, text.trim(), category, filters.wish()) { wishing = false }
+    if (workOfHit) WorkOfHitDialog(vm) { workOfHit = false }
 
     if (addLink) {
         var link by rememberSaveable { mutableStateOf("") }
@@ -425,7 +474,7 @@ private fun tabLabel(text: String) = when {
 }
 
 @Composable
-private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () -> Unit) {
+private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<SavedFilter>, vm: MainViewModel, onApply: () -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         @Composable
         fun field(value: String, label: String, number: Boolean = true, set: (String) -> Unit) = OutlinedTextField(
@@ -464,6 +513,13 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, onApply: () ->
             TextButton(onApply) { Text("Appliquer") }
             TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text("Effacer les filtres") }
         }
+        // CF-40: these filters kept under a name, applied again with one touch
+        SavedFiltersRow(
+            saved, canSave = f.active > 0,
+            onPick = { onChange(Filters.of(it)); onApply() },
+            onSave = { name -> vm.saveFilter(f.saved(name)) },
+            onDelete = { vm.deleteFilter(it) },
+        )
         Text(
             "Les serveurs eD2k et Kad appliquent tous ces filtres ; BitTorrent ne connaît ni le codec, ni le débit, ni la durée, " +
                 "et ses résultats ne sont filtrés que sur ce qu'il donne.",
@@ -479,6 +535,7 @@ private fun markColor(m: HitMark): Color = when (m) {
     HitMark.DOWNLOADED -> MaterialTheme.colorScheme.outline
     HitMark.DOWNLOADING -> MaterialTheme.colorScheme.tertiary
     HitMark.SHARED -> MaterialTheme.colorScheme.secondary
+    HitMark.DELETED -> MaterialTheme.colorScheme.outline
 }
 
 @Composable
@@ -495,7 +552,10 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun HitRow(hit: MergedHit, fresh: Boolean = false, origins: Boolean = false, onClick: () -> Unit) {
+private fun HitRow(
+    hit: MergedHit, fresh: Boolean = false, origins: Boolean = false,
+    selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     val marks = hit.check.marks
     val bad = HitMark.FAKE in marks || HitMark.SUSPECT in marks
     val titleColor = when {
@@ -503,7 +563,9 @@ private fun HitRow(hit: MergedHit, fresh: Boolean = false, origins: Boolean = fa
         HitMark.DOWNLOADED in marks -> MaterialTheme.colorScheme.outline
         else -> MaterialTheme.colorScheme.onSurface
     }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    val touch = if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier.clickable(onClick = onClick)
+    val back = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
+    Column(Modifier.fillMaxWidth().then(back).then(touch).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = titleColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)
@@ -512,6 +574,10 @@ private fun HitRow(hit: MergedHit, fresh: Boolean = false, origins: Boolean = fa
                 "${hit.sources} sources" + if (hit.completeSources > 0) " (${hit.completeSources} complètes)" else "",
                 style = MaterialTheme.typography.bodySmall, color = sourceColor(hit.sources),
             )
+            hit.published?.let {
+                Spacer(Modifier.width(12.dp))
+                Text(android.text.format.DateUtils.getRelativeTimeSpanString(it).toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             hit.meta?.rating?.takeIf { it > 0 }?.let {
                 Spacer(Modifier.width(12.dp))
                 Text("★".repeat(it) + "☆".repeat(5 - it), style = MaterialTheme.typography.bodySmall, color = if (it == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -533,7 +599,7 @@ private fun HitRow(hit: MergedHit, fresh: Boolean = false, origins: Boolean = fa
 }
 
 @Composable
-private fun HitDialog(hit: MergedHit, vm: MainViewModel, close: () -> Unit) {
+private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? = null, close: () -> Unit) {
     val md4 = hit.links.firstNotNullOfOrNull { (it.id as? ContentId.Ed2kHash)?.hex }
     AlertDialog(
         onDismissRequest = close,
@@ -552,7 +618,10 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, close: () -> Unit) {
                     )
                     if (parts.isNotEmpty()) Text(parts.joinToString(" · "))
                 }
+                hit.published?.let { Text("Publié le " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))) }
                 if (hit.check.marks.isNotEmpty()) Text(hit.check.marks.joinToString { it.label }, color = MaterialTheme.colorScheme.secondary)
+                // CF-42: which film, series, anime… this file is, from the media databases
+                if (onWork != null) TextButton({ vm.lookUpWork(hit.title); onWork() }) { Text("Fiche de l'œuvre") }
                 hit.check.reasons.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
                 if (md4 != null) {
                     Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
@@ -651,6 +720,12 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     Switch(settings.showOrigins, { vm.setShowOrigins(it) })
                 }
                 Text("Sous chaque résultat : les sites et réseaux qui l'ont donné (« Trouvé sur »), pour découvrir d'où viennent les fichiers.", style = MaterialTheme.typography.bodySmall)
+                var forgot by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Fichiers déjà téléchargés ici", Modifier.weight(1f))
+                    TextButton({ vm.clearDownloadLog(); forgot = true }, enabled = !forgot) { Text(if (forgot) "Oubliés" else "Oublier") }
+                }
+                Text("Ils portent la marque « Supprimé depuis » quand ils ne sont plus sur le téléphone. « Oublier » efface cette liste, rien d'autre.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Recherche en direct", Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })
