@@ -137,8 +137,8 @@ class WebUiServer(
                 val r = runCatching {
                     runBlocking {
                         when {
-                            link.startsWith("magnet:") -> engine.addMagnet(link).id
-                            link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(engine.fetchTorrent(link)).id
+                            link.startsWith("magnet:") -> engine.addMagnet(link, AddOptions(origin = TorrentOrigin.WEB_UI)).id
+                            link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(engine.fetchTorrent(link), AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty())).id
                             else -> {
                                 val parsed = fr.lillite.partage.core.Links.parse(link) ?: error("Lien non reconnu")
                                 val e = others.firstOrNull { it.accepts(parsed) } ?: error("Réseau non activé pour ce lien")

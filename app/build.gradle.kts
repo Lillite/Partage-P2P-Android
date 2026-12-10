@@ -35,6 +35,8 @@ android {
         buildConfigField("boolean", "MISE_A_JOUR", (!providers.gradleProperty("sansMiseAJour").isPresent).toString())
     }
 
+    // Certificates of the built-in I2P router, from native/build-native.sh
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("native/out/i2pd-assets"))
     signingConfigs {
         if (keystorePath != null) {
             create("partage") {
@@ -138,6 +140,7 @@ dependencies {
     implementation(project(":search"))
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))
+    implementation(project(":net-i2p"))
     // Seulement le contrat d'échange avec l'extension RAR (Apache-2.0), jamais l'extension elle-même.
     implementation(project(":extension-rar-contrat"))
 

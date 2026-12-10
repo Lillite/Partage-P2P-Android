@@ -19,7 +19,7 @@ enum class EmuleProfile(val label: String, val help: String) {
     ),
     MAX_SPEED(
         "Vitesse maximale",
-        "Dimensionné pour un téléphone récent sur Wi-Fi : 2000 connexions, sources illimitées, 3 serveurs secondaires",
+        "Tout à fond pour un téléphone récent : 2000 connexions, sources illimitées, 3 serveurs secondaires en Wi-Fi comme en mobile",
     ),
     DISCREET(
         "Discret",
@@ -51,7 +51,7 @@ enum class EmuleProfile(val label: String, val help: String) {
             )
             MAX_SPEED -> base.copy(
                 maxConnections = 2_000, newConnectionsPer5s = 100, halfOpen = 100,
-                secondaryWifi = 3, secondaryMobile = 0,
+                secondaryWifi = 3, secondaryMobile = 3,
                 maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 5, maxQueue = 5_000, uploadSlots = 0,
                 obfuscation = 2, showShared = 1, kadServeBuddy = true,

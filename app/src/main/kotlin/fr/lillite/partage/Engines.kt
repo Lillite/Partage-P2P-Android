@@ -38,21 +38,64 @@ import java.io.File
 class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Downloads land in the app's folder on shared storage (visible over USB and in file managers). */
+    /**
+     * The app's own folder on shared storage (Android/data/…): where downloads went before
+     * December 2026, and the fallback when the chosen folder cannot be written to.
+     */
     val downloadRoot: File =
         (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir, "telechargements")).apply { mkdirs() }
+
+    /** BitTorrent: the folder chosen in the settings, by default the phone's Download folder. */
+    fun btFolder(): File = usable(prefs.settings.value.btFolder, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BitTorrent")
+
+    /**
+     * eMule: the folder chosen in the settings, by default Download/eMule. eMule shares every file
+     * of its folder: the whole of Download would share the user's other files too.
+     */
+    fun emuleFolder(): File = usable(
+        prefs.settings.value.emuleFolder,
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "eMule"), "eMule",
+    )
+
+    private fun usable(chosen: String, default: File, fallbackName: String): File {
+        val d = chosen.takeIf { it.isNotBlank() }?.let(::File) ?: default
+        if (writable(d)) return d
+        fr.lillite.partage.core.Journal.w("Dossiers", "Écriture impossible dans ${d.path} : dossier de l'application utilisé")
+        return File(downloadRoot, fallbackName).apply { mkdirs() }
+    }
+
+    private fun writable(dir: File): Boolean = runCatching {
+        dir.mkdirs()
+        val probe = File(dir, ".partage-p2p-${System.nanoTime()}")
+        probe.createNewFile().also { probe.delete() }
+    }.getOrDefault(false)
+
+    /** After a folder setting changed or a storage permission was granted: new downloads go there. */
+    @Synchronized
+    fun refreshFolders() {
+        val bt = btFolder()
+        if (torrent.downloadDir.absolutePath != bt.absolutePath) torrent.downloadDir = bt
+        val em = emuleFolder()
+        if (ed2k.downloadDir.absolutePath != em.absolutePath) ed2k.downloadDir = em
+    }
 
     /** The eMule server list, kept in server.met; the app's own list fills it on first start. */
     val ed2kServers = fr.lillite.partage.ed2k.ServerList(File(context.filesDir, "ed2k/server.met"), ::bundledServers)
         .also { l -> scope.launch(Dispatchers.IO) { l.ensureLoaded() } }
 
-    val btDownloadDir = File(downloadRoot, "BitTorrent")
+    val btDownloadDir: File get() = torrent.downloadDir
 
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
-        downloadDir = btDownloadDir,
+        downloadDir = btFolder(),
         settings = torrentSettings(Link.WIFI),
-    )
+    ).also { t ->
+        // the system can also free cached data of other apps for a download
+        val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
+        t.freeSpaceOf = { path ->
+            runCatching { storage.getAllocatableBytes(storage.getUuidForPath(File(path))) }.getOrElse { File(path).usableSpace }
+        }
+    }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
@@ -96,7 +139,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             idleTimeout = e.idleTimeout.coerceIn(10, 600),
             diskBufferMb = e.diskBufferMb.coerceIn(4, 256),
             nickname = e.nickname.ifBlank { "Partage P2P" }.take(50),
-            modName = e.modShown.ifBlank { "Partage P2P" }.take(50),
+            modName = fr.lillite.partage.ed2k.ModName.shown(e.modShown),
             serverSourcesMinutes = e.serverSourcesMinutes.coerceAtLeast(14),
             sxClientMinutes = e.clientSourcesMinutes.coerceAtLeast(40),
         )
@@ -114,7 +157,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
-        downloadDir = File(downloadRoot, "eMule"),
+        downloadDir = emuleFolder(),
         serverList = ed2kServers,
         serverPolicy = ::serverPolicy,
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
@@ -265,7 +308,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun downloadConfig(): fr.lillite.partage.ed2k.DownloadConfig = prefs.settings.value.emule.let { e ->
         fr.lillite.partage.ed2k.DownloadConfig(
             maxActive = e.maxActiveDownloads, addPaused = e.addPaused, startNextInCategory = e.startNextInCategory,
-            autoPriority = e.autoPriority, firstLastFirst = e.firstLastFirst,
+            autoPriority = e.autoPriority, firstLastFirst = e.firstLastFirst, ics = e.ics,
             a4af = fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO },
             reserveSpace = e.reserveSpace,
             minFreeBytes = e.minFreeMb.coerceAtLeast(0) * 1_048_576L,
@@ -441,6 +484,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var onStartFailure: (String, Throwable) -> Unit = { _, _ -> }
 
     /** Why a network did not start, by network; shown on the Networks screen instead of "stopped". */
+    /**
+     * Why every transfer is held right now (Wi-Fi only, charger, low battery), shown on the
+     * transfer screens; null = nothing held. Set by TransferService.
+     */
+    val held = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** « Démarrer quand même »: the current hold is lifted until its cause goes away. */
+    @Volatile var holdOverridden = false
+
     private val startErrors = kotlinx.coroutines.flow.MutableStateFlow<Map<fr.lillite.partage.core.NetworkId, String>>(emptyMap())
 
     /** The thread running [start] right now, so a start that never ends can be reported with its stack. */
@@ -463,7 +514,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+            if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             applyServerRules()
             if (ed2kAllowed()) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
@@ -505,6 +556,37 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { onStartFailure(name, e) }
         }
     }
+
+    // ---- IPv6 firewall of the box (P-3) ----
+
+    val ipv6Firewall = fr.lillite.partage.core.net.Ipv6Firewall(
+        fr.lillite.partage.core.net.PortMapper(gateway = { gateway() }, log = { Journal.i("Réseaux", it) }),
+        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) },
+    )
+
+    /**
+     * Opens, renews or closes the holes in the box's IPv6 firewall for BitTorrent (TCP and UDP)
+     * and eMule's IPv6 links (TCP). Called every minute by the service and when the network
+     * changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
+     */
+    fun syncIpv6Firewall() {
+        val s = prefs.settings.value
+        val ports = buildSet {
+            if (s.ipv6Firewall && started && link == Link.WIFI) {
+                torrent.listenPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it); add(fr.lillite.partage.core.net.MapProtocol.UDP to it) }
+                if (s.emule.linkIpv6) ed2k.runningTcpPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it) }
+            }
+        }
+        runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
+            .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
+    }
+
+    /** IPv6 router of the active network (a link-local address, from Android's routing table). */
+    private fun gateway6(): java.net.InetAddress? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet6Address && !it.gateway!!.isAnyLocalAddress }?.gateway
+    }.getOrNull()
 
     /** Retries the networks that failed to start (called every minute by the service). */
     @Synchronized fun retryFailed() {
@@ -552,8 +634,68 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
+        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() } }
+        applyI2p()
         runCatching { irc.disconnect() }; ircApplied = null
     }
+
+    // ---- Built-in I2P router ----
+
+    private var i2pConnection: android.content.ServiceConnection? = null
+    private var i2pConfig: Triple<Int, Int, Boolean>? = null
+
+    /**
+     * Runs the built-in I2P router (I2pService, own process) while BitTorrent runs with it on,
+     * restarting it when its own settings change. libtorrent reaches it through SAM on 127.0.0.1.
+     */
+    @Synchronized fun applyI2p() {
+        val bt = btSettings()
+        val want = started && prefs.settings.value.bittorrent && bt.i2pBuiltIn
+        val config = Triple(bt.i2pBandwidthKBps, bt.i2pSharePercent, bt.i2pTransit)
+        if (i2pConnection != null && (!want || config != i2pConfig)) {
+            Journal.i("I2P", "Arrêt du routeur I2P intégré")
+            runCatching { context.unbindService(i2pConnection!!) }
+            i2pConnection = null
+            i2pStoppedAt = System.currentTimeMillis()
+        }
+        // i2pd starts once per process: a new router waits for the old process to end (it saves
+        // its router list first), or the new binding would land in the dying one.
+        if (want && i2pConnection == null && i2pProcessAlive() && System.currentTimeMillis() - i2pStoppedAt < I2P_STOP_WAIT_MS) {
+            if (!i2pRestartPending) {
+                i2pRestartPending = true
+                scope.launch { kotlinx.coroutines.delay(500); i2pRestartPending = false; applyI2p() }
+            }
+            return
+        }
+        if (want && i2pConnection == null) {
+            Journal.i("I2P", "Démarrage du routeur I2P intégré (${config.first} Ko/s, ${config.second} %, relais ${config.third})")
+            val intent = android.content.Intent(context, I2pService::class.java)
+                .putExtra(I2pService.EXTRA_BANDWIDTH, config.first)
+                .putExtra(I2pService.EXTRA_SHARE, config.second)
+                .putExtra(I2pService.EXTRA_TRANSIT, config.third)
+            val conn = object : android.content.ServiceConnection {
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+            }
+            if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
+                i2pConnection = conn
+                i2pConfig = config
+            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+        }
+    }
+
+    @Volatile private var i2pStoppedAt = 0L
+    @Volatile private var i2pRestartPending = false
+    /** Longest wait for the old router process to end before a new one starts anyway. */
+    private val I2P_STOP_WAIT_MS = 20_000L
+
+    private fun i2pProcessAlive(): Boolean = runCatching {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
+    }.getOrDefault(false)
+
+    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
+    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
 
     @Volatile private var link = Link.WIFI
 
@@ -564,6 +706,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyEd2kLink()
         applyLanCast()
         applyIrc()
+        scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
 
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
@@ -581,6 +724,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
         }.onFailure { Journal.w("Réseaux", "Verrou multicast : ${it.message}") }
         ed2k.setLanCast(on)
+    }
+
+    private var networkJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The default network or its addresses changed. Several callbacks come in a burst during a
+     * switch: wait until it settles (2 s), then BitTorrent reopens its sockets and announces again.
+     */
+    fun onNetworkChanged() {
+        networkJob?.cancel()
+        networkJob = scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_000)
+            if (started && torrent.status.value.running) runCatching { torrent.networkChanged() }
+        }
     }
 
     /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
@@ -622,6 +779,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Applies settings changed by the user. */
     fun applySettings() {
+        applyI2p()
         torrent.apply(torrentSettings(link))
         ed2k.reconfigure(ed2kOptions())
         applyLanCast()
@@ -759,6 +917,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
     val searchInspector = fr.lillite.partage.core.HitInspector { links ->
+        // public trackers of the magnets found (tested before any use)
+        runCatching { torrent.harvestLinks(links.map { it.link }) }
         val e = runCatching { ed2k.searchInspector.inspect(links) }.getOrDefault(fr.lillite.partage.core.HitCheck())
         val ids = links.mapNotNull { (it.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex }.toSet()
         if (ids.isEmpty()) return@HitInspector e
@@ -1053,12 +1213,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!prefs.settings.value.bittorrent) return emptyList()
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
-        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) { rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent) }
+        val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
+                .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+        }
         for (m in matches) {
             val link = m.link ?: continue
             val opts = fr.lillite.partage.bittorrent.AddOptions(
                 savePath = m.rule.savePath.ifBlank { null }, category = m.rule.category,
                 startPaused = m.rule.startPaused, tags = setOf("rss"),
+                origin = fr.lillite.partage.bittorrent.TorrentOrigin.RSS, originDetail = m.rule.name,
             )
             runCatching {
                 ensureStarted()
@@ -1131,7 +1295,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     suspend fun addTorrentFile(bytes: ByteArray): String {
         ensureStarted()
-        return torrent.addTorrentBytes(bytes)
+        return torrent.addTorrentBytes(bytes, fr.lillite.partage.bittorrent.AddOptions(origin = fr.lillite.partage.bittorrent.TorrentOrigin.FILE))
     }
 
     /**
@@ -1148,7 +1312,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
         // the user allows mobile data too; never on a poor link nor without any network.
         val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
-        return if (indexerAllowed) chosen else chosen.copy(dhtIndexer = false)
+        val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
+        return chosen.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {
@@ -1233,6 +1398,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }
+
+    @Volatile private var lastFolders = prefs.settings.value.btFolder to prefs.settings.value.emuleFolder
+
+    init {
+        // downloads in progress from before the move to Download keep being resumed and shared
+        File(downloadRoot, "eMule").takeIf { it.isDirectory }?.let { ed2k.rememberFolder(it) }
+        scope.launch {
+            prefs.settings.collect { s -> if (s.btFolder != lastFolders.first || s.emuleFolder != lastFolders.second) {
+                lastFolders = s.btFolder to s.emuleFolder
+                kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { refreshFolders() } }
+            } }
+        }
+    }
 
     /** Length, bitrate and tags of a shared media file, published on Kad with its keywords (as eMule does). */
     private fun mediaInfoOf(f: fr.lillite.partage.ed2k.KnownFile): fr.lillite.partage.ed2k.MediaInfo? {
@@ -1381,13 +1559,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val e = prefs.settings.value.emule
         if (!force && (!e.flags || link != Link.WIFI)) return
         val age = System.currentTimeMillis() - ed2k.geoIp.updated
-        if (!force && ed2k.geoIp.size > 0 && age < 35 * 24 * 3_600_000L) return
+        if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && age < 35 * 24 * 3_600_000L) return
         // A second tap while it downloads: one download is enough.
         if (!geoUpdating.compareAndSet(false, true)) { done(Result.failure(IllegalStateException("téléchargement déjà en cours"))); return }
         scope.launch(Dispatchers.IO) {
           try {
             if (ed2k.geoIp.size == 0) runCatching { ed2k.geoIp.load() }
-            if (!force && ed2k.geoIp.size > 0 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
+            if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
             val r = runCatching { ed2k.geoIp.update() }
             r.onSuccess { Journal.i("eMule", "Base des pays à jour : $it plages") }
                 .onFailure { Journal.w("eMule", "Base des pays : ${it.message}") }

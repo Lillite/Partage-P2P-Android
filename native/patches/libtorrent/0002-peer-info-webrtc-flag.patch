@@ -1,0 +1,28 @@
+diff --git a/include/libtorrent/peer_info.hpp b/include/libtorrent/peer_info.hpp
+index a53dab435..d575ed05b 100644
+--- a/include/libtorrent/peer_info.hpp
++++ b/include/libtorrent/peer_info.hpp
+@@ -193,6 +193,9 @@ TORRENT_VERSION_NAMESPACE_4
+ 		// with a Diffie-Hellman exchange
+ 		static inline constexpr peer_flags_t plaintext_encrypted = 20_bit;
+ 
++		// this connection is a WebRTC data channel (a WebTorrent peer)
++		static inline constexpr peer_flags_t rtc_socket = 21_bit;
++
+ 		// tells you in which state the peer is in. It is set to
+ 		// any combination of the peer_flags_t flags above.
+ 		peer_flags_t flags;
+diff --git a/src/bt_peer_connection.cpp b/src/bt_peer_connection.cpp
+index cc3ffa366..e3c0c62e6 100644
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -483,6 +483,9 @@ namespace {
+ #endif
+ 		if (is_utp(get_socket())) p.flags |= peer_info::utp_socket;
+ 		if (is_ssl(get_socket())) p.flags |= peer_info::ssl_socket;
++#if TORRENT_USE_RTC
++		if (is_rtc(get_socket())) p.flags |= peer_info::rtc_socket;
++#endif
+ 
+ #if !defined TORRENT_DISABLE_ENCRYPTION
+ 		if (m_encrypted)

@@ -1,0 +1,64 @@
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index 65a6da9..19e479d 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -496,6 +496,16 @@ namespace libtorrent::aux {
+ 		torrent_flags_t flags() const;
+ 		void set_flags(torrent_flags_t flags, torrent_flags_t mask);
+ 
++		// Partage P2P: hole punching (ut_holepunch) is off for private torrents, flagged ones
++		// and those the app found private by their tracker, which it marks with both
++		// disable_dht and disable_pex.
++		bool holepunch_disabled() const
++		{
++			if (valid_metadata() && torrent_file().priv()) return true;
++			torrent_flags_t const f = flags();
++			return bool(f & torrent_flags::disable_dht) && bool(f & torrent_flags::disable_pex);
++		}
++
+ 		void set_upload_mode(bool b);
+ 		bool upload_mode() const { return m_upload_mode || m_graceful_pause_mode; }
+ 		bool is_upload_only() const { return is_finished() || upload_mode(); }
+diff --git a/src/bt_peer_connection.cpp b/src/bt_peer_connection.cpp
+index cc3ffa3..b0c43d7 100644
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -1497,6 +1497,12 @@ namespace {
+ 		// because we wouldn't be able to respond
+ 		if (m_holepunch_id == 0) return;
+ 
++		// Partage P2P: never on a private torrent (we did not offer the extension for it)
++		{
++			auto const tor = associated_torrent().lock();
++			if (!tor || tor->holepunch_disabled()) return;
++		}
++
+ 		span<char const> recv_buffer = m_recv_buffer.get();
+ 		TORRENT_ASSERT(recv_buffer.front() == msg_extended);
+ 		recv_buffer = recv_buffer.subspan(1);
+@@ -2495,7 +2501,10 @@ namespace {
+ 		handshake["reqq"] = m_settings.get_int(settings_pack::max_allowed_in_request_queue);
+ 
+ 		m["upload_only"] = upload_only_msg;
+-		m["ut_holepunch"] = holepunch_msg;
++		// Partage P2P: a private torrent talks to its own tracker only, no hole punching
++		// (rendezvous through other peers) either.
++		if (!t->holepunch_disabled())
++			m["ut_holepunch"] = holepunch_msg;
+ #ifndef TORRENT_DISABLE_SHARE_MODE
+ 		if (m_settings.get_bool(settings_pack::support_share_mode))
+ 			m["share_mode"] = share_mode_msg;
+diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
+index 3505db0..7d7f807 100644
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -4301,7 +4301,8 @@ namespace {
+ 				|| !m_settings.get_bool(settings_pack::enable_outgoing_tcp))
+ 			&& m_peer_info
+ 			&& m_peer_info->supports_holepunch
+-			&& !m_holepunch_mode)
++			&& !m_holepunch_mode
++			&& !t->holepunch_disabled())
+ 		{
+ 			// see if we can try a holepunch
+ 			aux::bt_peer_connection* p = t->find_introducer(remote());

@@ -81,7 +81,7 @@ class IndexExchange(
         }
     }
 
-    private fun partage(c: PeerConnection) = runCatching { c.remote().named.containsKey(Ed2kLinks.TAG_VERSION) }.getOrDefault(false)
+    private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
 
     private fun failFor(id: Int) {
         waiting.remove(id)?.completeExceptionally(IllegalStateException("pas un client Partage P2P"))

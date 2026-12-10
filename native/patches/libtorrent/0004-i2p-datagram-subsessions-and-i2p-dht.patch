@@ -1,0 +1,689 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1ce2124..549e4f2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -133,6 +133,7 @@ set(libtorrent_extensions_include_files
+ 	ut_metadata.hpp
+ 	ut_pex.hpp
+ 	i2p_pex.hpp
++	i2p_dht.hpp
+ )
+ 
+ set(libtorrent_aux_include_files
+@@ -463,6 +464,7 @@ set(sources
+ 	smart_ban.cpp
+ 	ut_pex.cpp
+ 	i2p_pex.cpp
++	i2p_dht.cpp
+ 	ut_metadata.cpp
+ )
+ 
+diff --git a/Jamfile b/Jamfile
+index 6ace336..530979c 100644
+--- a/Jamfile
++++ b/Jamfile
+@@ -958,6 +958,7 @@ SOURCES =
+ # -- extensions --
+ 	ut_pex
+ 	i2p_pex
++	i2p_dht
+ 	ut_metadata
+ 	smart_ban
+ 	;
+diff --git a/include/libtorrent/extensions/i2p_dht.hpp b/include/libtorrent/extensions/i2p_dht.hpp
+new file mode 100644
+index 0000000..8f96833
+--- /dev/null
++++ b/include/libtorrent/extensions/i2p_dht.hpp
+@@ -0,0 +1,53 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#ifndef TORRENT_I2P_DHT_EXTENSION_HPP_INCLUDED
++#define TORRENT_I2P_DHT_EXTENSION_HPP_INCLUDED
++
++#include "libtorrent/config.hpp"
++
++#ifndef TORRENT_DISABLE_EXTENSIONS
++#if TORRENT_USE_I2P
++
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "libtorrent/sha1_hash.hpp"
++
++namespace libtorrent {
++
++	struct torrent_plugin;
++	struct torrent_handle;
++	struct client_data_t;
++
++	// The "i2p_dht" extension of i2psnark: I2P peers tell each other the ports
++	// of their I2P DHT ({"port": query port, "rport": query port + 1}). It is
++	// only active while the datagram subsessions are open
++	// (i2p_datagram_state() == 1), and only on I2P peer connections of public
++	// torrents. The DHT itself is run by the application.
++	TORRENT_EXPORT std::shared_ptr<torrent_plugin> create_i2p_dht_plugin(torrent_handle const&, client_data_t);
++
++	// DHT nodes learned from peers since the last call: for each one, the
++	// 32-byte hash of its destination followed by its query port (2 bytes, big
++	// endian).
++	TORRENT_EXPORT std::vector<char> pop_i2p_dht_nodes();
++
++	// a peer found by the application's I2P DHT, given by the 32-byte hash of
++	// its destination.
++	TORRENT_EXPORT void add_i2p_dht_peer(torrent_handle const& h, sha256_hash const& destination);
++
++	// adds a peer received from an I2P UDP tracker (one 32 byte destination hash)
++	TORRENT_EXPORT void add_i2p_tracker_peer(torrent_handle const& h, sha256_hash const& destination);
++}
++
++#endif
++#endif
++
++#endif
+diff --git a/include/libtorrent/i2p_stream.hpp b/include/libtorrent/i2p_stream.hpp
+index c62a390..a2fac8d 100644
+--- a/include/libtorrent/i2p_stream.hpp
++++ b/include/libtorrent/i2p_stream.hpp
+@@ -79,6 +79,51 @@ namespace libtorrent {
+ 	{ return i2p_category(); }
+ #endif
+ 
++// Datagram subsessions next to the stream session (SAM 3.3 MASTER session),
++// for an I2P DHT or UDP trackers run by the application on the same
++// destination as the BitTorrent peers. The application receives the datagrams
++// forwarded by the SAM bridge on host:query_forward (repliable, protocol 17,
++// listening on query_port) and host:reply_forward (raw, protocol 18, listening
++// on query_port + 1), and sends through the SAM UDP port with the subsession
++// IDs id + "q" and id + "r". Set before the I2P session opens; query_port 0
++// turns it off. Routers older than SAM 3.3 keep the plain stream session.
++// With tracker_port, three more subsessions serve UDP trackers on I2P: requests
++// in Datagram2 (id + "2") and Datagram3 (id + "3") from tracker_port, raw
++// replies to tracker_port forwarded to host:tracker_forward.
++struct i2p_datagram_config
++{
++	int query_port = 0;
++	std::string host;
++	int query_forward = 0;
++	int reply_forward = 0;
++	std::string id;
++	int tracker_port = 0;
++	int tracker_forward = 0;
++};
++
++TORRENT_EXPORT void set_i2p_datagrams(i2p_datagram_config const& c);
++TORRENT_EXPORT i2p_datagram_config i2p_datagrams();
++
++// 1 when the datagram subsessions are open, -1 when the router refused them
++// (older than SAM 3.3), 0 otherwise.
++TORRENT_EXPORT int i2p_datagram_state();
++
++// the same for the UDP tracker subsessions
++TORRENT_EXPORT int i2p_tracker_datagram_state();
++
++// our base64 destination once the I2P session is up, else empty.
++TORRENT_EXPORT std::string i2p_local_destination();
++
++namespace aux {
++	TORRENT_EXTRA_EXPORT void set_i2p_datagram_state(int s);
++	TORRENT_EXTRA_EXPORT void set_i2p_tracker_datagram_state(int s);
++	TORRENT_EXTRA_EXPORT void set_i2p_local_destination(std::string const& d);
++	// the datagram states belong to the session that opened last: a session of
++	// another (closing) libtorrent session must not reset them when it drops
++	TORRENT_EXTRA_EXPORT void claim_i2p_datagrams(void const* owner);
++	TORRENT_EXTRA_EXPORT void release_i2p_datagrams(void const* owner);
++}
++
+ struct i2p_session_options
+ {
+ 	int m_inbound_quantity = 3;
+@@ -216,12 +261,17 @@ private:
+ 		COMPLETE_ASYNC("i2p_stream::connected");
+ 		if (handle_error(e, h)) return;
+ 
+-		// send hello command
++		// send hello command. The control socket asks for SAM 3.3, which has
++		// MASTER sessions; the others keep 3.1.
+ 		m_state = read_hello_response;
+ 		static const char cmd[] = "HELLO VERSION MIN=3.1 MAX=3.1\n";
++		static const char cmd33[] = "HELLO VERSION MIN=3.1 MAX=3.3\n";
++		bool const v33 = m_command == cmd_create_session;
+ 
+ 		ADD_OUTSTANDING_ASYNC("i2p_stream::start_read_line");
+-		async_write(m_sock, boost::asio::buffer(cmd, sizeof(cmd) - 1), aux::wrap_allocator(
++		async_write(m_sock, v33
++			? boost::asio::buffer(cmd33, sizeof(cmd33) - 1)
++			: boost::asio::buffer(cmd, sizeof(cmd) - 1), aux::wrap_allocator(
+ 			[this](error_code const& ec, std::size_t, Handler hn) {
+ 				start_read_line(ec, std::move(hn));
+ 			}, std::move(h)));
+@@ -359,12 +409,13 @@ private:
+ 				else
+ 					result = i2p_error::num_errors; // unknown error
+ 			}
+-			/*else if ("MESSAGE" == name)
+-			{
+-			}
+ 			else if ("VERSION"_sv == name)
+ 			{
+-			}*/
++				// "3.3" -> 33
++				if (value.size() >= 3 && value[0] >= '0' && value[0] <= '9'
++					&& value[1] == '.' && value[2] >= '0' && value[2] <= '9')
++					m_sam_version = (value[0] - '0') * 10 + (value[2] - '0');
++			}
+ 			else if ("VALUE"_sv == name)
+ 			{
+ 				m_name_lookup = value;
+@@ -377,6 +428,19 @@ private:
+ 		}
+ 
+ 		error_code ec(result, i2p_category());
++		if (ec && m_state == read_session_create_response && m_add_step > 1)
++		{
++			// the stream subsession is up, only datagrams are refused:
++			// BitTorrent over I2P goes on without them
++			if (m_add_step <= 3)
++			{
++				aux::set_i2p_datagram_state(-1);
++				if (m_dg.tracker_port > 0) aux::set_i2p_tracker_datagram_state(-1);
++			}
++			else aux::set_i2p_tracker_datagram_state(-1);
++			m_add_step = 6;
++			ec.clear();
++		}
+ 		if (ec)
+ 		{
+ 			std::forward<Handler>(h)(ec);
+@@ -412,8 +476,20 @@ private:
+ 					std::forward<Handler>(h)(ec);
+ 			}
+ 			break;
+-		case read_connect_response:
+ 		case read_session_create_response:
++			if (m_master && m_add_step == 3 && i2p_datagram_state() == 0)
++				aux::set_i2p_datagram_state(1);
++			if (m_master && m_add_step == 6 && i2p_tracker_datagram_state() == 0)
++				aux::set_i2p_tracker_datagram_state(1);
++			if (m_master && (m_add_step < 3 || (m_add_step < 6 && m_dg.tracker_port > 0)))
++			{
++				send_session_add(std::move(h));
++				break;
++			}
++			std::vector<char>().swap(m_buffer);
++			std::forward<Handler>(h)(ec);
++			break;
++		case read_connect_response:
+ 		case read_name_lookup_response:
+ 			std::vector<char>().swap(m_buffer);
+ 			std::forward<Handler>(h)(ec);
+@@ -484,12 +560,25 @@ private:
+ 	{
+ 		TORRENT_ASSERT(m_magic == 0x1337);
+ 		m_state = read_session_create_response;
++		m_dg = i2p_datagrams();
++		m_master = m_dg.query_port > 0 && m_dg.query_port < 65535 && m_sam_version >= 33
++			&& !m_dg.host.empty() && !m_dg.id.empty();
++		if (m_dg.query_port > 0 && !m_master)
++		{
++			aux::set_i2p_datagram_state(-1);
++			if (m_dg.tracker_port > 0) aux::set_i2p_tracker_datagram_state(-1);
++		}
++		m_add_step = 0;
++		// with datagrams, a MASTER session holds the destination and the stream
++		// subsession keeps the usual ID, so STREAM CONNECT/ACCEPT are unchanged
++		m_master_id = std::string(m_id) + "m";
+ 		if (!format_command(
+-				"SESSION CREATE STYLE=STREAM ID=%s "
++				"SESSION CREATE STYLE=%s ID=%s "
+ 				"DESTINATION=TRANSIENT SIGNATURE_TYPE=7 i2cp.leaseSetEncType=4,0 "
+ 				"inbound.quantity=%d outbound.quantity=%d inbound.length=%d outbound.length=%d "
+ 				"inbound.lengthVariance=%d outbound.lengthVariance=%d\n",
+-				m_id,
++				m_master ? "MASTER" : "STREAM",
++				m_master ? m_master_id.c_str() : m_id,
+ 				m_session_options.m_inbound_quantity,
+ 				m_session_options.m_outbound_quantity,
+ 				m_session_options.m_inbound_length,
+@@ -510,6 +599,64 @@ private:
+ 				std::move(h)));
+ 	}
+ 
++	template <typename Handler>
++	void send_session_add(Handler h)
++	{
++		TORRENT_ASSERT(m_magic == 0x1337);
++		m_state = read_session_create_response;
++		bool ok = false;
++		switch (m_add_step++)
++		{
++			case 0:
++				ok = format_command("SESSION ADD STYLE=STREAM ID=%s\n", m_id);
++				break;
++			case 1:
++				ok = format_command("SESSION ADD STYLE=DATAGRAM ID=%sq FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.query_port, m_dg.query_port, m_dg.host.c_str(), m_dg.query_forward);
++				break;
++			case 2:
++				ok = format_command("SESSION ADD STYLE=RAW ID=%sr FROM_PORT=%d LISTEN_PORT=%d PROTOCOL=18 LISTEN_PROTOCOL=18 HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.query_port, m_dg.query_port + 1, m_dg.host.c_str(), m_dg.reply_forward);
++				break;
++			// UDP trackers: signed requests, raw replies. Signed datagrams arriving on
++			// the tracker port are forwarded too (never to the control socket) and
++			// dropped by the application.
++			case 3:
++				ok = format_command("SESSION ADD STYLE=DATAGRAM2 ID=%s2 FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
++				break;
++			case 4:
++				ok = format_command("SESSION ADD STYLE=DATAGRAM3 ID=%s3 FROM_PORT=%d LISTEN_PORT=%d HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
++				break;
++			default:
++				ok = format_command("SESSION ADD STYLE=RAW ID=%st FROM_PORT=%d LISTEN_PORT=%d PROTOCOL=18 LISTEN_PROTOCOL=18 HOST=%s PORT=%d\n"
++					, m_dg.id.c_str(), m_dg.tracker_port, m_dg.tracker_port, m_dg.host.c_str(), m_dg.tracker_forward);
++				break;
++		}
++		if (!ok)
++		{
++			handle_error(boost::asio::error::message_size, h);
++			return;
++		}
++		ADD_OUTSTANDING_ASYNC("i2p_stream::start_read_line");
++		async_write(m_sock,
++			boost::asio::buffer(m_buffer),
++			aux::wrap_allocator(
++				[this](error_code const& ec, std::size_t, Handler hn) {
++					start_read_line(ec, std::move(hn));
++				},
++				std::move(h)));
++	}
++
++	// SAM version agreed in the HELLO reply, as 31, 32, 33
++	int m_sam_version = 0;
++	// MASTER session with datagram subsessions
++	bool m_master = false;
++	int m_add_step = 0;
++	std::string m_master_id;
++	i2p_datagram_config m_dg;
++
+ 	// send and receive buffer
+ 	aux::vector<char> m_buffer;
+ 	char const* m_id = nullptr;
+@@ -571,6 +718,7 @@ public:
+ 		}
+ 
+ 		m_state = sam_connecting;
++		aux::claim_i2p_datagrams(this);
+ 
+ 		char tmp[20];
+ 		aux::random_bytes(tmp);
+@@ -727,7 +875,10 @@ private:
+ 			drop_session(e);
+ 		}
+ 		else
++		{
+ 			m_i2p_local_endpoint = dest;
++			aux::set_i2p_local_destination(m_i2p_local_endpoint);
++		}
+ 
+ 		h(e);
+ 	}
+diff --git a/src/i2p_dht.cpp b/src/i2p_dht.cpp
+new file mode 100644
+index 0000000..9600f18
+--- /dev/null
++++ b/src/i2p_dht.cpp
+@@ -0,0 +1,218 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#include "libtorrent/config.hpp"
++
++#ifndef TORRENT_DISABLE_EXTENSIONS
++#if TORRENT_USE_I2P
++
++#include <mutex>
++#include <deque>
++
++#include "libtorrent/aux_/peer_connection.hpp"
++#include "libtorrent/aux_/bt_peer_connection.hpp"
++#include "libtorrent/peer_connection_handle.hpp"
++#include "libtorrent/bencode.hpp"
++#include "libtorrent/bdecode.hpp"
++#include "libtorrent/aux_/escape_string.hpp" // for i2p_destination_hash
++#include "libtorrent/aux_/torrent.hpp"
++#include "libtorrent/aux_/torrent_peer.hpp"
++#include "libtorrent/aux_/session_interface.hpp"
++#include "libtorrent/extensions.hpp"
++#include "libtorrent/aux_/socket_io.hpp"
++#include "libtorrent/peer_info.hpp"
++#include "libtorrent/aux_/socket_type.hpp"
++#include "libtorrent/performance_counters.hpp"
++#include "libtorrent/extensions/i2p_dht.hpp"
++#include "libtorrent/i2p_stream.hpp"
++
++namespace libtorrent {
++
++namespace {
++
++	char const extension_name[] = "i2p_dht";
++
++	enum
++	{
++		extension_index = 10,
++		max_queued_nodes = 2000
++	};
++
++	std::mutex g_nodes_mutex;
++	std::deque<std::pair<sha256_hash, int>> g_nodes;
++
++	void queue_node(sha256_hash const& h, int const port)
++	{
++		std::lock_guard<std::mutex> l(g_nodes_mutex);
++		if (int(g_nodes.size()) >= max_queued_nodes) g_nodes.pop_front();
++		g_nodes.emplace_back(h, port);
++	}
++
++	bool active()
++	{
++		return i2p_datagram_state() == 1 && i2p_datagrams().query_port > 0;
++	}
++
++	// a private torrent gets its peers from its tracker only: its flag may come with the file
++	// list of a magnet, and the application turns DHT off for a torrent private by its tracker
++	bool blocked(aux::torrent const& t)
++	{
++		if (t.valid_metadata() && t.torrent_file().priv()) return true;
++		return bool(t.flags() & torrent_flags::disable_dht);
++	}
++
++	struct i2p_dht_peer_plugin final : peer_plugin
++	{
++		i2p_dht_peer_plugin(aux::torrent& t, aux::peer_connection& pc) : m_torrent(t), m_pc(pc) {}
++
++		i2p_dht_peer_plugin& operator=(i2p_dht_peer_plugin const&) = delete;
++
++		void add_handshake(entry& h) override
++		{
++			if (!active() || blocked(m_torrent)) return;
++			h["m"][extension_name] = extension_index;
++		}
++
++		bool on_extension_handshake(bdecode_node const& h) override
++		{
++			m_message_index = 0;
++			if (h.type() != bdecode_node::dict_t) return true;
++			bdecode_node const messages = h.dict_find_dict("m");
++			if (!messages) return true;
++			std::int64_t const index = messages.dict_find_int_value(extension_name, -1);
++			if (index <= 0 || index > 255) return true;
++			m_message_index = int(index);
++			return true;
++		}
++
++		bool on_extended(int const length, int const msg, span<char const> body) override
++		{
++			if (msg != extension_index) return false;
++			if (!active() || blocked(m_torrent)) return true;
++			if (m_received) return true; // once per connection is enough
++			if (length > 1024 || int(body.size()) < length) return true;
++
++			bdecode_node m;
++			error_code ec;
++			if (bdecode(body.begin(), body.end(), m, ec) != 0 || m.type() != bdecode_node::dict_t)
++				return true;
++			std::int64_t const port = m.dict_find_int_value("port", -1);
++			std::int64_t const rport = m.dict_find_int_value("rport", -1);
++			// the reply port is always the query port + 1
++			if (port <= 0 || port >= 65535 || rport != port + 1) return true;
++			auto const* pi = m_pc.peer_info_struct();
++			if (pi == nullptr) return true;
++			m_received = true;
++			queue_node(i2p_destination_hash(pi->dest()), int(port));
++#ifndef TORRENT_DISABLE_LOGGING
++			m_pc.peer_log(peer_log_alert::incoming_message, peer_log_alert::extensions, "I2P_DHT port: %d"
++				, int(port));
++#endif
++			return true;
++		}
++
++		void tick() override
++		{
++			if (m_sent || m_message_index == 0 || !active() || blocked(m_torrent)) return;
++			m_sent = true;
++			int const port = i2p_datagrams().query_port;
++			entry e;
++			e["port"] = port;
++			e["rport"] = port + 1;
++			std::vector<char> body;
++			bencode(std::back_inserter(body), e);
++
++			char header[6];
++			char* ptr = header;
++			aux::write_uint32(1 + 1 + int(body.size()), ptr);
++			aux::write_uint8(aux::bt_peer_connection::msg_extended, ptr);
++			aux::write_uint8(m_message_index, ptr);
++			m_pc.send_buffer(header);
++			m_pc.send_buffer(body);
++			m_pc.stats_counters().inc_stats_counter(counters::num_outgoing_extended);
++		}
++
++		aux::torrent& m_torrent;
++		aux::peer_connection& m_pc;
++		int m_message_index = 0;
++		bool m_sent = false;
++		bool m_received = false;
++	};
++
++	struct i2p_dht_plugin final : torrent_plugin
++	{
++		explicit i2p_dht_plugin(aux::torrent& t) : m_torrent(t) {}
++
++		i2p_dht_plugin& operator=(i2p_dht_plugin const&) = delete;
++
++		std::shared_ptr<peer_plugin> new_connection(peer_connection_handle const& pc) override
++		{
++			if (pc.type() != connection_type::bittorrent) return {};
++			auto* c = static_cast<aux::bt_peer_connection*>(pc.native_handle().get());
++			if (!is_i2p(c->get_socket())) return {};
++			return std::make_shared<i2p_dht_peer_plugin>(m_torrent, *c);
++		}
++
++		aux::torrent& m_torrent;
++	};
++}
++
++	std::shared_ptr<torrent_plugin> create_i2p_dht_plugin(torrent_handle const& th, client_data_t)
++	{
++		aux::torrent* t = th.native_handle().get();
++		// a private torrent gets its peers from its tracker only
++		if (t->valid_metadata() && t->torrent_file().priv()) return {};
++		return std::make_shared<i2p_dht_plugin>(*t);
++	}
++
++	std::vector<char> pop_i2p_dht_nodes()
++	{
++		std::deque<std::pair<sha256_hash, int>> nodes;
++		{
++			std::lock_guard<std::mutex> l(g_nodes_mutex);
++			nodes.swap(g_nodes);
++		}
++		std::vector<char> out;
++		out.reserve(nodes.size() * 34);
++		for (auto const& n : nodes)
++		{
++			out.insert(out.end(), n.first.begin(), n.first.end());
++			out.push_back(char((n.second >> 8) & 0xff));
++			out.push_back(char(n.second & 0xff));
++		}
++		return out;
++	}
++
++	void add_i2p_dht_peer(torrent_handle const& h, sha256_hash const& destination)
++	{
++		std::shared_ptr<aux::torrent> t = h.native_handle();
++		if (!t) return;
++		post(t->session().get_context(), [t, destination]
++		{
++			if (blocked(*t)) return;
++			t->add_i2p_peer(destination, peer_info::dht, pex_flags_t{});
++			t->do_connect_boost();
++		});
++	}
++
++	void add_i2p_tracker_peer(torrent_handle const& h, sha256_hash const& destination)
++	{
++		std::shared_ptr<aux::torrent> t = h.native_handle();
++		if (!t) return;
++		// peers from the torrent's own tracker: allowed on private torrents too
++		post(t->session().get_context(), [t, destination]
++		{
++			t->add_i2p_peer(destination, peer_info::tracker, pex_flags_t{});
++			t->do_connect_boost();
++		});
++	}
++}
++
++#endif
++#endif
+diff --git a/src/i2p_stream.cpp b/src/i2p_stream.cpp
+index b8b9a5e..c89fd5b 100644
+--- a/src/i2p_stream.cpp
++++ b/src/i2p_stream.cpp
+@@ -12,6 +12,8 @@ see LICENSE file.
+ 
+ #include "libtorrent/config.hpp"
+ 
++#include <mutex>
++
+ #if TORRENT_USE_I2P
+ 
+ #include "libtorrent/i2p_stream.hpp"
+@@ -65,6 +67,84 @@ namespace libtorrent {
+ 		}
+ 	}
+ 
++	namespace {
++		std::mutex g_dg_mutex;
++		i2p_datagram_config g_dg;
++		int g_dg_state = 0;
++		int g_tracker_state = 0;
++		std::string g_local_dest;
++		void const* g_owner = nullptr;
++	}
++
++	void set_i2p_datagrams(i2p_datagram_config const& c)
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		g_dg = c;
++	}
++
++	i2p_datagram_config i2p_datagrams()
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		return g_dg;
++	}
++
++	int i2p_datagram_state()
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		return g_dg_state;
++	}
++
++	int i2p_tracker_datagram_state()
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		return g_tracker_state;
++	}
++
++	std::string i2p_local_destination()
++	{
++		std::lock_guard<std::mutex> l(g_dg_mutex);
++		return g_local_dest;
++	}
++
++	namespace aux {
++		void set_i2p_datagram_state(int const s)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_dg_state = s;
++		}
++
++		void set_i2p_tracker_datagram_state(int const s)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_tracker_state = s;
++		}
++
++		void set_i2p_local_destination(std::string const& d)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_local_dest = d;
++		}
++
++		void claim_i2p_datagrams(void const* owner)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			g_owner = owner;
++			g_dg_state = 0;
++			g_tracker_state = 0;
++			g_local_dest.clear();
++		}
++
++		void release_i2p_datagrams(void const* owner)
++		{
++			std::lock_guard<std::mutex> l(g_dg_mutex);
++			if (g_owner != owner) return;
++			g_owner = nullptr;
++			g_dg_state = 0;
++			g_tracker_state = 0;
++			g_local_dest.clear();
++		}
++	}
++
+ 	i2p_connection::i2p_connection(io_context& ios)
+ 		: m_port(0)
+ 		, m_state(sam_idle)
+@@ -89,6 +169,7 @@ namespace libtorrent {
+ 		}
+ 		m_sam_socket.reset();
+ 		m_state = sam_idle;
++		aux::release_i2p_datagrams(this);
+ 		abort_name_lookups(ec);
+ 	}
+ 
+diff --git a/src/session_params.cpp b/src/session_params.cpp
+index 8e2da0a..81db6c8 100644
+--- a/src/session_params.cpp
++++ b/src/session_params.cpp
+@@ -13,6 +13,7 @@ see LICENSE file.
+ #include "libtorrent/session_params.hpp"
+ #include "libtorrent/aux_/session_impl.hpp"
+ #include "libtorrent/extensions/i2p_pex.hpp"
++#include "libtorrent/extensions/i2p_dht.hpp"
+ #include "libtorrent/extensions/ut_pex.hpp"
+ #include "libtorrent/extensions/ut_metadata.hpp"
+ #include "libtorrent/extensions/smart_ban.hpp"
+@@ -30,6 +31,7 @@ std::vector<std::shared_ptr<plugin>> default_plugins(
+ 	return {
+ #if TORRENT_USE_I2P
+ 		std::make_shared<wrapper>(create_i2p_pex_plugin),
++		std::make_shared<wrapper>(create_i2p_dht_plugin),
+ #endif
+ 		std::make_shared<wrapper>(create_ut_pex_plugin),
+ 		std::make_shared<wrapper>(create_ut_metadata_plugin),

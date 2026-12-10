@@ -92,6 +92,20 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     ) { Text("Ajouter") }
                 }
                 if (req.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                // In addition to « Ajouter » : keep the .torrent on the device, share it, copy the magnet.
+                val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                TorrentFileChips(
+                    act = { goal ->
+                        when {
+                            preview != null -> torrentFiles.fromBytes(preview.torrentBytes, req.magnet, goal)
+                            req.magnet != null && (!req.loading || goal == fr.lillite.partage.TorrentFilesModel.Goal.MAGNET || goal == fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) ->
+                                torrentFiles.fromLink(req.magnet, req.label, goal)
+                            req.loading -> vm.copyMessage("Le fichier .torrent sera prêt dès que la liste des fichiers aura été reçue des pairs")
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    enabled = preview != null || req.magnet != null,
+                )
 
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
@@ -112,7 +126,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         }
                         req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-                        OutlinedTextField(savePath, { savePath = it }, label = { Text("Dossier de destination") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                        FolderField(vm, "Dossier de destination", savePath, { savePath = it }, Modifier.padding(top = 12.dp))
                         OutlinedTextField(category, { category = it }, label = { Text("Catégorie") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         if (categories.isNotEmpty()) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

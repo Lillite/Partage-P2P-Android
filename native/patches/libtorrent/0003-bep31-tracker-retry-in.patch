@@ -1,0 +1,50 @@
+diff --git a/src/announce_entry.cpp b/src/announce_entry.cpp
+index 7ed2ef753..1d09d87cb 100644
+--- a/src/announce_entry.cpp
++++ b/src/announce_entry.cpp
+@@ -92,14 +92,16 @@ TORRENT_VERSION_NAMESPACE_2
+ 				, tracker_retry_delay_min
+ 					+ fail_square * tracker_retry_delay_min * backoff_ratio / 100
+ 			));
+-		TORRENT_ASSERT(delay <= tracker_retry_delay_max);
++		// a tracker may ask for a longer pause itself (BEP 31 "retry in")
++		TORRENT_ASSERT(delay <= tracker_retry_delay_max || delay == retry_interval);
+ 		if (!is_working()) next_announce = aux::time_now32() + delay;
+ 		updating = false;
+ 	}
+ 
+ 	bool announce_infohash::can_announce(time_point now, bool is_seed, std::uint8_t fail_limit) const
+ 	{
+-		TORRENT_ASSERT(next_announce <= now + tracker_retry_delay_max);
++		TORRENT_ASSERT(next_announce <= now + std::max(seconds32(7 * 24 * 60 * 60)
++			, duration_cast<seconds32>(tracker_retry_delay_max)));
+ 		// if we're a seed and we haven't sent a completed
+ 		// event, we need to let this announce through
+ 		bool const need_send_complete = is_seed && !complete_sent;
+diff --git a/src/http_tracker_connection.cpp b/src/http_tracker_connection.cpp
+index 703051d8f..eb56709e9 100644
+--- a/src/http_tracker_connection.cpp
++++ b/src/http_tracker_connection.cpp
+@@ -561,6 +561,22 @@ namespace libtorrent::aux {
+ 		if (failure)
+ 		{
+ 			resp.failure_reason = failure.string_value();
++			// BEP 31: "retry in" says when the tracker wants to hear from us
++			// again, in minutes, or "never". It replaces the interval used for
++			// the next attempt.
++			bdecode_node const retry = e.dict_find("retry in");
++			if (retry && retry.type() == bdecode_node::int_t)
++			{
++				resp.interval = seconds32{std::clamp(retry.int_value() * 60
++					, std::int64_t(0), std::int64_t(7 * 24 * 60 * 60))};
++				resp.min_interval = resp.interval;
++			}
++			else if (retry && retry.type() == bdecode_node::string_t
++				&& retry.string_value() == "never")
++			{
++				resp.interval = seconds32{7 * 24 * 60 * 60};
++				resp.min_interval = resp.interval;
++			}
+ 			ec = errors::tracker_failure;
+ 			return resp;
+ 		}

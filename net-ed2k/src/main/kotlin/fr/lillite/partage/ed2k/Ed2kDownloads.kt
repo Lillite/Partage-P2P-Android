@@ -15,6 +15,11 @@ data class DownloadConfig(
     val autoPriority: Boolean = true,
     /** First and last parts first: videos and archives can be previewed sooner. */
     val firstLastFirst: Boolean = true,
+    /**
+     * Intelligent Chunk Selection (eMule mods, eMuleAI): parts finished one by one, rare ones
+     * first, without starting those other sources are on; started parts told to ICS clients.
+     */
+    val ics: Boolean = true,
     val a4af: A4afMode = A4afMode.AUTO,
     /** Reserve the whole size on disk when a download is added (no "disk full" halfway). */
     val reserveSpace: Boolean = false,

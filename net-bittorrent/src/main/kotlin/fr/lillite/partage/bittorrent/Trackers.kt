@@ -6,8 +6,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 
 /**
- * Public trackers added to public torrents that find too few peers.
- * Never added to private torrents: their tracker must stay the only one.
+ * Tracker address checks and the user's own list ([BtSettings.fallbackTrackersUrl]).
+ * The public trackers themselves come from the daily catalogue ([PublicTrackers]); [builtIn] and
+ * [builtInWebTorrent] are the lists earlier versions added, kept to recognise them on a torrent
+ * that turned out private. Never added to private torrents: their tracker must stay the only one.
  */
 object Trackers {
     val builtIn = listOf(
@@ -22,6 +24,20 @@ object Trackers {
         "https://tracker.opentrackr.org:443/announce",
     )
 
+    /**
+     * Public WebTorrent trackers (WebSocket): they introduce us to the peers of browser swarms.
+     * They only answer announces; they cannot be searched.
+     */
+    val builtInWebTorrent = listOf(
+        "wss://tracker.openwebtorrent.com:443/announce",
+        "wss://tracker.webtorrent.dev:443/announce",
+        "wss://open.ftorrent.com:443/announce",
+        "wss://tracker.files.fm:7073/announce",
+    )
+
+    /** Community-maintained list of the WebTorrent trackers that currently answer (checked daily). */
+    const val WEBTORRENT_LIST_URL = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ws.txt"
+
     /** Community-maintained list of trackers that currently answer. */
     const val LIST_URL = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt"
 
@@ -30,31 +46,32 @@ object Trackers {
         .filter { it.isNotEmpty() && !it.startsWith("#") }
         .filter { valid(it) }
         .distinct()
-        .take(60)
+        .take(5_000)
         .toList()
 
     fun valid(url: String): Boolean = try {
         val u = URI(url)
-        (u.scheme == "udp" || u.scheme == "https" || u.scheme == "http") &&
-            !u.host.isNullOrBlank() && u.port in 1..65535 && url.length < 300
+        (u.scheme == "udp" || u.scheme == "https" || u.scheme == "http" || u.scheme == "wss") &&
+            !u.host.isNullOrBlank() && (u.port in 1..65535 || (u.scheme == "wss" && u.port == -1)) && url.length < 300
     } catch (_: Exception) {
         false
     }
 
     /** Refreshes [cache] at most once a day; returns the best list available. */
-    fun load(cache: File, url: String = LIST_URL): List<String> {
+    fun load(cache: File, url: String = LIST_URL, builtInList: List<String> = builtIn, minimum: Int = 5, proxy: java.net.Proxy? = java.net.Proxy.NO_PROXY): List<String> {
         val fresh = cache.isFile && System.currentTimeMillis() - cache.lastModified() < 24 * 3600_000L
-        if (!fresh) runCatching {
+        // proxy null: the BitTorrent proxy cannot carry it, nothing is downloaded (the cache is used)
+        if (!fresh && proxy != null) runCatching {
             require(url.startsWith("https://")) { "HTTPS obligatoire" }
-            val c = URI(url).toURL().openConnection() as HttpURLConnection
+            val c = URI(url).toURL().openConnection(proxy) as HttpURLConnection
             c.connectTimeout = 10_000
             c.readTimeout = 10_000
             c.instanceFollowRedirects = false
             try {
                 if (c.responseCode == 200) {
-                    val text = c.inputStream.use { it.readUpTo(64 * 1024) }.toString(Charsets.UTF_8)
+                    val text = c.inputStream.use { it.readUpTo(1024 * 1024) }.toString(Charsets.UTF_8)
                     val list = sanitize(text.lineSequence())
-                    if (list.size >= 5) {
+                    if (list.size >= minimum) {
                         val tmp = File(cache.path + ".tmp")
                         tmp.writeText(list.joinToString("\n"))
                         tmp.renameTo(cache)
@@ -65,6 +82,6 @@ object Trackers {
             }
         }
         val cached = if (cache.isFile) sanitize(cache.readLines().asSequence()) else emptyList()
-        return (cached + builtIn).distinct()
+        return (cached + builtInList).distinct()
     }
 }

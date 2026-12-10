@@ -566,6 +566,10 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, close: () -> Unit) {
                         if (HitMark.FAKE !in hit.check.marks) TextButton({ vm.markFake(hit); close() }) { Text("Marquer comme faux") }
                     }
                 }
+                // BitTorrent results: the .torrent can also be saved, shared or its magnet copied.
+                hit.links.firstOrNull { it.network == NetworkId.BITTORRENT && isTorrentLink(it.link) }?.let { bt ->
+                    TorrentLinkChips(bt.link, hit.title, Modifier.padding(top = 8.dp))
+                }
             }
         },
         confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
