@@ -11,7 +11,7 @@ FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969
 
 ARG SNAPSHOT=20261201T000000Z
 ARG CMDLINE_TOOLS=13114758
-ARG CMDLINE_TOOLS_SHA256=
+ARG CMDLINE_TOOLS_SHA256=7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC DEBIAN_FRONTEND=noninteractive \
     ANDROID_HOME=/sdk ANDROID_SDK_ROOT=/sdk PATH=/opt/cmdline-tools/bin:$PATH
 
@@ -27,7 +27,7 @@ RUN apt-get update --snapshot "$SNAPSHOT" \
 RUN printf 'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b\n' > /tmp/req.txt \
  && python3 -m pip install --no-cache-dir --break-system-packages --require-hashes --no-deps -r /tmp/req.txt && rm /tmp/req.txt
 
-# cmdline-tools d'Android (sdkmanager) : somme vérifiée quand elle est connue, affichée sinon.
+# cmdline-tools d'Android (sdkmanager) : somme sha256 vérifiée (affichée dans le journal).
 RUN curl -fsSL --retry 5 -o /tmp/outils.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip" \
  && somme=$(sha256sum /tmp/outils.zip | cut -d' ' -f1) && echo "cmdline-tools ${CMDLINE_TOOLS} : sha256 $somme" \
  && { [ -z "$CMDLINE_TOOLS_SHA256" ] || [ "$somme" = "$CMDLINE_TOOLS_SHA256" ] || { echo "Somme fausse" >&2; exit 1; }; } \
