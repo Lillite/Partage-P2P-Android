@@ -67,6 +67,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
     CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // EM-15: « État d'eMule » first, in simple and expert mode
+        var health by remember { mutableStateOf(false) }
+        Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
+        if (health) EmuleHealthScreen(vm) { health = false }
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
         // EM-1, EM-5: the automatic profile says which profile it chose and why

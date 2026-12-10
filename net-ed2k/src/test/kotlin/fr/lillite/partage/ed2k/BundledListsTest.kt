@@ -35,6 +35,8 @@ class BundledListsTest {
             assertTrue("contacts Kad livrés : $count", count >= 50)
             e.start()
             assertTrue("Kad démarré", e.kadDetails() != null)
+            // EM-14, EM-18: the shipped contacts can be given to Kad again at any time
+            assertTrue("contacts livrés rechargés", e.kadReloadBundled() >= 50)
         } finally {
             e.close()
             root.deleteRecursively()
