@@ -29,11 +29,15 @@ dependencies {
 // Les tests d'interopérabilité (aMule, vrais sockets, VPN) dépendent du temps : sur une CI chargée,
 // l'un d'eux échoue parfois sans bogue. Un test en échec est relancé jusqu'à 2 fois ; il reste
 // signalé comme instable dans le rapport, et un vrai bogue (échec à chaque essai) fait toujours échouer.
+// Les tests contre aMule (Amule*) ne sont jamais relancés : leurs causes d'échec intermittent ont
+// été corrigées (PR 60, reprises ciblées écrites dans la sortie du test), donc un échec y est un
+// vrai problème à corriger.
 tasks.withType<Test>().configureEach {
     retry {
         maxRetries.set(2)
         maxFailures.set(5)
         failOnPassedAfterRetry.set(false)
+        filter { excludeClasses.add("fr.lillite.partage.ed2k.Amule*") }
     }
 }
 
