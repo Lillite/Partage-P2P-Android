@@ -78,3 +78,8 @@
 - Lu ou non lu, favoris, « À voir plus tard », mots surlignés, affichage compact ou détaillé, groupé par jour ou par site.
 - Sur chaque élément : télécharger, enregistrer ou partager le .torrent, copier le lien, chercher ailleurs, créer une règle.
 - Dossiers de flux, flux mis en sourdine, import et export OPML (les flux privés, qui contiennent ta clé, ne sont jamais exportés).
+- « Ajouter un flux » lit l'adresse une fois et montre son type (RSS, Atom, Torznab, Newznab) et ses 10 premiers éléments avant de l'enregistrer ; une adresse avec ta clé est chiffrée sur le téléphone.
+- Santé de chaque flux : dernière lecture, prochain relevé, dernière erreur, pause demandée par le site.
+- Dans Recherche, « Suivre dans le Flux » transforme ta recherche en alerte sur tout ce que tes flux apportent.
+- Les nouveautés en direct (DHT, Kad, sites) peuvent entrer dans le Flux, origine par origine (coupé par défaut).
+- Nouveau widget Flux : non-lus et derniers éléments arrivés, sur l'écran d'accueil.
