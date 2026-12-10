@@ -449,7 +449,7 @@ class Discretion(unittest.TestCase):
         for f in NotesAnciennes.TEXTES:
             self.assertEqual(R.sensibles_dans(f.read_text(encoding="utf-8"), noms), [], f.name)
         # Aucune information personnelle : prénom (par empreinte), e-mail, identifiant GitHub, auteurs des listes.
-        with mock.patch.object(R, "_PERSONNEL", R._PERSONNEL | {R._empreinte("Prenomfictif")}):
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Prenomfictif, Autre"}):
             perso = R.masquer("choix de Prenomfictif ; contact jean.dupont+x@exemple.fr ; merci @quelquun\n"
                               "* Ajout by @auteur-1 in " + DEPOT_URL + "/pull/5\n## New Contributors\n"
                               "* @auteur-1 made their first contribution\n", noms)
@@ -465,7 +465,9 @@ class Discretion(unittest.TestCase):
         for f in NotesAnciennes.TEXTES:
             texte = f.read_text(encoding="utf-8")
             self.assertNotRegex(texte, r"(?i)oneplus|@[a-z]", f.name)
-            self.assertFalse([m for m in re.findall(r"[A-Za-z]+", texte) if R._empreinte(m) in R._PERSONNEL], f.name)
+            prives = R.noms_prives()  # secret du dépôt en CI, vide en local
+            self.assertFalse([m for m in re.findall(r"[A-Za-z]+", texte) if R._norm(m) in prives], f.name)
+        self.assertNotRegex((RACINE / ".github/scripts/releases.py").read_text(encoding="utf-8"), r"(?m)^_PERSONNEL\s*=")
         with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
             R.noms_sensibles(Path(d))  # jamais de masque vide en silence
         self.assertEqual(R.echapper("<!-- notes-completes:fin --> <details>"), "&lt;!-- notes-completes:fin --&gt; &lt;details&gt;")

@@ -141,6 +141,8 @@ jobs:
       - name: Publier la release
         env:
           GH_TOKEN: ${{ github.token }}
+          # Noms privés à ne jamais publier dans les notes (secret facultatif, séparés par des virgules).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
         run: |
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then

@@ -57,8 +57,15 @@ _SIGLES = {"e31d7ce27125e7f4", "2dbdc96b9117837a", "24b6b27909d04734", "b0012c4f
            "a92c36e66a25ee99", "6a476cb0b34af275", "3b1f12a82e6e8d42", "bf28519cc7e8d580"}
 _MIN_NOMS = 30
 # Informations personnelles (règle du mainteneur, 10 déc.) : jamais de prénom, nom, adresse e-mail ni identifiant
-# GitHub de personne dans les notes. Prénoms et noms : seulement leur empreinte, jamais en clair.
-_PERSONNEL = {"b8a9de5216c64b95"}
+# GitHub de personne dans les notes. Prénoms et noms privés : lus dans le secret facultatif
+# PARTAGE_NOMS_PRIVES (noms séparés par des virgules, passé par env:), jamais écrits dans le dépôt,
+# même sous forme d'empreinte (une empreinte de prénom se retrouve en hachant une liste de prénoms).
+
+
+def noms_prives() -> set[str]:
+    return {_norm(n) for n in os.environ.get("PARTAGE_NOMS_PRIVES", "").split(",") if len(_norm(n)) >= 2}
+
+
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]+(?:\.[\w-]+)+")
 _MENTION = re.compile(r"(?<![\w/])@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\b")
 _IPV6 = r"\[[0-9a-f:]*:[0-9a-f:.]*\](?::\d+)?|\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*\b|\b[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}:?)*\b"
@@ -116,6 +123,7 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
     texte = _ADRESSE.sub(_adresse, texte)
     connus = {_norm(n) for n in (noms if noms is not None else noms_sensibles())}
     mots = list(re.finditer(r"[A-Za-z0-9]+", texte))
+    prives = noms_prives()
     remplacer: list[tuple[int, int]] = []
     i = 0
     while i < len(mots):
@@ -132,7 +140,7 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
             trouve = i  # nom collé dans un identifiant : PassThePopcornTracker, IPTorrentsTest
         if trouve is None and mot.isupper() and 2 <= len(mot) <= 4 and _empreinte(mot) in _SIGLES:
             trouve = i
-        if trouve is None and _empreinte(mot) in _PERSONNEL:
+        if trouve is None and _norm(mot) in prives:
             remplacer.append((mots[i].start(), mots[i].end(), "le mainteneur"))
             i += 1
             continue

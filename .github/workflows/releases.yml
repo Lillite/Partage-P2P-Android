@@ -87,6 +87,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
+          # Noms privés à ne jamais publier (secret facultatif, séparés par des virgules).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
           ETIQUETTE: ${{ github.event_name == 'workflow_dispatch' && inputs.etiquette || '' }}
           # Chaque jour : seulement les releases sans notes complètes et celles des 3 derniers jours
           # (économe en requêtes) ; après une fusion ou à la main : toutes.
