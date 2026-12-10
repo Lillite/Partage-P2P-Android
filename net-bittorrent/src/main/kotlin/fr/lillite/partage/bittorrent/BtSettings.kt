@@ -106,7 +106,9 @@ data class BtSettings(
      * Peers contacted at once when a torrent starts, beyond the per-second pace; best equal to
      * [connectionsPerTorrent] (everyone known is tried at once). Measured (StartTest, 200 dead
      * peers and 1 seed, 9 runs): 30 → 3.4 s on average to the first data, 100 → 2.2 s (1 s or
-     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time.
+     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time, as long as the known
+     * peers fit in [connectionsPerTorrent]. Beyond it, dead attempts can hold every slot and the
+     * seed waits for one [peerConnectTimeout] (StartTest.deadPeersBeyondTheSlots).
      */
     val torrentConnectBoost: Int = 200,
     val peerTimeout: Int = 120,

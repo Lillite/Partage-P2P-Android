@@ -1,0 +1,210 @@
+package fr.lillite.partage.core.feed
+
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * Every item the Flux received (FX-1, FX-16), kept on disk as a log of JSON lines: each change
+ * appends the item's new state, the last line of a key wins, and the log is rewritten compact
+ * when it holds much more than the live items. Kept forever by default ([retentionDays] 0).
+ *
+ * Thread-safe; nothing here touches the network: the search (FX-2) runs on what was received.
+ */
+class FeedStore(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val items = LinkedHashMap<String, FeedItem>()
+    private var logLines = 0
+    /**
+     * Every release ever received, even after a purge or « Effacer l'historique »: a release the
+     * feeds still list comes back in the list, but never fires an alert twice.
+     */
+    private val known = HashSet<String>()
+    private val knownFile = File(file.path + ".cles")
+    @Volatile var version = 0L
+        private set
+
+    init { load() }
+
+    val size: Int @Synchronized get() = items.size
+
+    /** Bytes the Flux takes on the phone (FX-16). */
+    val diskBytes: Long get() = file.length()
+
+    @Synchronized fun get(key: String): FeedItem? = items[key]
+
+    @Synchronized fun all(): List<FeedItem> = items.values.toList()
+
+    /**
+     * Adds what a source brought. An item already known only gains this new provenance (FX-1);
+     * its read and favourite states stay. Returns the releases never received before, for the
+     * alerts (one that was purged or cleared and comes back is listed again, not returned).
+     */
+    @Synchronized fun add(incoming: List<FeedItem>): List<FeedItem> {
+        val fresh = ArrayList<FeedItem>()
+        val changed = ArrayList<FeedItem>()
+        val newKeys = ArrayList<String>()
+        for (it in incoming) {
+            val known = items[it.key]
+            if (known == null) {
+                val item = it.copy(received = clock())
+                items[it.key] = item
+                changed += item
+                if (this.known.add(it.key)) { fresh += item; newKeys += it.key }
+            } else {
+                val newSeen = it.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
+                // a later source may know more: fill what the first one left empty
+                val merged = known.copy(
+                    seen = known.seen + newSeen,
+                    size = if (known.size < 0) it.size else known.size,
+                    magnet = known.magnet ?: it.magnet,
+                    torrentUrl = known.torrentUrl ?: it.torrentUrl,
+                    infoHash = known.infoHash ?: it.infoHash,
+                    page = known.page ?: it.page,
+                    seeders = maxOf(known.seeders, it.seeders),
+                    peers = maxOf(known.peers, it.peers),
+                    attrs = it.attrs + known.attrs,
+                    category = known.category.ifEmpty { it.category },
+                    description = known.description.ifEmpty { it.description },
+                )
+                if (merged != known) { items[it.key] = merged; changed += merged }
+            }
+        }
+        write(changed)
+        if (newKeys.isNotEmpty()) runCatching { knownFile.appendText(newKeys.joinToString("\n", postfix = "\n")) }
+        return fresh
+    }
+
+    /** Changes the state of some items (read, favourite, later, hidden). */
+    @Synchronized fun change(keys: Collection<String>, f: (FeedItem) -> FeedItem) {
+        val changed = keys.mapNotNull { k -> items[k]?.let { old -> f(old).takeIf { it != old } } }
+        changed.forEach { items[it.key] = it }
+        write(changed)
+    }
+
+    fun markRead(keys: Collection<String>, read: Boolean = true) = change(keys) { it.copy(read = read) }
+    fun setFavorite(key: String, on: Boolean) = change(listOf(key)) { it.copy(favorite = on) }
+    fun setLater(key: String, on: Boolean) = change(listOf(key)) { it.copy(later = on) }
+    fun setHidden(keys: Collection<String>, on: Boolean) = change(keys) { it.copy(hidden = on) }
+
+    /**
+     * « Tout marquer lu » (FX-6): every item the filter shows, or older than [olderThan] when
+     * given; items only from [muted] sources (masked from the list) are left as they are.
+     */
+    @Synchronized fun markAllRead(filter: FeedFilter = FeedFilter(), olderThan: Long = 0, muted: Set<String> = emptySet()) {
+        val expr = FeedSearch.parse(filter.text)
+        markRead(
+            items.values.filter {
+                !it.read && accepts(filter, expr, it) && (olderThan == 0L || it.received < olderThan) && shown(it, filter, muted)
+            }.map { it.key },
+        )
+    }
+
+    /** False for an item that only comes from sources masked from the list (FX-12), unless one is asked for. */
+    fun shown(i: FeedItem, filter: FeedFilter, muted: Set<String>) =
+        muted.isEmpty() || filter.sources.isNotEmpty() || i.sourceIds.isEmpty() || i.sourceIds.any { it !in muted }
+
+    /** The items the filter keeps, sorted (FX-4, FX-5). */
+    @Synchronized fun query(filter: FeedFilter = FeedFilter(), sort: FeedSort = FeedSort.DATE, limit: Int = Int.MAX_VALUE): List<FeedItem> {
+        val expr = FeedSearch.parse(filter.text)
+        val kept = items.values.filter { accepts(filter, expr, it) }
+        val comparator: Comparator<FeedItem> = when (sort) {
+            FeedSort.DATE -> compareByDescending<FeedItem> { it.published }.thenByDescending { it.received }
+            FeedSort.SIZE -> compareByDescending { it.size }
+            FeedSort.SEEDERS -> compareByDescending { it.seeders }
+            FeedSort.NAME -> compareBy { it.title.lowercase() }
+            FeedSort.SOURCE -> compareBy<FeedItem> { it.firstSource.lowercase() }.thenByDescending { it.published }
+        }
+        return kept.sortedWith(comparator).take(limit)
+    }
+
+    /** Unread items per source (FX-6, FX-12 counters). */
+    @Synchronized fun unreadBySource(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        items.values.filter { !it.read && !it.hidden }.forEach { i -> i.sourceIds.forEach { out.merge(it, 1, Int::plus) } }
+        return out
+    }
+
+    /** Unread items in the list (FX-25 badge), those of masked sources left out. */
+    @Synchronized fun unread(muted: Set<String> = emptySet()): Int = items.values.count { !it.read && !it.hidden && shown(it, FeedFilter(), muted) }
+
+    /** The categories seen, for the filter (FX-4). */
+    @Synchronized fun categories(): List<String> = items.values.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
+
+    /**
+     * Drops what is older than [retentionDays] (FX-16; 0 keeps everything, the default).
+     * Favourites and « à voir plus tard » always stay (FX-7).
+     */
+    @Synchronized fun purge(retentionDays: Int): Int {
+        if (retentionDays <= 0) return 0
+        val limit = clock() - retentionDays * DAY_MS
+        val gone = items.values.filter { it.received < limit && !it.favorite && !it.later }.map { it.key }
+        gone.forEach { items.remove(it) }
+        if (gone.isNotEmpty()) compact()
+        return gone.size
+    }
+
+    /** Forgets every item (from the settings, after a confirmation). */
+    @Synchronized fun clear() { items.clear(); compact() }
+
+    /** Forgets the items of a source the user removed, except favourites. */
+    @Synchronized fun forgetSource(sourceId: String) {
+        val gone = items.values.filter { it.seen.all { s -> s.sourceId == sourceId } && !it.favorite && !it.later }.map { it.key }
+        gone.forEach { items.remove(it) }
+        if (gone.isNotEmpty()) compact()
+    }
+
+    private fun accepts(f: FeedFilter, expr: fr.lillite.partage.core.SearchExpr?, i: FeedItem): Boolean =
+        (f.withHidden || !i.hidden) &&
+            (f.networks.isEmpty() || i.network in f.networks) &&
+            (f.sources.isEmpty() || i.seen.any { it.sourceId in f.sources }) &&
+            (f.categories.isEmpty() || i.category in f.categories) &&
+            (f.minSize <= 0 || i.size >= f.minSize) &&
+            (f.maxSize <= 0 || (i.size in 0..f.maxSize)) &&
+            (f.since <= 0 || i.received >= f.since) &&
+            (!f.unreadOnly || !i.read) &&
+            (!f.favoritesOnly || i.favorite) &&
+            (!f.laterOnly || i.later) &&
+            FeedSearch.matches(expr, i)
+
+    private fun load() {
+        runCatching { if (knownFile.exists()) knownFile.forEachLine { if (it.isNotBlank()) known += it } }
+        if (!file.exists()) return
+        runCatching {
+            file.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    if (line.isBlank()) return@forEach
+                    logLines++
+                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()?.let { items[it.key] = it; known += it.key }
+                }
+            }
+        }
+        if (logLines > items.size * 2 + COMPACT_SLACK) compact()
+    }
+
+    private fun write(changed: List<FeedItem>) {
+        if (changed.isEmpty()) return
+        version++
+        if (logLines + changed.size > items.size * 2 + COMPACT_SLACK) { compact(); return }
+        file.parentFile?.mkdirs()
+        runCatching {
+            file.appendText(changed.joinToString("") { json.encodeToString(FeedItem.serializer(), it) + "\n" })
+            logLines += changed.size
+        }
+    }
+
+    private fun compact() {
+        version++
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        runCatching {
+            tmp.bufferedWriter().use { w -> items.values.forEach { w.write(json.encodeToString(FeedItem.serializer(), it)); w.write("\n") } }
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            logLines = items.size
+        }
+    }
+
+    companion object {
+        const val DAY_MS = 24 * 3_600_000L
+        private const val COMPACT_SLACK = 1_000
+    }
+}

@@ -68,3 +68,27 @@
 - Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
 - Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
 - Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
+
+## 2026-12-10
+# Le Flux : tout ce qui arrive, au même endroit
+- L'onglet Flux rassemble ce que tous tes flux apportent, sans doublons, gardé pour toujours (durée réglable).
+- Cherche dans ce que tes flux ont déjà reçu, sans rien demander aux sites : mots exclus avec un tiret, jokers * et ?.
+- « Me prévenir quand ça sort » : une alerte sur des mots t'envoie une notification dès qu'un élément correspondant arrive.
+- Filtres par réseau, site, catégorie, taille et date, enregistrés en vues ; tri par date, taille, sources ou nom.
+- Lu ou non lu, favoris, « À voir plus tard », mots surlignés, affichage compact ou détaillé, groupé par jour ou par site.
+- Sur chaque élément : télécharger, enregistrer ou partager le .torrent, copier le lien, chercher ailleurs, créer une règle.
+- Dossiers de flux, flux mis en sourdine, import et export OPML (les flux privés, qui contiennent ta clé, ne sont jamais exportés).
+- « Ajouter un flux » lit l'adresse une fois et montre son type (RSS, Atom, Torznab, Newznab) et ses 10 premiers éléments avant de l'enregistrer ; une adresse avec ta clé est chiffrée sur le téléphone.
+- Santé de chaque flux : dernière lecture, prochain relevé, dernière erreur, pause demandée par le site.
+- Dans Recherche, « Suivre dans le Flux » transforme ta recherche en alerte sur tout ce que tes flux apportent.
+- Les nouveautés en direct (DHT, Kad, sites) peuvent entrer dans le Flux, origine par origine (coupé par défaut).
+- Nouveau widget Flux : non-lus et derniers éléments arrivés, sur l'écran d'accueil.
+
+# Règles automatiques du Flux
+- Nouveau sous-onglet Règles dans le Flux : une règle regarde tout ce qui arrive et télécharge, met en pause, te prévient ou met en favori.
+- Conditions fines : mots à accepter, exiger ou refuser, taille, résolution, source, codec, HDR, langue, équipe, année, âge, flux et catégorie.
+- Profils de qualité : la meilleure version d'abord, mise à niveau jusqu'à un plafond, PROPER et REPACK, attente de quelques heures pour prendre la meilleure version arrivée.
+- Quotas par jour ou par semaine, et pas de doublon : un épisode ou un film déjà pris, téléchargé ou en cours, même sur eMule, n'est pas repris.
+- Pendant que tu écris une règle, l'aperçu montre ce qu'elle prendrait ou refuserait parmi ce qui est déjà arrivé, et pourquoi.
+- Journal des décisions : pour chaque élément, quelle règle l'a pris ou refusé, et la raison.
+- Les flux privés ne téléchargent jamais seuls sans ton accord flux par flux, ni les nouveautés vues par la DHT et Kad : tu es prévenu à la place.
