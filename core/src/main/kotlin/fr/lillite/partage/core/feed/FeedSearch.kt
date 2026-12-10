@@ -6,7 +6,8 @@ import fr.lillite.partage.core.normalize
 /**
  * The search of the Flux (FX-2): it looks only in the items already received, never on a
  * site. Words side by side must all be there, "quotes" keep a phrase, a leading minus excludes
- * a word (-cam), a star is a joker (spider*), and eMule's AND / OR / NOT work as in the Recherche.
+ * a word (-cam), a star or a question mark is a joker (spider*, spid?r: the word up to it), and
+ * eMule's AND / OR / NOT work as in the Recherche.
  */
 object FeedSearch {
     /** The parsed text, or null when it is empty (everything matches). */
@@ -28,7 +29,8 @@ object FeedSearch {
                 c == '"' -> { quoted = !quoted; out.append(c) }
                 !quoted && c == '-' && (i == 0 || text[i - 1].isWhitespace()) && i + 1 < text.length && !text[i + 1].isWhitespace() ->
                     out.append(if (out.isBlank()) "NOT " else " NOT ")
-                !quoted && (c == '*' || c == '?') -> out.append(' ')
+                // a joker: the word up to it (a word already matches its longer forms), the rest dropped
+                !quoted && (c == '*' || c == '?') -> while (i + 1 < text.length && !text[i + 1].isWhitespace() && text[i + 1] != '"') i++
                 else -> out.append(c)
             }
             i++

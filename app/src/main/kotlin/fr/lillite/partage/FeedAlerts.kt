@@ -16,7 +16,7 @@ import fr.lillite.partage.core.feed.FeedItem
  */
 object FeedAlerts {
     private const val CHANNEL = "flux-alertes"
-    private const val NOTIFY_BASE = 4600
+    private const val NOTIFY_ID = 4600
 
     fun notify(context: Context, hits: Map<FeedAlert, List<FeedItem>>) {
         if (hits.isEmpty()) return
@@ -29,7 +29,8 @@ object FeedAlerts {
                     .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(TransferNotifications.EXTRA_TAB, Tabs.FEED)
                     .putExtra(EXTRA_ALERT, alert.id)
-                val pi = PendingIntent.getActivity(context, NOTIFY_BASE + (alert.id % 1000).toInt(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                // one notification per alert, by tag: two alerts never overwrite each other
+                val pi = PendingIntent.getActivity(context, ("flux-alerte-" + alert.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 val b = NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)
                     .setContentTitle("« ${alert.name} » est sorti" + if (items.size > 1) " (${items.size})" else "")
@@ -38,7 +39,7 @@ object FeedAlerts {
                     .setContentIntent(pi)
                     .setAutoCancel(true)
                 if (settings != null) QuietHours.apply(context, settings, b, "alerte(s) du Flux")
-                nm.notify(NOTIFY_BASE + (alert.id % 1000).toInt(), b.build())
+                nm.notify("flux-alerte-" + alert.id, NOTIFY_ID, b.build())
             }
         }.onFailure { Journal.w("Flux", "Notification impossible : ${it.message}") }
     }

@@ -69,7 +69,9 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
             val expr = FeedSearch.parse(a.text)
             val f = a.filter()
             val found = fresh.filter { i ->
-                !i.hidden && FeedSearch.matches(expr, i) &&
+                // « quand ça sort »: a release published well before the alert was made is not news
+                (a.created == 0L || i.published >= a.created - ALERT_PAST_MS) &&
+                    !i.hidden && FeedSearch.matches(expr, i) &&
                     (f.networks.isEmpty() || i.network in f.networks) &&
                     (f.sources.isEmpty() || i.seen.any { it.sourceId in f.sources })
             }
@@ -100,5 +102,6 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
 
     companion object {
         private const val MAX_FRESH = 500
+        private const val ALERT_PAST_MS = 24 * 3_600_000L
     }
 }

@@ -30,8 +30,10 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
 
     companion object {
         fun toItem(sourceId: String, sourceName: String, i: RssItem, at: Long): FeedItem {
-            val hash = i.infoHash?.lowercase()?.takeIf { it.isNotBlank() }
-                ?: i.magnet?.let { m -> Regex("(?i)xt=urn:btih:([0-9a-f]{40}|[a-z2-7]{32})").find(m)?.groupValues?.get(1)?.lowercase() }
+            // always the 40-character hex form: a base32 hash of the same torrent is the same item
+            val raw = i.infoHash?.takeIf { it.isNotBlank() }
+                ?: i.magnet?.let { m -> Regex("(?i)xt=urn:btih:([0-9a-f]{40}|[a-z2-7]{32})").find(m)?.groupValues?.get(1) }
+            val hash = raw?.let { fr.lillite.partage.core.Links.btih(it)?.hex ?: it.lowercase() }
             val published = parseDate(i.published) ?: at
             return FeedItem(
                 key = FeedItem.keyOf(i.title, i.size, infoHash = hash),

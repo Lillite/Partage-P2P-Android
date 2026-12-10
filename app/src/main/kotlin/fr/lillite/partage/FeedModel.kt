@@ -51,6 +51,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
 
     private var shownVersion = -1L
     private var shownQuery: Pair<FeedFilter, FeedSort>? = null
+    private var shownMuted: Set<String> = emptySet()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -66,15 +67,15 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         val store = hub.store
         val query = _filter.value to _sort.value
         _settings.value = hub.book.settings
-        if (!force && store.version == shownVersion && query == shownQuery) return
+        // the feeds themselves (added, paused, imported) change without a new item: read each time
+        _sources.value = hub.sources()
+        val muted = _settings.value.mutedSources
+        if (!force && store.version == shownVersion && query == shownQuery && muted == shownMuted) return
         shownVersion = store.version
         shownQuery = query
-        val muted = _settings.value.mutedSources
-        _items.value = store.query(query.first, query.second).let { l ->
-            if (muted.isEmpty() || query.first.sources.isNotEmpty()) l else l.filter { i -> i.sourceIds.any { it !in muted } }
-        }
-        _sources.value = hub.sources()
-        _unread.value = store.unread()
+        shownMuted = muted
+        _items.value = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
+        _unread.value = store.unread(muted)
         _unreadBySource.value = store.unreadBySource()
         _categories.value = store.categories()
         _stats.value = store.size to store.diskBytes
@@ -90,13 +91,14 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
 
     fun markRead(keys: Collection<String>, read: Boolean = true) = work { hub.store.markRead(keys, read) }
     fun markAllRead(olderThanDays: Int = 0) = work {
-        hub.store.markAllRead(_filter.value, if (olderThanDays > 0) System.currentTimeMillis() - olderThanDays * 86_400_000L else 0)
+        hub.store.markAllRead(_filter.value, if (olderThanDays > 0) System.currentTimeMillis() - olderThanDays * 86_400_000L else 0, hub.book.settings.mutedSources)
     }
     fun setFavorite(keys: Collection<String>, on: Boolean) = work { hub.store.change(keys) { it.copy(favorite = on) } }
     fun setLater(keys: Collection<String>, on: Boolean) = work { hub.store.change(keys) { it.copy(later = on) } }
     fun setHidden(keys: Collection<String>, on: Boolean) = work { hub.store.setHidden(keys, on) }
 
-    fun updateSettings(f: (FeedSettings) -> FeedSettings) = work { hub.book.update(f) }
+    /** A shorter keeping takes effect at once (FX-16). */
+    fun updateSettings(f: (FeedSettings) -> FeedSettings) = work { hub.book.update(f); hub.purge() }
 
     /** « Me prévenir quand ça sort » (FX-3). */
     fun addAlert(text: String, name: String = text) = work { hub.book.addAlert(text, name, _filter.value) }
@@ -104,10 +106,10 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     fun setAlert(id: Long, on: Boolean) = work { hub.book.setAlert(id, on) }
 
     /** Opens an alert: its search in the list, its « new » marks forgotten. */
-    fun openAlert(id: Long) {
-        val a = hub.book.settings.alerts.firstOrNull { it.id == id } ?: return
+    fun openAlert(id: Long) = work {
+        val a = hub.book.settings.alerts.firstOrNull { it.id == id } ?: return@work
         _filter.value = a.filter()
-        work { hub.book.alertOpened(id) }
+        hub.book.alertOpened(id)
     }
 
     fun saveView(name: String) = updateSettings { s -> s.copy(views = s.views.filterNot { it.name == name } + FeedView(name, _filter.value, _sort.value.name)) }
@@ -169,11 +171,12 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     fun exportOpml(uri: Uri, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         val msg = runCatching {
             val folders = hub.book.settings.folders
-            val feeds = app.engines.rss.feeds.filter { it.url.startsWith("https://") || it.url.startsWith("http://") }.map { f ->
-                Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name)
-            }
+            val (personal, plain) = app.engines.rss.feeds.filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
+                .partition { personalFeed(it.url) }
+            val feeds = plain.map { f -> Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name) }
             app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
-            "${feeds.size} flux exporté(s)"
+            "${feeds.size} flux exporté(s)" +
+                if (personal.isNotEmpty()) ", ${personal.size} flux personnel(s) laissé(s) de côté (leur adresse contient votre clé)" else ""
         }.getOrElse { "Export impossible : ${it.message}" }
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
@@ -193,6 +196,15 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        /**
+         * A personal feed: its address carries a key of the user's account (passkey, apikey,
+         * token…), or it is a sealed private feed or a connected site. Never exported (FX-14).
+         */
+        fun personalFeed(url: String): Boolean =
+            url.startsWith("scelle:") || url.startsWith("site:") ||
+                Regex("(?i)[?&;/](passkey|pass_key|torrent_pass|apikey|api_key|api|key|token|auth|authkey|rsskey|rss_key|secret|uid|sid|hash|pid|cookie)=").containsMatchIn(url) ||
+                Regex("(?i)/[0-9a-f]{32}/?").containsMatchIn(url)
+
         /** « The.Show.S02E05.1080p.WEB » → « The Show ». */
         fun baseTitle(title: String): String {
             // dots as spaces, a leading [team] tag of fansubs gone

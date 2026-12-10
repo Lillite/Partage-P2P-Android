@@ -44,6 +44,7 @@ class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: 
     @Synchronized fun collect(): Map<FeedAlert, List<FeedItem>> {
         val incoming = connectors().flatMap { runCatching { it.latest() }.getOrDefault(emptyList()) }
         val fresh = store.add(incoming)
+        purge()
         return book.checkAlerts(fresh)
     }
 

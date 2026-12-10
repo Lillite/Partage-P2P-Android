@@ -150,6 +150,9 @@ private fun FeedList(vm: MainViewModel, model: FeedModel) {
     val state = rememberLazyListState()
 
     LaunchedEffect(filter.text) { if (filter.text != text) text = filter.text }
+    // a new search, filter or sort starts at the top of its list
+    val sort by model.sort.collectAsState()
+    LaunchedEffect(filter, sort) { state.scrollToItem(0) }
     // FX-2: the search follows the typing, without a request to any site
     LaunchedEffect(Unit) { snapshotFlow { text }.debounce(250).collect { if (it != model.filter.value.text) model.search(it) } }
 
@@ -185,12 +188,16 @@ private fun FeedList(vm: MainViewModel, model: FeedModel) {
                 Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> {
-                // FX-6: what scrolled past the top is read
-                if (settings.readOnScroll) LaunchedEffect(list) {
-                    snapshotFlow { state.firstVisibleItemIndex }.debounce(800).collect { first ->
-                        val past = rows(list, settings.grouping).take(first).mapNotNull { (it as? ListRow.Item)?.item }.filter { !it.read }.map { it.key }
-                        if (past.isNotEmpty()) model.markRead(past)
-                    }
+                // FX-6: an item the user saw on screen, then scrolled past the top, is read
+                if (settings.readOnScroll && !filter.unreadOnly) LaunchedEffect(list) {
+                    val shown = rows(list, settings.grouping)
+                    val seen = HashSet<Any>()
+                    snapshotFlow { state.firstVisibleItemIndex to state.layoutInfo.visibleItemsInfo.map { it.key } }
+                        .collect { (first, visible) ->
+                            seen += visible
+                            val past = shown.take(first).mapNotNull { (it as? ListRow.Item)?.item }.filter { !it.read && ("i:" + it.key) in seen }.map { it.key }
+                            if (past.isNotEmpty()) model.markRead(past)
+                        }
                 }
                 val downloaded = transfers.map { it.id.lowercase() }.toSet()
                 LazyColumn(Modifier.fillMaxSize(), state) {

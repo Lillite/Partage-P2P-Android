@@ -41,6 +41,7 @@ class FeedEngineTest {
         assertEquals(listOf("Dune Part Two 2024 2160p WEB-DL"), titles("dune -cam"))
         assertEquals(listOf("Dune Part Two 2024 2160p WEB-DL"), titles("\"part two\""))
         assertEquals(listOf("Spider-Man Across 1080p"), titles("spid*"))
+        assertEquals(listOf("Spider-Man Across 1080p"), titles("spid?r"))
         // accents and case ignored, category searched too
         assertEquals(listOf("Évasion française"), titles("evasion FRANCAISE"))
         assertEquals(listOf("Évasion française"), titles("films"))
@@ -57,6 +58,29 @@ class FeedEngineTest {
         assertTrue(book.settings.alerts.single().fresh.isEmpty())
         book.setAlert(a.id, false)
         assertTrue(book.checkAlerts(listOf(item("Dune 2160p again", hash = "3"))).isEmpty())
+    }
+
+    @Test fun fx3NoAlertForAReleaseFromBeforeTheAlertOrBackAfterAClear() {
+        val book = FeedBook(tmp.root.resolve("flux.json")) { now }
+        book.addAlert("dune")
+        // published a week before the alert: not « just out »
+        assertTrue(book.checkAlerts(listOf(item("Dune old", hash = "9", at = now - 7 * FeedStore.DAY_MS))).isEmpty())
+        val s = store()
+        assertEquals(1, s.add(listOf(item("Dune 2160p", hash = "1"))).size)
+        s.clear()
+        // the feed still lists it: back in the list, but not news for the alerts
+        assertTrue(s.add(listOf(item("Dune 2160p", hash = "1"))).isEmpty())
+        assertEquals(1, s.size)
+        assertTrue(store().add(listOf(item("Dune 2160p", hash = "1"))).isEmpty())
+    }
+
+    @Test fun fx12MutedSourcesLeaveTheBadgeAndMarkAllRead() {
+        val s = store()
+        s.add(listOf(item("x", "noisy", hash = "1"), item("y", "calm", hash = "2")))
+        assertEquals(1, s.unread(muted = setOf("noisy")))
+        s.markAllRead(muted = setOf("noisy"))
+        assertFalse(s.get("btih:1")!!.read)
+        assertTrue(s.get("btih:2")!!.read)
     }
 
     @Test fun fx3HubAlertsOnlyOnceForAnItemAlreadyReceived() {

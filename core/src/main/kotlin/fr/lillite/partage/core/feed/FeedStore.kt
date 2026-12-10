@@ -14,6 +14,12 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val items = LinkedHashMap<String, FeedItem>()
     private var logLines = 0
+    /**
+     * Every release ever received, even after a purge or « Effacer l'historique »: a release the
+     * feeds still list comes back in the list, but never fires an alert twice.
+     */
+    private val known = HashSet<String>()
+    private val knownFile = File(file.path + ".cles")
     @Volatile var version = 0L
         private set
 
@@ -30,18 +36,20 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
 
     /**
      * Adds what a source brought. An item already known only gains this new provenance (FX-1);
-     * its read and favourite states stay. Returns the items that are new, for the alerts.
+     * its read and favourite states stay. Returns the releases never received before, for the
+     * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
     @Synchronized fun add(incoming: List<FeedItem>): List<FeedItem> {
         val fresh = ArrayList<FeedItem>()
         val changed = ArrayList<FeedItem>()
+        val newKeys = ArrayList<String>()
         for (it in incoming) {
             val known = items[it.key]
             if (known == null) {
                 val item = it.copy(received = clock())
                 items[it.key] = item
-                fresh += item
                 changed += item
+                if (this.known.add(it.key)) { fresh += item; newKeys += it.key }
             } else {
                 val newSeen = it.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
                 // a later source may know more: fill what the first one left empty
@@ -62,6 +70,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
             }
         }
         write(changed)
+        if (newKeys.isNotEmpty()) runCatching { knownFile.appendText(newKeys.joinToString("\n", postfix = "\n")) }
         return fresh
     }
 
@@ -77,11 +86,22 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
     fun setLater(key: String, on: Boolean) = change(listOf(key)) { it.copy(later = on) }
     fun setHidden(keys: Collection<String>, on: Boolean) = change(keys) { it.copy(hidden = on) }
 
-    /** « Tout marquer lu » (FX-6): every item the filter shows, or older than [olderThan] when given. */
-    @Synchronized fun markAllRead(filter: FeedFilter = FeedFilter(), olderThan: Long = 0) {
+    /**
+     * « Tout marquer lu » (FX-6): every item the filter shows, or older than [olderThan] when
+     * given; items only from [muted] sources (masked from the list) are left as they are.
+     */
+    @Synchronized fun markAllRead(filter: FeedFilter = FeedFilter(), olderThan: Long = 0, muted: Set<String> = emptySet()) {
         val expr = FeedSearch.parse(filter.text)
-        markRead(items.values.filter { !it.read && accepts(filter, expr, it) && (olderThan == 0L || it.received < olderThan) }.map { it.key })
+        markRead(
+            items.values.filter {
+                !it.read && accepts(filter, expr, it) && (olderThan == 0L || it.received < olderThan) && shown(it, filter, muted)
+            }.map { it.key },
+        )
     }
+
+    /** False for an item that only comes from sources masked from the list (FX-12), unless one is asked for. */
+    fun shown(i: FeedItem, filter: FeedFilter, muted: Set<String>) =
+        muted.isEmpty() || filter.sources.isNotEmpty() || i.sourceIds.isEmpty() || i.sourceIds.any { it !in muted }
 
     /** The items the filter keeps, sorted (FX-4, FX-5). */
     @Synchronized fun query(filter: FeedFilter = FeedFilter(), sort: FeedSort = FeedSort.DATE, limit: Int = Int.MAX_VALUE): List<FeedItem> {
@@ -104,7 +124,8 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
         return out
     }
 
-    @Synchronized fun unread(): Int = items.values.count { !it.read && !it.hidden }
+    /** Unread items in the list (FX-25 badge), those of masked sources left out. */
+    @Synchronized fun unread(muted: Set<String> = emptySet()): Int = items.values.count { !it.read && !it.hidden && shown(it, FeedFilter(), muted) }
 
     /** The categories seen, for the filter (FX-4). */
     @Synchronized fun categories(): List<String> = items.values.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
@@ -146,13 +167,14 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
             FeedSearch.matches(expr, i)
 
     private fun load() {
+        runCatching { if (knownFile.exists()) knownFile.forEachLine { if (it.isNotBlank()) known += it } }
         if (!file.exists()) return
         runCatching {
             file.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     if (line.isBlank()) return@forEach
                     logLines++
-                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()?.let { items[it.key] = it }
+                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()?.let { items[it.key] = it; known += it.key }
                 }
             }
         }
