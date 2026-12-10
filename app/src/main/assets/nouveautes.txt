@@ -83,3 +83,12 @@
 - Dans Recherche, « Suivre dans le Flux » transforme ta recherche en alerte sur tout ce que tes flux apportent.
 - Les nouveautés en direct (DHT, Kad, sites) peuvent entrer dans le Flux, origine par origine (coupé par défaut).
 - Nouveau widget Flux : non-lus et derniers éléments arrivés, sur l'écran d'accueil.
+
+# Règles automatiques du Flux
+- Nouveau sous-onglet Règles dans le Flux : une règle regarde tout ce qui arrive et télécharge, met en pause, te prévient ou met en favori.
+- Conditions fines : mots à accepter, exiger ou refuser, taille, résolution, source, codec, HDR, langue, équipe, année, âge, flux et catégorie.
+- Profils de qualité : la meilleure version d'abord, mise à niveau jusqu'à un plafond, PROPER et REPACK, attente de quelques heures pour prendre la meilleure version arrivée.
+- Quotas par jour ou par semaine, et pas de doublon : un épisode ou un film déjà pris, téléchargé ou en cours, même sur eMule, n'est pas repris.
+- Pendant que tu écris une règle, l'aperçu montre ce qu'elle prendrait ou refuserait parmi ce qui est déjà arrivé, et pourquoi.
+- Journal des décisions : pour chaque élément, quelle règle l'a pris ou refusé, et la raison.
+- Les flux privés ne téléchargent jamais seuls sans ton accord flux par flux, ni les nouveautés vues par la DHT et Kad : tu es prévenu à la place.

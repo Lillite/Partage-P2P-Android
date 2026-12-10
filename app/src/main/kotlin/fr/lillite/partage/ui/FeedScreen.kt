@@ -127,11 +127,16 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             val fresh = settings.alerts.sumOf { it.fresh.size }
             Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) "Alertes ($fresh)" else "Alertes") })
             Tab(tab == 2, { tab = 2 }, text = { Text("Flux") })
+            Tab(tab == 3, { tab = 3 }, text = { Text("Règles") })
         }
+        // « Créer une règle du Flux » from an item opens the editor in the Règles sub-tab
+        val draft by model.ruleDraft.collectAsState()
+        LaunchedEffect(draft) { if (draft != null) tab = 3 }
         when (tab) {
             0 -> FeedList(vm, model)
             1 -> FeedAlertsTab(vm, model) { tab = 0 }
-            else -> FeedSourcesTab(vm, model, { manage = true }) { tab = 0 }
+            2 -> FeedSourcesTab(vm, model, { manage = true }) { tab = 0 }
+            else -> FeedRulesTab(vm, model) { manage = true }
         }
     }
 }
@@ -536,6 +541,8 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
                     vm.goTo(Tabs.SEARCH); close()
                 }) { Text("Chercher ailleurs") }
                 OutlinedButton({ val n = model.ruleFrom(item); vm.copyMessage("Règle « $n » créée : Flux › Gérer les flux et les règles pour l'ajuster") }) { Text("Créer une règle") }
+                // lot 3: a rule of the Flux, with the conditions, the profiles and the preview
+                OutlinedButton({ model.editRule(model.draftFrom(item)); close() }) { Text("Règle du Flux avancée") }
                 OutlinedButton({ model.setFavorite(listOf(item.key), !item.favorite); close() }) {
                     Icon(if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder, null); Text(if (item.favorite) " Retirer des favoris" else " Favori")
                 }
