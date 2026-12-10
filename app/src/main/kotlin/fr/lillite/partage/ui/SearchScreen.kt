@@ -571,7 +571,7 @@ private fun HitRow(
     }
     val touch = if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier.clickable(onClick = onClick)
     val back = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
-    Column(Modifier.fillMaxWidth().then(back).then(touch).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().then(back).then(touch).rowPadding(16.dp, 10.dp)) {
         Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = titleColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)

@@ -7,7 +7,7 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (792 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, AF, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
 | [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |

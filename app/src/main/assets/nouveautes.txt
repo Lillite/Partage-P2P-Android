@@ -92,3 +92,13 @@
 - Pendant que tu écris une règle, l'aperçu montre ce qu'elle prendrait ou refuserait parmi ce qui est déjà arrivé, et pourquoi.
 - Journal des décisions : pour chaque élément, quelle règle l'a pris ou refusé, et la raison.
 - Les flux privés ne téléchargent jamais seuls sans ton accord flux par flux, ni les nouveautés vues par la DHT et Kad : tu es prévenu à la place.
+
+# Apparence et affichage
+- Nouvelle page Réglages › Apparence et affichage, avec un aperçu en direct en haut de la page.
+- Taille du texte de 70 à 160 %, liée à celle d'Android ou indépendante, et échelle de toute l'interface de 70 à 130 %.
+- Préréglages en un geste : Standard, Compact, Très compact (épuré) et Grand confort.
+- Taille des boutons, hauteur des lignes des listes, libellés de la barre du bas et descriptions des réglages à masquer.
+- Noir pur pour les écrans AMOLED, couleur d'accent au choix (pastilles, teinte libre ou couleur tirée d'une image), style de palette, contraste et génération des couleurs Material.
+- Police, texte plus gras et coins carrés ou arrondis.
+- Après un changement de taille, « Garder cet affichage ? » : sans réponse, l'affichage d'avant revient en 15 secondes.
+- « Annuler les changements », « Réinitialiser l'affichage », et en secours l'appui long sur l'icône : « Affichage par défaut ».

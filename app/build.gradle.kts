@@ -100,7 +100,7 @@ abstract class IndexReglages : DefaultTask() {
     fun run() {
         val pages = mapOf(
             "EmuleSettingsScreen.kt" to "emule", "NetworksScreen.kt" to "networks", "SettingsScreen.kt" to "app",
-            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "networks",
+            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "networks", "AppearanceScreen.kt" to "display",
         )
         val str = "\"((?:[^\"\\\\]|\\\\.)*)\""
         val call = Regex("\\b(Heading|Switch2|Clickable|Count|Toggle|Entry)\\(\\s*" + str + "(?:\\s*,\\s*" + str + ")?")
@@ -159,6 +159,8 @@ dependencies {
     implementation(libs.slf4j.nop)
     // QR codes of ed2k links (Détails › Liens)
     implementation(libs.zxing.core)
+    // Cahier AF : couleur d'accent, contraste, couleur tirée d'une image (Kotlin pur, MIT et Apache-2.0)
+    implementation(libs.material.color.utilities)
 
     testImplementation(libs.junit)
 }

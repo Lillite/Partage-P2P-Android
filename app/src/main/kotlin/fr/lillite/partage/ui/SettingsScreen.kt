@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
@@ -83,7 +84,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
             "emule" -> EmuleSettingsScreen(vm)
-            "app" -> AppSettings(vm)
+            "app" -> AppSettings(vm) { page = "display" }
+            "display" -> AppearanceScreen(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
             "trackers" -> PublicTrackersScreen(vm)
@@ -139,6 +141,7 @@ private fun pageTitle(p: String) = when (p) {
     "space" -> "Place occupée"
     "fingerprint" -> "Empreintes d'un fichier"
     "app" -> "Application, batterie et stockage"
+    "display" -> "Apparence et affichage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
     "trackers" -> "Trackers publics"
@@ -168,7 +171,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         }
         if (query.isNotBlank()) {
             val found = BtSettingsCatalog.search(query)
-            if (found.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            // AF-1: « police », « taille », « compact »… find the Apparence page
+            val display = Display.matches(query)
+            if (display) item { Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent") { open("display") } }
+            if (found.isEmpty() && !display) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
@@ -198,6 +204,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Corbeille", "Fichiers supprimés gardés quelques jours, à restaurer") { open("trash") }
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("eMule", "Données mobiles, serveurs secondaires, recherche et sources sur tous les serveurs, liste de serveurs") { open("emule") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
@@ -242,9 +249,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
 
 @Composable
 private fun Entry(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // AF-10: « Masquer les descriptions »
+        Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -263,13 +271,13 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     Row(
         Modifier.fillMaxWidth().clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
-        }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        }.padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         HelpButton(item.label + " " + item.help)
@@ -410,7 +418,7 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
 }
 
 @Composable
-private fun AppSettings(vm: MainViewModel) {
+private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
     val s by vm.settings.collectAsState()
     val ctx = LocalContext.current
     var themeDialog by remember { mutableStateOf(false) }
@@ -425,6 +433,7 @@ private fun AppSettings(vm: MainViewModel) {
         item {
             Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
             Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, noir AMOLED, couleur d'accent, police") { openDisplay() }
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
             Entry(
                 "Ordre des onglets et barre du bas",
@@ -520,12 +529,12 @@ private fun AppSettings(vm: MainViewModel) {
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
         Switch(value, onChange)

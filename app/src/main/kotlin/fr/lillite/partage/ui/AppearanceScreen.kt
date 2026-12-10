@@ -1,0 +1,391 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package fr.lillite.partage.ui
+
+import android.content.Context
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.Display
+import fr.lillite.partage.Display.normalized
+import fr.lillite.partage.DisplaySettings
+import fr.lillite.partage.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/**
+ * Réglages › Apparence et affichage (cahier AF): text size, interface scale, presets, buttons,
+ * rows, bottom bar, AMOLED black, accent colour, palette, contrast, font, corners, with a live
+ * preview, « Garder cet affichage ? », undo and reset. Everything is applied to the whole app at
+ * once; a slider being dragged shows in the preview only, until it is let go.
+ */
+@Composable
+fun AppearanceScreen(vm: MainViewModel) {
+    val prefs by vm.settings.collectAsState()
+    val s = prefs.display
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // AF-23: the look when the page was opened
+    val opening = remember { Display.Look(prefs.theme, prefs.dynamicColor, prefs.display) }
+    // AF-21: the slider being dragged and its value
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragValue by remember { mutableStateOf<Int?>(null) }
+    // AF-22: the display to go back to, and when the change was made
+    var keepFrom by remember { mutableStateOf<DisplaySettings?>(null) }
+    var keepStart by remember { mutableLongStateOf(0L) }
+    var resetAsk by remember { mutableStateOf(false) }
+
+    fun set(change: (DisplaySettings) -> DisplaySettings) {
+        val before = vm.settings.value.display
+        val after = change(before).normalized()
+        if (after == before) return
+        vm.update { it.copy(display = after) }
+        if (Display.needsConfirm(before, after)) {
+            keepFrom = keepFrom ?: before
+            keepStart = System.currentTimeMillis()
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val c = withContext(Dispatchers.IO) { imageColor(ctx, uri) }
+            if (c != null) set { it.copy(accent = c) } else vm.copyMessage("Impossible de lire une couleur dans cette image")
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // AF-21: the preview stays on top while the settings scroll under it
+        Preview(Display.preview(s, dragKey, dragValue))
+        HorizontalDivider()
+        LazyColumn(Modifier.weight(1f)) {
+            item {
+                Heading("Taille et densité")
+                Label("Préréglages")
+                Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.apply(it) } }
+                Percent(
+                    "Taille du texte", if (dragKey == "text") dragValue ?: s.textScale else s.textScale, Display.TEXT_RANGE,
+                    { dragKey = "text"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(textScale = v) } },
+                )
+                Toggle("Texte indépendant du téléphone", "La taille ne dépend plus de celle choisie dans les réglages d'Android", s.textIndependent) { v -> set { it.copy(textIndependent = v) } }
+                Percent(
+                    "Échelle de l'interface", if (dragKey == "ui") dragValue ?: s.uiScale else s.uiScale, Display.UI_RANGE,
+                    { dragKey = "ui"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(uiScale = v) } },
+                )
+                // AF-5: say when the width guard applies
+                val phone = LocalPhoneDensity.current
+                val widthDp = phone?.let { LocalWindowInfo.current.containerSize.width / it.density } ?: 0f
+                val max = (Display.maxUiFactor(widthDp) * 100).toInt()
+                if (widthDp > 0f && s.uiScale > max) {
+                    Text(
+                        "Limitée à $max % sur cet écran, pour garder assez de place à l'affichage",
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Label("Taille des boutons")
+                Segmented(Display.BUTTONS, s.buttons) { v -> set { it.copy(buttons = v) } }
+                Label("Hauteur des lignes des listes")
+                Segmented(Display.ROWS, s.rows) { v -> set { it.copy(rows = v) } }
+                Label("Libellés de la barre du bas")
+                Segmented(Display.BAR_LABELS, s.barLabels) { v -> set { it.copy(barLabels = v) } }
+                Toggle("Masquer les descriptions", "Les textes d'explication sous chaque réglage disparaissent ; le bouton d'aide reste", s.hideSummaries) { v -> set { it.copy(hideSummaries = v) } }
+
+                Heading("Thème et couleurs")
+                Label("Thème")
+                Segmented(listOf("system" to "Téléphone", "light" to "Clair", "dark" to "Sombre"), prefs.theme) { v -> vm.update { it.copy(theme = v) } }
+                Toggle("Noir pur en mode sombre", "Fond noir pour les écrans AMOLED : plus reposant la nuit et plus économe", s.pureBlack) { v -> set { it.copy(pureBlack = v) } }
+                Toggle(
+                    "Couleurs du fond d'écran",
+                    if (Display.usesAccent(s)) "Remplacées par la couleur d'accent ; choisis « Aucune » pour les retrouver" else "Material You (Android 12 et plus)",
+                    prefs.dynamicColor,
+                ) { v -> vm.update { it.copy(dynamicColor = v) } }
+                Label("Couleur d'accent")
+                Swatches(s.accent) { c -> set { it.copy(accent = c) } }
+                HueSlider(s.accent) { c -> set { it.copy(accent = c) } }
+                Row(Modifier.padding(horizontal = 16.dp)) {
+                    OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Couleur tirée d'une image") }
+                }
+                val accent = Display.usesAccent(s)
+                Label("Style de la palette" + if (accent) "" else " (avec une couleur d'accent)")
+                Chips(Display.STYLES, s.paletteStyle, enabled = accent) { v -> set { it.copy(paletteStyle = v) } }
+                Label("Contraste" + if (accent) "" else " (avec une couleur d'accent)")
+                Chips(Display.CONTRASTS, s.contrast, enabled = accent) { v -> set { it.copy(contrast = v) } }
+                Label("Génération des couleurs" + if (accent) "" else " (avec une couleur d'accent)")
+                Chips(Display.SPECS, s.colorSpec, enabled = accent) { v -> set { it.copy(colorSpec = v) } }
+
+                Heading("Texte et formes")
+                Label("Police")
+                Chips(Display.FONTS, s.font) { v -> set { it.copy(font = v) } }
+                Toggle("Texte plus gras", "Chaque texte gagne un cran de graisse, plus lisible en plein soleil", s.bold) { v -> set { it.copy(bold = v) } }
+                Label("Coins")
+                Segmented(Display.CORNERS, s.corners) { v -> set { it.copy(corners = v) } }
+
+                Heading("Revenir en arrière")
+                val now = Display.Look(prefs.theme, prefs.dynamicColor, prefs.display)
+                Entry("Annuler les changements", "Revenir à l'affichage qu'il y avait en ouvrant cette page", enabled = now != opening) {
+                    vm.update { it.copy(theme = opening.theme, dynamicColor = opening.dynamicColor, display = opening.display) }
+                    keepFrom = null
+                }
+                Entry("Réinitialiser l'affichage", "Tout revient comme à l'installation : taille, échelle, couleurs, thème et police", enabled = now != Display.DEFAULT_LOOK) { resetAsk = true }
+                Text(
+                    "Si l'appli devient difficile à lire : appui long sur son icône, puis « Affichage par défaut ».",
+                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    // AF-22: « Garder cet affichage ? », back to the previous display after 15 s
+    keepFrom?.let { previous ->
+        var nowMs by remember(keepStart) { mutableLongStateOf(System.currentTimeMillis()) }
+        val left = Display.secondsLeft(keepStart, nowMs)
+        LaunchedEffect(keepStart) {
+            while (Display.secondsLeft(keepStart, System.currentTimeMillis()) > 0) {
+                delay(250)
+                nowMs = System.currentTimeMillis()
+            }
+            vm.update { it.copy(display = previous) }
+            keepFrom = null
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Garder cet affichage ?") },
+            text = { Text("Sans réponse, l'affichage d'avant revient dans $left s.") },
+            confirmButton = { TextButton({ keepFrom = null }) { Text("Garder") } },
+            dismissButton = { TextButton({ vm.update { it.copy(display = previous) }; keepFrom = null }) { Text("Revenir") } },
+        )
+    }
+    if (resetAsk) {
+        AlertDialog(
+            onDismissRequest = { resetAsk = false },
+            title = { Text("Réinitialiser l'affichage ?") },
+            text = { Text("Taille du texte, échelle, boutons, lignes, couleurs, thème et police reviennent comme à l'installation. Tes autres réglages ne changent pas.") },
+            confirmButton = {
+                TextButton({
+                    val d = Display.DEFAULT_LOOK
+                    vm.update { it.copy(theme = d.theme, dynamicColor = d.dynamicColor, display = d.display) }
+                    keepFrom = null
+                    resetAsk = false
+                }) { Text("Réinitialiser") }
+            },
+            dismissButton = { TextButton({ resetAsk = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+/** AF-21: a sample of the app drawn with [p]: a download row, buttons, a switch, chips, a bottom bar. */
+@Composable
+private fun Preview(p: DisplaySettings) {
+    DisplaySizes(p) {
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = displayTypography(p), shapes = displayShapes(p)) {
+            Card(Modifier.fillMaxWidth().padding(8.dp).semantics { contentDescription = "Aperçu de l'affichage" }) {
+                Text("Aperçu", Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Row(Modifier.fillMaxWidth().rowPadding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Exemple de fichier.mkv", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        LinearProgressIndicator({ 0.6f }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                        Display.summary(p, "60 % · 2,4 Mo/s · 12 sources")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    IconButton({}) { Icon(Icons.Default.Pause, "Pause") }
+                }
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({}) { Text("Télécharger") }
+                    OutlinedButton({}) { Text("Annuler") }
+                    Switch(true, {})
+                }
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(true, {}, { Text("eMule") })
+                    FilterChip(false, {}, { Text("BitTorrent") })
+                }
+                NavigationBar {
+                    listOf(Icons.Default.Home to "Accueil", Icons.Default.Search to "Recherche", Icons.Default.Download to "Torrents", Icons.Default.Settings to "Réglages")
+                        .forEachIndexed { i, (icon, label) ->
+                            NavigationBarItem(
+                                i == 1, {}, { Icon(icon, if (Display.showLabel(p, selected = true)) null else label) },
+                                label = if (Display.showLabel(p, selected = true)) { { Text(label, maxLines = 1) } } else null,
+                                alwaysShowLabel = Display.showLabel(p, selected = false),
+                            )
+                        }
+                }
+            }
+        }
+    }
+}
+
+/** AF-2, AF-4, AF-26: a percentage slider; [moving] while dragged (preview only), [done] once let go. */
+@Composable
+private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) -> Unit, done: (Int) -> Unit) {
+    var v by remember(value) { mutableStateOf(value) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text("$title : ${Display.percentLabel(v)}", style = MaterialTheme.typography.titleMedium)
+        Slider(
+            v.toFloat(), { f -> v = (f / Display.STEP).roundToInt() * Display.STEP; moving(v) },
+            Modifier.semantics { stateDescription = Display.percentLabel(v) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = (range.last - range.first) / Display.STEP - 1,
+            onValueChangeFinished = { done(v) },
+        )
+    }
+}
+
+/** AF-12, AF-26: « Aucune » and the twelve swatches, each named for TalkBack. */
+@Composable
+private fun Swatches(current: Int, pick: (Int) -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(current == 0, { pick(0) }, { Text("Aucune") })
+        Display.SWATCHES.forEach { (c, name) ->
+            val selected = current == c
+            Box(
+                Modifier.size(40.dp).background(Color(c), CircleShape)
+                    .border(if (selected) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    .clickable { pick(c) }
+                    .semantics { contentDescription = name; this.selected = selected },
+                contentAlignment = Alignment.Center,
+            ) { if (selected) Icon(Icons.Default.Check, null, tint = Color.White) }
+        }
+    }
+}
+
+/** AF-13: any hue, applied once the slider is let go. */
+@Composable
+private fun HueSlider(accent: Int, pick: (Int) -> Unit) {
+    var hue by remember(accent) { mutableStateOf(if (accent == 0) 0 else Display.hueOf(accent)) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Teinte libre", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Slider(
+            hue.toFloat(), { hue = it.roundToInt() },
+            Modifier.weight(1f).semantics { stateDescription = "$hue degrés" },
+            valueRange = 0f..359f,
+            onValueChangeFinished = { pick(Display.hueColor(hue)) },
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(28.dp).background(Color(Display.hueColor(hue)), CircleShape))
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<Pair<T, String>>, current: T?, enabled: Boolean = true, pick: (T) -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (v, label) -> FilterChip(current == v, { pick(v) }, { Text(label) }, enabled = enabled) }
+    }
+}
+
+@Composable
+private fun Segmented(options: List<Pair<String, String>>, current: String, pick: (String) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        options.forEachIndexed { i, (v, label) ->
+            SegmentedButton(current == v, { pick(v) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun Entry(title: String, summary: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).rowPadding(16.dp, 12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = color)
+        Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** AF-14: the main colour of a picked image, read from a small copy (128 px), off the main thread. */
+private fun imageColor(context: Context, uri: Uri): Int? = runCatching {
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        val w = info.size.width.coerceAtLeast(1)
+        val h = info.size.height.coerceAtLeast(1)
+        val f = 128f / maxOf(w, h)
+        if (f < 1f) decoder.setTargetSize((w * f).toInt().coerceAtLeast(1), (h * f).toInt().coerceAtLeast(1))
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    bitmap.recycle()
+    Display.dominantColor(pixels)
+}.getOrNull()

@@ -71,8 +71,12 @@ class PartageApp : Application() {
         }
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
-            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.privateLockScreen }.distinctUntilChanged()) { c, d -> c to d }
-                .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
+            kotlinx.coroutines.flow.combine(
+                engines.ed2k.community.conversations,
+                prefs.settings.map { it.privateLockScreen }.distinctUntilChanged(),
+                prefs.settings.map { Display.offersRescue(it.display) }.distinctUntilChanged(), // AF-25
+            ) { c, d, a -> Triple(c, d, a) }
+                .onEach { (c, d, a) -> runCatching { Shortcuts.update(this, c, d, a) } }
                 .launchIn(scope)
         }
         watchNetwork()

@@ -79,6 +79,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
 | Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
 | SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
+| MaterialKolor material-color-utilities | com.materialkolor:material-color-utilities | [github.com/jordond/MaterialKolor](https://github.com/jordond/MaterialKolor) | 6.1.0 | MIT (portage) et Apache-2.0 (code d'origine de Google) | Réglages › Apparence (cahier AF) : couleur d'accent, styles de palette, contraste, noir AMOLED, couleur tirée d'une image (portage Kotlin de material-color-utilities de Google) |
 | ZXing | com.google.zxing:core | [github.com/zxing/zxing](https://github.com/zxing/zxing) | 3.5.4 | Apache-2.0 | QR codes (ajout d'amis, liens) |
 | I2P (Java) | net.i2p:i2p | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | 2.14.1 | licences multiples (domaine public, BSD, GPL ; voir `LICENSE.txt` du dépôt) | tests seulement : interopérabilité de la DHT I2P avec i2psnark |
 | JUnit 4 | junit:junit | [github.com/junit-team/junit4](https://github.com/junit-team/junit4) | 4.13.2 | EPL-1.0 | tests |

@@ -316,7 +316,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
 
 @Composable
 private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {

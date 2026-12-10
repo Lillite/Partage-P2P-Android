@@ -10,18 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,7 +78,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by vm.settings.collectAsState()
-            Theme(prefs.theme, prefs.dynamicColor) { Root(vm) }
+            Theme(prefs.theme, prefs.dynamicColor, prefs.display) { Root(vm) }
         }
     }
 
@@ -123,6 +117,12 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(FeedAlerts.EXTRA_ALERT, 0L)?.takeIf { it != 0L }?.let { feedModel.openAlert(it); vm.goTo(Tabs.FEED); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // AF-25: « Affichage par défaut » from the icon, when a display setting made the app hard to read.
+        if (intent?.getBooleanExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, false) == true) {
+            vm.update { it.copy(display = DisplaySettings()) }
+            vm.copyMessage("Affichage remis par défaut (taille, échelle, couleurs) ; le reste de tes réglages est gardé")
+            return
+        }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
@@ -188,16 +188,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Light, dark or like the phone, and Material You, as before; plus Réglages › Apparence (cahier
+ * AF: sizes, accent colour, AMOLED black, font, corners), which changes nothing at its defaults.
+ */
 @Composable
-private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Unit) {
-    val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-    val ctx = LocalContext.current
-    val scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+private fun Theme(mode: String, dynamic: Boolean, display: DisplaySettings, content: @Composable () -> Unit) {
+    fr.lillite.partage.ui.DisplayTheme(mode, dynamic, display, content)
 }
 
 @Composable
