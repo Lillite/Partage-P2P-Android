@@ -269,6 +269,8 @@ def generer():
     o = []
     o.append("# Réglages de Partage P2P")
     o.append("")
+    o.append("*English: [reader's guide](REGLAGES.en.md).*")
+    o.append("")
     o.append("Document **généré depuis le code** par `.github/scripts/reglages.py` : chaque réglage, son type, sa valeur")
     o.append("par défaut telle qu'écrite dans le code, et ce qu'il fait. Le contrôle `reglages.py` échoue à chaque pull")
     o.append("request si ce document ne correspond plus au code ; pour le mettre à jour :")

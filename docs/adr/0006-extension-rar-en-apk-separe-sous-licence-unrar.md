@@ -1,5 +1,7 @@
 # ADR 0006 : Extension RAR en APK séparé sous licence UnRAR
 
+*English version: [0006-extension-rar-en-apk-separe-sous-licence-unrar.en.md](0006-extension-rar-en-apk-separe-sous-licence-unrar.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 

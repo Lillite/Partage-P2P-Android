@@ -1,5 +1,7 @@
 # Architecture de Partage P2P
 
+*English version: [ARCHITECTURE.en.md](ARCHITECTURE.en.md).*
+
 Vue technique de l'application pour qui veut lire, modifier ou porter le code. Les choix
 structurants sont justifiés dans les [décisions d'architecture](adr/README.md) ; les correctifs
 des moteurs natifs dans [CORRECTIFS.md](CORRECTIFS.md) ; chaque réglage dans
@@ -152,8 +154,11 @@ clé). La corbeille est un dossier caché, jamais partagé.
 ## Interopérabilité et vérification
 
 Les moteurs sont testés contre de **vrais clients** en CI : aMule 2.3.3 (eD2k et Kad, dans les
-deux sens), eMuleAI 1.6 sous Wine (NAT-T, uTP), i2psnark (DHT I2P), i2pd (SAM). Les analyseurs de
-protocoles sont fuzzés (Jazzer, module `fuzz`). Les robots et ce qu'ils vérifient sont décrits dans
+deux sens), eMuleAI 1.6 sous Wine (NAT-T, uTP), i2psnark (DHT I2P), i2pd (SAM). Une partie des
+analyseurs est fuzzée (Jazzer, module `fuzz` : combinateurs de jed2k, liens, expressions de
+recherche, ChatCodec et SharedIndex ; l'annuaire, l'annonce locale, STUN et les trames NAT-T,
+dans `net-ed2k` que le module JVM `fuzz` ne peut pas importer, reçoivent des entrées aléatoires
+dans son `FuzzTest`). Les robots et ce qu'ils vérifient sont décrits dans
 [ROBOTS.md](ROBOTS.md). Les tableaux publics d'interopérabilité, de performances et de
 compilations reproductibles sont publiés par un chantier dédié ; ce document y renverra dès leur
 mise en ligne.

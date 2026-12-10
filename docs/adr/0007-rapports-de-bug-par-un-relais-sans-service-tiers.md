@@ -1,5 +1,7 @@
 # ADR 0007 : Rapports de bug par un relais sans service tiers
 
+*English version: [0007-rapports-de-bug-par-un-relais-sans-service-tiers.en.md](0007-rapports-de-bug-par-un-relais-sans-service-tiers.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 

@@ -1,5 +1,7 @@
 # Spécifications des extensions de protocole de Partage P2P
 
+*English version: [README.en.md](README.en.md).*
+
 Ce dossier décrit, octet par octet, chaque extension que Partage P2P ajoute aux protocoles
 eD2k et Kad. Le but : qu'un autre client puisse les implémenter et parler avec Partage P2P sans
 lire notre code. Chaque spécification est écrite depuis le code et ses tests, jamais de mémoire.
@@ -13,8 +15,8 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
   L'ordre des octets est indiqué pour chaque format (« LE » petit-boutiste, « BE » gros-boutiste) :
   les formats d'origine eMule sont LE ; certains formats internes sont BE, ce qui est signalé.
 - Les exemples hexadécimaux marqués `<!-- exemple: … -->` sont **vérifiés en CI** : le test
-  `SpecExamplesTest` (module `net-ed2k`) les compare à la sortie du vrai codec de l'appli. Un
-  exemple faux fait échouer ce test, donc la CI.
+  `SpecExamplesTest` (module `net-ed2k`) les compare à la sortie du vrai codec de l'appli, dans les documents français
+  et anglais. Un exemple faux fait échouer ce test, donc la CI.
 - Les adresses des exemples sont des adresses de documentation
   ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737), [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849)) ;
   aucune donnée réelle d'utilisateur n'y figure.
@@ -41,12 +43,12 @@ nommés commencent tous par `PP` pour ne pas croiser ceux d'un autre client.
 
 1. **Jamais à un client qui ne l'a pas annoncé.** Un paquet de PP-03 ou PP-04 NE DEVRAIT être
    envoyé qu'à un client reconnu comme Partage P2P (PP-01) ; un paquet de ces opcodes venant d'un
-   autre client DOIT être ignoré. Écart connu de l'implémentation : voir
-   [PROBLEMES-OUVERTS.md](../PROBLEMES-OUVERTS.md) (messages de salon et accusés « lu » envoyés à
-   une adresse d'annuaire sans revérifier le client).
+   autre client DOIT être ignoré. L'implémentation le fait pour PP-03 (`Community.mayReceive`) et
+   PP-04 (`IndexExchange`).
 2. **Décodage défensif.** Un décodeur NE DOIT PAS lever d'erreur sur une entrée mal formée : il
-   l'ignore. Les décodeurs de l'appli rendent `null` ou ignorent l'entrée ; leur fuzzing (Jazzer)
-   reste à ajouter (problème ouvert).
+   l'ignore. Les décodeurs de l'appli rendent `null` ou ignorent l'entrée ; ils sont fuzzés (Jazzer
+   pour ChatCodec et SharedIndex, entrées aléatoires dans le `FuzzTest` de `net-ed2k` pour
+   l'annuaire, l'annonce locale, STUN et les trames NAT-T).
 3. **Compatibilité.** Un champ ajouté plus tard va à la fin d'un format, et un lecteur DOIT
    ignorer ce qui suit les champs qu'il connaît, sauf mention contraire.
 4. **Vie privée.** L'annuaire, le partage de l'index et l'annonce sur le réseau local sont
@@ -56,6 +58,6 @@ nommés commencent tous par `PP` pour ne pas croiser ceux d'un autre client.
 
 ## Proposer une évolution
 
-Une modification d'un format passe par une PR qui met à jour la spécification, l'exemple
+Une modification d'un format passe par une PR qui met à jour la spécification (français et anglais), l'exemple
 hexadécimal et le test dans la même PR. Une rupture de compatibilité DOIT augmenter le numéro de
 version du format concerné.

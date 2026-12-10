@@ -1,5 +1,7 @@
 # ADR 0010 : Annuaire et messagerie entre utilisateurs par Kad, sans serveur
 
+*English version: [0010-annuaire-et-messagerie-entre-utilisateurs-par-kad-sans-serveur.en.md](0010-annuaire-et-messagerie-entre-utilisateurs-par-kad-sans-serveur.en.md).*
+
 - Date : 9 déc. 2026
 - Statut : acceptée
 
@@ -15,7 +17,7 @@ Annuaire à inscription volontaire : la fiche est publiée dans Kad sous un mot-
 
 - Aucune infrastructure à héberger, aucune donnée centralisée.
 - Les deux correspondants doivent être en ligne en même temps ; la file d'envoi réessaie seule.
-- Ces extensions feront l'objet de spécifications publiques pour que d'autres clients puissent les implémenter.
+- Ces extensions sont spécifiées publiquement pour que d'autres clients puissent les implémenter : [docs/specs](../specs/README.md) (PP-02 annuaire, PP-03 messagerie, PP-04 échange d'index).
 
 ## Options écartées
 

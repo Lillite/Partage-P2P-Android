@@ -1,5 +1,7 @@
 # Réglages de Partage P2P
 
+*English: [reader's guide](REGLAGES.en.md).*
+
 Document **généré depuis le code** par `.github/scripts/reglages.py` : chaque réglage, son type, sa valeur
 par défaut telle qu'écrite dans le code, et ce qu'il fait. Le contrôle `reglages.py` échoue à chaque pull
 request si ce document ne correspond plus au code ; pour le mettre à jour :
