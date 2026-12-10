@@ -304,6 +304,9 @@ data class RssItem(
 )
 
 object RssParser {
+    /** The feed's own interval in minutes (RSS 2.0 <ttl>), when it gives one. */
+    fun ttlMinutes(xml: String): Int? = Regex("<ttl>\\s*(\\d{1,5})\\s*</ttl>", RegexOption.IGNORE_CASE).find(xml.take(20_000))?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+
     fun parse(xml: String): List<RssItem> {
         val doc = Jsoup.parse(xml, "", Parser.xmlParser())
         val nodes = doc.select("item").ifEmpty { doc.select("entry") } // RSS 2.0 or Atom

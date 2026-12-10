@@ -128,6 +128,7 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
 
 /** The local index as a search source: answers at once, even without network; pages of 500. */
 class Ed2kIndexSource(private val index: Ed2kIndex) : fr.lillite.partage.core.PagedSearchSource {
+    override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.LOCAL_MS
     override val name = "Index eMule local"
     override val network = NetworkId.KAD
 
