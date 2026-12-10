@@ -28,10 +28,13 @@ fun MacrobenchmarkScope.passerLAssistant() {
     device.waitForIdle()
 }
 
-/** Parcours habituel : chaque onglet de la barre du bas, puis retour à la recherche. */
+/**
+ * Parcours habituel : chaque page de la barre du bas, les Réglages par le bouton « Plus »,
+ * puis retour à la recherche.
+ */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Torrents", "eMule", "Réglages", "Recherche").forEach { nom ->
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
     }

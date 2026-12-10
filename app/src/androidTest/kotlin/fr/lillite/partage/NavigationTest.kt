@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,7 +35,22 @@ class NavigationTest {
     @Test
     fun lesCinqOngletsSontVisibles() {
         ONGLETS.forEach { onglet(it).assertIsDisplayed() }
+        onglet("Plus").assertIsDisplayed()
         onglet("Recherche").assertIsSelected()
+    }
+
+    @Test
+    fun lesAutresPagesSOuvrentParPlus() {
+        // Pages hors de la barre (ordre par défaut) : ouvertes depuis le panneau « Plus ».
+        AUTRES_PAGES.forEach { nom ->
+            onglet("Plus").performClick()
+            compose.waitForIdle()
+            // Le panneau est la dernière fenêtre ouverte : sa tuile est le dernier nœud portant ce nom.
+            compose.onAllNodesWithText(nom).onLast().performClick()
+            compose.waitForIdle()
+            onglet("Plus").assertIsSelected()
+            compose.onRoot().assertIsDisplayed()
+        }
     }
 
     @Test
@@ -58,12 +75,12 @@ class NavigationTest {
 
     @Test
     fun lOngletResteChoisiApresUneRotation() {
-        onglet("Réglages").performClick()
+        onglet("eMule").performClick()
         compose.waitForIdle()
         // Recrée l'écran comme le fait Android lors d'une rotation ou d'un changement de thème.
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
-        onglet("Réglages").assertIsSelected()
+        onglet("eMule").assertIsSelected()
     }
 
     @Test
@@ -85,7 +102,9 @@ class NavigationTest {
     }
 
     private companion object {
-        // Ordre par défaut de la barre (Tabs.ALL) ; « Recherche » reste l'onglet d'ouverture par défaut.
-        val ONGLETS = listOf("Accueil", "Recherche", "Torrents", "eMule", "Réglages")
+        // Ordre par défaut de la barre (Tabs.ALL : cinq pages, puis « Plus ») ; « Recherche » reste
+        // l'onglet d'ouverture par défaut.
+        val ONGLETS = listOf("Accueil", "Recherche", "Flux", "Torrents", "eMule")
+        val AUTRES_PAGES = listOf("Réglages", "Mes fichiers", "Transferts")
     }
 }

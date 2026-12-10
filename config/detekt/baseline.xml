@@ -449,6 +449,7 @@
     <ID>ImportOrdering:Engines.kt:import</ID>
     <ID>ImportOrdering:Extractor.kt:import</ID>
     <ID>ImportOrdering:FileNotesTest.kt:import</ID>
+    <ID>ImportOrdering:FilesScreens.kt:import</ID>
     <ID>ImportOrdering:FinishedFiles.kt:import</ID>
     <ID>ImportOrdering:FtpSeeds.kt:import</ID>
     <ID>ImportOrdering:Http.kt:import</ID>
@@ -457,6 +458,7 @@
     <ID>ImportOrdering:KeptPages.kt:import</ID>
     <ID>ImportOrdering:LocalHostsTest.kt:import</ID>
     <ID>ImportOrdering:MainViewModel.kt:import</ID>
+    <ID>ImportOrdering:PageBar.kt:import</ID>
     <ID>ImportOrdering:PageSources.kt:import</ID>
     <ID>ImportOrdering:PageSourcesTest.kt:import</ID>
     <ID>ImportOrdering:PartMet.kt:import</ID>
@@ -777,6 +779,7 @@
     <ID>SpacingAroundKeyword:Engines.kt:Engines$else</ID>
     <ID>SpacingAroundKeyword:MainViewModel.kt:MainViewModel$else</ID>
     <ID>SpacingAroundKeyword:NatTraversal.kt:UdpStream$else</ID>
+    <ID>SpacingAroundKeyword:PageBar.kt:else</ID>
     <ID>SpacingAroundKeyword:PeerBridge.kt:PeerBridge$finally</ID>
     <ID>SpacingAroundKeyword:Utp.kt:UtpConnection$else</ID>
     <ID>SpacingAroundParens:DiagnosticFixesTest.kt:DiagnosticFixesTest$ </ID>
@@ -950,6 +953,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeSource$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PageBar.kt:// where a row stands: the « Dans « Plus » » header sits between the bar's rows and the others</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PageSources.kt:RssSources$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PeerBridge.kt:PeerBridge$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:PeerBridge.kt:PeerStream$/**</ID>

@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,8 +101,8 @@ fun FullPage(title: String, close: () -> Unit, content: @Composable () -> Unit) 
 fun AllTransfersScreen(vm: MainViewModel) {
     val list by vm.transfers.collectAsState()
     val plans by vm.schedules.collectAsState()
-    var filter by remember { mutableStateOf<NetworkId?>(null) }
-    var active by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf<NetworkId?>(null) }
+    var active by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<TransferInfo?>(null) }
     var planFor by remember { mutableStateOf<TransferInfo?>(null) }
 
@@ -205,12 +206,12 @@ fun LibraryScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     val items by produceState<List<Library.Item>?>(null, reload) { value = vm.library() }
-    var type by remember { mutableStateOf<Library.Type?>(null) }
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(LibrarySort.RECENT) }
+    var type by rememberSaveable { mutableStateOf<Library.Type?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
     var menu by remember { mutableStateOf<Library.Item?>(null) }
     var undo by remember { mutableStateOf<Trash.Item?>(null) }
-    var page by remember { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
     val work by vm.extracting.collectAsState()
 
     when (page) {
