@@ -60,6 +60,70 @@ sealed interface PinholeResult {
     data class Failed(val reasons: List<String>) : PinholeResult
 }
 
+/**
+ * What [PortMapper] remembers about each box: the method that opened a port there (CX-9).
+ * The key is the box (gateway address and network); the value one [MapMethod].
+ */
+interface MethodMemory {
+    fun get(key: String): MapMethod?
+    fun put(key: String, method: MapMethod)
+
+    /** Every method failed on this box last time (CX-7: the first login does not wait for it). */
+    fun putNone(key: String) {}
+    fun isNone(key: String): Boolean = false
+
+    /** Kept while the process lives. */
+    class InMemory : MethodMemory {
+        private val map = java.util.concurrent.ConcurrentHashMap<String, MapMethod>()
+        private val none = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        override fun get(key: String) = map[key]
+        override fun put(key: String, method: MapMethod) { map[key] = method; none.remove(key) }
+        override fun putNone(key: String) { if (map[key] == null) none += key }
+        override fun isNone(key: String) = key in none
+    }
+
+    /**
+     * Kept in a small text file ("key<TAB>METHOD" per line), at most [max] boxes, the most
+     * recent last; written atomically so a kill never leaves half a file.
+     */
+    class InFile(private val file: java.io.File, private val max: Int = 64) : MethodMemory {
+        /** Box → method name, or [NONE] when nothing worked there. */
+        private val map: LinkedHashMap<String, String> by lazy {
+            val m = LinkedHashMap<String, String>()
+            runCatching {
+                if (file.isFile) file.readLines().forEach { line ->
+                    val k = line.substringBeforeLast('\t', "")
+                    val v = line.substringAfterLast('\t')
+                    if (k.isNotEmpty() && (v == NONE || runCatching { MapMethod.valueOf(v) }.isSuccess)) m[k] = v
+                }
+            }
+            m
+        }
+
+        @Synchronized override fun get(key: String): MapMethod? = map[key]?.takeIf { it != NONE }?.let { MapMethod.valueOf(it) }
+
+        @Synchronized override fun put(key: String, method: MapMethod) = store(key, method.name)
+
+        @Synchronized override fun putNone(key: String) { if (get(key) == null) store(key, NONE) }
+
+        @Synchronized override fun isNone(key: String) = map[key] == NONE
+
+        private fun store(key: String, value: String) {
+            if (map[key] == value) return
+            map.remove(key); map[key] = value
+            while (map.size > max) map.remove(map.keys.first())
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = java.io.File(file.path + ".tmp")
+                tmp.writeText(map.entries.joinToString("") { "${it.key.replace('\n', ' ').replace('\t', ' ')}\t${it.value}\n" })
+                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            }
+        }
+
+        private companion object { const val NONE = "AUCUNE" }
+    }
+}
+
 sealed interface MapResult {
     data class Mapped(val mapping: PortMapping) : MapResult
     /** Every method failed; one human-readable reason per method tried. */
@@ -82,17 +146,57 @@ class PortMapper(
     /** Where SSDP searches go; changed only by tests (a unicast fake). */
     private val ssdpTarget: InetSocketAddress = InetSocketAddress("239.255.255.250", 1900),
     private val log: (String) -> Unit = {},
+    /**
+     * Which method worked on which box (CX-9): tried first next time, the others stay as fallbacks.
+     * Shared with the caller so it can outlive the mapper (a file in the app's data).
+     */
+    val memory: MethodMemory = MethodMemory.InMemory(),
+    /** Tells two networks with the same gateway address apart (another Wi-Fi at 192.168.1.1); null = gateway only. */
+    private val networkKey: () -> String? = { null },
 ) {
     private val random = SecureRandom()
 
     /** Upnp control point found by the last successful discovery, reused for renewals and removal. */
     @Volatile private var igd: Igd? = null
+    /** The box [igd] belongs to (CX-10): another network never reuses the old box's control URL. */
+    @Volatile private var igdKey: String? = null
+
+    /** Key of the box behind [gw] on the current network (CX-9). */
+    fun boxKey(gw: InetAddress): String = gw.hostAddress + (networkKey()?.let { "|$it" } ?: "")
+
+    /** Methods in the order to try on this box: the one that worked last time first (CX-9). */
+    fun order(gw: InetAddress): List<MapMethod> {
+        val known = memory.get(boxKey(gw)) ?: return MapMethod.entries
+        return listOf(known) + MapMethod.entries.filter { it != known }
+    }
+
+    /** Nothing opened a port on the current box last time (CX-7): no reason to wait for it. */
+    fun boxWithoutMapping(): Boolean = gateway()?.let { memory.isNone(boxKey(it)) } ?: true
+
+    /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
+    fun forgetBox() { igd = null; igdKey = null }
+
+    /**
+     * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
+     * overlap instead of adding up. Results come back in the order of [requests].
+     */
+    fun mapAll(requests: List<Pair<MapProtocol, Int>>, lifetimeSeconds: Long = 7200): List<MapResult> {
+        if (requests.size <= 1) return requests.map { (p, port) -> map(p, port, lifetimeSeconds) }
+        // The first discovery is shared: without it each thread would search the box on its own.
+        val results = arrayOfNulls<MapResult>(requests.size)
+        val threads = requests.mapIndexed { i, (p, port) ->
+            Thread({ results[i] = runCatching { map(p, port, lifetimeSeconds) }.getOrElse { MapResult.Failed(listOf(it.toString())) } }, "carte-port-$port").apply { isDaemon = true; start() }
+        }
+        threads.forEach { it.join() }
+        return results.map { it ?: MapResult.Failed(listOf("interrompu")) }
+    }
 
     fun map(protocol: MapProtocol, internalPort: Int, lifetimeSeconds: Long = 7200): MapResult {
         require(internalPort in 1..65535)
         val gw = gateway() ?: return MapResult.Failed(listOf("Aucune box détectée (pas de passerelle sur ce réseau)"))
         val reasons = mutableListOf<String>()
-        for (method in MapMethod.entries) {
+        val key = boxKey(gw)
+        for (method in order(gw)) {
             val r = runCatching {
                 when (method) {
                     MapMethod.PCP -> pcp(gw, protocol, internalPort, internalPort, lifetimeSeconds)
@@ -100,10 +204,15 @@ class PortMapper(
                     MapMethod.UPNP -> upnpAdd(gw, protocol, internalPort, lifetimeSeconds)
                 }
             }
-            r.onSuccess { log("${method.label} : port $internalPort ${protocol.name} ouvert (externe ${it.externalPort})"); return MapResult.Mapped(it) }
+            r.onSuccess {
+                memory.put(key, method)
+                log("${method.label} : port $internalPort ${protocol.name} ouvert (externe ${it.externalPort})")
+                return MapResult.Mapped(it)
+            }
             val why = r.exceptionOrNull()?.let { (it as? MappingException)?.message ?: it.javaClass.simpleName + (it.message?.let { m -> " : $m" } ?: "") }
             reasons += "${method.label} : $why"
         }
+        memory.putNone(key)
         log("Ouverture du port $internalPort ${protocol.name} impossible · " + reasons.joinToString(" · "))
         return MapResult.Failed(reasons)
     }
@@ -307,7 +416,20 @@ class PortMapper(
     private class Igd(val controlUrl: String, val serviceType: String, val localAddress: InetAddress)
 
     private fun upnpAdd(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long): PortMapping {
-        val dev = igd ?: discover(gw).also { igd = it }
+        val key = boxKey(gw)
+        val cached = igd?.takeIf { igdKey == key }
+        if (cached != null) {
+            // A box that restarted may have moved its control URL: one fresh discovery, then give up.
+            runCatching { return upnpAddOn(cached, p, port, lifetime) }
+                .onFailure { if (it is MappingException && it.upnpCode != null) throw it }
+        }
+        val dev = synchronized(this) {
+            igd?.takeIf { igdKey == key && it !== cached } ?: discover(gw).also { igd = it; igdKey = key }
+        }
+        return upnpAddOn(dev, p, port, lifetime)
+    }
+
+    private fun upnpAddOn(dev: Igd, p: MapProtocol, port: Int, lifetime: Long): PortMapping {
         fun add(lease: Long) = soap(dev, "AddPortMapping", portArgs(port, p) + listOf(
             "NewInternalPort" to port.toString(),
             "NewInternalClient" to dev.localAddress.hostAddress,

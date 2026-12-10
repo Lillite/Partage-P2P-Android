@@ -186,6 +186,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         latencyProbe = ::pingLatency,
         reserve = ::reserveSpace,
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
+        networkKey = ::networkKey,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -465,6 +466,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * /proc/net/route). Through a VPN this is the VPN's gateway, which is where
      * providers with port forwarding (NAT-PMP) answer.
      */
+    /**
+     * Tells this network from another one behind a router with the same address (CX-9): interface,
+     * DHCP server (Android 11+) and search domains. Never the Wi-Fi name, which needs the location permission.
+     */
+    private fun networkKey(): String? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        val dhcp = if (android.os.Build.VERSION.SDK_INT >= 30) lp.dhcpServerAddress?.hostAddress.orEmpty() else ""
+        listOf(lp.interfaceName.orEmpty(), dhcp, lp.domains.orEmpty()).joinToString("|")
+    }.getOrNull()
+
     private fun gateway(): java.net.InetAddress? = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
@@ -517,7 +529,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             applyServerRules()
             if (ed2kAllowed()) {
-                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                 updateServerList()
                 updateIpFilterIfDue()
                 updateGeoIpIfDue()
@@ -593,7 +605,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         val failed = startErrors.value.keys
         if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-        if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+        if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
@@ -703,6 +715,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
         torrent.apply(torrentSettings(l))
+        // port mapping follows the link at once (no box on mobile data), without a restart
+        ed2k.reconfigure(ed2kOptions())
         applyEd2kLink()
         applyLanCast()
         applyIrc()
@@ -726,18 +740,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.setLanCast(on)
     }
 
-    private var networkJob: kotlinx.coroutines.Job? = null
+    /**
+     * One recovery per network change (CX-4, CX-6): 2 s after the change at the latest, at once when
+     * Android validates the new network; a burst of callbacks gives a single recovery.
+     */
+    private val networkDebouncer = fr.lillite.partage.core.net.NetworkChangeDebouncer(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+        if (!started) return@NetworkChangeDebouncer
+        if (torrent.status.value.running) runCatching { torrent.networkChanged() }
+        // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
+        if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+    }
 
     /**
      * The default network or its addresses changed. Several callbacks come in a burst during a
-     * switch: wait until it settles (2 s), then BitTorrent reopens its sockets and announces again.
+     * switch: BitTorrent reopens its sockets and announces again, eMule logs in again on the new
+     * network and reopens its ports, once, when it settles.
      */
-    fun onNetworkChanged() {
-        networkJob?.cancel()
-        networkJob = scope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(2_000)
-            if (started && torrent.status.value.running) runCatching { torrent.networkChanged() }
-        }
+    fun onNetworkChanged() = networkDebouncer.onAddressesChanged()
+
+    /** Android validated the default network: a pending recovery runs now (CX-4). */
+    fun onNetworkValidated() = networkDebouncer.onValidated()
+
+    /**
+     * Starts eMule with options that match the current link: built while the link was still
+     * unknown (Wi-Fi by default), they would open ports on mobile data and be changed 2 s later.
+     */
+    private fun startEd2k() {
+        ed2k.reconfigure(ed2kOptions())
+        ed2k.start()
     }
 
     /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
@@ -753,7 +783,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     if (!started) return@synchronized
                     Journal.i("Réseaux", "eMule redémarré sur la nouvelle adresse du VPN")
                     runCatching { ed2k.stop() }
-                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                     Unit
                 }
             }
@@ -765,7 +795,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 if (!started) return@synchronized
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
-                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                 } else {
                     val why = ed2kPauseReason
                     Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
