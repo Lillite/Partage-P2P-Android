@@ -782,7 +782,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var feedJob: Job? = null
 
     /** The feed on screen: its sites are asked for their latest files (3 times less often on mobile data). */
+    private val feedLock = Any()
+
     fun setFeedOpen(open: Boolean) {
+        synchronized(feedLock) {
         feedJob?.cancel(); feedJob = null
         // DG-31: while the screen reads, the background reading of the Flux waits (same pace, shared).
         engines.liveScreenOpen = open
@@ -791,7 +794,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
                 .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
             val sources = fr.lillite.partage.core.feed.FeedBackground.screenSources(settings.value.fluxLiveMode, engines.feedSources())
-            try { engines.feed.poll(sources, active) } finally { if (feedJob?.isActive != true) engines.liveScreenOpen = false }
+            val me = coroutineContext[kotlinx.coroutines.Job]
+            try { engines.feed.poll(sources, active) } finally { synchronized(feedLock) { if (feedJob === me || feedJob == null) engines.liveScreenOpen = false } }
+        }
         }
     }
 

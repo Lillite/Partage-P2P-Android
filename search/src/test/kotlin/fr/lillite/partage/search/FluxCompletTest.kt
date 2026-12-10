@@ -90,20 +90,45 @@ class FluxCompletTest {
         }
     }
 
-    @Test fun dg28TwoUploadsOfTheSameNameBothStay() = runBlocking {
+    private fun homonyms(vararg guids: String) = "<rss><channel>" +
+        guids.joinToString("") { "<item><title>Même nom</title><guid>$it</guid><link>https://site.example/t/$it</link><size>100</size></item>" } +
+        "</channel></rss>"
+
+    @Test fun dg28TwoUploadsOfTheSameNameBothStayAcrossReadings() = runBlocking {
         MockWebServer().use { srv ->
-            srv.serve("<rss><channel>" +
-                "<item><title>Même nom</title><guid>u1</guid><link>https://site.example/t/1</link><size>100</size></item>" +
-                "<item><title>Même nom</title><guid>u2</guid><link>https://site.example/t/2</link><size>100</size></item>" +
-                "</channel></rss>")
+            // reading 1: only u1; reading 2: the newer u2 above u1 (feeds list the newest first)
+            srv.serve(homonyms("u1"), homonyms("u2", "u1"))
             val w = World()
             w.rss.addFeed(srv.url("/rss").toString(), "S")
             w.rss.refresh(force = true)
             w.hub.collect()
-            assertEquals(2, w.store.size)
-            // the first keeps the usual key: nothing stored before changes
-            assertTrue(w.store.all().any { it.key == fr.lillite.partage.core.feed.FeedItem.keyOf("Même nom", 100) })
+            val usual = fr.lillite.partage.core.feed.FeedItem.keyOf("Même nom", 100)
+            assertEquals("https://site.example/t/u1", w.store.get(usual)?.torrentUrl)
+            w.rss.refresh(force = true)
+            w.hub.collect()
+            assertEquals("deux mises en ligne, deux éléments", 2, w.store.size)
+            assertEquals("u1 garde sa clé : rien de déjà gardé ne change", "https://site.example/t/u1", w.store.get(usual)?.torrentUrl)
+            assertTrue(w.store.all().any { it.torrentUrl == "https://site.example/t/u2" })
         }
+    }
+
+    @Test fun dg28TheSameReleaseFromTwoFeedsWithoutHashStaysOneItem() = runBlocking {
+        MockWebServer().use { srv ->
+            srv.serve(homonyms("a1"), homonyms("b1"))
+            val w = World()
+            w.rss.addFeed(srv.url("/a").toString(), "A")
+            w.rss.addFeed(srv.url("/b").toString(), "B")
+            w.rss.refresh(force = true)
+            w.hub.collect()
+            assertEquals(1, w.store.size)
+            assertEquals(2, w.store.all().single().seen.size)
+        }
+    }
+
+    @Test fun dg26APrivateFeedNeverShowsItsGuidOrLinkAsATitle() {
+        val xml = "<rss><channel><item><guid>https://t.example/dl/0123456789abcdef0123456789abcdef/42</guid><enclosure url=\"https://t.example/dl/0123456789abcdef0123456789abcdef/42.torrent\"/></item></channel></rss>"
+        val t = RssParser.parse(xml, private = true).single().title
+        assertTrue(t.startsWith("Sans titre ") && !t.contains("0123456789abcdef"))
     }
 
     @Test fun dg29ABusySiteIsReadUntilAKnownItem() = runBlocking {

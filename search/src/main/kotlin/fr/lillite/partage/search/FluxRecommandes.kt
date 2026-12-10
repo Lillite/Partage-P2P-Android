@@ -15,10 +15,10 @@ import fr.lillite.partage.search.cardigann.CardigannCatalog
  */
 object FluxRecommandes {
     /** Pseudo-identifiant du flux Internet Archive (pas un site de la Recherche par définition). */
+    const val ARCHIVE = "internet-archive"
     /** DG-32: the PeerTube server whose latest videos feed the Flux when none is added (Sepia Search has no such list). */
     const val PEERTUBE_NAME = "PeerTube (Framatube)"
     const val PEERTUBE_URL = "https://framatube.org"
-    const val ARCHIVE = "internet-archive"
 
     /** Contenu libre : ajouté d'office la première fois. */
     val FREE = listOf("linuxtracker", "academictorrents", ARCHIVE)

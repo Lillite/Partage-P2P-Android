@@ -6,6 +6,7 @@ import fr.lillite.partage.core.RecentSource
 import fr.lillite.partage.core.feed.FeedBackground
 import fr.lillite.partage.core.feed.LiveFeedConnector
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ class FluxEnDirectTest {
         val active = MutableStateFlow(FeedBackground.factor("continu", online = true, mobile = false, held = false, screenOpen = false, poorLink = false))
         val job = launch(Dispatchers.Default) { feed.poll(listOf(source), active, everyMillis = { FeedBackground.everyMillis(15, it) }) }
         withTimeout(10_000) { while (flux.latest().isEmpty()) delay(20) }
-        job.cancel()
+        job.cancelAndJoin()
         flux.latest().also { items -> assertTrue(items.all { it.seen.single().sourceId == LiveFeedConnector.sourceId(origin) }) }.map { it.title }
     }
 

@@ -310,10 +310,13 @@ data class RssItem(
 object RssParser {
     /**
      * DG-26: the name of an item whose <title> is missing or empty: the magnet's « dn », else the
-     * file name of its link, else its GUID; null only when the item has nothing at all.
+     * file name of its link, else its GUID ([private] feed: a short hash of it, never the link nor
+     * the GUID); null only when the item has nothing at all.
      */
-    fun fallbackTitle(magnet: String?, links: List<String>, guid: String?): String? {
+    fun fallbackTitle(magnet: String?, links: List<String>, guid: String?, private: Boolean = false): String? {
         magnet?.let { m -> Regex("[?&]dn=([^&]+)").find(m)?.groupValues?.get(1)?.let { dn -> runCatching { java.net.URLDecoder.decode(dn, "UTF-8") }.getOrDefault(dn).trim() }?.takeIf { it.isNotEmpty() }?.let { return it } }
+        // A private feed's links and GUIDs often hold the passkey: never shown, a short hash instead.
+        if (private) return (guid ?: links.firstOrNull())?.let { "Sans titre " + RssAutomation.hashGuid(it).take(8) }
         links.firstOrNull { it.startsWith("http") }?.substringBefore('?')?.substringAfterLast('/')?.removeSuffix(".torrent")
             ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it).trim() }?.takeIf { it.length > 2 }?.let { return it }
         return guid?.trim()?.takeIf { it.isNotEmpty() }?.let { "Sans titre ($it)".take(200) }
@@ -330,7 +333,7 @@ object RssParser {
     /** The feed's own interval in minutes (RSS 2.0 <ttl>), when it gives one. */
     fun ttlMinutes(xml: String): Int? = Regex("<ttl>\\s*(\\d{1,5})\\s*</ttl>", RegexOption.IGNORE_CASE).find(xml.take(20_000))?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
 
-    fun parse(xml: String): List<RssItem> {
+    fun parse(xml: String, private: Boolean = false): List<RssItem> {
         val doc = Jsoup.parse(xml, "", Parser.xmlParser())
         val nodes = doc.select("item").ifEmpty { doc.select("entry") } // RSS 2.0 or Atom
         return nodes.mapNotNull { item ->
@@ -342,7 +345,7 @@ object RssParser {
             }.map { it.trim() }.filter { it.isNotEmpty() }
             val magnet = links.firstOrNull { it.startsWith("magnet:") }
             // DG-26: an item without a title is kept, under the name its magnet or file gives
-            val title = tag("title") ?: fallbackTitle(magnet, links, tag("guid", "id")) ?: return@mapNotNull null
+            val title = tag("title") ?: fallbackTitle(magnet, links, tag("guid", "id"), private) ?: return@mapNotNull null
             val torrent = links.firstOrNull { (it.startsWith("https://") || it.startsWith("http://")) && (it.endsWith(".torrent") || it.contains("/download")) }
                 ?: links.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }.takeIf { magnet == null && tag("nyaa:infoHash", "torrent:infoHash", "infoHash") == null }
             val hash = tag("nyaa:infoHash", "torrent:infoHash", "infoHash")

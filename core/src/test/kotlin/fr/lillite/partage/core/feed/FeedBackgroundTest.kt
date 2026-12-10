@@ -9,6 +9,7 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.RecentSource
 import fr.lillite.partage.core.SearchHit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -22,10 +23,8 @@ import java.io.IOException
 
 /** DG-31 to DG-33: the Flux reads its « En direct » sites in the background, politely. */
 class FeedBackgroundTest {
-    private fun hit(n: Int) = SearchHit("fichier $n", 1000, "magnet:?xt=urn:btih:%040x".format(n), NetworkId.BITTORRENT, "t", ContentId.BtInfoHash("%040x".format(n)))
-
     private class Fake(override val feedOrigin: FeedOrigin, override val name: String = feedOrigin.label, override val recentEveryMillis: Long = 40L, val fail: String? = null) : RecentSource {
-        var calls = 0
+        @Volatile var calls = 0
         override suspend fun recent(): List<SearchHit> { calls++; fail?.let { throw IOException(it) }; return listOf(SearchHit("${feedOrigin.name} $calls", 10, "magnet:?xt=urn:btih:%040x".format(feedOrigin.ordinal * 1000 + calls), NetworkId.BITTORRENT, "t", ContentId.BtInfoHash("%040x".format(feedOrigin.ordinal * 1000 + calls)))) }
     }
 
@@ -76,7 +75,7 @@ class FeedBackgroundTest {
         val want = FeedBackground.wanted("continu", on)
         val job = launch(Dispatchers.Default) { feed.poll(sources.filter { it.feedOrigin in want }, active) }
         withTimeout(5_000) { while (flux.latest().map { it.seen.first().sourceId }.toSet().size < 3) delay(10) }
-        job.cancel()
+        job.cancelAndJoin()
         for (o in listOf(FeedOrigin.SITES, FeedOrigin.PEERTUBE, FeedOrigin.ARCHIVE))
             assertTrue("$o remplit le Flux", flux.latest().any { it.seen.first().sourceId == LiveFeedConnector.sourceId(o) })
     }
@@ -114,7 +113,7 @@ class FeedBackgroundTest {
         val a = launch(Dispatchers.Default) { feed.poll(listOf(src), active) }
         val b = launch(Dispatchers.Default) { feed.poll(listOf(src), active) }
         delay(500)
-        a.cancel(); b.cancel()
+        a.cancelAndJoin(); b.cancelAndJoin()
         assertEquals("un seul appel par rythme, même avec deux lecteurs", 1, src.calls)
     }
 
@@ -122,21 +121,31 @@ class FeedBackgroundTest {
         val src = Fake(FeedOrigin.SITES, recentEveryMillis = 30L, fail = "HTTP 500")
         val feed = LiveFeed()
         val job = launch(Dispatchers.Default) { feed.poll(listOf(src), MutableStateFlow(1)) }
-        delay(700)
-        job.cancel()
-        // 30, 60, 120, 240 ms… : 5 calls at most in 700 ms (without backoff: 23)
+        delay(600)
+        job.cancelAndJoin()
+        // calls near 0, 30, 90, 210, 450 ms (then 930): 5 at most in 600 ms (without backoff: 20)
         assertTrue("appels : ${src.calls}", src.calls in 2..5)
         assertTrue(feed.pace.failures(src.name) >= 2)
     }
 
+    @Test fun receivedCountsAreNotLimitedByTheShownList() {
+        val feed = LiveFeed(max = 2)
+        feed.addAll(FeedOrigin.SITES, listOf(hit(1), hit(2), hit(3)))
+        assertEquals(2, feed.items.value.size)
+        assertEquals(3L, feed.received(FeedOrigin.SITES))
+        assertEquals(0L, feed.received(FeedOrigin.DHT))
+    }
+
+    private fun hit(n: Int) = SearchHit("fichier $n", 1000, "magnet:?xt=urn:btih:%040x".format(n), NetworkId.BITTORRENT, "t", ContentId.BtInfoHash("%040x".format(n)))
+
     @Test fun eachSwitchSaysWhatItBroughtAndWhyItMayBeEmpty() {
-        assertTrue(FeedBackground.status(FeedOrigin.DHT, 0, "continu", 15).contains("arrêté"))
-        assertTrue(FeedBackground.status(FeedOrigin.DHT, 0, "continu", 15, dhtRunning = true).contains("cherche des nœuds"))
-        assertTrue(FeedBackground.status(FeedOrigin.DHT, 12, "continu", 15, true, 300, 40).contains("300 nom(s) aperçu(s), 40 torrent(s)"))
-        assertTrue(FeedBackground.status(FeedOrigin.KAD, 0, "continu", 15).contains("pare-feu"))
-        assertTrue(FeedBackground.status(FeedOrigin.SITES, 5, "continu", 15).let { it.startsWith("5 reçu(s)") && it.contains("même écran fermé") })
-        assertTrue(FeedBackground.status(FeedOrigin.ARCHIVE, 0, "ecran", 60).contains("toutes les 60 min"))
-        assertTrue(FeedBackground.status(FeedOrigin.PEERTUBE, 0, "coupe", 15).contains("coupée"))
-        assertTrue(FeedBackground.status(FeedOrigin.ACCOUNTS, 0, "continu", 15).contains("30 min"))
+        assertTrue(FeedBackground.status(FeedOrigin.DHT, 0L, "continu", 15).contains("arrêté"))
+        assertTrue(FeedBackground.status(FeedOrigin.DHT, 0L, "continu", 15, dhtRunning = true).contains("cherche des nœuds"))
+        assertTrue(FeedBackground.status(FeedOrigin.DHT, 12L, "continu", 15, true, 300, 40).contains("300 nom(s) aperçu(s), 40 torrent(s)"))
+        assertTrue(FeedBackground.status(FeedOrigin.KAD, 0L, "continu", 15).contains("pare-feu"))
+        assertTrue(FeedBackground.status(FeedOrigin.SITES, 5L, "continu", 15).let { it.startsWith("5 reçu(s)") && it.contains("même écran fermé") })
+        assertTrue(FeedBackground.status(FeedOrigin.ARCHIVE, 0L, "ecran", 60).contains("toutes les 60 min"))
+        assertTrue(FeedBackground.status(FeedOrigin.PEERTUBE, 0L, "coupe", 15).contains("coupée"))
+        assertTrue(FeedBackground.status(FeedOrigin.ACCOUNTS, 0L, "continu", 15).contains("30 min"))
     }
 }

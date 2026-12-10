@@ -53,7 +53,7 @@ object FeedBackground {
      * may be empty: [received] files seen since launch, the DHT index ([dhtRunning], [dhtSampled]
      * names sampled, [dhtIndexed] torrents indexed), the reading mode and rhythm of the sites.
      */
-    fun status(origin: FeedOrigin, received: Int, mode: String, minutes: Int, dhtRunning: Boolean = false, dhtSampled: Long = 0, dhtIndexed: Int = 0): String {
+    fun status(origin: FeedOrigin, received: Long, mode: String, minutes: Int, dhtRunning: Boolean = false, dhtSampled: Long = 0, dhtIndexed: Int = 0): String {
         val got = "$received reçu(s) depuis le lancement"
         return when (origin) {
             FeedOrigin.DHT -> when {
@@ -68,8 +68,8 @@ object FeedBackground {
     }
 
     fun modeText(mode: String): String = when (mode(mode)) {
-        CONTINUOUS -> "Lecture continue, même écran fermé."
-        SCREEN -> "Lu seulement écran « En direct » ouvert."
-        else -> "Lecture des sites coupée dans les réglages."
+        CONTINUOUS -> "Lecture continue, même écran fermé (écran « En direct » ouvert : au rythme du site)."
+        SCREEN -> "Lu seulement écran « En direct » ouvert, au rythme du site."
+        else -> "Lecture des sites coupée dans les réglages (Flux et écran « En direct »)."
     }
 }

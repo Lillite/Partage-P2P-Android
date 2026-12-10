@@ -1470,7 +1470,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             kotlinx.coroutines.delay(30_000)
             val active = kotlinx.coroutines.flow.MutableStateFlow(0)
             var job: kotlinx.coroutines.Job? = null
-            var running: Triple<Set<fr.lillite.partage.core.FeedOrigin>, Int, List<String>>? = null
+            var running: List<Any?>? = null
             while (true) {
                 runCatching {
                     val s = prefs.settings.value
@@ -1479,10 +1479,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                         s.fluxLiveMode, online = link != Link.NONE, mobile = link == Link.MOBILE,
                         held = held.value != null && !holdOverridden, screenOpen = liveScreenOpen, poorLink = s.poorLink,
                     )
-                    val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
-                    val key = Triple(want, s.fluxLiveMinutes, sources.map { it.name })
+                    // Rebuilt when the choice, the rhythm or a site's settings (keys, mirror, session) change.
+                    val key = listOf(want, s.fluxLiveMinutes, s.internetArchive, s.peertube, s.bittorrent, s.disabledSources,
+                        s.indexers.filter { it.kind == "peertube" }, sites.state.value, sites.secrets.value.hashCode())
                     if (key != running) {
                         job?.cancel(); running = key
+                        val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
                         job = if (sources.isEmpty()) null else launch {
                             val minutes = s.fluxLiveMinutes
                             Journal.i("Flux", "En direct en arrière-plan : ${sources.size} source(s), toutes les $minutes min au moins")

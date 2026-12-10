@@ -68,7 +68,7 @@ class FluxEcranVideTest {
         assertTrue(p.contains("val fluxLiveMode: String = \"continu\"") && p.contains("val fluxLiveMinutes: Int = 15"))
         val ui = src("ui/FeedScreen.kt")
         assertTrue(ui.contains("it.copy(fluxLiveMode = value)") && ui.contains("it.copy(fluxLiveMinutes = m)"))
-        assertTrue("DG-33 : une ligne d'état sous chaque source", ui.contains("FeedBackground.status(o, received[o] ?: 0"))
+        assertTrue("DG-33 : une ligne d'état sous chaque source", ui.contains("FeedBackground.status(o, received[o] ?: 0L"))
     }
 
     @Test fun dg32PeerTubeHasAFeedWithoutAServerAdded() {

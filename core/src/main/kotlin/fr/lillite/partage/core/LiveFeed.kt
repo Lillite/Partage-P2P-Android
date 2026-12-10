@@ -16,7 +16,7 @@ enum class FeedOrigin(val label: String, val detail: String) {
     KAD("Kad", "fichiers que des clients eMule publient chez notre nœud Kad"),
     SITES("Sites publics", "dernières mises en ligne des sites publics activés"),
     ACCOUNTS("Sites à compte", "dernières mises en ligne des sites où tu es connecté"),
-    PEERTUBE("PeerTube", "nouvelles vidéos des serveurs PeerTube ajoutés"),
+    PEERTUBE("PeerTube", "nouvelles vidéos des serveurs PeerTube ajoutés (sinon de Framatube)"),
     ARCHIVE("Internet Archive", "derniers ajouts d'Internet Archive"),
 }
 
@@ -69,6 +69,11 @@ class LiveFeed(private val max: Int = 3_000) {
     /** Flushes the queue every [everyMillis] for as long as the caller runs it. */
     suspend fun pump(everyMillis: Long = 1_000) { while (true) { flush(); delay(everyMillis) } }
 
+    /** DG-33: files received per origin since launch (not limited by [max], unlike [items]). */
+    private val received = java.util.concurrent.ConcurrentHashMap<FeedOrigin, java.util.concurrent.atomic.AtomicLong>()
+
+    fun received(origin: FeedOrigin): Long = received[origin]?.get() ?: 0
+
     fun addAll(origin: FeedOrigin, hits: List<SearchHit>, at: Long = System.currentTimeMillis()): Int = synchronized(this) {
         var n = 0
         for (hit in hits) {
@@ -79,7 +84,7 @@ class LiveFeed(private val max: Int = 3_000) {
             n++
             while (order.size > max) order.removeLast().let { keys.remove(it.hit.id?.key ?: it.hit.link) }
         }
-        if (n > 0) _items.value = order.toList()
+        if (n > 0) { received.getOrPut(origin) { java.util.concurrent.atomic.AtomicLong() }.addAndGet(n.toLong()); _items.value = order.toList() }
         n
     }
 

@@ -771,14 +771,14 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 val app by vm.settings.collectAsState()
                 val live by vm.engines.feed.items.collectAsState()
                 val crawl by vm.engines.torrent.crawl.collectAsState()
-                val received = remember(live) { live.groupingBy { it.origin }.eachCount() }
+                val received = remember(live) { fr.lillite.partage.core.FeedOrigin.entries.associateWith { vm.engines.feed.received(it) } }
                 fr.lillite.partage.core.FeedOrigin.entries.forEach { o ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(o.label)
                             Text(o.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (o.name in settings.liveOrigins) Text(
-                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed),
+                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0L, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -790,7 +790,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 val modes = listOf(
                     fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS to "En continu, même écran fermé",
                     fr.lillite.partage.core.feed.FeedBackground.SCREEN to "Seulement écran « En direct » ouvert",
-                    fr.lillite.partage.core.feed.FeedBackground.OFF to "Coupée",
+                    fr.lillite.partage.core.feed.FeedBackground.OFF to "Coupée (Flux et écran « En direct »)",
                 )
                 modes.forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {

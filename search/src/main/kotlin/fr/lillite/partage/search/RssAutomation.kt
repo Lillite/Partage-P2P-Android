@@ -287,7 +287,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             try { Http.get(client, url).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
-        val list = RssParser.parse(xml)
+        val list = RssParser.parse(xml, private || looksPrivate(url))
         if (RssParser.notAFeed(xml, list)) throw java.io.IOException(NOT_A_FEED)
         return list
     }
