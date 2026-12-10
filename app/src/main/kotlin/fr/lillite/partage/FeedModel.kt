@@ -147,14 +147,16 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             val text = app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
             val feeds = Opml.parse(text).filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
             val rss = app.engines.rss
-            val known = rss.feeds.map { it.url }.toSet()
+            val known = rss.feeds.flatMap { listOfNotNull(it.url, rss.realUrl(it)) }.toSet()
             val added = feeds.filter { it.url !in known }
-            rss.setFeeds(rss.feeds + added.map { fr.lillite.partage.search.RssFeed(it.url, it.title) })
+            // Through addFeed: an address with a key is sealed by the Keystore, never kept in clear.
+            val refs = added.associate { it.url to rss.addFeed(it.url, it.title).url }
             hub.book.update { s ->
                 var folders = s.folders
                 added.filter { it.folder != null }.groupBy { it.folder!! }.forEach { (name, list) ->
-                    folders = if (folders.any { it.name == name }) folders.map { f -> if (f.name == name) f.copy(sources = f.sources + list.map { it.url }) else f }
-                    else folders + FeedFolder(name, list.map { it.url })
+                    val ids = list.mapNotNull { refs[it.url] }
+                    folders = if (folders.any { it.name == name }) folders.map { f -> if (f.name == name) f.copy(sources = f.sources + ids) else f }
+                    else folders + FeedFolder(name, ids)
                 }
                 s.copy(folders = folders)
             }
@@ -171,8 +173,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     fun exportOpml(uri: Uri, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         val msg = runCatching {
             val folders = hub.book.settings.folders
-            val (personal, plain) = app.engines.rss.feeds.filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
-                .partition { personalFeed(it.url) }
+            val (personal, plain) = app.engines.rss.feeds.filter { !it.url.startsWith("site:") }
+                .partition { app.engines.rss.isPrivate(it) || personalFeed(it.url) }
             val feeds = plain.map { f -> Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name) }
             app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
             "${feeds.size} flux exporté(s)" +
