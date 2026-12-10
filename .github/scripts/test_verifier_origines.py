@@ -149,6 +149,26 @@ class TestCorrectifsEtAdr(DepotFactice):
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
 
+    def test_extension_de_protocole_sans_specification_bloque(self):
+        ecrire(self.r, "net-ed2k/src/main/kotlin/X.kt",
+               'const val TAG_A = "PPzz"\nconst val OP_NOUVEAU = 0xE9.toByte()\nconst val OP_EDONKEYPROT = 0xE3\n'
+               'const val OP_STANDARD = 0x4E.toByte()\nconst val MAGIC: Byte = 0xB1.toByte()\n'
+               'const val OP_TYPE: Byte = 0xEA.toByte()\nconst val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()\n'
+               'val m = "PPSIG".toByteArray()\nval fichier = "PPTX"\nclass Directory {\n const val KEYWORD = "motcle"\n}\n')
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        for attendu in ("PPzz", "0xE9", "0xEA", "0xB1", "PPSIG", "motcle"):
+            self.assertIn(attendu, sortie)
+        for ignore in ("0xE3", "0x4E", "0xAA", "PPTX"):
+            self.assertNotIn(ignore, sortie)
+        ecrire(self.r, "docs/specs/PP-99.md", "Tag `PPzzz`, opcode `0xE9FE`.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertIn("PPzz", sortie)  # un nom plus long ne couvre pas le tag
+        self.assertIn("0xE9 ", sortie)  # une valeur plus longue ne couvre pas l'opcode
+        ecrire(self.r, "docs/specs/PP-99.md", "Tag `PPzz`, opcodes `0xe9` et `0xEA`, tête `0xB1`, signature `PPSIG`, mot-clé `motcle`.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
 
 class TestConfidentialite(DepotFactice):
     def test_doc_propre_passe(self):

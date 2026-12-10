@@ -79,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/signaler.sh "Fuzzing : plantage trouvé" "Le fuzzing du lundi a trouvé une entrée qui fait planter un décodeur ou une trame. L'entrée est imprimée en base64 dans le journal de l'exécution."
+          .github/scripts/signaler.sh "Fuzzing : plantage trouvé" "Le fuzzing du lundi a trouvé une entrée qui fait planter un décodeur. L'entrée est imprimée en base64 dans le journal de l'exécution."
       - name: Entrées qui font planter
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
