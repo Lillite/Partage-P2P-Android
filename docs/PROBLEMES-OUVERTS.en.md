@@ -10,9 +10,6 @@ a discussion first to agree on the approach.
 | Problem | Detail | Lead |
 |---|---|---|
 | Secrets in plain text in the settings | `Indexer.apiKey`, proxy and web interface passwords are in the settings JSON | seal them with `KeystoreSealer` like the other keys, migrating existing values |
-| Extensions sent without re-checking the client | room messages (`Community.roomAttempt` → `toClient`), the "read" receipt (`markRead`) and the request for the list of files from the directory go to a profile's address without an `isPartage` check after the Hello; a lying profile can target an ordinary eMule client | filter `OP_PPCHAT` by `Ed2kLinks.isPartage` in `toClient` and `onHelloDone` |
-| IPv6 outside the IP filter | `Ed2kLinks.reach` connects to a `PPv6` address and `Ipv6Link` accepts any incoming connection without going through the IP filter and bans | call `blocked()` in both places |
-| Decoders not fuzzed | ChatCodec, SharedIndex, `LanCast.parse`, `NatTraversal` and `Directory.parse` have no Jazzer target (only jed2k's combinators, links and search expressions do) | add these targets to `fuzz/` |
 
 ## Interface
 
@@ -41,3 +38,11 @@ a discussion first to agree on the approach.
 | Problem | Detail |
 |---|---|
 | Origins not found | functions without a written origin: "Origine non retrouvée" section of [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) |
+
+## Solved
+
+| Problem | Solved by |
+|---|---|
+| Extensions sent without re-checking the client (rooms, "read" receipt) | PR 62: `OP_PPCHAT` only goes to a client whose Hello proves it runs Partage P2P (`Community.mayReceive`), both live and after connecting, and is only accepted from such a client; the request for the list of files is an ordinary eD2k packet, allowed as in eMule; the index exchange (PP-04) already checked the client (`IndexExchange`) |
+| IPv6 outside the IP filter | PR 62: `Ipv6Link` applies the IP filter and bans to outgoing (`Ed2kLinks.reach`, servers) and incoming connections |
+| Extension decoders not fuzzed | PR 62: Jazzer targets for ChatCodec and SharedIndex (`fuzz/…/PartageFuzzTest.kt`); `LanCast.parse`, `Stun.parse`, `Directory.parse` and NAT-T frames get random inputs in the `net-ed2k` `FuzzTest` (`partageFrames`, `natTraversalFrames`), since the `fuzz` module (JVM) cannot depend on that Android library |

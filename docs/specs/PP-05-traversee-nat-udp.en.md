@@ -109,6 +109,6 @@ stream is the ordinary eD2k protocol. No packet format of its own.
 ## Security
 
 - Both mechanisms are off while eMule is bound to a VPN (no traffic outside the tunnel).
-- Addresses of the UDP traversal go through the IP filter and bans; the IPv6 link does not yet
-  (open problem). The number of streams is bounded.
+- Addresses of the UDP traversal go through the IP filter and bans, as does the IPv6
+  link. The number of streams is bounded.
 - The stream content is the ordinary eD2k protocol, with its obfuscation when enabled.

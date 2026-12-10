@@ -10,9 +10,6 @@ bienvenue ; ouvrez d'abord une discussion pour convenir de l'approche.
 | Problème | Détail | Piste |
 |---|---|---|
 | Secrets en clair dans les réglages | `Indexer.apiKey`, mots de passe de proxy et de l'interface web sont dans le JSON des réglages | les sceller par `KeystoreSealer` comme les autres clés, avec migration des valeurs existantes |
-| Extensions envoyées sans revérifier le client | messages de salon (`Community.roomAttempt` → `toClient`), accusé « lu » (`markRead`) et demande de liste de fichiers depuis l'annuaire partent vers l'adresse d'une fiche sans contrôle `isPartage` après le Hello ; une fiche mensongère peut viser un client eMule ordinaire | filtrer `OP_PPCHAT` par `Ed2kLinks.isPartage` dans `toClient` et `onHelloDone` |
-| IPv6 hors filtre IP | `Ed2kLinks.reach` se connecte à une adresse `PPv6` et `Ipv6Link` accepte toute connexion entrante sans passer par le filtre IP et les bannissements | appeler `blocked()` aux deux endroits |
-| Décodeurs non fuzzés | ChatCodec, SharedIndex, `LanCast.parse`, `NatTraversal` et `Directory.parse` n'ont pas de cible Jazzer (seuls les combineurs jed2k, les liens et les expressions de recherche en ont) | ajouter ces cibles à `fuzz/` |
 
 ## Interface
 
@@ -41,3 +38,11 @@ bienvenue ; ouvrez d'abord une discussion pour convenir de l'approche.
 | Problème | Détail |
 |---|---|
 | Origines non retrouvées | fonctions sans origine écrite : section « Origine non retrouvée » d'[ORIGINES.md](ORIGINES.md) |
+
+## Résolus
+
+| Problème | Résolu par |
+|---|---|
+| Extensions envoyées sans revérifier le client (salons, accusé « lu ») | PR 62 : `OP_PPCHAT` ne part que vers un client dont le Hello prouve qu'il est Partage P2P (`Community.mayReceive`), en direct comme après la connexion, et n'est accepté que d'un tel client ; la demande de liste de fichiers est un paquet eD2k ordinaire, permis comme dans eMule ; l'échange d'index (PP-04) vérifiait déjà le client (`IndexExchange`) |
+| IPv6 hors filtre IP | PR 62 : `Ipv6Link` applique le filtre IP et les bannissements aux connexions sortantes (`Ed2kLinks.reach`, serveurs) et entrantes |
+| Décodeurs des extensions non fuzzés | PR 62 : cibles Jazzer pour ChatCodec et SharedIndex (`fuzz/…/PartageFuzzTest.kt`) ; `LanCast.parse`, `Stun.parse`, `Directory.parse` et les trames NAT-T reçoivent des entrées aléatoires dans le `FuzzTest` de `net-ed2k` (`partageFrames`, `natTraversalFrames`), le module `fuzz` (JVM) ne pouvant pas dépendre de cette bibliothèque Android |

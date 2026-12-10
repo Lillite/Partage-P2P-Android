@@ -57,7 +57,7 @@ peuvent pas garantir le comportement de chaque site.
 | Anti-leecher | détections (vol de pseudo, faux mods, abus d'échange de sources) qui ne coupent que **notre** envoi, jamais un téléchargement |
 | VPN | eMule peut être lié à l'interface VPN ; VPN Guard vérifie le pays de l'adresse publique (Cloudflare `cdn-cgi/trace`) ; extensions IPv6 et traversée de NAT coupées sous VPN |
 | Obfuscation | chiffrement du protocole eMule ; MSE/PE pour BitTorrent |
-| Extensions Partage P2P | envoyées aux clients reconnus ([specs](specs/README.md)) ; la reconnaissance n'authentifie pas, et deux écarts sont ouverts (envois de salon sans revérification, IPv6 hors filtre IP) |
+| Extensions Partage P2P | envoyées aux clients reconnus ([specs](specs/README.md)) ; envoi et réception seulement après un Hello qui prouve un client Partage P2P ; la reconnaissance n'authentifie pas pour autant (un client peut l'imiter) ; IPv6 passe par le filtre IP |
 
 ## Appli et mises à jour
 

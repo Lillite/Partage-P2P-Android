@@ -87,6 +87,6 @@ quatre `u32` LE (ordre des octets propre à Kad).
 - L'appli n'écrit jamais à un client eMule qui ne s'est pas inscrit : seules les entrées avec
   `PPdv` sont des membres.
 - Une fiche peut mentir (adresse d'un tiers). Un client DEVRAIT vérifier la reconnaissance
-  (PP-01) après le Hello avant d'envoyer un paquet d'extension ; l'implémentation ne le fait pas
-  encore pour les messages de salon, l'accusé « lu » et la demande de liste de fichiers (problème
-  ouvert).
+  (PP-01) après le Hello avant d'envoyer un paquet d'extension ; l'implémentation le fait pour
+  toutes les trames de PP-03 et PP-04. La demande de liste de fichiers est un paquet eD2k
+  ordinaire, permis vers tout client comme dans eMule.

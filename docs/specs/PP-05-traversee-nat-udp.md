@@ -109,6 +109,6 @@ flux TCP est le protocole eD2k ordinaire. Aucun format de paquet propre.
 ## Sécurité
 
 - Les deux mécanismes sont coupés quand eMule est lié à un VPN (aucun trafic hors du tunnel).
-- Les adresses de la traversée UDP passent par le filtre IP et les bannissements ; pas encore la
-  liaison IPv6 (problème ouvert). Le nombre de flux est borné.
+- Les adresses de la traversée UDP passent par le filtre IP et les bannissements, comme
+  la liaison IPv6. Le nombre de flux est borné.
 - Le contenu du flux est le protocole eD2k ordinaire, avec son obfuscation éventuelle.

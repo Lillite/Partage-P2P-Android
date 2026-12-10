@@ -151,8 +151,9 @@ folder, never shared.
 
 The engines are tested against **real clients** in CI: aMule 2.3.3 (eD2k and Kad, both ways),
 eMuleAI 1.6 under Wine (NAT-T, uTP), i2psnark (I2P DHT), i2pd (SAM). Part of the parsers is
-fuzzed (Jazzer, `fuzz` module: jed2k combinators, links, search expressions; the decoders of our
-own extensions are still to be covered, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)).
+fuzzed (Jazzer, `fuzz` module: jed2k combinators, links, search expressions, ChatCodec and
+SharedIndex; the directory, the local announcement, STUN and NAT-T frames, in `net-ed2k`, which
+the JVM `fuzz` module cannot import, get random inputs in its `FuzzTest`).
 The robots and what they check are described in [ROBOTS.en.md](ROBOTS.en.md). Public
 interoperability, performance and reproducible build tables are published by a dedicated work
 stream; this document will link to them once online.

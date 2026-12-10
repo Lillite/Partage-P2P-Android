@@ -85,6 +85,6 @@ integer); then `PPdv` = 1, `PPda` = "192.0.2.10:4662", `PPdn` = 42.
 - The app never writes to an eMule client that did not sign up: only entries with `PPdv` are
   members.
 - A profile can lie (a third party's address). A client SHOULD check recognition (PP-01) after
-  the Hello before sending an extension packet; the implementation does not do it yet for
-  messages posted in rooms, the "read" receipt and requests for a member's list of files (open
-  problem).
+  the Hello before sending an extension packet; the implementation does so for every PP-03 and
+  PP-04 frame. The request for a list of files is an ordinary eD2k packet, allowed towards any
+  client as in eMule.

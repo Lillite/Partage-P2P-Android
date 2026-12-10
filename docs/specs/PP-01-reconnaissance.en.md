@@ -70,8 +70,8 @@ firewalled source (Kad source type 3, 5 or 6): directly over IPv6, or through th
 
 - `PPv6` and `PPnt` reveal a reachable address; they are only published while the user keeps
   these settings on (on by default) and never while eMule is bound to a VPN.
-- A received `PPnt` address goes through the IP filter and bans before any connection; this is
-  not yet the case for a `PPv6` address, nor for incoming IPv6 connections (open problem).
+- A received `PPnt` address goes through the IP filter and bans before any connection; so
+  do a `PPv6` address and incoming IPv6 connections (`Ipv6Link`).
 - Recognition **does not authenticate**: any client can send `PPx` or a mod string starting with
   `Partage`. It only avoids sending unknown packets to other clients; no security decision may
   rely on it.

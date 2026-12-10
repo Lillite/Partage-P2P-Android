@@ -41,12 +41,12 @@ with `PP` so as not to collide with another client's.
 
 1. **Never to a client that did not announce it.** A PP-03 or PP-04 packet SHOULD only be sent to
    a client recognised as Partage P2P (PP-01); a packet with these opcodes from any other client
-   MUST be ignored. Known gap in the implementation: see
-   [PROBLEMES-OUVERTS.en.md](../PROBLEMES-OUVERTS.en.md) (room messages and "read" receipts sent
-   to a directory address without re-checking the client).
+   MUST be ignored. The implementation does so for PP-03 (`Community.mayReceive`) and PP-04
+   (`IndexExchange`).
 2. **Defensive decoding.** A decoder MUST NOT throw on malformed input: it ignores it. The app's
-   decoders return `null` or skip the entry; fuzzing them (Jazzer) is still to be added (open
-   problem).
+   decoders return `null` or skip the entry; they are fuzzed (Jazzer for ChatCodec and
+   SharedIndex, random inputs in the `net-ed2k` `FuzzTest` for the directory, local announcement,
+   STUN and NAT-T frames).
 3. **Compatibility.** A field added later goes at the end of a format, and a reader MUST ignore
    what follows the fields it knows, unless stated otherwise.
 4. **Privacy.** The directory, index sharing and the local network announcement are off by

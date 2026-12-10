@@ -17,9 +17,9 @@ opcode privé du protocole étendu eMule ; avec tout autre client, `OP_MESSAGE` 
 
 - Paquet TCP eMule ordinaire : protocole `0xC5`, longueur `u32` LE, opcode `0xE8`, charge utile.
 - NE DEVRAIT être envoyé qu'à un client reconnu par [PP-01](PP-01-reconnaissance.md) ; reçu d'un
-  autre client, il DOIT être ignoré. Les messages privés respectent cette règle ; les messages de
-  salon et l'accusé « lu » partent encore vers l'adresse connue sans revérifier le client
-  (problème ouvert).
+  autre client, il DOIT être ignoré. L'appli applique cette règle à toutes les trames (message
+  privé, salon, accusés) : envoi seulement après un Hello qui prouve un client Partage P2P,
+  réception ignorée sinon (`Community.mayReceive`).
 - La charge utile est une **trame** : premier octet = type, entiers en **LE**.
 
 ## Trames

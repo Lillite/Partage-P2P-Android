@@ -43,12 +43,12 @@ nommés commencent tous par `PP` pour ne pas croiser ceux d'un autre client.
 
 1. **Jamais à un client qui ne l'a pas annoncé.** Un paquet de PP-03 ou PP-04 NE DEVRAIT être
    envoyé qu'à un client reconnu comme Partage P2P (PP-01) ; un paquet de ces opcodes venant d'un
-   autre client DOIT être ignoré. Écart connu de l'implémentation : voir
-   [PROBLEMES-OUVERTS.md](../PROBLEMES-OUVERTS.md) (messages de salon et accusés « lu » envoyés à
-   une adresse d'annuaire sans revérifier le client).
+   autre client DOIT être ignoré. L'implémentation le fait pour PP-03 (`Community.mayReceive`) et
+   PP-04 (`IndexExchange`).
 2. **Décodage défensif.** Un décodeur NE DOIT PAS lever d'erreur sur une entrée mal formée : il
-   l'ignore. Les décodeurs de l'appli rendent `null` ou ignorent l'entrée ; leur fuzzing (Jazzer)
-   reste à ajouter (problème ouvert).
+   l'ignore. Les décodeurs de l'appli rendent `null` ou ignorent l'entrée ; ils sont fuzzés (Jazzer
+   pour ChatCodec et SharedIndex, entrées aléatoires dans le `FuzzTest` de `net-ed2k` pour
+   l'annuaire, l'annonce locale, STUN et les trames NAT-T).
 3. **Compatibilité.** Un champ ajouté plus tard va à la fin d'un format, et un lecteur DOIT
    ignorer ce qui suit les champs qu'il connaît, sauf mention contraire.
 4. **Vie privée.** L'annuaire, le partage de l'index et l'annonce sur le réseau local sont

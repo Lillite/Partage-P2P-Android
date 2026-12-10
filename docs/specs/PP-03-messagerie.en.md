@@ -17,8 +17,9 @@ extended protocol; with any other client, `OP_MESSAGE` is still used.
 
 - Ordinary eMule TCP packet: protocol `0xC5`, length `u32` LE, opcode `0xE8`, payload.
 - SHOULD only be sent to a client recognised by [PP-01](PP-01-reconnaissance.en.md); received from
-  any other client, it MUST be ignored. Private messages follow this rule; room messages and the
-  "read" receipt still go to the known address without re-checking the client (open problem).
+  any other client, it MUST be ignored. The app applies this rule to every frame (private message,
+  room, receipts): sent only after a Hello that proves a Partage P2P client, ignored otherwise on
+  receipt (`Community.mayReceive`).
 - The payload is a **frame**: first byte = kind, integers **LE**.
 
 ## Frames
