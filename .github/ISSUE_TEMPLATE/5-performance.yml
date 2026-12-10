@@ -1,0 +1,54 @@
+name: Problème de performance
+description: L'appli est lente, consomme trop de batterie, de mémoire ou de données, ou les débits sont anormalement bas.
+title: "Performance : "
+labels: [performance]
+body:
+  - type: dropdown
+    id: genre
+    attributes:
+      label: Le problème
+      options: [Débit faible, Batterie, Mémoire, Processeur ou chauffe, Données mobiles, Interface lente ou saccadée, Démarrage lent, Autre]
+    validations:
+      required: true
+  - type: dropdown
+    id: reseau
+    attributes:
+      label: Réseau concerné
+      options: [BitTorrent, eMule (eD2k, Kad), I2P, Recherche, Flux, Aucun en particulier]
+    validations:
+      required: true
+  - type: textarea
+    id: mesure
+    attributes:
+      label: Ce que tu observes
+      description: Chiffres si possible (débit, pourcentage de batterie par heure, nombre de pairs ou de sources, durée).
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Ce que tu attendais, et une comparaison éventuelle
+      description: Par exemple le même fichier dans un autre client, dans les mêmes conditions.
+  - type: input
+    id: version
+    attributes:
+      label: Version de l'appli
+      description: Le nom de l'APK installé (par exemple build 180).
+    validations:
+      required: true
+  - type: input
+    id: telephone
+    attributes:
+      label: Téléphone, version d'Android, Wi-Fi ou données mobiles
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Fichier de diagnostic (facultatif)
+      description: Réglages › Journal et diagnostic › Envoyer le diagnostic. Le fichier est nettoyé (adresses IP, passkeys, noms de fichiers, pseudos retirés) ; relis-le avant de le joindre.
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Confidentialité
+      options:
+        - label: Je n'ai cité aucun tracker privé, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true

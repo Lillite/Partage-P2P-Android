@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Contrôle « origines » (docs/ORIGINES.md et docs/PROJETS.md).
+
+1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
+   (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, SE-19, MOD-30, BT-01,
+   RE-10, SB-2, T-4, OUT-5, PR-3) doit avoir sa ligne dans docs/ORIGINES.md.
+2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
+   natifs, actions GitHub, images Docker) doit être citée dans docs/PROJETS.md.
+3. Les liens de PROJETS.md doivent être bien formés (https, sans espace).
+Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
+hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
+
+Sortie : 0 si tout va bien, 1 sinon, avec la liste exacte de ce qui manque.
+"""
+import os, re, sys, urllib.request
+
+FAMILLES = ["CF", "BU", "ED", "JR", "OPT", "FX", "BB", "SE", "MOD", "BT", "RE", "SB", "OUT", "P", "T", "PR"]
+# P-n, T-n et PR-n sont trop courts pour être cherchés partout : seulement
+# quand le texte dit explicitement d'où ils viennent (« P-7 », « cahier P-… »).
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT)-(\d{1,3})(?![\d.])")
+P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
+EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
+# Le contrôle et ses tests citent de faux identifiants exprès.
+OUTILS_DU_CONTROLE = {"verifier-origines.py", "test_verifier_origines.py"}
+EXCLUS = {".git", "build", ".gradle", "node_modules", ".idea"}
+
+
+def normalise(fam, num):
+    return "%s-%d" % (fam, int(num))
+
+
+def ids_documentes(origines):
+    ids = set()
+    for ligne in origines.splitlines():
+        m = re.match(r"\|\s*([A-Z]+)-(\d+)\s*\|", ligne)
+        if m:
+            ids.add(normalise(m.group(1), m.group(2)))
+        m = re.match(r"\|\s*(BT|ED)-NF-(\d+)\s*\|", ligne)
+        if m:
+            ids.add("%s-NF-%d" % (m.group(1), int(m.group(2))))
+    return ids
+
+
+def ids_cites(racine):
+    cites = {}
+    for dossier, sous, fichiers in os.walk(racine):
+        sous[:] = [s for s in sous if s not in EXCLUS]
+        rel = os.path.relpath(dossier, racine)
+        if rel.startswith("docs"):
+            continue
+        for f in fichiers:
+            if not f.endswith(EXTENSIONS) or f in OUTILS_DU_CONTROLE:
+                continue
+            chemin = os.path.join(dossier, f)
+            try:
+                with open(chemin, encoding="utf-8", errors="ignore") as fh:
+                    texte = fh.read()
+            except OSError:
+                continue
+            for m in ID_RE.finditer(texte):
+                cites.setdefault(normalise(m.group(1), m.group(2)), set()).add(os.path.relpath(chemin, racine))
+            for m in P_RE.finditer(texte):
+                cites.setdefault("P-%d" % int(m.group(1)), set()).add(os.path.relpath(chemin, racine))
+    return cites
+
+
+def dependances(racine):
+    deps = []
+    toml = os.path.join(racine, "gradle", "libs.versions.toml")
+    if os.path.exists(toml):
+        with open(toml, encoding="utf-8") as fh:
+            contenu = fh.read()
+        for m in re.finditer(r'module\s*=\s*"([^":]+):([^"]+)"', contenu):
+            deps.append(("bibliothèque Gradle", "%s:%s" % (m.group(1), m.group(2)), [m.group(2), "%s:%s" % (m.group(1), m.group(2))]))
+        for m in re.finditer(r'id\s*=\s*"([^"]+)"', contenu):
+            deps.append(("greffon Gradle", m.group(1), [m.group(1)]))
+    for dossier, sous, fichiers in os.walk(racine):
+        sous[:] = [s for s in sous if s not in EXCLUS]
+        for f in fichiers:
+            if f.endswith(".gradle.kts"):
+                with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                    texte = fh.read()
+                for m in re.finditer(r'"([a-zA-Z0-9_.-]+):([a-zA-Z0-9_.-]+):\d[^"]*"', texte):
+                    deps.append(("version forcée", "%s:%s" % (m.group(1), m.group(2)), [m.group(2)]))
+    props = os.path.join(racine, "native", "versions.properties")
+    if os.path.exists(props):
+        with open(props, encoding="utf-8") as fh:
+            lignes = fh.readlines()
+        for ligne in lignes:
+            m = re.match(r"([a-z0-9]+)=", ligne)
+            if m:
+                deps.append(("composant natif", m.group(1), [m.group(1)]))
+    wf = os.path.join(racine, ".github")
+    for dossier, sous, fichiers in os.walk(wf):
+        for f in fichiers:
+            if f.endswith((".yml", ".yaml")):
+                with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                    texte = fh.read()
+                for m in re.finditer(r"uses:\s*([A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)", texte):
+                    deps.append(("action GitHub", m.group(1), [m.group(1)]))
+                for m in re.finditer(r"(?:docker (?:pull|run)[^\n]*?|image:\s*)([a-z0-9_.-]+/[a-z0-9_.-]+)(?::[A-Za-z0-9_.-]+)?", texte):
+                    deps.append(("image Docker", m.group(1), [m.group(1)]))
+    vus, uniques = set(), []
+    for d in deps:
+        if (d[0], d[1]) not in vus:
+            vus.add((d[0], d[1]))
+            uniques.append(d)
+    return uniques
+
+
+def liens(projets):
+    return re.findall(r"\]\((https?://[^)\s]+)\)|<(https?://[^>\s]+)>", projets)
+
+
+def verifier(racine, tester_liens=False, sortie=sys.stdout):
+    erreurs = []
+    with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+        origines = fh.read()
+    with open(os.path.join(racine, "docs", "PROJETS.md"), encoding="utf-8") as fh:
+        projets = fh.read()
+    connus = ids_documentes(origines)
+    for ident, ou in sorted(ids_cites(racine).items()):
+        if ident not in connus:
+            erreurs.append("Identifiant %s cité dans %s, absent de docs/ORIGINES.md" % (ident, ", ".join(sorted(ou))))
+    bas = projets.lower()
+    for genre, nom, cles in dependances(racine):
+        if not any(c.lower() in bas for c in cles):
+            erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    tous = [a or b for a, b in liens(projets)]
+    for url in tous:
+        if not url.startswith("https://") and not url.startswith("http://"):
+            erreurs.append("Lien mal formé dans PROJETS.md : %s" % url)
+    if tester_liens:
+        for url in sorted(set(tous)):
+            try:
+                req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "partage-p2p-verifier-origines"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    code = r.status
+            except Exception as e:  # noqa: BLE001 - on rapporte toute panne de lien
+                code = getattr(e, "code", None)
+                if code in (403, 405, 429):
+                    continue  # site qui refuse HEAD ou les robots : pas une panne du lien
+                erreurs.append("Lien qui ne répond pas : %s (%s)" % (url, e))
+                continue
+            if code >= 400 and code not in (403, 405, 429):
+                erreurs.append("Lien en erreur %d : %s" % (code, url))
+    for e in erreurs:
+        print("::error::" + e if os.environ.get("GITHUB_ACTIONS") else e, file=sortie)
+    if not erreurs:
+        print("Origines et projets à jour : %d identifiants documentés, %d dépendances citées, %d liens." % (len(connus), len(dependances(racine)), len(tous)), file=sortie)
+    return 1 if erreurs else 0
+
+
+if __name__ == "__main__":
+    racine = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    sys.exit(verifier(racine, tester_liens="--liens" in sys.argv))

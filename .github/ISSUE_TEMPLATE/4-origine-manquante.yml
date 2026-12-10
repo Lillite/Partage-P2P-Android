@@ -1,0 +1,64 @@
+name: Fonction, mod ou client manquant
+description: Signaler une fonction d'un mod eMule, d'un client BitTorrent ou d'un autre logiciel absente de l'appli ou de docs/ORIGINES.md, ou un projet absent de docs/PROJETS.md.
+title: "Manque : "
+labels: [origine-manquante]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Ce formulaire sert à compléter l'appli et sa documentation des origines
+        ([ORIGINES.md](https://github.com/Lillite/Partage-P2P-Android/blob/main/docs/ORIGINES.md),
+        [PROJETS.md](https://github.com/Lillite/Partage-P2P-Android/blob/main/docs/PROJETS.md)).
+        Ne cite aucun tracker privé ni communauté discrète, même pour donner un exemple.
+  - type: dropdown
+    id: genre
+    attributes:
+      label: Ce qui manque
+      options:
+        - Une fonction absente de l'appli
+        - Une fonction présente mais dont l'origine est fausse ou absente dans ORIGINES.md
+        - Un projet (bibliothèque, outil, logiciel étudié) absent de PROJETS.md
+        - Un mod eMule ou un client BitTorrent absent des listes
+    validations:
+      required: true
+  - type: dropdown
+    id: reseau
+    attributes:
+      label: Réseau ou partie de l'appli
+      options: [eMule (eD2k, Kad), BitTorrent, I2P, Recherche, Flux, Messagerie et annuaire, Fichiers, Interface, Autre]
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Logiciel d'origine et version
+      description: Le mod, le client ou le projet qui a cette fonction, avec sa version si possible.
+      placeholder: "StulleMule 7.0, qBittorrent 5.1, aria2 1.37…"
+    validations:
+      required: true
+  - type: input
+    id: lien
+    attributes:
+      label: Lien public vers la source ou la documentation (facultatif)
+      description: Dépôt de code, page officielle, notes de version. Seulement des pages publiques.
+  - type: textarea
+    id: fonction
+    attributes:
+      label: La fonction
+      description: Ce qu'elle fait, et pourquoi elle serait utile dans Partage P2P.
+    validations:
+      required: true
+  - type: input
+    id: identifiant
+    attributes:
+      label: Identifiant dans ORIGINES.md, s'il existe (facultatif)
+      placeholder: "MOD-30, BU-47, ED-15…"
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles
+      options:
+        - label: Cette fonction ne sert ni à tricher, ni à usurper une identité, ni à nuire à un réseau ou à une communauté (voir docs/INTERDITS.md).
+          required: true
+        - label: Je n'ai cité aucun tracker privé, aucune communauté discrète, aucune passkey ni adresse IP réelle.
+          required: true
