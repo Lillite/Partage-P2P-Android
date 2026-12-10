@@ -74,6 +74,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | JR | Log and bug detection, JR-1 to JR-62 |
 | FX | Feeds tab, FX-1 to FX-26 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
+| CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
@@ -86,7 +87,7 @@ The current counts per family (done, in progress, planned, other) are in the "R�
 | Résumé | Summary per family |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
-| ED, MOD, SE, … PR | One table per family |
+| ED, MOD, SE, … CT, OUT, PR | One table per family |
 | Fonctions écartées | Features rejected on purpose, with their reason |
 | Origine non retrouvée ou non citée | Origin not found or not cited: features no written source attributes to a model. The ED and BT families often describe a basic protocol feature without naming a client: their origin is then the protocol itself, given in the Protocols column |
 | Tenir ce document à jour | Keeping the document up to date |
