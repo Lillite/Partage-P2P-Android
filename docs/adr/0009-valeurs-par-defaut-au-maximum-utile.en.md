@@ -11,11 +11,11 @@ Peer-to-peer clients often ship cautious settings that users have to raise thems
 
 ## Decision
 
-Sources, peers, connections, searches and rates default to the useful maximum. Only real safeguards remain: memory, number of sockets (notably behind a mobile operator's CGNAT), bans by servers and trackers. The low-battery pause defaults to « Jamais » (never). Settings saved before this rule are migrated once, without overwriting a choice made by the user.
+Sources, peers, connections, searches and rates default to the useful maximum. Only real safeguards remain: memory, number of sockets (notably behind a mobile operator's CGNAT), bans by servers and trackers. The low-battery pause defaults to "Jamais" (never). Settings saved before this rule are migrated once, without overwriting a choice made by the user.
 
 ## Consequences
 
-- BitTorrent profiles « Vitesse maximale » (maximum speed, 7 GB of memory or more) or « Équilibré » (balanced) on first launch; « Données mobiles » (mobile data) keeps everything at the maximum except the number of connections.
+- BitTorrent profiles "Vitesse maximale" (maximum speed, 7 GB of memory or more) or "Équilibré" (balanced) on first launch; "Données mobiles" (mobile data) keeps everything at the maximum except the number of connections.
 - Every remaining limit is explained in the app.
 
 ## Rejected options

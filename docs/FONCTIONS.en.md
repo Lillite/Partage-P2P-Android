@@ -2,10 +2,11 @@
 
 *Version française : [FONCTIONS.md](FONCTIONS.md).*
 
-Map of the functions as they appear in the app (the app's interface is in French; screen names are
-given in French with a translation). For the origin of each function, its exact status and the PR
-that delivered it, look up its identifier in [ORIGINES.md](ORIGINES.md); for each setting and its
-default value, see [REGLAGES.md](REGLAGES.md). The identifier families cited here (ED, MOD, BT, BU,
+Map of the functions as they appear in the app (the app's interface is in French; tab and screen titles
+are given in French with a translation, items inside a screen are translated only: the French
+names are in [FONCTIONS.md](FONCTIONS.md)). For the origin of each function, its exact status and the PR
+that delivered it, look up its identifier in [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)); for each setting and its
+default value, see [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)). The identifier families cited here (ED, MOD, BT, BU,
 CF…) are explained at the top of ORIGINES.md.
 
 ## Tabs

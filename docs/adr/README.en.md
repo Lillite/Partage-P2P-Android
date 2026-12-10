@@ -2,7 +2,7 @@
 
 *Version française : [README.md](README.md).*
 
-Every major technical choice already made, in ADR format: context, decision, consequences, rejected options. A new decision takes the next number; a superseded decision keeps its file with the status « superseded by ADR n ». The `verifier-origines.py` check enforces the four sections (`## Contexte`, `## Décision`, `## Conséquences`, `## Options écartées` in French; `## Context`, `## Decision`, `## Consequences`, `## Rejected options` in English) and requires an English version (`.en.md`) next to each French record.
+Every major technical choice already made, in ADR format: context, decision, consequences, rejected options. A new decision takes the next number; a superseded decision keeps its file with the status "superseded by ADR n". The `verifier-origines.py` check enforces the four sections (`## Contexte`, `## Décision`, `## Conséquences`, `## Options écartées` in French; `## Context`, `## Decision`, `## Consequences`, `## Rejected options` in English) and requires an English version (`.en.md`) next to each French record.
 
 | ADR | Decision |
 |---|---|

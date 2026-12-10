@@ -4,8 +4,8 @@
 
 Technical view of the app for anyone who wants to read, change or port the code. Structural
 choices are justified in the [architecture decisions](adr/README.en.md); native engine patches in
-[CORRECTIFS.en.md](CORRECTIFS.en.md); each setting in [REGLAGES.md](REGLAGES.md); the origin of
-each function in [ORIGINES.md](ORIGINES.md).
+[CORRECTIFS.en.md](CORRECTIFS.en.md); each setting in [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)); the origin of
+each function in [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)).
 
 ## Modules
 

@@ -40,4 +40,4 @@ a discussion first to agree on the approach.
 
 | Problem | Detail |
 |---|---|
-| Origins not found | functions without a written origin: "Origine non retrouvée" section of [ORIGINES.md](ORIGINES.md) |
+| Origins not found | functions without a written origin: "Origine non retrouvée" section of [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) |

@@ -15,8 +15,8 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
   L'ordre des octets est indiqué pour chaque format (« LE » petit-boutiste, « BE » gros-boutiste) :
   les formats d'origine eMule sont LE ; certains formats internes sont BE, ce qui est signalé.
 - Les exemples hexadécimaux marqués `<!-- exemple: … -->` sont **vérifiés en CI** : le test
-  `SpecExamplesTest` (module `net-ed2k`) les compare à la sortie du vrai codec de l'appli. Un
-  exemple faux fait échouer ce test, donc la CI.
+  `SpecExamplesTest` (module `net-ed2k`) les compare à la sortie du vrai codec de l'appli, dans les documents français
+  et anglais. Un exemple faux fait échouer ce test, donc la CI.
 - Les adresses des exemples sont des adresses de documentation
   ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737), [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849)) ;
   aucune donnée réelle d'utilisateur n'y figure.
@@ -58,6 +58,6 @@ nommés commencent tous par `PP` pour ne pas croiser ceux d'un autre client.
 
 ## Proposer une évolution
 
-Une modification d'un format passe par une PR qui met à jour la spécification, l'exemple
+Une modification d'un format passe par une PR qui met à jour la spécification (français et anglais), l'exemple
 hexadécimal et le test dans la même PR. Une rupture de compatibilité DOIT augmenter le numéro de
 version du format concerné.

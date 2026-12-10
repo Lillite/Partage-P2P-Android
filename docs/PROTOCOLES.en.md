@@ -3,7 +3,7 @@
 *Version française : [PROTOCOLES.md](PROTOCOLES.md).*
 
 This document states which protocols the app speaks, with which engine, and where the evidence
-is (test, patch). The status of each function is authoritative in [ORIGINES.md](ORIGINES.md)
+is (test, patch). The status of each function is authoritative in [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md))
 (column "Statut"): this document points to it by identifier instead of copying it. Extensions of
 our own are specified byte by byte in [specs/](specs/README.en.md).
 
@@ -30,7 +30,7 @@ Engine: modified jed2k (`third-party/jed2k`, Apache-2.0) and `net-ed2k`.
 | Extensions | user directory (`partagep2pannuaire`), `PPv6`/`PPnt` source tags | [PP-02](specs/PP-02-annuaire-kad.en.md), [PP-01](specs/PP-01-reconnaissance.en.md) |
 
 Known pitfall: aMule 2.3.3 sends Kad strings back encoded twice (Latin-1 then UTF-8), repaired on
-reading; see [CONTRIBUER.en.md](CONTRIBUER.en.md) for the pitfalls of the aMule tests.
+reading; see [ROBOTS.en.md](ROBOTS.en.md#known-pitfalls) for the pitfalls of the aMule tests.
 
 ## Partage P2P extensions
 

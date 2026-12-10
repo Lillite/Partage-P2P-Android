@@ -87,7 +87,7 @@ Segment 0 portant « AB » :
 a9 03 01 02 03 04 00 00 00 00 41 42
 ```
 
-Acquittement : segment 1 attendu, fenêtre de 64 segments, puis le même avec les segments 2 et 4
+Acquittement : segment 1 attendu, fenêtre de 64 unités (de 1 200 octets), puis le même avec les segments 2 et 4
 déjà reçus (masque `0b101`) :
 
 <!-- exemple: natt-ack -->

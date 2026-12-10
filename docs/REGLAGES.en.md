@@ -10,7 +10,7 @@
 - A few states specific to one feature are kept separately, in other private preferences, and are not settings in the sense of this document: scheduled starts, messaging state, mobile data quota. API keys, passkeys and credentials for sites, media databases, RSS feeds, seedbox and VirusTotal are sealed by the Android keystore; the web interface and proxy passwords and the key of a Torznab indexer added by hand are for now in `UserSettings`, in plain text inside the app's private preferences (listed in [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)).
 - **Defaults at the useful maximum** (maintainer's rule, 9 Dec. 2026, [ADR 0009](adr/0009-valeurs-par-defaut-au-maximum-utile.en.md)): sources, peers, connections, searches and rates are set as high as is safe for the phone; only the real safeguards remain (memory, number of sockets, bans by servers and trackers).
 - **Migrations**: `migrate()` applies the new values once to settings saved before 9 Dec. 2026 (`EmuleSettings.unlimited()`, `withSources()`, `UserSettings.maxed()`), without touching a value the user had changed.
-- **BitTorrent**: `bt` is `null` until the first launch, which picks a profile from the phone's memory (`BtProfile.recommended`: « Vitesse maximale » from 7 GB, otherwise « Équilibré »). Each profile starts from the defaults and changes some of them (profiles table). The app's expert editor can also set any libtorrent setting by name (`rawOverrides`).
+- **BitTorrent**: `bt` is `null` until the first launch, which picks a profile from the phone's memory (`BtProfile.recommended`: "Vitesse maximale" from 7 GB, otherwise "Équilibré"). Each profile starts from the defaults and changes some of them (profiles table). The app's expert editor can also set any libtorrent setting by name (`rawOverrides`).
 
 ## Columns
 
@@ -19,9 +19,9 @@
 | Réglage | Setting (field name in the code) |
 | Type | Kotlin type |
 | Défaut | Default value as written in the code |
-| Description (commentaire du code) | The app's help text, or the code comment (in English) when the app shows none; « — »: no comment, the name is enough |
+| Description (commentaire du code) | The app's help text, or the code comment (in English) when the app shows none; "—": no comment, the name is enough |
 
-Each section starts with « Où » (where): the place in the app where the setting is changed, then the source file.
+Each section starts with "Où" (where): the place in the app where the setting is changed, then the source file.
 
 ## Sections
 
@@ -47,7 +47,7 @@ Each section starts with « Où » (where): the place in the app where the setti
 | `MOBILE_DATA` | Données mobiles | Mobile data: same as maximum speed except the number of connections. Behind an operator's shared address (CGNAT), each peer takes one of the few hundred ports the operator gives the phone, shared with eMule and other apps |
 | `POOR_LINK` | Connexion instable | Unstable connection |
 
-In the profiles table, « — » means the profile keeps the default value.
+In the profiles table, "—" means the profile keeps the default value.
 
 ## Keeping it up to date
 

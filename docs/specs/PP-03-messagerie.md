@@ -49,7 +49,7 @@ de la conversation (renvoi après perte de l'accusé) est ignoré. Une trame ave
 | nombre | `u8` | nombre d'ids (200 au plus) |
 | ids | `i64` × nombre | messages concernés |
 
-L'accusé « lu » est facultatif : l'utilisateur PEUT le couper ; il est alors jamais envoyé.
+L'accusé « lu » est facultatif : l'utilisateur PEUT le couper ; il n'est alors jamais envoyé.
 
 ## Comportement
 

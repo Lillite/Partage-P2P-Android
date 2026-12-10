@@ -87,7 +87,7 @@ Segment 0 carrying "AB":
 a9 03 01 02 03 04 00 00 00 00 41 42
 ```
 
-Acknowledgement: segment 1 expected, window of 64 units, then the same with segments 2 and 4
+Acknowledgement: segment 1 expected, window of 64 units (of 1,200 bytes), then the same with segments 2 and 4
 already received (mask `0b101`):
 
 <!-- exemple: natt-ack -->

@@ -12,13 +12,13 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
-| [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
+| [ORIGINES.md](ORIGINES.md) ([guide de lecture en anglais](ORIGINES.en.md)) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [PROJETS.md](PROJETS.md) ([guide de lecture en anglais](PROJETS.en.md)) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
 | [adr/](adr/README.md) | Décisions d'architecture (ADR) : contexte, décision, conséquences, options écartées. |
 | [CORRECTIFS.md](CORRECTIFS.md) | Chaque correctif de libtorrent et d'i2pd : problème, correctif, mesure ou test qui le justifie, remontée en amont. |
-| [REGLAGES.md](REGLAGES.md) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
+| [REGLAGES.md](REGLAGES.md) ([guide de lecture en anglais](REGLAGES.en.md)) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
 | [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
 | [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |

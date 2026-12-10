@@ -37,7 +37,7 @@ any character other than U+0000 and outside surrogate pairs).
 
 **Answer**: version `u8` (`1`), "more" `u8` (0 or 1), count `u16` (300 at most), then for each
 entry: BitTorrent v1 infohash (20 bytes), name (string, 300 at most), size `i64`, file count
-`i32`, kind (string, may be empty, 20 at most), path count `u8` (3 at most), paths (strings, 200
+`i32`, category (string, may be empty, 20 at most), path count `u8` (3 at most), paths (strings, 200
 at most each). A sender MUST NOT announce more than 3 paths (the current reader only reads 3 and
 would lose the rest of the answer).
 
@@ -62,7 +62,7 @@ Request id 7: "ubuntu", offset 0, 50 results:
 01 07 00 00 00 01 00 00 00 00 00 32 00 06 75 62 75 6e 74 75
 ```
 
-Answer id 7: one entry `ubuntu-26.04.iso`, 5,000,000,000 bytes, one file, kind "iso", no path:
+Answer id 7: one entry `ubuntu-26.04.iso`, 5,000,000,000 bytes, one file, category "iso", no path:
 
 <!-- exemple: index-reponse -->
 ```text

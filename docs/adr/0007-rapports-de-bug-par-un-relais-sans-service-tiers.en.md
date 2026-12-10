@@ -11,7 +11,7 @@ The maintainer wants to receive crash logs from every user, including users with
 
 ## Decision
 
-A Cloudflare Worker relay (`relais/`) receives a scrubbed report and opens a « rapport-auto » issue; the GitHub token stays on the relay side. Anti-abuse limits, de-duplication by crash signature, nothing is stored. Every submission asks for the user's consent after a preview; scrubbing (`ReportScrubber`) removes keys, passkeys, passwords, IP addresses, file names, hashes, nicknames, friend identifiers and message contents, and is checked by leak tests. A pre-filled issue and private sharing remain possible.
+A Cloudflare Worker relay (`relais/`) receives a scrubbed report and opens a "rapport-auto" issue; the GitHub token stays on the relay side. Anti-abuse limits, de-duplication by crash signature, nothing is stored. Every submission asks for the user's consent after a preview; scrubbing (`ReportScrubber`) removes keys, passkeys, passwords, IP addresses, file names, hashes, nicknames, friend identifiers and message contents, and is checked by leak tests. A pre-filled issue and private sharing remain possible.
 
 ## Consequences
 

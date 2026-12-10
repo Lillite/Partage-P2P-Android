@@ -22,7 +22,7 @@ An opt-in directory: the profile is published in Kad under a keyword specific to
 ## Rejected options
 
 - A central directory server: cost, single point of failure, centralised data.
-- Messages to strangers on the eMule network: spam, forbidden by [INTERDITS.md](../INTERDITS.md#rule) (English section « Rule »).
+- Messages to strangers on the eMule network: spam, forbidden by [INTERDITS.md](../INTERDITS.md#rule) (English section "Rule").
 
 ## References
 

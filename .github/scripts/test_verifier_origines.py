@@ -179,7 +179,7 @@ class TestVersionsAnglaises(DepotFactice):
     def setUp(self):
         super().setUp()
         origines.versions_anglaises_manquantes = self.vraies_versions
-        lien = lambda nom, guide=False: "# T\n\n*English version: [%s](%s).*\n" % (nom, nom)
+        lien = lambda nom: "# T\n\n*English version: [%s](%s).*\n" % (nom, nom)
         for nom in ("ORIGINES", "PROJETS"):
             chemin = os.path.join(self.r, "docs", nom + ".md")
             with open(chemin, encoding="utf-8") as f:
@@ -199,13 +199,27 @@ class TestVersionsAnglaises(DepotFactice):
 
     def test_version_anglaise_sans_lien_bloque(self):
         ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n")
-        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n\n[fr](PP-01.md)\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 1)
         self.assertIn("docs/specs/PP-01.md sans lien vers sa version anglaise", sortie)
-        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n*English version: [PP-01.en.md](PP-01.en.md#top).*\n")
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n*English version: [PP-01.en.md](PP-01.en.md#pp-01).*\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
+
+    def test_lien_dans_du_code_ne_compte_pas(self):
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n```\n[PP-01.en.md](PP-01.en.md)\n```\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n\n*Version française : [PP-01.md](PP-01.md).*\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/specs/PP-01.md sans lien vers sa version anglaise", sortie)
+
+    def test_version_anglaise_sans_lien_retour_bloque(self):
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n*English version: [PP-01.en.md](PP-01.en.md).*\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/specs/PP-01.en.md sans lien vers son original français PP-01.md", sortie)
 
     def test_version_anglaise_orpheline_bloque(self):
         ecrire(self.r, "docs/ANCIEN.en.md", "# Old\n")
@@ -222,11 +236,11 @@ class TestVersionsAnglaises(DepotFactice):
     def test_adr_anglaise_a_ses_rubriques_anglaises(self):
         ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n*English version: [0001-choix.en.md](0001-choix.en.md).*\n\n"
                "## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
-        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
+        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n[fr](0001-choix.md)\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 1)
         self.assertIn("0001-choix.en.md sans rubrique « ## Rejected options »", sortie)
-        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n## Context\n\n## Decision\n\n## Consequences\n\n## Rejected options\n")
+        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n[fr](0001-choix.md)\n\n## Context\n\n## Decision\n\n## Consequences\n\n## Rejected options\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
 
@@ -240,14 +254,43 @@ class TestLiensInternes(DepotFactice):
         self.assertIn("adr/0009-x.en.md#context", sortie)
         ecrire(self.r, "docs/a.md", "![capture](captures/absente.png)\n")
         code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
         self.assertIn("captures/absente.png", sortie)
+
+    def test_formes_de_liens_controlees(self):
+        # Titre, chevrons, référence, image dans un lien, racine du dépôt, encodage % : tous lus.
+        for texte, attendu in (('[t](b.md "titre")', "b.md"), ("[x](<c d.md>)", "c d.md"),
+                               ("[r]: e.md", "e.md"), ("[![i](docs/specs)](f.md)", "f.md"),
+                               ("[g](/docs/g.md)", "/docs/g.md"), ("[h](h%2Emd)", "h%2Emd")):
+            ecrire(self.r, "docs/a.md", texte + "\n")
+            code, sortie = self.lancer(origines.verifier)
+            self.assertEqual(code, 1, texte)
+            self.assertIn("Lien cassé dans docs/a.md : " + attendu, sortie, texte)
+
+    def test_formes_valides_acceptees(self):
+        for nom in ("b.md", "c d.md", "e.md", "foo(1).md", "h.md"):
+            ecrire(self.r, "docs/" + nom, "# B\n")
+        ecrire(self.r, "docs/a.md", '[t](b.md "titre") [x](<c d.md>) [p](foo(1).md) [h](h%2Emd) [g](/docs/b.md)\n\n[r]: e.md\n\n'
+               "~~~\n[faux](absent.md)\n~~~\n\n    [faux](indente.md)\n\n- liste\n    - [imbriquee](b.md)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_ancres_controlees(self):
+        ecrire(self.r, "docs/b.md", "# Titre\n\n## Pièges connus\n\n## Rôle de `Engines.kt` (lien [x](a.md))\n\n## Notes\n\n## Notes\n\n<a id=\"ici\"></a>\n")
+        ecrire(self.r, "docs/a.md", "[a](b.md#pièges-connus) [b](b.md#rôle-de-engineskt-lien-x) [c](b.md#notes-1) [d](b.md#ici) [e](#local)\n\n## Local\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+        ecrire(self.r, "docs/a.md", "[a](b.md#known-pitfalls)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Ancre absente dans docs/a.md : b.md#known-pitfalls", sortie)
 
     def test_liens_valides_ancres_et_code_ignores(self):
         ecrire(self.r, "native/README.md", "# natif\n")
-        ecrire(self.r, "docs/specs/PP-01.md", "# PP\n")
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP\n\n## Exemple\n")
         ecrire(self.r, "docs/a.md", "[n](../native/README.md) [d](specs/) [p](specs/PP-01.md#exemple) [s](#section) "
                "[w](https://exemple.invalid/x) [m](mailto:x@exemple.invalid) `[faux](absent.md)`\n"
-               "```\n[faux](absent2.md)\n```\n")
+               "```\n[faux](absent2.md)\n```\n\n## Section\n")
         ecrire(self.r, "docs/specs/b.md", "[retour](../a.md) [racine](../../native/README.md)\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)

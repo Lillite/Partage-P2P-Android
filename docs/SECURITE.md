@@ -36,7 +36,7 @@ peuvent pas garantir le comportement de chaque site.
 
 | Donnée | Stockage |
 |---|---|
-| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (clé AES du coffre Android, jamais exportable) |
+| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy et de l'interface web | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 

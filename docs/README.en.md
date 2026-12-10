@@ -8,14 +8,14 @@ Index of the repository's documentation. It is written first for advanced develo
 
 | Document | Content |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) | Every feature of the app (762 rows, one per specification identifier: ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) with its origin: eMule client or mod, BitTorrent client, engine, library, protocol, what was combined, licence and status. Rejected features with their reason, origins not found. |
+| [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) | Every feature of the app (762 rows, one per requirements-document identifier: ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) with its origin: eMule client or mod, BitTorrent client, engine, library, protocol, what was combined, licence and status. Rejected features with their reason, origins not found. |
 | [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)) | Every project used, vendored, compiled, tested against or studied: link, version or commit, licence, role. |
 | [INTERDITS.md](INTERDITS.md) | Forbidden contributions (cheating, impersonation, harm to networks and communities) and the sanction: permanent block. French and English in one file. |
 | [ARCHITECTURE.en.md](ARCHITECTURE.en.md) | Modules and their dependencies, processes, threads, data flows (search, download), persistence, native engines, security boundaries, where to add what. |
 | [adr/](adr/README.en.md) | Architecture decision records (ADR): context, decision, consequences, rejected options. |
 | [CORRECTIFS.en.md](CORRECTIFS.en.md) | Every libtorrent and i2pd patch: problem, fix, measurement or test that justifies it, upstreaming. |
 | [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)) | Every setting (more than 400), its type, default value and effect, generated from the code; BitTorrent profiles. |
-| [ROBOTS.en.md](ROBOTS.en.md) | Building and testing locally, interoperability opponents, known pitfalls, every CI robot and what it checks. |
+| [ROBOTS.en.md](ROBOTS.en.md) | Building and testing locally, interoperability counterparts, known pitfalls, every CI robot and what it checks. |
 | [CONTRIBUER.en.md](CONTRIBUER.en.md) | Contributor guide: project rules, review and merge, conventions, recipes (source, setting, feature, network, dependency), first contributions. |
 | [FONCTIONS.en.md](FONCTIONS.en.md) | Features by network and by screen, pointing to the identifiers of ORIGINES.md. |
 | [PROTOCOLES.en.md](PROTOCOLES.en.md) | Protocols spoken (eD2k, Kad, BitTorrent and its BEPs, I2P, STUN…), engine and evidence for each. |
@@ -29,17 +29,17 @@ Index of the repository's documentation. It is written first for advanced develo
 
 ## Planned (next documentation batches)
 
-- **Pull request template** with the « contribution complies with INTERDITS.md » checkbox and a reminder of the update rules below (added with the repository's shared template).
+- **Pull request template** with the "contribution complies with INTERDITS.md" checkbox and a reminder of the update rules below (added with the repository's shared template).
 - Nightly interoperability, performance table and reproducible builds: published by a dedicated piece of work; this index will link to their pages as soon as they exist.
 
 ## Reporting something missing
 
-A feature, an eMule mod, a BitTorrent client or a project missing from these documents is reported with the « Fonction, mod ou client manquant » (missing feature, mod or client) issue form. An origin that cannot be found is never made up: it is listed in the « Origine non retrouvée » section of ORIGINES.md.
+A feature, an eMule mod, a BitTorrent client or a project missing from these documents is reported with the "Fonction, mod ou client manquant" (missing feature, mod or client) issue form. An origin that cannot be found is never made up: it is listed in the "Origine non retrouvée" section of ORIGINES.md.
 
 ## Update rules (for every pull request)
 
-1. Every feature added or changed has its row in [ORIGINES.md](ORIGINES.md), with its specification identifier. Every identifier cited in the code must appear there.
-2. Every dependency, GitHub Action, Docker image or native component added or upgraded is recorded in [PROJETS.md](PROJETS.md); every native patch in [CORRECTIFS.md](CORRECTIFS.md); every setting in [REGLAGES.md](REGLAGES.md) (regenerated); every major choice in an [ADR](adr/README.en.md); every protocol extension (`PP…` tag, private opcode, UDP packet) in [specs/](specs/README.en.md), with a hexadecimal example checked by `SpecExamplesTest`.
+1. Every feature added or changed has its row in [ORIGINES.md](ORIGINES.md), with its requirements-document identifier. Every identifier cited in the code must appear there.
+2. Every dependency, GitHub Action, Docker image or native component added or upgraded is recorded in [PROJETS.md](PROJETS.md); every native patch in [CORRECTIFS.md](CORRECTIFS.md) ([English](CORRECTIFS.en.md)); every setting in [REGLAGES.md](REGLAGES.md) (regenerated); every major choice in an [ADR](adr/README.en.md); every protocol extension (`PP…` tag, private opcode, UDP packet) in [specs/](specs/README.en.md), with a hexadecimal example checked by `SpecExamplesTest`.
 3. Every French document has its English version (`.en.md`), kept up to date with it, except the single-source references and bilingual documents listed above.
 4. No information about private communities in the documentation: no name, domain, address, screenshot of an account, passkey or private result; examples use documentation IP addresses (192.0.2.x, 198.51.100.x, 203.0.113.x) and made-up nicknames and hashes.
 

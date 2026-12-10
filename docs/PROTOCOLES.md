@@ -30,7 +30,7 @@ Moteur : jed2k modifié (`third-party/jed2k`, Apache-2.0) et `net-ed2k`.
 | Extensions | annuaire des utilisateurs (`partagep2pannuaire`), tags `PPv6`/`PPnt` des sources | [PP-02](specs/PP-02-annuaire-kad.md), [PP-01](specs/PP-01-reconnaissance.md) |
 
 Pièges connus : aMule 2.3.3 renvoie les chaînes Kad encodées deux fois (Latin-1 puis UTF-8),
-réparées à la lecture ; voir [CONTRIBUER.md](CONTRIBUER.md) pour les pièges des tests aMule.
+réparées à la lecture ; voir [ROBOTS.md](ROBOTS.md#pièges-connus) pour les pièges des tests aMule.
 
 ## Extensions Partage P2P
 

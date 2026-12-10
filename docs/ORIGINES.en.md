@@ -4,24 +4,24 @@
 
 [ORIGINES.md](ORIGINES.md) states, for every feature of Partage P2P, where it comes from: which eMule mod or client, which BitTorrent client, which tool or service, which protocol, which engine and which library, and what was combined. It is the single source of truth for origins, and every pull request updates it (the `verifier-origines` check enforces this). It is kept in **one language only, French**: its 762 rows change with almost every pull request, and a second copy would drift. This page lets an English-speaking reader use it.
 
-> Is a mod, a client, a feature or an origin missing? Open a **« Fonction, mod ou client manquant »** issue (missing feature, mod or client): https://github.com/Lillite/Partage-P2P-Android/issues/new?template=4-origine-manquante.yml
+> Is a mod, a client, a feature or an origin missing? Open a **"Fonction, mod ou client manquant"** issue (missing feature, mod or client): https://github.com/Lillite/Partage-P2P-Android/issues/new?template=4-origine-manquante.yml
 
 The external projects (GitHub repositories and others), with their link, version and licence, are in [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)).
 
 ## How the document is built
 
-- Sources are written, never someone's memory: the specifications and inventories approved by the maintainer (internal working documents, listed by family below), the pull request descriptions and the code in the repository.
-- An origin that none of these sources gives is never made up: the feature is listed under « Origine non retrouvée ou non citée » (origin not found or not cited).
-- « Vu chez » (seen in) or « inspiré de » (inspired by) does not mean « code copied ». Unless the Licence column says otherwise, the feature is **reimplemented** in our code (GPL-3.0) from the documentation, the protocol or the observed behaviour.
+- Sources are written, never someone's memory: the requirements documents and inventories approved by the maintainer (internal working documents, listed by family below), the pull request descriptions and the code in the repository.
+- An origin that none of these sources gives is never made up: the feature is listed under "Origine non retrouvée ou non citée" (origin not found or not cited).
+- "Vu chez" (seen in) or "inspiré de" (inspired by) does not mean "code copied". Unless the Licence column says otherwise, the feature is **reimplemented** in our code (GPL-3.0) from the documentation, the protocol or the observed behaviour.
 - The automatic check `verifier-origines` verifies on every pull request that every identifier cited in the code (CF-, BU-, ED-, JR-, OPT-, P-…) appears in ORIGINES.md, and that every declared dependency appears in PROJETS.md.
 
 ## Columns
 
 | Column (French) | English | Content |
 |---|---|---|
-| ID | ID | Identifier of the feature in its specification |
+| ID | ID | Identifier of the feature in its requirements document |
 | Fonction | Feature | What the feature does |
-| Source citée | Cited source | The origin as written in the specification (« vu chez », « origine », mod in parentheses) |
+| Source citée | Cited source | The origin as written in the requirements document ("vu chez", "origine", mod in parentheses) |
 | eMule | eMule | Mods or clients from the eMule world (official eMule, eMuleAI, aMule, ScarAngel, StulleMule…) |
 | BitTorrent | BitTorrent | BitTorrent clients or engines (qBittorrent, BiglyBT, Transmission, Deluge, libtorrent…) |
 | Outils | Tools | Other software or services (Sonarr, autobrr, Prowlarr, Inoreader, Sentry…) |
@@ -39,23 +39,32 @@ The external projects (GitHub repositories and others), with their link, version
 | Fait avant l'inventaire | Done before the inventory was written |
 | En cours, PR n | In progress, pull request n open |
 | Partiel | Partially done (the row says what is missing) |
-| Prévu, lot n de … | Planned, batch n of the named specification |
+| Prévu, lot n de … | Planned, batch n of the named requirements document |
 | Reporté | Postponed (the row gives the condition) |
-| Écarté | Rejected on purpose (the reason is given under « Fonctions écartées ») |
+| Écarté | Rejected on purpose (the reason is given under "Fonctions écartées") |
 | Non fait | Not done, said plainly |
+| À faire (…), priorité basse | To do (the identifier in parentheses is the inventory row that will cover it), low priority |
+| À afficher | Exists in the engine, still to be shown in the app |
+| Validé le …, prévu (lots …) | Approved on the given date, planned in the named batches |
+| Proposé (plus tard) | Proposed (later) |
+| Mesuré, PR n : … | Measured in pull request n, with the outcome |
+| Couvert par … | Covered by another feature or protocol |
+| Compilé, à activer … | Compiled into the engine, still to be enabled |
+| Caché … | Hidden (the row says when) |
+| Dans le moteur ; à vérifier … | In the engine; still to be checked or shown |
 
-Other recurring words: « réimplémentation » (reimplementation), « code repris » (code reused), « données reprises » (data reused), « inventaire » (inventory), « cahier » (specification).
+Other recurring words: "réimplémentation" (reimplementation), "code repris" (code reused), "données reprises" (data reused), "inventaire" (inventory), "cahier" or "cahier des charges" (requirements document; not to be confused with the protocol specifications of [docs/specs](specs/README.en.md)).
 
 ## Families of identifiers
 
-| Family | Source specification |
+| Family | Source requirements document or inventory |
 |---|---|
-| ED | Original eMule specification (eD2k + Kad), ED-01 to ED-78 and non-functional requirements |
+| ED | Original eMule requirements document (eD2k + Kad), ED-01 to ED-78 and non-functional requirements |
 | MOD | Inventory of eMule mods (MOD numbering created for ORIGINES.md, in inventory order) |
 | SE | eMule / eD2k / Kad sources (servers, nodes.dat, filters) |
 | P | Missing protocols (BitTorrent and eMule), P-1 to P-8 |
-| BT | Original BitTorrent specification, BT-01 to BT-56 and non-functional BT-NF |
-| BU | Inventory of the « ultimate » BitTorrent client, BU-1 to BU-174 |
+| BT | Original BitTorrent requirements document, BT-01 to BT-56 and non-functional BT-NF |
+| BU | Inventory of the "ultimate" BitTorrent client, BU-1 to BU-174 |
 | BEP | Protocols and BEPs listed in the BitTorrent inventory (BEP-n numbering created for ORIGINES.md) |
 | OPT | Study of BitTorrent engines: measured optimisations OPT-1 to OPT-11 |
 | T | Public trackers, batches T1 to T7 |
@@ -66,9 +75,9 @@ Other recurring words: « réimplémentation » (reimplementation), « code repr
 | FX | Feeds tab, FX-1 to FX-26 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | OUT | Tools of the GitHub repository |
-| PR | Features shipped by a pull request without a numbered specification |
+| PR | Features shipped by a pull request without a numbered requirements document |
 
-The current counts per family (done, in progress, planned, other) are in the « Résumé » table at the top of [ORIGINES.md](ORIGINES.md).
+The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
 
 ## Sections of ORIGINES.md
 

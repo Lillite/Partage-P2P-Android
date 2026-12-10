@@ -22,7 +22,7 @@ Build libtorrent 2.1.3 (with Boost, OpenSSL and libdatachannel) for the four tar
 ## Rejected options
 
 - The libtorrent4j packages from Maven Central: old engine, cannot be patched.
-- Another engine (anacrolix/torrent in Go, rqbit in Rust): less complete than libtorrent (v2, hybrid torrents, WebTorrent, I2P, smart ban); see « Moteurs BitTorrent étudiés » (BitTorrent engines studied) in [ORIGINES.md](../ORIGINES.md).
+- Another engine (anacrolix/torrent in Go, rqbit in Rust): less complete than libtorrent (v2, hybrid torrents, WebTorrent, I2P, smart ban); see "Moteurs BitTorrent étudiés" (BitTorrent engines studied) in [ORIGINES.md](../ORIGINES.md) ([reader's guide](../ORIGINES.en.md)).
 
 ## References
 

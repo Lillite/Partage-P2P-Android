@@ -23,17 +23,18 @@ Details, requirements and interoperability counterparts (aMule, i2psnark, i2pd, 
 
 1. **Additions and improvements only.** An existing function is never removed nor replaced by a
    poorer version. A rename is justified in the PR.
-2. **A specification before the code** for any notable function: each line has an identifier
-   (families of [ORIGINES.md](ORIGINES.md)) and its origin (client, mod, protocol).
-3. **One automated test per specification line**, and in the PR description a table "ligne du
-   cahier / test / résultat" (specification line / test / result).
+2. **A requirements document before the code** for any notable function: each line has an identifier
+   (families of [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md))) and its origin (client, mod, protocol).
+3. **One automated test per requirements-document line**, and in the PR description a table "ligne du
+   cahier / test / résultat" (requirements line / test / result).
 4. **Documentation updated in the same PR**: [ORIGINES.md](ORIGINES.md) for each function,
-   [PROJETS.md](PROJETS.md) for each dependency, [CORRECTIFS.en.md](CORRECTIFS.en.md) for each
-   native patch, [REGLAGES.md](REGLAGES.md) regenerated for each setting, an
+   [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)) for each dependency, [CORRECTIFS.en.md](CORRECTIFS.en.md) for each
+   native patch, [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)) regenerated for each setting, an
    [ADR](adr/README.en.md) for each major technical choice, a [specification](specs/README.en.md)
    for each protocol extension (`PP…` tag, private opcode, custom UDP packet) with its hex example
    checked by `SpecExamplesTest`. The `origines.yml` checks block otherwise. French documents
-   have an English version (`.en.md`) kept in step.
+   have an English version (`.en.md`) kept in step, apart from the cases listed in
+   [docs/README.en.md](README.en.md).
 5. **Nothing private in the documentation**: no name, domain, address or screenshot of a private
    tracker or discreet community; no passkey; examples use documentation addresses (192.0.2.x,
    198.51.100.x, 203.0.113.x, 2001:db8::), invented nicknames and hashes. No personal information
@@ -46,7 +47,7 @@ Details, requirements and interoperability counterparts (aMule, i2psnark, i2pd, 
    by default; no secret in the logs.
 8. **Key entry screens** (API key, passkey, identifier) explain in simple steps how to get the key,
    with a verified direct link to the right page of the site.
-9. **Never a folder path to type**: visual picker (SAF or built-in browser), manual entry only as a
+9. **Never a folder path to type**: visual picker (SAF or built-in file explorer), manual entry only as a
    secondary option.
 10. **Engines without Android**: `core`, `search` and `net-*` import no Android API (ADR 0004).
 
@@ -67,7 +68,7 @@ Details, requirements and interoperability counterparts (aMule, i2psnark, i2pd, 
   ("Ton fichier est prêt"). Translation of the app texts is planned (string extraction, then
   collaborative translation).
 - KDoc comments on each setting: they feed [REGLAGES.md](REGLAGES.md).
-- Cite the specification identifier in code when it helps (`// CF-34: …`): the check verifies it
+- Cite the requirements-document identifier in code when it helps (`// CF-34: …`): the check verifies it
   exists in ORIGINES.md.
 - Coroutines: never a network or disk call on the main thread; one scope per engine.
 - Commit messages and PR descriptions in French.
@@ -101,7 +102,7 @@ Details, requirements and interoperability counterparts (aMule, i2psnark, i2pd, 
 
 A `net-<network>` module that depends on `core` only, wired into `Engines.kt`; its search results
 go through `SearchSource`, its transfers through the common transfer interface. Open a discussion
-with a specification first: the project only adds a network once eMule and BitTorrent are judged
+with a requirements document first: the project only adds a network once eMule and BitTorrent are judged
 complete.
 
 ### Add a dependency

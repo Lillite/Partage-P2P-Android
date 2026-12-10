@@ -8,7 +8,7 @@
 
 - **Lien** (link): the project's source repository when one exists, otherwise its official site. Links are checked every week by a robot (`.github/workflows/origines.yml`, `--liens` option). When we could not verify the official address, the cell says so instead of making one up.
 - **Version**: the one the repository actually uses (the file that pins it is given in parentheses).
-- **Licence**: the project's licence; « à confirmer » (to be confirmed) when it has not been re-read in the sources.
+- **Licence**: the project's licence; "à confirmer" (to be confirmed) when it has not been re-read in the sources.
 - **Rôle** (role), one of:
   - *code intégré* (vendored code): the source code is copied into this repository (`third-party/` folder);
   - *compilé* (compiled): downloaded at build time, checked against a checksum, and linked into the app;
@@ -53,4 +53,4 @@ The licence of Partage P2P is GPL-3.0 (`LICENSE` file). Components under a licen
 
 ## Keeping it up to date
 
-Any pull request that adds, removes or changes the version of a dependency, a GitHub Action, a Docker image or a native component updates PROJETS.md. The `python3 .github/scripts/verifier-origines.py` check fails otherwise. A missing project can be reported with the « Fonction, mod ou client manquant » (missing feature, mod or client) issue form. This guide only changes when a section, a role or a rule is added.
+Any pull request that adds, removes or changes the version of a dependency, a GitHub Action, a Docker image or a native component updates PROJETS.md. The `python3 .github/scripts/verifier-origines.py` check fails otherwise. A missing project can be reported with the "Fonction, mod ou client manquant" (missing feature, mod or client) issue form. This guide only changes when a section, a role or a rule is added.

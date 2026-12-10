@@ -149,6 +149,6 @@ compilée pour `linux-x86_64`.
    `NNNN-description-courte.patch` dans `native/patches/<moteur>/`.
 2. Ajouter le test qui le justifie (Kotlin contre la bibliothèque `linux-x86_64`, ou test C++ du
    moteur) ou la mesure reproductible.
-3. Décrire le correctif dans `native/README.md` et dans ce document (même plan que ci-dessus).
+3. Décrire le correctif dans `native/README.md` et dans ce document et sa version anglaise (même plan que ci-dessus).
 4. Si une fonction est ajoutée : l'exposer dans `third-party/libtorrent4j/swig` et régénérer les
    liaisons (`third-party/libtorrent4j/swig/run-swig.sh`).
