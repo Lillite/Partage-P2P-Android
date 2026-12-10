@@ -68,3 +68,13 @@
 - Choisis et ordonne les 5 pages en les faisant glisser : « Plus » › Personnaliser la barre, ou Réglages.
 - Ton ordre est gardé : seul Réglages laisse sa place au Flux et passe dans « Plus » (bouton Réglages aussi sur l'Accueil).
 - Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
+
+## 2026-12-10
+# Le Flux : tout ce qui arrive, au même endroit
+- L'onglet Flux rassemble ce que tous tes flux apportent, sans doublons, gardé pour toujours (durée réglable).
+- Cherche dans ce que tes flux ont déjà reçu, sans rien demander aux sites : mots exclus avec un tiret, jokers * et ?.
+- « Me prévenir quand ça sort » : une alerte sur des mots t'envoie une notification dès qu'un élément correspondant arrive.
+- Filtres par réseau, site, catégorie, taille et date, enregistrés en vues ; tri par date, taille, sources ou nom.
+- Lu ou non lu, favoris, « À voir plus tard », mots surlignés, affichage compact ou détaillé, groupé par jour ou par site.
+- Sur chaque élément : télécharger, enregistrer ou partager le .torrent, copier le lien, chercher ailleurs, créer une règle.
+- Dossiers de flux, flux mis en sourdine, import et export OPML (les flux privés, qui contiennent ta clé, ne sont jamais exportés).
