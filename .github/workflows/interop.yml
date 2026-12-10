@@ -1,0 +1,268 @@
+# Tableau d'interopérabilité (cahier IO-1 à IO-12) : chaque nuit, Partage P2P échange de vrais
+# fichiers avec de vrais clients, tous sur la machine de la CI (aucun réseau extérieur) :
+#   BitTorrent : qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT (ClientsExternesInteropTest)
+#   eD2k : aMule (tests existants AmuleInteropTest, AmuleKadTest, AmuleQueueTest, AmuleSxTest),
+#          eMuleAI dernière version et version de référence (EmuleAiInteropTest, ~30 min)
+#   I2P : i2psnark (I2psnarkInteropTest)
+# Résultats : branche « tableaux » (interop/), page publique, badge du README, ticket si une case
+# réussie la veille échoue. Une PR qui touche ces tests les lance aussi, sans rien publier.
+# interop-emuleai.yml (hebdomadaire) est gardé tel quel.
+name: Interopérabilité
+on:
+  schedule:
+    - cron: '41 0 * * *'
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: "Clients BitTorrent (tous, ou liste : qbittorrent,transmission,rtorrent,aria2,webtorrent,biglybt)"
+        default: tous
+        required: false
+  pull_request:
+    paths:
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/interop/**'
+      - 'net-bittorrent/interop/**'
+      - '.github/workflows/interop.yml'
+      - '.github/scripts/tableaux.py'
+      - '.github/scripts/publier-tableaux.sh'
+permissions:
+  contents: read
+concurrency:
+  # Jamais d'annulation d'une exécution nocturne par une autre ; une PR annule sa précédente.
+  group: interop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
+  bittorrent:
+    name: BitTorrent contre 6 clients
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour les tests JVM)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: Clients BitTorrent (dernières versions)
+        id: clients
+        env:
+          DEMANDE: ${{ inputs.clients || 'tous' }}
+        run: net-bittorrent/interop/preparer-clients.sh "$RUNNER_TEMP/images.json" "$DEMANDE"
+      - name: Échanges réels avec chaque client
+        env:
+          INTEROP_CLIENTS: ${{ steps.clients.outputs.clients }}
+          INTEROP_RESULTATS: ${{ runner.temp }}/resultats
+          INTEROP_JOURNAUX: ${{ runner.temp }}/journaux
+        run: |
+          if [ -z "$INTEROP_CLIENTS" ]; then echo "::error::Aucun client BitTorrent n'a pu être préparé."; exit 1; fi
+          ./gradlew :net-bittorrent:testDebugUnitTest --tests '*ClientsExternesInteropTest*'
+      - name: Résultats
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/resultats"
+          cp -r net-bittorrent/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-bittorrent
+          path: |
+            ${{ runner.temp }}/resultats/
+            ${{ runner.temp }}/journaux/
+            ${{ runner.temp }}/images.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  amule:
+    name: eD2k contre aMule
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: aMule
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
+          # aMule refuses 127/8 as a source or server: private addresses for the interop tests
+          for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
+          v=$(dpkg-query -W -f '${Version}' amule-daemon | sed 's/^[0-9]*://')
+          mkdir -p "$RUNNER_TEMP/resultats"
+          printf '{"aMule": "%s"}\n' "$v" > "$RUNNER_TEMP/resultats/versions-amule.json"
+      - name: Tests d'interopérabilité aMule (existants, rien d'allégé)
+        run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*AmuleInteropTest*' --tests '*AmuleKadTest*' --tests '*AmuleQueueTest*' --tests '*AmuleSxTest*'
+      - name: Résultats
+        if: always()
+        run: cp -r net-ed2k/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-amule
+          path: ${{ runner.temp }}/resultats/
+          retention-days: 30
+
+  emuleai:
+    name: eD2k contre eMuleAI (${{ matrix.version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [latest, reference]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: Image eMuleAI
+        id: image
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          if [ "$VERSION" = reference ]; then img=emuleai/emuleai:1.6.0; else img=emuleai/emuleai:latest; fi
+          for essai in 1 2 3; do docker pull -q "$img" && break; sleep $((essai * 20)); done
+          v=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$img" 2>/dev/null || true)
+          [ -n "$v" ] && [ "$v" != "<no value>" ] || v=${img#*:}
+          d=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img" | sed 's/.*@//' | cut -c1-19)
+          nom=eMuleAI; [ "$VERSION" = reference ] && nom="eMuleAI (référence)"
+          mkdir -p "$RUNNER_TEMP/resultats"
+          printf '{"%s": "%s · %s"}\n' "$nom" "$v" "$d" > "$RUNNER_TEMP/resultats/versions-emuleai-$VERSION.json"
+          echo "image=$img" >> "$GITHUB_OUTPUT"
+      - name: Téléchargement depuis un eMuleAI derrière un pare-feu (rendez-vous et uTP)
+        env:
+          EMULEAI_INTEROP: '1'
+          EMULEAI_IMAGE: ${{ steps.image.outputs.image }}
+          EMULEAI_LOGS: ${{ runner.temp }}/eai-logs
+        run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*EmuleAiInteropTest*'
+      - name: Résultats
+        if: always()
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          cp -r net-ed2k/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+          # La version de référence apparaît comme un client à part dans le tableau.
+          if [ "$VERSION" = reference ]; then
+            find "$RUNNER_TEMP/resultats/junit" -name '*.xml' -exec sed -i 's/EmuleAiInteropTest"/EmuleAiInteropTestReference"/g' {} +
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-emuleai-${{ matrix.version }}
+          path: |
+            ${{ runner.temp }}/resultats/
+            ${{ runner.temp }}/eai-logs/
+          retention-days: 30
+
+  i2psnark:
+    name: I2P contre i2psnark
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour les tests JVM)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: i2psnark (compilé depuis les sources d'I2P)
+        run: |
+          net-bittorrent/interop/i2psnark.sh
+          mkdir -p "$RUNNER_TEMP/resultats"
+          printf '{"i2psnark": "I2P %s"}\n' "$(sed -n 's/^i2p = "\(.*\)"/\1/p' gradle/libs.versions.toml)" > "$RUNNER_TEMP/resultats/versions-i2p.json"
+      - name: DHT I2P contre i2psnark
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*I2psnarkInteropTest*'
+      - name: Résultats
+        if: always()
+        run: cp -r net-bittorrent/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-i2psnark
+          path: ${{ runner.temp }}/resultats/
+          retention-days: 30
+
+  matrice:
+    name: Matrice et publication
+    needs: [bittorrent, amule, emuleai, i2psnark]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write   # branche de données « tableaux » (jamais depuis une PR)
+      issues: write     # ticket en cas de régression nocturne
+    concurrency:
+      group: tableaux
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: interop-*
+          path: resultats
+      - name: Ajouter cette nuit au tableau
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          TABLEAUX_LECTURE_SEULE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          versions=()
+          while IFS= read -r f; do versions+=(--versions "$f"); done < <(find resultats -name 'versions-*.json')
+          .github/scripts/publier-tableaux.sh interop --resultats resultats "${versions[@]}" --execution "$EXECUTION" --commit "$GITHUB_SHA"
+      - name: Ticket si une case réussie la veille échoue
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/regression-interop.txt"
+          [ -s "$f" ] || { echo "Aucune régression."; exit 0; }
+          .github/scripts/signaler.sh "Interopérabilité : régression nocturne" "Des cases réussies la nuit précédente échouent :
+
+          $(cat "$f")"
+
+  pages:
+    needs: matrice
+    if: github.event_name != 'pull_request' && always() && needs.matrice.result == 'success'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publier-tableaux.yml
