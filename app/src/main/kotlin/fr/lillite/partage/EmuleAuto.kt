@@ -35,8 +35,17 @@ object EmuleAuto {
         ) else Choice(EmuleProfile.MAX_SPEED, "Téléphone récent $where : tout au maximum")
     }
 
-    /** True when [e] holds exactly the values its profile sets (nothing changed by hand since). */
-    fun matchesProfile(e: EmuleSettings): Boolean = EmuleProfile.of(e.profile).applyTo(e) == e && EmuleProfile.entries.any { it.name == e.profile }
+    /**
+     * [profile] applied by the automatic choice: like [EmuleProfile.applyTo], except the user's own
+     * privacy choices that some profiles also set (who sees the shared files, who may write), which
+     * the app never changes on its own.
+     */
+    fun applyAuto(profile: EmuleProfile, e: EmuleSettings): EmuleSettings =
+        profile.applyTo(e).copy(showShared = e.showShared, messagesFriendsOnly = e.messagesFriendsOnly, spamFilter = e.spamFilter)
+
+    /** True when [e] holds the values its profile sets (nothing changed by hand since). */
+    fun matchesProfile(e: EmuleSettings): Boolean =
+        EmuleProfile.entries.any { it.name == e.profile } && applyAuto(EmuleProfile.of(e.profile), e) == e
 
     /**
      * [e] after the automatic choice [choice]: unchanged when the user decided (profile picked
@@ -52,7 +61,7 @@ object EmuleAuto {
         if (!s.profileAuto) return s
         // EM-3: a setting changed by hand since the last automatic choice ends the automatic mode
         if (!matchesProfile(s)) return s.copy(profileAuto = false)
-        return if (s.profile == choice.profile.name) s else choice.profile.applyTo(s)
+        return if (s.profile == choice.profile.name) s else applyAuto(choice.profile, s)
     }
 
     /** The profile of a new install, before the automatic choice runs. */

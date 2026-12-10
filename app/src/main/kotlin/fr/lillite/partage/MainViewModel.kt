@@ -385,7 +385,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** EM-1: back to the profile the app chooses for this phone and network. */
     fun applyEmuleAuto() {
         val choice = emuleAutoChoice()
-        updateEmule { choice.profile.applyTo(it).copy(profileAuto = true, profileAutoChecked = true) }
+        updateEmule { EmuleAuto.applyAuto(choice.profile, it).copy(profileAuto = true, profileAutoChecked = true) }
         _message.value = "Profil automatique : ${choice.profile.label}"
     }
 

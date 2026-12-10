@@ -48,6 +48,17 @@ class EmuleAutoTest {
         assertEquals(back, EmuleAuto.reconcile(back, EmuleAuto.choose(recent, true)))
     }
 
+    /** EM-3: the user's privacy choices (shared list, messages) never change with the automatic profile. */
+    @Test fun privacyChoicesKept() {
+        val mine = EmuleAuto.reconcile(EmuleSettings(), EmuleAuto.choose(recent, false)).copy(showShared = 0, messagesFriendsOnly = false, spamFilter = false)
+        val moved = EmuleAuto.reconcile(mine, EmuleAuto.choose(small, false))
+        assertTrue("un choix de confidentialité ne coupe pas l'automatique", moved.profileAuto)
+        assertEquals(EmuleProfile.BALANCED.name, moved.profile)
+        assertEquals(0, moved.showShared)
+        assertFalse(moved.messagesFriendsOnly)
+        assertFalse(moved.spamFilter)
+    }
+
     /** EM-3: a setting a profile sets, changed by hand, ends the automatic mode and is kept. */
     @Test fun handChangeStopsAutomatic() {
         val auto = EmuleAuto.reconcile(EmuleSettings(), EmuleAuto.choose(recent, false))
