@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: 'Minutes par variante'
+        description: 'Minutes par variante (1 à 30 : au-delà, 4 passages dépassent la limite du job)'
         required: false
         default: '15'
       tours:
@@ -34,7 +34,7 @@ jobs:
   dht:
     needs: moteur
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,6 +50,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
       - name: Tampons de socket du système
         run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
       - name: Banc DHT (RS-8, RS-9, RS-12, RS-13, RS-14)
@@ -57,7 +59,7 @@ jobs:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*'
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@v7

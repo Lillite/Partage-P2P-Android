@@ -1315,8 +1315,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // the user allows mobile data too; never on a poor link nor without any network.
         val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
-        // RS-12: the higher DHT ceiling is for Wi-Fi; mobile data keeps libtorrent's 8 Kio/s.
-        val capped = if (l == Link.MOBILE) chosen.withMobileDhtCap() else chosen
+        // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
+        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
         return capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
     }
 

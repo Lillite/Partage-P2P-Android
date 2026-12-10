@@ -851,7 +851,7 @@ class TorrentEngine(
     private val resample = java.util.PriorityQueue<Triple<Long, String, Int>>(compareBy { it.first })
     private val fetched = java.util.concurrent.atomic.AtomicLong()
 
-    /** RS-8: hashes heard passively (dht_get_peers / dht_announce alerts). */
+    /** RS-8: new torrents heard passively (dht_get_peers / dht_announce alerts), each counted once. */
     private val passiveHeard = java.util.concurrent.atomic.AtomicLong()
     /** RS-14: samples received from IPv6 nodes. */
     private val sampledV6 = java.util.concurrent.atomic.AtomicLong()
@@ -872,8 +872,8 @@ class TorrentEngine(
         if (!settings.dhtIndexer || !settings.dhtPassiveHarvest || !settings.dht) return false
         val h = hex.lowercase()
         if (h.length != 40) return false
-        passiveHeard.incrementAndGet()
         if (h in dhtIndex || triedHashes.testAndAdd(h) || !queuedHashes.add(h)) return false
+        passiveHeard.incrementAndGet() // distinct new torrents only
         metaQueue.trySend(h)
         return true
     }
@@ -928,7 +928,7 @@ class TorrentEngine(
             scope.launch(Dispatchers.IO) {
                 while (isActive) {
                     // Workers past the first two only run at the faster pace (RS-9).
-                    if (worker >= META_WORKERS && !crawlBoosted()) { delay(5_000); continue }
+                    if (worker >= META_WORKERS && !(settings.dhtIndexer && crawlBoosted())) { delay(30_000); continue }
                     val h = metaQueue.receiveCatching().getOrNull() ?: break
                     queuedHashes -= h
                     if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) continue

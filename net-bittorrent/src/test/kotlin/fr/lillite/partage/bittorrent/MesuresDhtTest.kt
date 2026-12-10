@@ -10,7 +10,8 @@ import java.nio.file.Files
  * RS-0, bench on the real BitTorrent DHT (lot 1: RS-8, RS-9, RS-12, RS-13). Runs only from the
  * workflow mesures-sources.yml (MESURES=1): the usual tests never touch the Internet.
  *
- * Variant A is the engine as before the RS lot (no passive harvest, normal pace, 8 Kio/s DHT);
+ * Variant A is the engine as before the RS lot for what can be switched off (no passive harvest, normal
+ * pace, 8 Kio/s DHT; the IPv6 bootstrap filter and the queue fix stay on in both);
  * variant B is the RS lot. They run one after the other, in alternating order, [rounds] times, each
  * on a fresh DHT node and an empty index. Only metadata is fetched: no content is downloaded.
  */
@@ -42,8 +43,8 @@ class MesuresDhtTest {
 
     @Test fun dhtIndexAndPace() {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
-        val minutes = System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15
-        val rounds = System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2
+        val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4)
         val rows = ArrayList<Row>()
         repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
         val out = File("build/mesures").apply { mkdirs() }
