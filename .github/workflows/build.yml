@@ -1,6 +1,10 @@
 name: Compilation et tests
 on:
+  # Les branches de travail passent par leur PR (événement pull_request) : ne pas tout compiler
+  # deux fois. Un push ne compte que sur main (pré-version) et les étiquettes v* (version).
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -16,20 +20,26 @@ jobs:
   build:
     needs: moteur
     runs-on: ubuntu-24.04
+    # Large : la compilation et les tests durent ~20 min, les tests aMule relancés peuvent rallonger.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Moteur natif (libtorrent pour Android et pour les tests)
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: natif-*
           path: native/out
           merge-multiple: true
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # Cache Gradle : jamais pour une version (étiquette v*), compilée entièrement à neuf.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 # zizmor: ignore[cache-poisoning]
+        with:
+          cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
       - name: NDK de l'extension RAR (plusieurs essais)
         uses: ./.github/actions/ndk
       # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
@@ -50,8 +60,10 @@ jobs:
       # compilé ici depuis ses sources officielles, sans être gardé dans le dépôt.
       - name: i2psnark pour le test d'interopérabilité de la DHT I2P
         run: net-bittorrent/interop/i2psnark.sh
+      # Normalement ~45 min ; passé 60 min, les piles Java et natives des tests sont écrites
+      # dans le journal (test figé), sans rien arrêter.
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
-        run: ./gradlew test
+        run: .github/scripts/veille-tests.sh 60 ./gradlew test
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
@@ -59,11 +71,14 @@ jobs:
           cmake -S extension-rar/src/main/cpp -B "$RUNNER_TEMP/unrar-hote" -DPARTAGE_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build "$RUNNER_TEMP/unrar-hote" -j"$(nproc)"
           ctest --test-dir "$RUNNER_TEMP/unrar-hote" --output-on-failure
+      - name: Tests en échec (résumé et annotations dans la PR)
+        if: failure()
+        run: python3 .github/scripts/resume-tests.py .
       - name: Diagnostic d'un plantage natif (hs_err)
         if: failure()
         run: |
-          for f in $(find . -name 'hs_err_pid*.log' -not -path './.gradle/*'); do echo "== $f"; head -120 "$f"; done
-          find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts | xargs -r grep -l '<failure' | xargs -r head -60
+          find . -name 'hs_err_pid*.log' -not -path './.gradle/*' -exec sh -c 'echo "== $1"; head -120 "$1"' _ {} \;
+          find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts -exec grep -l '<failure' {} + | xargs -r -d '\n' head -60
       # Clé de signature fixe (secrets créés une fois par cle-signature.yml) : sans elle, chaque
       # exécution signerait avec une clé de débogage neuve et Android refuserait la mise à jour.
       - name: Clé de signature de l'appli
@@ -107,12 +122,36 @@ jobs:
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
-      - uses: actions/upload-artifact@v7
+      # Information seulement : jamais bloquant (continue-on-error), ne retire rien.
+      - name: Taille de l'APK comparée à la dernière version publiée
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          new=$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -1)
+          mkdir -p "$RUNNER_TEMP/ref"
+          # Dernière version publiée, pré-versions comprises.
+          # (la liste de GitHub n'est pas triée par date de publication : on trie nous-mêmes)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq 'sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)
+          [ -n "$last" ] && gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
+          python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Ce qui pèse le plus dans le code (paquets Kotlin/Java), pour expliquer un écart de taille.
+          for apk in "$new" "$RUNNER_TEMP"/ref/*.apk; do
+            [ -f "$apk" ] || continue
+            echo "Code le plus lourd de $(basename "$apk") (octets par paquet, 25 premiers) :"
+            "$ANDROID_HOME"/cmdline-tools/latest/bin/apkanalyzer dex packages --defined-only "$apk" 2>/dev/null \
+              | awk '$1 == "P" { print $5, $6 }' | sort -rn | awk '$2 ~ /^[^.]+(\.[^.]+){0,2}$/' | head -25 || true
+            # Code rangé compressé (« Defl ») ou tel quel (« Stored ») : avec minSdk >= 28, AGP range le
+            # code non compressé (Android l'utilise en place, sans en extraire une copie à l'installation).
+            echo "Rangement du code dans $(basename "$apk") :"
+            unzip -v "$apk" 'classes*.dex' 2>/dev/null | awk '$NF ~ /\.dex$/ { print "  " $NF, $2, $1 " octets" }' || true
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension-rar
           path: extension-rar/build/outputs/apk/debug/*.apk
@@ -128,13 +167,75 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # Attestations : preuve signée (Sigstore) que chaque APK sort de cette CI, depuis ce commit.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk-debug
           path: apk
-      - uses: actions/download-artifact@v8
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Publication : sans cache, pour qu'aucun fichier en cache ne puisse influencer ce qui est publié.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+      # SBOM : la liste complète des bibliothèques dans l'APK (nom, version, licence, empreinte),
+      # au format CycloneDX. Plugin chargé par un script d'init : rien ne change dans la compilation.
+      # Ni le SBOM ni les attestations ne doivent empêcher la publication de l'APK.
+      - name: Liste des composants (SBOM)
+        continue-on-error: true
+        run: |
+          cat > "$RUNNER_TEMP/sbom.init.gradle.kts" <<'GRADLE'
+          import org.cyclonedx.gradle.CyclonedxDirectTask
+          import org.cyclonedx.gradle.CyclonedxPlugin
+          initscript {
+              repositories { gradlePluginPortal() }
+              dependencies { classpath("org.cyclonedx.bom:org.cyclonedx.bom.gradle.plugin:3.6.1") }
+          }
+          rootProject {
+              apply<CyclonedxPlugin>()
+              project(":app") {
+                  tasks.withType<CyclonedxDirectTask>().configureEach {
+                      includeConfigs = listOf("debugRuntimeClasspath")
+                      failOnUnresolvedDependencies = true
+                  }
+              }
+          }
+          GRADLE
+          ./gradlew --init-script "$RUNNER_TEMP/sbom.init.gradle.kts" :app:cyclonedxDirectBom
+          cp app/build/reports/cyclonedx-direct/bom.json sbom.cdx.json
+          echo "Composants dans le SBOM : $(python3 -c 'import json;print(len(json.load(open("sbom.cdx.json")).get("components",[])))')"
+      - name: Préparer les fichiers
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="${GITHUB_REF_NAME}"; else tag="v${version}-build.${GITHUB_RUN_NUMBER}"; fi
+          mkdir -p dist
+          for f in apk/*.apk; do
+            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
+            cp "$f" "dist/PartageP2P-${tag}${suffix:+-$suffix}.apk"
+          done
+          [ -f sbom.cdx.json ] && cp sbom.cdx.json "dist/PartageP2P-${tag}-sbom.cdx.json"
+          ls -la dist
+      - name: Attestation d'origine des APK
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.apk
+      - name: Attestation du SBOM
+        if: hashFiles('sbom.cdx.json') != ''
+        continue-on-error: true
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/*.apk
+          sbom-path: sbom.cdx.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: extension-rar
           path: extension
@@ -157,6 +258,9 @@ jobs:
             flags="--prerelease"
             title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           fi
+          # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal
+          # one, renamed by « Préparer les fichiers », plus the SBOM.
+          files=(dist/*.apk)
           # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal one.
           files=()
           for f in apk/*.apk; do
@@ -190,6 +294,9 @@ jobs:
           ${signature}
           Empreinte SHA-256 du certificat : \`${cert}\`
 
+          Preuve d'origine : chaque APK a une attestation signée (onglet Actions › Attestations du dépôt) ;
+          vérification : \`gh attestation verify FICHIER.apk -R ${GITHUB_REPOSITORY}\`.
+          Liste des composants (SBOM, CycloneDX) : fichier \`-sbom.cdx.json\` ci-dessous.
           **Extension RAR** (facultative) : le fichier \`ExtensionRAR-…apk\` ouvre les archives RAR, même protégées par un mot de passe. Le plus simple est de l'installer depuis l'appli (Réglages › Fichiers terminés › Extension RAR), qui vérifie sa signature. Elle utilise UnRAR, d'Alexander Roshal, sous sa propre licence (voir l'extension) ; son code à nous est sous Apache-2.0.
 
           Changements : voir les pull requests fusionnées dans ce commit.
@@ -204,7 +311,9 @@ jobs:
             echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
+            gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" "${files[@]}" $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            # --generate-notes ajoute le journal des changements (PR fusionnées depuis la version
+            # précédente, classées par .github/release.yml) sous nos notes.
+            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --generate-notes
           fi

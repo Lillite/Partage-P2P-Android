@@ -1,15 +1,31 @@
 # Documentation de Partage P2P
 
+*English version: [README.en.md](README.en.md).*
+
 Index de la documentation du dépôt. Elle s'adresse d'abord aux développeurs avancés et aux
-spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entrée.
+spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entrée. Chaque document existe
+en français et en anglais (`.en.md`), sauf les trois références à source unique (ORIGINES, PROJETS,
+REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà bilingues ou sans texte
+à traduire (INTERDITS, serveurs-emule).
 
 ## Disponible
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
-| [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
+| [ORIGINES.md](ORIGINES.md) ([guide de lecture en anglais](ORIGINES.en.md)) | Chaque fonction de l'appli (une ligne par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, OUT, PR ; total à jour dans son résumé) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [PROJETS.md](PROJETS.md) ([guide de lecture en anglais](PROJETS.en.md)) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
+| [adr/](adr/README.md) | Décisions d'architecture (ADR) : contexte, décision, conséquences, options écartées. |
+| [CORRECTIFS.md](CORRECTIFS.md) | Chaque correctif de libtorrent et d'i2pd : problème, correctif, mesure ou test qui le justifie, remontée en amont. |
+| [REGLAGES.md](REGLAGES.md) ([guide de lecture en anglais](REGLAGES.en.md)) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
+| [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
+| [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
+| [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
+| [PROTOCOLES.md](PROTOCOLES.md) | Protocoles parlés (eD2k, Kad, BitTorrent et ses BEP, I2P, STUN…), moteur et preuve de chacun. |
+| [specs/](specs/README.md) | Spécifications publiques, octet par octet, des extensions de protocole de Partage P2P (exemples vérifiés en CI). |
+| [SECURITE.md](SECURITE.md) | Sécurité et vie privée : torrents et trackers privés, secrets, rapports, réseau, mises à jour, alertes expliquées. |
+| [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md) | Problèmes connus et difficiles, avec des pistes. |
 | [serveurs-emule.md](serveurs-emule.md) | Recensement des serveurs eD2k publics et des sources d'amorçage Kad. |
 | [../native/README.md](../native/README.md) | Moteurs natifs (libtorrent, Boost, OpenSSL, i2pd), compilation et correctifs maison. |
 | [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
@@ -17,18 +33,6 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 ## Prévu (lots suivants de la documentation)
 
-- **Architecture** : modules, fils d'exécution, flux de données, frontière entre l'appli Android
-  et les moteurs indépendants d'Android ; décisions d'architecture (ADR) ; correctifs de
-  libtorrent et d'i2pd avec la mesure ou le test qui les justifie.
-- **Réglages** : chaque réglage, sa valeur par défaut et son effet, vérifié contre le code.
-- **Compiler et robots** : compilation locale et en CI, chaque robot et ce qu'il vérifie,
-  harnais de test et pièges connus (aMule, natif, émulateurs).
-- **Contribuer** : guide du développeur, conventions, ajouter une fonction, un réseau, un réglage.
-- **Fonctions, protocoles, sécurité** : fonctions par réseau et par écran ; protocoles
-  implémentés (BEP, eD2k/Kad, NAT-T eMuleAI, ICS, DHT I2P) ; spécifications publiques de nos
-  extensions (annuaire Kad, messagerie, échange d'index) rédigées comme des normes ; sécurité et
-  vie privée.
-- **Versions anglaises** de chaque document.
 - **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
   des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
 - Interopérabilité nocturne, tableau de performances et builds reproductibles : publiés par un
@@ -45,8 +49,13 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 1. Toute fonction ajoutée ou modifiée a sa ligne dans [ORIGINES.md](ORIGINES.md), avec son
    identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
 2. Toute dépendance, action GitHub, image Docker ou composant natif ajouté ou mis à jour est
-   reporté dans [PROJETS.md](PROJETS.md).
-3. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
+   reporté dans [PROJETS.md](PROJETS.md) ; tout correctif natif dans [CORRECTIFS.md](CORRECTIFS.md) ;
+   tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md) ;
+   toute extension de protocole (tag `PP…`, opcode privé, paquet UDP) dans [specs/](specs/README.md),
+   avec un exemple hexadécimal vérifié par `SpecExamplesTest`.
+3. Chaque document français a sa version anglaise (`.en.md`), tenue à jour avec lui, sauf les
+   références à source unique et les documents bilingues cités plus haut.
+4. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
    ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
    IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
    inventés.
@@ -54,7 +63,30 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pull request) :
 
 ```sh
-python3 .github/scripts/verifier-origines.py          # identifiants et dépendances documentés
+python3 .github/scripts/verifier-origines.py          # identifiants, dépendances, correctifs, ADR, extensions, versions anglaises et liens internes
 python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
+python3 .github/scripts/reglages.py                   # REGLAGES.md à jour (--ecrire pour le régénérer)
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
+```
+
+## Données personnelles (cahier DP)
+
+Le dépôt est public : aucune donnée personnelle d'une personne réelle liée au projet n'y est
+écrite (prénom, nom, adresse mail, ville, appareil décrit comme le sien…), ni dans les fichiers,
+ni dans les titres, descriptions et commits des pull requests. On écrit « le mainteneur » ; les
+tests et exemples utilisent des valeurs inventées (`utilisateur`, `Exemple`, `@example.org`).
+
+Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers,
+titre, description, branche, messages et auteurs des commits), à chaque poussée sur main et
+chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, avis, notes de release).
+Les noms et adresses mail à protéger viennent du secret du dépôt `PARTAGE_NOMS_PRIVES` (mots
+séparés par des virgules), jamais du dépôt, pas même hachés ; ses messages ne citent jamais la
+donnée trouvée et la masquent dans les journaux. Une fusion faite sur le site avec une adresse
+mail publique n'est signalée qu'en avertissement : activer « Keep my email addresses private »
+dans les réglages GitHub du compte qui fusionne. Le code d'une PR n'est jamais récupéré avec le secret dans
+un contexte privilégié : pour une PR venue d'un fork (sans secret), les fichiers ne sont
+vérifiés qu'après relecture et par le passage quotidien sur main.
+
+```sh
+PARTAGE_NOMS_PRIVES="Nom1, Nom2" python3 .github/scripts/verifier-donnees-personnelles.py --arbre .
 ```

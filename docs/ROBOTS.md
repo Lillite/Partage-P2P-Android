@@ -1,0 +1,106 @@
+# Compiler, tester et les robots du dépôt
+
+*English version: [ROBOTS.en.md](ROBOTS.en.md).*
+
+## Compiler en local
+
+Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 21,
+SDK Android (plateforme indiquée par `compileSdk` dans les fichiers `build.gradle.kts`), `git`,
+`curl`, `perl`, `make`, un compilateur C++ et Python 3. Le NDK, Boost, OpenSSL et les sources de
+libtorrent et d'i2pd sont téléchargés et vérifiés par le script natif.
+
+```sh
+# 1. Moteur natif pour les tests JVM (long la première fois ; native/work garde les sources)
+native/build-native.sh linux-x86_64
+# 2. Pour l'APK : les trois architectures Android
+for c in android-arm64 android-arm android-x86_64; do native/build-native.sh "$c"; done
+# 3. Tests des modules (modèle, recherche, BitTorrent réel en local, eD2k)
+./gradlew test
+# 4. APK de débogage (et l'extension RAR)
+./gradlew :app:assembleDebug :extension-rar:assembleDebug
+```
+
+Sans `native/out/linux-x86_64/libtorrent4j.so`, les tests de `net-bittorrent` s'arrêtent avec le
+message « Moteur natif absent ». La CI ne recompile le moteur que si le script natif, `native/versions.properties`, les correctifs, `native/i2pd/` ou les fichiers SWIG de libtorrent4j changent (clé de cache).
+
+### Tests d'interopérabilité en local
+
+Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur adversaire manque :
+
+| Adversaire | Préparer | Tests |
+|---|---|---|
+| aMule 2.3.3 | `sudo apt-get install amule-daemon amule-utils` puis `for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done` (aMule refuse 127/8 comme source ou serveur) | `net-ed2k/…/Amule*Test.kt` |
+| i2psnark | `net-bittorrent/interop/i2psnark.sh` (clone `i2p.i2p` à la version de `libs.versions.toml`) | `I2psnarkInteropTest` |
+| i2pd | vrai routeur i2pd compilé dans le dépôt | `I2pRouterTest` (seul test qui démarre i2pd) ; `I2pDhtSamTest` utilise un pont SAM simulé et `I2pUdpTrackerTest` un tracker simulé |
+| eMuleAI 1.6 | Docker et Wine (`.github/workflows/interop-emuleai.yml`) | `EmuleAiInteropTest` (~30 min) |
+
+La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du système :
+`sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304`, comme en CI.
+
+### Pièges connus
+
+- **aMule 2.3.3 cesse de lire une connexion sous forte charge du processeur** (file de réception
+  figée, visible dans `/proc/net/tcp`). Les tests le détectent (`AmuleStallWatch`, 10 s) et
+  relancent aMule. Les tests aMule de `net-ed2k` évitent de tourner en même temps que la
+  compilation Kotlin de `app`.
+- **aMule peut rester bloqué à « Completing »** à 100 % (course dans son `ThreadScheduler`) : le
+  fichier n'arrive jamais dans `Incoming`. Correctif de test en cours dans le chantier eMule.
+- **Rappel d'une ID basse** : aMule et eMule ignorent un rappel qui arrive alors qu'ils croient
+  la connexion précédente encore ouverte (`CLOSE_WAIT`). Le moteur attend 10 s après une
+  fermeture avant tout rappel, puis réessaie à 20 s.
+- **libtorrent et les signaux** : son gestionnaire `SIGSEGV`/`SIGBUS` ne chaîne pas ; les tests
+  JVM préchargent `libjsig.so` (configuré dans `net-bittorrent/build.gradle.kts`). Un plantage
+  natif laisse un rapport `hs_err` dans `build/hs_err/`.
+- **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
+  régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
+  échoue sinon.
+
+## Les robots (GitHub Actions)
+
+Tous les robots sont dans `.github/workflows/`. Règles du projet : un robot doit réellement
+servir ; une vérification n'est jamais allégée ni un test coupé pour obtenir du vert ; une panne
+passagère d'infrastructure peut être relancée, jamais un vrai échec.
+
+| Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
+|---|---|---|---|
+| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main`, release sur étiquette `v*` |
+| Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour |
+| CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
+| Android Lint | `lint.yml` | push sur `main`, PR vers `main` | permissions, API trop récentes, fuites, accessibilité |
+| Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique |
+| Dependabot auto-fusion | `dependabot-auto.yml` | PR de Dependabot | fusion une fois la CI verte : versions correctives toujours (sauf libtorrent4j), mineures sauf plugin Android, Kotlin et libtorrent4j, majeures jamais (relues) |
+| Fuzzing | `fuzzing.yml` | chaque lundi, PR qui touchent `fuzz/` ou ce robot | Jazzer sur les paquets eD2k et Kad, liens magnet et ed2k, expressions de recherche, trames de messagerie (`PartageFuzzTest.chatFrames`) et index partagé (`PartageFuzzTest.sharedIndex`) |
+| Interopérabilité eMuleAI | `interop-emuleai.yml` | chaque mardi, PR qui touchent le NAT-T, uTP, le buddy, Kad de jed2k ou ce test | vrai eMuleAI 1.6 sous Wine : buddy Kad, rendez-vous relayé, uTP, téléchargement complet |
+| Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
+| Scorecard | `scorecard.yml` | push sur `main`, chaque lundi | pratiques de sécurité du dépôt (OpenSSF) |
+| Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs, ADR et extensions de protocole documentés, version anglaise de chaque document, liens internes valides, réglages à jour, rien de privé dans la documentation |
+| Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
+| Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
+| Veille moteur natif | `veille-natif.yml` | chaque lundi | ticket si libtorrent, Boost, OpenSSL, SWIG, le NDK, i2pd ou UnRAR ont une nouvelle version |
+| Veille SDK Android | `veille-sdk.yml` | chaque lundi | ticket si une plateforme Android plus récente est publiée |
+| Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
+| Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
+| Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+
+Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
+couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou
+« rien retiré ») seront décrits ici à leur arrivée dans `main`.
+
+### Contrôles de documentation (à lancer avant une PR)
+
+```sh
+python3 -m unittest discover -s .github/scripts -p "test_*.py"
+python3 .github/scripts/verifier-origines.py
+python3 .github/scripts/verifier-confidentialite.py
+python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
+```
+
+Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
+`PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le
+dépôt, pas même sous forme d'empreinte, car un nom haché se retrouve par dictionnaire.
+
+### Dependabot
+
+`.github/dependabot.yml` : dépendances Gradle chaque jour, actions GitHub chaque semaine. Les
+composants natifs (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR) ne sont pas visibles par
+Dependabot : la veille du moteur natif les surveille.

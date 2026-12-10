@@ -1,0 +1,1529 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>AnnotationOnSeparateLine:Bencode.kt: </ID>
+    <ID>AnnotationOnSeparateLine:DecoderFuzzTest.kt:DecoderFuzzTest$ </ID>
+    <ID>AnnotationOnSeparateLine:EmuleSharingTabs.kt: </ID>
+    <ID>AnnotationOnSeparateLine:I2pDhtTest.kt:I2pDhtTest$ </ID>
+    <ID>AnnotationOnSeparateLine:PartageApp.kt:PartageApp$ </ID>
+    <ID>AnnotationOnSeparateLine:ServerMetTest.kt:ServerMetTest$ </ID>
+    <ID>AnnotationSpacing:CardigannDefinition.kt:CardigannDefinition.Companion$ </ID>
+    <ID>BackingPropertyNaming:Community.kt:Community$_chats</ID>
+    <ID>BackingPropertyNaming:Ed2kEngine.kt:Ed2kEngine$_rates</ID>
+    <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_kad</ID>
+    <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_leak</ID>
+    <ID>BlankLineBetweenWhenConditions:AddTorrentScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:AlertJournal.kt:AlertJournal$ </ID>
+    <ID>BlankLineBetweenWhenConditions:AniDb.kt:AniDbUdp$ </ID>
+    <ID>BlankLineBetweenWhenConditions:AppLockUi.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:AutoUpload.kt:AutoUpload$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Bencode.kt:Bencode$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Bencode.kt:Bencode.Parser$ </ID>
+    <ID>BlankLineBetweenWhenConditions:BtSettings.kt:BtSettings.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:BtSettings.kt:RawSettings$ </ID>
+    <ID>BlankLineBetweenWhenConditions:CardigannSource.kt:CardigannSource$ </ID>
+    <ID>BlankLineBetweenWhenConditions:CatalogBuilder.kt:CatalogBuilder$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ChatCodec.kt:ChatCodec$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ChatStore.kt:ChatStore$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Community.kt:Community$ </ID>
+    <ID>BlankLineBetweenWhenConditions:CrashReports.kt:CrashReports$ </ID>
+    <ID>BlankLineBetweenWhenConditions:CrashReports.kt:CrashReports$// tombstone (protobuf): keep the readable parts</ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kBuddy.kt:Ed2kBuddy$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kEngine.kt:Ed2kEngine$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kEngine.kt:Ed2kEngine.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kIdentity.kt:Ed2kIdentity$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kIdentity.kt:Ed2kIdentity$// the address it signs is its own, as we see it</ID>
+    <ID>BlankLineBetweenWhenConditions:Ed2kServers.kt:Ed2kServers$ </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleAiNatT.kt:EmuleAiNatT$ </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleAiNatTTest.kt:EmuleAiNatTTest$ </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleDirectory.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleDownloads.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleProfiles.kt:EmuleProfile$ </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleSettingsScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:EmuleSharingTabs.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:Engines.kt:Engines$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Extractor.kt:Extractor$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_OFFERFILES</ID>
+    <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_QUERY_MORE_RESULT</ID>
+    <ID>BlankLineBetweenWhenConditions:FakeEd2kServer.kt:FakeEd2kServer$// OP_SEARCHREQUEST</ID>
+    <ID>BlankLineBetweenWhenConditions:FeedRules.kt:FeedRuleBook$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FeedScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:FeedSearch.kt:FeedSearch$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FileBrowser.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:FilePipeline.kt:FilePipeline$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FilesScreens.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:Filters.kt:Filters$ </ID>
+    <ID>BlankLineBetweenWhenConditions:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Http.kt:Http$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pDht.kt:I2pDht$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pUdpTracker.kt:I2pUdpTracker$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pUdpTracker.kt:I2pUdpTracker.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pUdpTrackerTest.kt:I2pUdpTrackerTest.FakeTracker$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2pUdpTrackers.kt:I2pUdpTrackers$ </ID>
+    <ID>BlankLineBetweenWhenConditions:I2psnarkInteropTest.kt:I2psnarkInteropTest$ </ID>
+    <ID>BlankLineBetweenWhenConditions:IndexExchange.kt:IndexExchange$ </ID>
+    <ID>BlankLineBetweenWhenConditions:IpFilter.kt:IpFilter.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:IpRanges.kt:IpRanges.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Ipv6Firewall.kt:Ipv6Firewall$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Irc.kt:IrcClient$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Journal.kt:Journal.Json.Parser$ </ID>
+    <ID>BlankLineBetweenWhenConditions:KadPublisher.kt:KadPublisher$ </ID>
+    <ID>BlankLineBetweenWhenConditions:KeepAlive.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:KeyGuides.kt:KeyGuides$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Links.kt:Links$ </ID>
+    <ID>BlankLineBetweenWhenConditions:MainActivity.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:MainActivity.kt:// FX-25</ID>
+    <ID>BlankLineBetweenWhenConditions:MainActivity.kt:MainActivity$ </ID>
+    <ID>BlankLineBetweenWhenConditions:MainViewModel.kt:MainViewModel$ </ID>
+    <ID>BlankLineBetweenWhenConditions:MediaSearch.kt:MediaCatalog$ </ID>
+    <ID>BlankLineBetweenWhenConditions:MediaSearch.kt:MediaCatalog$// the bridge: used by MediaSearch to complete the cards</ID>
+    <ID>BlankLineBetweenWhenConditions:MessageActions.kt:MessageActions$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Messaging.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:ModName.kt:ModName$ </ID>
+    <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:NatTraversal$ </ID>
+    <ID>BlankLineBetweenWhenConditions:NatTraversal.kt:UdpStream$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Organizer.kt:Organizer$ </ID>
+    <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$ </ID>
+    <ID>BlankLineBetweenWhenConditions:PortMapperTest.kt:PortMapperTest$// NOT_AUTHORIZED</ID>
+    <ID>BlankLineBetweenWhenConditions:PublicTrackers.kt:PublicTrackers.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:PublicTrackers.kt:PublicTrackers.Companion$// unique local</ID>
+    <ID>BlankLineBetweenWhenConditions:PublicTrackersEngineTest.kt:PublicTrackersEngineTest.FakeUdpTracker$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Published.kt:Published$ </ID>
+    <ID>BlankLineBetweenWhenConditions:QbittorrentClient.kt:QbittorrentClient$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RarExtension.kt:RarExtension$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RarService.kt:RarService.&lt;no name provided&gt;$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RateControl.kt:CrossLimit$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RateControl.kt:CrossLimit$// unlimited upload: nothing to cap</ID>
+    <ID>BlankLineBetweenWhenConditions:RateControl.kt:ScheduleRule$ </ID>
+    <ID>BlankLineBetweenWhenConditions:RateControl.kt:ScheduleRule$// the whole day</ID>
+    <ID>BlankLineBetweenWhenConditions:RateControl.kt:SpeedSense$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ResultSort.kt:ResultSort$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SealedFields.kt:SealedFields$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchDownloads.kt:SearchDownloads$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchExpr.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchExpr.kt:Parser$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchExtras.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchSitesDialog.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:SeedboxUi.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:ServerList.kt:ServerList.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ServerNatT.kt:ServerNatT$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ServerNatT.kt:ServerNatT.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ServerUdp.kt:ServerUdp$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SettingsScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:SitesScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:StreamServer.kt:StreamServer.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Template.kt:Template$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Template.kt:Template$// comment</ID>
+    <ID>BlankLineBetweenWhenConditions:TombstoneText.kt:TombstoneText.Msg.Companion$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentDetailScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentEngine.kt:TorrentEngine$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentEngine.kt:TorrentEngine.&lt;no name provided&gt;$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFileActions.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFiles.kt:TorrentFiles$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFiles.kt:TorrentFiles.Reader$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TorrentFilesModel.kt:TorrentFilesModel$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TrackerProbe.kt:MiniBencode$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TrackerProbeTest.kt:TrackerProbeTest$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TransferNotifications.kt:TransferNotifications$ </ID>
+    <ID>BlankLineBetweenWhenConditions:TransmissionClient.kt:TransmissionClient$ </ID>
+    <ID>BlankLineBetweenWhenConditions:UpdateScreen.kt: </ID>
+    <ID>BlankLineBetweenWhenConditions:Updater.kt:InstallResult$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Utp.kt:UtpConnection$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Utp.kt:UtpEndpoint$ </ID>
+    <ID>BlankLineBetweenWhenConditions:VpnForward.kt:VpnForward$ </ID>
+    <ID>BlankLineBetweenWhenConditions:WebUiServer.kt:WebUiServer$ </ID>
+    <ID>ComplexCondition:Aich.kt:Aich$size &lt;= BLOCK || part &lt; 0 || part &gt;= partCount(size) || blocks.size != blockCount(size)</ID>
+    <ID>ComplexCondition:AntiLeech.kt:AntiLeech$before != null &amp;&amp; before != mod &amp;&amp; before.isNotEmpty() &amp;&amp; mod.isNotEmpty()</ID>
+    <ID>ComplexCondition:AntiLeech.kt:AntiLeech.Companion$!marked &amp;&amp; (n.contains("emule") || software.startsWith("eMule")) &amp;&amp; m.isEmpty() &amp;&amp; nick.contains("http://emule-project.net")</ID>
+    <ID>ComplexCondition:AppWatch.kt:AppWatch.Health$t.state == TransferState.DOWNLOADING &amp;&amp; t.downRate == 0L &amp;&amp; (t.peers &gt; 0 || t.seeds &gt; 0) &amp;&amp; t.doneBytes &lt; t.totalBytes</ID>
+    <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$buf[i] == 0x50.toByte() &amp;&amp; buf[i + 1] == 0x4B.toByte() &amp;&amp; buf[i + 2] == 3.toByte() &amp;&amp; buf[i + 3] == 4.toByte()</ID>
+    <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$dataEnd &lt;= size &amp;&amp; have(pos, dataEnd) &amp;&amp; (method == 0 || method == 8) &amp;&amp; flags and 0x01 == 0</ID>
+    <ID>ComplexCondition:ArchiveRecovery.kt:ArchiveRecovery$flags and 0x08 != 0 || csize == 0xFFFFFFFFL || csize &gt; maxInMemory || usize &gt; maxInMemory</ID>
+    <ID>ComplexCondition:Classifier.kt:Classifier$more.isNotEmpty() &amp;&amp; m.groupValues[3].contains('-') &amp;&amp; more.size == 1 &amp;&amp; more[0] &gt; first &amp;&amp; more[0] - first &lt; 200</ID>
+    <ID>ComplexCondition:Classifier.kt:Classifier$s in 1..40 &amp;&amp; e in 1..999 &amp;&amp; !(m.groupValues[1].length == 1 &amp;&amp; m.groupValues[2] == "264")</ID>
+    <ID>ComplexCondition:Community.kt:Community$!m.incoming &amp;&amp; m.id in ids &amp;&amp; (force || m.state.before(to) || m.state == MessageState.QUEUED)</ID>
+    <ID>ComplexCondition:Community.kt:Community$cfg.friendsOnly &amp;&amp; friend == null &amp;&amp; !member &amp;&amp; !trust</ID>
+    <ID>ComplexCondition:Community.kt:Community$cfg.spamFilter &amp;&amp; cfg.traps &amp;&amp; u !in trusted &amp;&amp; friendOf(u, null, 0) == null</ID>
+    <ID>ComplexCondition:Community.kt:Community$friend == null &amp;&amp; !trust &amp;&amp; cfg.captcha &amp;&amp; u !in passed &amp;&amp; known?.messages?.none { !it.incoming } != false</ID>
+    <ID>ComplexCondition:Community.kt:Community$id != 0L &amp;&amp; _chats.value.any { cv -&gt; cv.key == u &amp;&amp; cv.messages.any { it.id == id &amp;&amp; it.incoming } }</ID>
+    <ID>ComplexCondition:Community.kt:Community$l.any { (userHash != null &amp;&amp; it.userHash == userHash) || (it.host == host &amp;&amp; it.port == port) }</ID>
+    <ID>ComplexCondition:DhtRoutersCheck.kt:DhtRoutersCheck$h.isEmpty() || ':' in h || h.all { it.isDigit() || it == '.' }</ID>
+    <ID>ComplexCondition:Ed2kBuddy.kt:Ed2kBuddy$!enabled || buddy != null || (pending?.until ?: 0) &gt; now() || !needBuddy()</ID>
+    <ID>ComplexCondition:Ed2kBuddy.kt:Ed2kBuddy$k != null &amp;&amp; contacts &gt; 0 &amp;&amp; buddy == null &amp;&amp; (pending?.until ?: 0) &lt; t &amp;&amp; t - lastSearch &gt; searchEvery</ID>
+    <ID>ComplexCondition:Ed2kBuddy.kt:Ed2kBuddy$options and 0x20 != 0 &amp;&amp; servedIp != null &amp;&amp; servedPort != 0 &amp;&amp; p.size &gt;= 16 + 16 + 1 + 16 + 1 + 16</ID>
+    <ID>ComplexCondition:Ed2kEngine.kt:Ed2kEngine$rc.speedSense == SpeedSenseMode.LATENCY &amp;&amp; !probing &amp;&amp; (ourRate &gt; 0 || now - lastProbe &gt;= 60_000)</ID>
+    <ID>ComplexCondition:Ed2kEngine.kt:Ed2kEngine.Companion$codec == null &amp;&amp; length &lt;= 0 &amp;&amp; bitrate &lt;= 0 &amp;&amp; rating &lt;= 0 &amp;&amp; aich == null</ID>
+    <ID>ComplexCondition:Ed2kLinks.kt:Ed2kLinks$wantNat &amp;&amp; (n == null || natOn != natPort() || natPacket != c.packetSize)</ID>
+    <ID>ComplexCondition:Ed2kTags.kt:Ed2kTags$len &gt;= 3 &amp;&amp; bytes[0] == 0xEF.toByte() &amp;&amp; bytes[1] == 0xBB.toByte() &amp;&amp; bytes[2] == 0xBF.toByte()</ID>
+    <ID>ComplexCondition:Ed2kUploads.kt:Ed2kUploads$(slot.ranges.isNotEmpty() || (slot.conn?.pendingBytes() ?: 0) &gt; 0) &amp;&amp; idle &gt;= 10_000 &amp;&amp; idle % 10_000 &lt; elapsed</ID>
+    <ID>ComplexCondition:Ed2kUploads.kt:Ed2kUploads$r[2] == begin &amp;&amp; config.compression &amp;&amp; c.supportsCompression() &amp;&amp; compressible(slot.file.name)</ID>
+    <ID>ComplexCondition:Ed2kUploads.kt:Ed2kUploads$slot.callbacks in 1 until CALLBACK_TRIES &amp;&amp; !slot.acceptSent &amp;&amp; slot.conn == null &amp;&amp; now - slot.callbackAt &gt;= CALLBACK_RETRY_MS</ID>
+    <ID>ComplexCondition:EmuleAiNatT.kt:EmuleAiNatT$!enabled || !firewalled() || cryptOptions &lt; 0 || cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP == 0</ID>
+    <ID>ComplexCondition:EmuleAiNatT.kt:EmuleAiNatT$buddy == null || buddyId == null || buddy.ip == 0 || ip == 0 || udpPort == 0</ID>
+    <ID>ComplexCondition:EmuleKadTab.kt:p.sources &gt; 0 &amp;&amp; p.sourcesPublished == 0 &amp;&amp; d.tcpFirewalled != false &amp;&amp; d.buddy.ourBuddy == null</ID>
+    <ID>ComplexCondition:Engines.kt:Engines$!force &amp;&amp; ed2k.geoIp.size &gt; 0 &amp;&amp; ed2k.geoIp.hasV6 &amp;&amp; System.currentTimeMillis() - ed2k.geoIp.updated &lt; 35 * 24 * 3_600_000L</ID>
+    <ID>ComplexCondition:Engines.kt:Engines$!force &amp;&amp; ed2k.geoIp.size &gt; 0 &amp;&amp; ed2k.geoIp.hasV6 &amp;&amp; age &lt; 35 * 24 * 3_600_000L</ID>
+    <ID>ComplexCondition:Engines.kt:Engines$cur != null &amp;&amp; (!want || cur.port != s.webUiPort || webUiKeys != keys)</ID>
+    <ID>ComplexCondition:Engines.kt:Engines$want &amp;&amp; i2pConnection == null &amp;&amp; i2pProcessAlive() &amp;&amp; System.currentTimeMillis() - i2pStoppedAt &lt; I2P_STOP_WAIT_MS</ID>
+    <ID>ComplexCondition:FakeCheck.kt:FakeCheck$ext in EXECUTABLE &amp;&amp; UnifiedSearch.categoryOf("x.$inner").let { it == Category.VIDEO || it == Category.AUDIO || it == Category.DOCUMENT || it == Category.IMAGE }</ID>
+    <ID>ComplexCondition:FakeCheck.kt:FakeCheck$links.any { it.id is ContentId.Ed2kHash } &amp;&amp; kinds.size &gt; 1 &amp;&amp; (Category.PROGRAM in kinds || kinds.size &gt; 2)</ID>
+    <ID>ComplexCondition:FeedModel.kt:FeedModel$!force &amp;&amp; store.version == shownVersion &amp;&amp; query == shownQuery &amp;&amp; muted == shownMuted</ID>
+    <ID>ComplexCondition:FeedRules.kt:FeedRuleBook$profile != null &amp;&amp; profile.waitHours &gt; 0 &amp;&amp; !upgrade &amp;&amp; !ignoreWait</ID>
+    <ID>ComplexCondition:FeedRulesScreen.kt:built.accept.isBlank() &amp;&amp; built.require.isEmpty() &amp;&amp; built.sources.isEmpty() &amp;&amp; built.categories.isEmpty() &amp;&amp; built.groups.isEmpty() &amp;&amp; built.resolutions.isEmpty() &amp;&amp; built.profile == null</ID>
+    <ID>ComplexCondition:FileCheck.kt:FileCheck$(ext == "m4v" || ext == "m4a" || ext == "mp4" || ext == "m4p") &amp;&amp; (indexOf(head, "drms".toByteArray()) &gt;= 0 || indexOf(head, "sinf".toByteArray()) &gt;= 0)</ID>
+    <ID>ComplexCondition:FileCheck.kt:FileCheck$(ext == "wmv" || ext == "wma" || ext == "asf") &amp;&amp; (indexOf(head, ASF_ENCRYPTION) &gt;= 0 || indexOf(head, ASF_EXT_ENCRYPTION) &gt;= 0)</ID>
+    <ID>ComplexCondition:FileCheck.kt:FileCheck$ext == "avi" &amp;&amp; !(head.startsWith("RIFF") &amp;&amp; head.size &gt;= 12 &amp;&amp; String(head, 8, 4, Charsets.ISO_8859_1) == "AVI ")</ID>
+    <ID>ComplexCondition:FileCheck.kt:FileCheck$ext == "zip" || ext == "cbz" || ext == "epub" || ext == "docx"</ID>
+    <ID>ComplexCondition:FtpSeeds.kt:FtpSeeds$first - 1 &gt;= 0 &amp;&amp; last - first + 1 &lt; maxPieces &amp;&amp; (first - 1) in free &amp;&amp; taken.add("${l.id} ${first - 1}")</ID>
+    <ID>ComplexCondition:GeoIp.kt:GeoIp$last != null &amp;&amp; last.code == r6.code &amp;&amp; nextHi == r6.sHi &amp;&amp; nextLo == r6.sLo</ID>
+    <ID>ComplexCondition:GeoIp.kt:GeoIp.Companion$t.count { it == ':' } &lt; 2 || !t.all { it.isLetterOrDigit() || it == ':' || it == '.' }</ID>
+    <ID>ComplexCondition:HomeScreen.kt:(settings.bittorrent || settings.ed2k || settings.kad) &amp;&amp; !bt.running &amp;&amp; ed2k.reachability == Reachability.STOPPED &amp;&amp; !vm.networksStarted</ID>
+    <ID>ComplexCondition:Http.kt:Http$dnsOf != null &amp;&amp; beforeSending &amp;&amp; request.method == "GET" &amp;&amp; kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) }</ID>
+    <ID>ComplexCondition:I2pDht.kt:I2pDht$port &lt; 0 || (fromPort != null &amp;&amp; fromPort &gt; 0 &amp;&amp; fromPort != port)</ID>
+    <ID>ComplexCondition:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$kv["STYLE"] == "DATAGRAM2" || kv["STYLE"] == "DATAGRAM3" || (kv["STYLE"] == "RAW" &amp;&amp; sid.endsWith("t"))</ID>
+    <ID>ComplexCondition:Journal.kt:Journal$e == null &amp;&amp; l != null &amp;&amp; l.lv == lv &amp;&amp; l.tag == tag &amp;&amp; l.msg == msg &amp;&amp; l.fields == f &amp;&amp; now - l.since &lt; BURST_MS</ID>
+    <ID>ComplexCondition:KadPeerBootstrap.kt:KadPeerBootstrap$addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress</ID>
+    <ID>ComplexCondition:Library.kt:Library$f.isDirectory &amp;&amp; f != e.downloadRoot &amp;&amp; !f.name.startsWith(".") &amp;&amp; f.list()?.isEmpty() == true</ID>
+    <ID>ComplexCondition:Library.kt:Library$f.name.startsWith(".") || f.absolutePath in owned || f.absolutePath in busy || f.absolutePath in kept</ID>
+    <ID>ComplexCondition:MainViewModel.kt:MainViewModel$!st.liveSearch || !open || cur != id || link == Link.NONE</ID>
+    <ID>ComplexCondition:MainViewModel.kt:MainViewModel$(!force &amp;&amp; !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length &gt; 64 * 1024</ID>
+    <ID>ComplexCondition:NatTraversal.kt:Stun$(type == 0x0020 || type == 0x0001) &amp;&amp; l &gt;= 8 &amp;&amp; p[v + 1].toInt() == 1</ID>
+    <ID>ComplexCondition:PartMet.kt:PartMet.Companion$raw.size &gt;= 3 &amp;&amp; raw[0] == 0xEF.toByte() &amp;&amp; raw[1] == 0xBB.toByte() &amp;&amp; raw[2] == 0xBF.toByte()</ID>
+    <ID>ComplexCondition:PartMet.kt:PartMet.Companion$tagName != null &amp;&amp; tagName.length &gt; 1 &amp;&amp; (gapMark == FT_GAPSTART || gapMark == FT_GAPEND) &amp;&amp; num != null</ID>
+    <ID>ComplexCondition:Prefs.kt:Prefs$saved != null &amp;&amp; (settings != saved || (sealer != null &amp;&amp; raw != null &amp;&amp; fr.lillite.partage.core.SealedFields.hasPlain(raw)))</ID>
+    <ID>ComplexCondition:ReportContext.kt:ReportContext$pa != null &amp;&amp; pb != null &amp;&amp; !pa.isString &amp;&amp; !pb.isString</ID>
+    <ID>ComplexCondition:SearchScreen.kt:settings.searchEmule &amp;&amp; settings.ed2k &amp;&amp; link == fr.lillite.partage.Link.MOBILE &amp;&amp; !settings.emule.runsOnMobile()</ID>
+    <ID>ComplexCondition:SearchScreen.kt:vm.hasAniDbAccount &amp;&amp; anidb[md4] == null &amp;&amp; fr.lillite.partage.core.UnifiedSearch.categoryOf(hit.title).let { it == null || it == fr.lillite.partage.core.Category.VIDEO }</ID>
+    <ID>ComplexCondition:SeedboxStore.kt:SeedboxStore$known != null &amp;&amp; (known.first == c.secret || (known.first.isEmpty() &amp;&amp; c.secret.isEmpty()))</ID>
+    <ID>ComplexCondition:ServerIpv6.kt:ServerIpv6$!st.offered || st.stopped || st.status != IPV6ST_VERIFIED || loginAddress() == null</ID>
+    <ID>ComplexCondition:ServerList.kt:ServerList$a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress</ID>
+    <ID>ComplexCondition:ServerList.kt:ServerList$b0 == 0 || b0 &gt;= 240 || (b0 == 100 &amp;&amp; b1 in 64..127)</ID>
+    <ID>ComplexCondition:ServerList.kt:ServerList$e.ipv6Only || !e.host.all { c -&gt; c.isDigit() || c == '.' } || e.ipv6 == v6</ID>
+    <ID>ComplexCondition:ServerNatT.kt:ServerNatT$!st.holePunch || !isLowId(st.clientId) || lowId == st.clientId || lowId == 0</ID>
+    <ID>ComplexCondition:SharedIndex.kt:SharedIndex$offset !in 0..1_000_000 || limit !in 1..PAGE || text.isBlank() || text.length &gt; MAX_TEXT</ID>
+    <ID>ComplexCondition:Template.kt:Template$i &lt; s.length &amp;&amp; !s[i].isWhitespace() &amp;&amp; s[i] != '(' &amp;&amp; s[i] != ')'</ID>
+    <ID>ComplexCondition:TombstoneText.kt:TombstoneText.Msg.Companion$ok &amp;&amp; complete || partial &amp;&amp; out.isNotEmpty()</ID>
+    <ID>ComplexCondition:ToolsScreens.kt:isFolder &amp;&amp; (listing?.truncated == true || launch?.keep != null &amp;&amp; source == launch?.source)</ID>
+    <ID>ComplexCondition:ToolsScreens.kt:isFolder &amp;&amp; files != null &amp;&amp; listing?.readable == true &amp;&amp; kept.isEmpty()</ID>
+    <ID>ComplexCondition:TorrentEngine.kt:TorrentEngine.&lt;no name provided&gt;$Journal.enabled(Journal.Level.DEBUG, "libtorrent") &amp;&amp; alert !is org.libtorrent4j.alerts.DhtSampleInfohashesAlert &amp;&amp; alert !is org.libtorrent4j.alerts.CacheFlushedAlert &amp;&amp; alert !is org.libtorrent4j.alerts.DhtDirectResponseAlert</ID>
+    <ID>ComplexCondition:TorrentFilesModel.kt:TorrentFilesModel$personal &amp;&amp; !warned &amp;&amp; goal != Goal.SAVE &amp;&amp; goal != Goal.SEEDBOX</ID>
+    <ID>ComplexCondition:TrackerProbe.kt:TrackerProbe$!t.ipv4Literal &amp;&amp; !t.ipv6Literal &amp;&amp; o.txt != null &amp;&amp; bep34Denies(t, runCatching { o.txt.invoke(name) }.getOrDefault(emptyList()))</ID>
+    <ID>ComplexCondition:TrackerProbe.kt:TrackerProbe$seeders &gt; 0 || peers &gt; 1 || (peers == 1 &amp;&amp; leechers &gt; 1)</ID>
+    <ID>ComplexCondition:TrackerRetryTest.kt:TrackerRetryTest$hits.get() &gt;= 1 &amp;&amp; t != null &amp;&amp; t.message.isNotBlank() &amp;&amp; t.fails &gt; 0 &amp;&amp; (t.nextAnnounceIn ?: 0) &gt; 0</ID>
+    <ID>ComplexCondition:TrackerUrl.kt:TrackerUrl.Companion$!ascii.all { it.isLetterOrDigit() || it == '-' || it == '.' || it == '_' }</ID>
+    <ID>ComplexCondition:TrackerUrl.kt:TrackerUrl.Companion$s.isEmpty() || s.length &gt; MAX_LENGTH || s.any { it.isWhitespace() || it.code &lt; 0x20 }</ID>
+    <ID>ComplexCondition:Utp.kt:UtpConnection$closed &amp;&amp; (!finQueued || finAcked || inflight.isEmpty() &amp;&amp; pending.isEmpty())</ID>
+    <ID>CyclomaticComplexMethod:ActionsTest.kt:ActionsTest$@Test fun previewSkippedFileQueueDuplicateAndExport</ID>
+    <ID>CyclomaticComplexMethod:Aich.kt:Aich$fun recoveryData: ByteArray?</ID>
+    <ID>CyclomaticComplexMethod:Aich.kt:Aich$fun verifyRecovery: List&lt;ByteArray&gt;?</ID>
+    <ID>CyclomaticComplexMethod:AmuleInteropTest.kt:AmuleInteropTest$@Test fun amuleDownloadsFromUs</ID>
+    <ID>CyclomaticComplexMethod:AmuleInteropTest.kt:AmuleInteropTest$@Test fun amuleDownloadsFromUsObfuscated</ID>
+    <ID>CyclomaticComplexMethod:AmuleInteropTest.kt:AmuleInteropTest$@Test fun repairsCorruptPartsWithAmuleAich</ID>
+    <ID>CyclomaticComplexMethod:AmuleStallWatch.kt:AmuleStallWatch$fun stalled: Boolean</ID>
+    <ID>CyclomaticComplexMethod:AmuleSxTest.kt:AmuleSxTest$@Test fun callsBackLowIdInQueue</ID>
+    <ID>CyclomaticComplexMethod:AniDb.kt:AniDbUdp$private suspend fun command: Reply</ID>
+    <ID>CyclomaticComplexMethod:AntiLeech.kt:AntiLeech$private fun extraVerdict: String?</ID>
+    <ID>CyclomaticComplexMethod:AntiLeech.kt:AntiLeech.Companion$fun judge: String?</ID>
+    <ID>CyclomaticComplexMethod:ApiTrackers.kt:AnimeBytes$override suspend fun search: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:ApiTrackers.kt:MyAnonamouse$override suspend fun search: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:AppWatch.kt:AppWatch.Health$private fun check</ID>
+    <ID>CyclomaticComplexMethod:ArchiveRecovery.kt:ArchiveRecovery$fun recoverZip: RecoveryResult</ID>
+    <ID>CyclomaticComplexMethod:AutoUpload.kt:AutoUpload$fun step: Int</ID>
+    <ID>CyclomaticComplexMethod:Bencode.kt:Bencode.Parser$fun value: Any</ID>
+    <ID>CyclomaticComplexMethod:BtDetail.kt:PeerFlags$fun of: String</ID>
+    <ID>CyclomaticComplexMethod:BtSettings.kt:BtSettings$fun toSettingsPack: SettingsPack</ID>
+    <ID>CyclomaticComplexMethod:BtSettings.kt:BtSettings$private fun applyProxy</ID>
+    <ID>CyclomaticComplexMethod:BtTools.kt:TorrentCreator$fun create: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$internal fun parse: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$internal fun requests: List&lt;Request&gt;</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$override suspend fun resolveDownload: String</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$private fun baseScope: Template.Scope</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$private fun fields: Map&lt;String, String?&gt;</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$private fun toHit: SearchHit?</ID>
+    <ID>CyclomaticComplexMethod:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:CatalogBuilder.kt:CatalogBuilder$fun applyProbe: TrackerEntry</ID>
+    <ID>CyclomaticComplexMethod:CatalogBuilder.kt:CatalogBuilder$fun build: TrackerCatalog</ID>
+    <ID>CyclomaticComplexMethod:ChatStore.kt:ChatStore$fun load: List&lt;Conversation&gt;</ID>
+    <ID>CyclomaticComplexMethod:Classifier.kt:Classifier$private fun compute: ReleaseInfo</ID>
+    <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun binary: Ed2kCollection</ID>
+    <ID>CyclomaticComplexMethod:Collection.kt:Ed2kCollection.Companion$private fun readTag: Tag</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$fun tick</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$override fun onPacket</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$private fun incoming</ID>
+    <ID>CyclomaticComplexMethod:Community.kt:Community$private fun onRoomMessage</ID>
+    <ID>CyclomaticComplexMethod:ConfigImport.kt:ConfigImport$fun settings: ImportedSettings</ID>
+    <ID>CyclomaticComplexMethod:CrashReports.kt:CrashReports$private fun collectExitReasons</ID>
+    <ID>CyclomaticComplexMethod:Diagnostic.kt:Diagnostic$fun build: File</ID>
+    <ID>CyclomaticComplexMethod:Diagnostics.kt:private fun advice: String</ID>
+    <ID>CyclomaticComplexMethod:Directory.kt:Directory.Companion$fun parse: List&lt;DirectoryEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:Ed2kAich.kt:Ed2kAich$private fun repair</ID>
+    <ID>CyclomaticComplexMethod:Ed2kBuddy.kt:Ed2kBuddy$fun tick</ID>
+    <ID>CyclomaticComplexMethod:Ed2kBuddy.kt:Ed2kBuddy$override fun onPacket</ID>
+    <ID>CyclomaticComplexMethod:Ed2kBuddy.kt:Ed2kBuddy$private fun relayReask</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$fun importConfig: ConfigImportReport</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun applyRates</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun mimeOf: String</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private fun refresh</ID>
+    <ID>CyclomaticComplexMethod:Ed2kEngine.kt:Ed2kEngine$private suspend fun loop</ID>
+    <ID>CyclomaticComplexMethod:Ed2kHasher.kt:Ed2kHasher$fun hash: FileHashes</ID>
+    <ID>CyclomaticComplexMethod:Ed2kIdentity.kt:Ed2kIdentity$private fun onSignature</ID>
+    <ID>CyclomaticComplexMethod:Ed2kServers.kt:Ed2kServers$fun onAlert: Boolean</ID>
+    <ID>CyclomaticComplexMethod:Ed2kServers.kt:Ed2kServers$private fun pingServers</ID>
+    <ID>CyclomaticComplexMethod:Ed2kTags.kt:Ed2kTags$fun read: Ed2kTag</ID>
+    <ID>CyclomaticComplexMethod:Ed2kTags.kt:Ed2kTags$fun write</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$override fun onDisconnect</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$override fun onRequestParts</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$override fun onStartUpload</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$override fun secondTick</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun best: Waiting?</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun grant: Boolean</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun score: Long</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun sendSome: Long</ID>
+    <ID>CyclomaticComplexMethod:Ed2kUploads.kt:Ed2kUploads$private fun visibleParts: BooleanArray?</ID>
+    <ID>CyclomaticComplexMethod:EmuleAiNatT.kt:EmuleAiNatT$fun onRendezvous</ID>
+    <ID>CyclomaticComplexMethod:EmuleAiNatT.kt:EmuleAiNatT$private fun onCaps</ID>
+    <ID>CyclomaticComplexMethod:Engines.kt:Engines$fun searchSources: List&lt;SearchSource&gt;</ID>
+    <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun ed2kAllowed: Boolean</ID>
+    <ID>CyclomaticComplexMethod:Engines.kt:Engines$private fun withStartError</ID>
+    <ID>CyclomaticComplexMethod:Engines.kt:Engines$private suspend fun executeFluxTake</ID>
+    <ID>CyclomaticComplexMethod:Extractor.kt:Extractor$fun extract: Result</ID>
+    <ID>CyclomaticComplexMethod:Extractor.kt:Extractor$fun kindOf: Kind?</ID>
+    <ID>CyclomaticComplexMethod:FakeCheck.kt:FakeCheck$fun inspect: HitCheck</ID>
+    <ID>CyclomaticComplexMethod:FakeEd2kServer.kt:FakeEd2kServer$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:FallbackDns.kt:FallbackDns$override fun lookup: List&lt;InetAddress&gt;</ID>
+    <ID>CyclomaticComplexMethod:FallbackDns.kt:FallbackDns$private fun resolve: Pair&lt;List&lt;InetAddress&gt;, Long&gt;?</ID>
+    <ID>CyclomaticComplexMethod:FeedRules.kt:FeedRuleBook$@Synchronized fun run: List&lt;RuleTake&gt;</ID>
+    <ID>CyclomaticComplexMethod:FeedRules.kt:FeedRuleBook$fun evaluate: RuleDecision</ID>
+    <ID>CyclomaticComplexMethod:FeedSearch.kt:FeedSearch$internal fun translate: String</ID>
+    <ID>CyclomaticComplexMethod:FeedStore.kt:FeedStore$private fun accepts: Boolean</ID>
+    <ID>CyclomaticComplexMethod:FileCheck.kt:FileCheck$fun check: List&lt;Problem&gt;</ID>
+    <ID>CyclomaticComplexMethod:FilePipeline.kt:FilePipeline$fun torrentFinished</ID>
+    <ID>CyclomaticComplexMethod:FileReport.kt:FileReport$fun build: String</ID>
+    <ID>CyclomaticComplexMethod:Filters.kt:Filters$fun apply: String?</ID>
+    <ID>CyclomaticComplexMethod:Filters.kt:Filters$internal fun netClasses: String</ID>
+    <ID>CyclomaticComplexMethod:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:Gazelle.kt:Gazelle$protected open fun title: String</ID>
+    <ID>CyclomaticComplexMethod:GeoIp.kt:GeoIp$fun import: Int</ID>
+    <ID>CyclomaticComplexMethod:GeoIp.kt:GeoIp.Companion$fun ipv6: Pair&lt;Long, Long&gt;?</ID>
+    <ID>CyclomaticComplexMethod:HtmlTrackers.kt:Anidub$override suspend fun search: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:I2pDht.kt:I2pDht$fun onRaw</ID>
+    <ID>CyclomaticComplexMethod:I2pDht.kt:I2pDht$suspend fun getPeers: LookupResult</ID>
+    <ID>CyclomaticComplexMethod:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:I2pDhtService.kt:I2pDhtService$private suspend fun loop</ID>
+    <ID>CyclomaticComplexMethod:I2pDhtService.kt:SamUdpLink$fun receive: List&lt;Job&gt;</ID>
+    <ID>CyclomaticComplexMethod:I2pUdpTrackers.kt:I2pUdpTrackers$fun tick</ID>
+    <ID>CyclomaticComplexMethod:I2psnarkInteropTest.kt:I2psnarkInteropTest$private fun session: I2PSession</ID>
+    <ID>CyclomaticComplexMethod:ImdbDataset.kt:ImdbDataset$suspend fun find: List&lt;Work&gt;</ID>
+    <ID>CyclomaticComplexMethod:IpFilter.kt:IpFilter.Companion$fun unpack: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:Ipv6Firewall.kt:Ipv6Firewall$@Synchronized fun sync</ID>
+    <ID>CyclomaticComplexMethod:Ipv6Link.kt:Ipv6Link$@Synchronized fun refresh</ID>
+    <ID>CyclomaticComplexMethod:Irc.kt:IrcClient$fun handle</ID>
+    <ID>CyclomaticComplexMethod:Journal.kt:Journal.Category.Companion$private fun guess: Category</ID>
+    <ID>CyclomaticComplexMethod:KadPeerBootstrap.kt:KadPeerBootstrap$override fun onHelloDone</ID>
+    <ID>CyclomaticComplexMethod:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
+    <ID>CyclomaticComplexMethod:LeakCheck.kt:LeakCheck$fun judge: Verdict</ID>
+    <ID>CyclomaticComplexMethod:LeakTest.kt:LeakTest$suspend fun run: Report</ID>
+    <ID>CyclomaticComplexMethod:Library.kt:Library$fun leftovers: List&lt;Leftover&gt;</ID>
+    <ID>CyclomaticComplexMethod:Library.kt:Library$fun scan: List&lt;Item&gt;</ID>
+    <ID>CyclomaticComplexMethod:Links.kt:Links$fun parseEd2k: ParsedLink?</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$@Suppress("DEPRECATION") private fun shared</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun handle</ID>
+    <ID>CyclomaticComplexMethod:MainViewModel.kt:MainViewModel$fun importEmuleConfig</ID>
+    <ID>CyclomaticComplexMethod:MainViewModel.kt:MainViewModel$fun openAddLink</ID>
+    <ID>CyclomaticComplexMethod:MainViewModel.kt:MainViewModel$fun search</ID>
+    <ID>CyclomaticComplexMethod:MediaDbs.kt:TmdbDb$fun parseSearch: List&lt;Work&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaDbsTest.kt:MediaDbsTest.FakeAniDb$override fun send</ID>
+    <ID>CyclomaticComplexMethod:MediaFree.kt:WikidataDb$fun parseEntities: List&lt;Work&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaSearch.kt:MediaCatalog$fun build: List&lt;MediaDb&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaSearch.kt:MediaSearch$fun search: Flow&lt;WorkResults&gt;</ID>
+    <ID>CyclomaticComplexMethod:ModName.kt:ModName$internal fun passesScheme: Boolean</ID>
+    <ID>CyclomaticComplexMethod:NatTraversal.kt:UdpStream$internal fun onPacket</ID>
+    <ID>CyclomaticComplexMethod:NatTraversal.kt:UdpStream$private fun onAck</ID>
+    <ID>CyclomaticComplexMethod:Organizer.kt:Organizer$fun folderFor: String?</ID>
+    <ID>CyclomaticComplexMethod:PartMet.kt:PartMet$fun resumeData: Pair&lt;TransferResumeData, Int&gt;</ID>
+    <ID>CyclomaticComplexMethod:PartMet.kt:PartMet.Companion$fun parse: PartMet</ID>
+    <ID>CyclomaticComplexMethod:PinnedHttp.kt:PinnedHttp$fun get: Reply</ID>
+    <ID>CyclomaticComplexMethod:PublicSources.kt:RssParser$fun parse: List&lt;RssItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:Published.kt:Published$fun parse: Long?</ID>
+    <ID>CyclomaticComplexMethod:QbittorrentClient.kt:QbittorrentClient$private suspend fun request: String</ID>
+    <ID>CyclomaticComplexMethod:RarContract.kt:RarContract$fun describe: String</ID>
+    <ID>CyclomaticComplexMethod:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
+    <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun describe: String</ID>
+    <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun matches: Boolean</ID>
+    <ID>CyclomaticComplexMethod:RateControl.kt:SpeedSense$fun step: Long</ID>
+    <ID>CyclomaticComplexMethod:ReleaseCriteria.kt:ReleaseCriteria$fun keeps: Boolean</ID>
+    <ID>CyclomaticComplexMethod:RssAutomation.kt:RssAutomation$@Synchronized fun process: List&lt;RssMatch&gt;</ID>
+    <ID>CyclomaticComplexMethod:RssAutomation.kt:RssAutomation$suspend fun refresh: List&lt;RssMatch&gt;</ID>
+    <ID>CyclomaticComplexMethod:SafShares.kt:SafShares$private fun walk</ID>
+    <ID>CyclomaticComplexMethod:SearchDownloads.kt:SearchDownloads$suspend fun torrent: Result</ID>
+    <ID>CyclomaticComplexMethod:SearchExpr.kt:Parser$private fun and: SearchExpr?</ID>
+    <ID>CyclomaticComplexMethod:ServerList.kt:ServerList$fun merge: Int</ID>
+    <ID>CyclomaticComplexMethod:ServerList.kt:ServerList$private fun acceptable: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:ServerMet.kt:ServerMet$fun write: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:ServerSources.kt:ServerSources$fun read: List&lt;ServerEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:ServerSources.kt:ServerSources$fun readJson: List&lt;ServerEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:ServerTrust.kt:ServerTrust$fun quarantine: String?</ID>
+    <ID>CyclomaticComplexMethod:ServerUdp.kt:ServerUdp$internal fun handle</ID>
+    <ID>CyclomaticComplexMethod:SettingsScreen.kt:private fun pageTitle</ID>
+    <ID>CyclomaticComplexMethod:SharedFiles.kt:ShareScan$fun files: List&lt;ShareSource&gt;</ID>
+    <ID>CyclomaticComplexMethod:SharedFiles.kt:SharedFiles$private fun hashLoop</ID>
+    <ID>CyclomaticComplexMethod:SitePolicy.kt:SitePolicy$suspend fun pace</ID>
+    <ID>CyclomaticComplexMethod:StreamServer.kt:StreamServer$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:StreamServer.kt:StreamServer.Companion$fun mimeOf: String</ID>
+    <ID>CyclomaticComplexMethod:Template.kt:Template$private fun call: Any?</ID>
+    <ID>CyclomaticComplexMethod:Template.kt:Template$private fun tokens: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:TombstoneText.kt:TombstoneText$private fun decodeOrThrow: Decoded?</ID>
+    <ID>CyclomaticComplexMethod:TombstoneText.kt:TombstoneText.Msg.Companion$fun parse: Msg?</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$fun detail: BtDetail?</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun addParamsRaw: AddResult</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun addPublicTrackers: Int</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun startCrawler</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private fun stateOf: TransferState</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private suspend fun tick</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private suspend fun trackerLoop</ID>
+    <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$suspend fun fetchMetadata: TorrentPreview?</ID>
+    <ID>CyclomaticComplexMethod:TorrentFiles.kt:TorrentFiles$fun complete: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:TorznabSource.kt:TorznabSource$fun parse: List&lt;SearchHit&gt;</ID>
+    <ID>CyclomaticComplexMethod:TrackerLists.kt:TrackerLists$fun verdictOf: Verdict</ID>
+    <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$fun isReserved: Boolean</ID>
+    <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$fun probe: ProbeResult</ID>
+    <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$private fun probeHttp: ProbeResult</ID>
+    <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$private fun probeUdpOne: ProbeResult</ID>
+    <ID>CyclomaticComplexMethod:TrackerSelection.kt:TrackerSelection$fun reachable: Boolean</ID>
+    <ID>CyclomaticComplexMethod:TrackerUrl.kt:TrackerUrl.Companion$fun parse: TrackerUrl?</ID>
+    <ID>CyclomaticComplexMethod:TransferNotifications.kt:TransferNotifications$fun update</ID>
+    <ID>CyclomaticComplexMethod:TransferService.kt:TransferService$override fun onCreate</ID>
+    <ID>CyclomaticComplexMethod:TransferService.kt:TransferService$private fun update</ID>
+    <ID>CyclomaticComplexMethod:UnifiedSearch.kt:UnifiedSearch$fun run: Flow&lt;SearchSnapshot&gt;</ID>
+    <ID>CyclomaticComplexMethod:UnifiedSearch.kt:UnifiedSearch.Companion$fun matchesFilters: Boolean</ID>
+    <ID>CyclomaticComplexMethod:UpdatePolicy.kt:UpdatePolicy$fun windowShown: Boolean</ID>
+    <ID>CyclomaticComplexMethod:Updater.kt:Updater$suspend fun check: State</ID>
+    <ID>CyclomaticComplexMethod:Utp.kt:UtpConnection$internal fun onPacket</ID>
+    <ID>CyclomaticComplexMethod:Utp.kt:UtpConnection$internal fun tick</ID>
+    <ID>CyclomaticComplexMethod:Utp.kt:UtpConnection$private fun onAck</ID>
+    <ID>CyclomaticComplexMethod:WebUiServer.kt:WebUiServer$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:Wishes.kt:Wishes$private suspend fun checkLocked: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:Works.kt:WorkMerger$private fun combine</ID>
+    <ID>CyclomaticComplexMethod:Works.kt:WorkMerger$private fun same: Boolean</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:SecureIdent.kt:Der$val (n, e, d, p, q, dp) = v.toList()</ID>
+    <ID>EmptyCatchBlock:FuzzTest.kt:FuzzTest${ }</ID>
+    <ID>EmptyElseBlock:BtTools.kt:CreateRules$if (limit &gt;= totalSize) break</ID>
+    <ID>EmptyElseBlock:BtTools.kt:CreateRules.Filter$if (p in excluded) return false</ID>
+    <ID>EmptyElseBlock:CardigannSource.kt:CardigannSource$if (isNotEmpty()) append('&amp;')</ID>
+    <ID>EmptyElseBlock:Community.kt:Community$if (mayReceive(live, packet)) live.send(packet)</ID>
+    <ID>EmptyElseBlock:CommunityTest.kt:CommunityTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:CrashReports.kt:CrashReports$if (run.length &gt;= 4) out.appendLine(run)</ID>
+    <ID>EmptyElseBlock:Ed2kAich.kt:Ed2kAich$if (linked.remove(md4Hex.lowercase()) != null) save()</ID>
+    <ID>EmptyElseBlock:Ed2kEngine.kt:Ed2kEngine$if (diskPaused.isNotEmpty()) resumeDiskPaused()</ID>
+    <ID>EmptyElseBlock:Ed2kTags.kt:Ed2kTags$if (n &lt; 0 || n &gt; b.remaining()) throw TagFormatException("blob trop long")</ID>
+    <ID>EmptyElseBlock:EmuleAiNatTTest.kt:EmuleAiNatTTest$if (type == EmuleAiNatT.FRAME_UTP) fakeSource(p)</ID>
+    <ID>EmptyElseBlock:Extractor.kt:Extractor$if (v.first != i + 1) break</ID>
+    <ID>EmptyElseBlock:FirstLastTest.kt:FirstLastTest$if (condition()) return</ID>
+    <ID>EmptyElseBlock:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$if (n &lt; 0) break</ID>
+    <ID>EmptyElseBlock:GeoIp.kt:GeoIp$if (b &gt; e[last]) e[last] = b</ID>
+    <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (g.length !in 1..4) return null</ID>
+    <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (n !in 0..255) return null</ID>
+    <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest$if (r &lt; 0) error("fin du flux")</ID>
+    <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$if (c &lt; 0 || c == '\n'.code) break</ID>
+    <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam.&lt;no name provided&gt;$if (toPort == t.dht.queryPort + 1) t.dht.onRaw(payload)</ID>
+    <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam.&lt;no name provided&gt;$if (toPort == t.dht.queryPort) t.dht.onRepliable(r().dest, r().dht.queryPort, payload)</ID>
+    <ID>EmptyElseBlock:I2pDhtService.kt:I2pDhtService$if (dht != null) { save(); dht = null }</ID>
+    <ID>EmptyElseBlock:I2pUdpTrackerTest.kt:I2pUdpTrackerTest$if (System.currentTimeMillis() &gt; end) throw AssertionError("délai dépassé")</ID>
+    <ID>EmptyElseBlock:Journal.kt:Journal$if (ms &gt; s.max) s.max = ms</ID>
+    <ID>EmptyElseBlock:Library.kt:Library$if (depth &lt; 24) walk(f, depth + 1)</ID>
+    <ID>EmptyElseBlock:MainViewModel.kt:MainViewModel$if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"</ID>
+    <ID>EmptyElseBlock:MediaDbsTest.kt:MediaDbsTest.&lt;no name provided&gt;$if (fail) throw java.io.IOException("clé refusée")</ID>
+    <ID>EmptyElseBlock:MessagingTest.kt:MessagingTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:PartageLinksTest.kt:PartageLinksTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:PerformanceTest.kt:PerformanceTest$if (condition()) return</ID>
+    <ID>EmptyElseBlock:PrivateStore.kt:PrivateStore$if (r &lt; 0) break</ID>
+    <ID>EmptyElseBlock:PrivateTorrentTest.kt:PrivateTorrentTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:ProxyTest.kt:ProxyTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:PublicTrackersEngineTest.kt:PublicTrackersEngineTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:RestartTest.kt:RestartTest$if (condition()) return</ID>
+    <ID>EmptyElseBlock:SealedFields.kt:SealedFields$if (v.isNotEmpty() &amp;&amp; !v.startsWith(PREFIX)) found = true</ID>
+    <ID>EmptyElseBlock:SealedFields.kt:SealedFields$if (v.startsWith(PREFIX)) before[path] = v</ID>
+    <ID>EmptyElseBlock:ServerIpv6.kt:Ipv6Rules$if (a[i] != pf.bytes[i]) return false</ID>
+    <ID>EmptyElseBlock:SharedFiles.kt:ShareScan$if (recursive &amp;&amp; depth &lt; 32) walk(f, depth + 1)</ID>
+    <ID>EmptyElseBlock:StartTest.kt:StartTest$if (condition()) return</ID>
+    <ID>EmptyElseBlock:Template.kt:Template.Parser$if (pos &lt; t.size &amp;&amp; t[pos] == ")") pos++</ID>
+    <ID>EmptyElseBlock:TorrentHistoryEngineTest.kt:TorrentHistoryEngineTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:Wishes.kt:Wishes$if (it is kotlinx.coroutines.CancellationException) throw it</ID>
+    <ID>EmptyElseBlock:WorksScreen.kt:if (text.isNotBlank()) save(text.trim())</ID>
+    <ID>EmptyFunctionBlock:Engines.kt:Engines.&lt;no name provided&gt;${}</ID>
+    <ID>Filename:EmuleProfiles.kt:package</ID>
+    <ID>ForEachOnRange:Classifier.kt:Classifier$a..b</ID>
+    <ID>ForEachOnRange:Classifier.kt:Classifier$first..more[0]</ID>
+    <ID>ForEachOnRange:EmuleSettingsScreen.kt:0..3</ID>
+    <ID>ForEachOnRange:ToolsScreens.kt:1..7</ID>
+    <ID>FunctionExpressionBody:SearchExpr.kt:Parser${</ID>
+    <ID>ImportOrdering:AichTest.kt:import</ID>
+    <ID>ImportOrdering:AmuleInteropTest.kt:import</ID>
+    <ID>ImportOrdering:AmuleKadTest.kt:import</ID>
+    <ID>ImportOrdering:AmuleQueueTest.kt:import</ID>
+    <ID>ImportOrdering:AmuleSxTest.kt:import</ID>
+    <ID>ImportOrdering:AppLockUi.kt:import</ID>
+    <ID>ImportOrdering:ArchiveRecoveryTest.kt:import</ID>
+    <ID>ImportOrdering:CaptchaTest.kt:import</ID>
+    <ID>ImportOrdering:CardigannSource.kt:import</ID>
+    <ID>ImportOrdering:Community.kt:import</ID>
+    <ID>ImportOrdering:CrashReports.kt:import</ID>
+    <ID>ImportOrdering:DhtIndexTest.kt:import</ID>
+    <ID>ImportOrdering:DhtPingCrashTest.kt:import</ID>
+    <ID>ImportOrdering:DownloadManagerTest.kt:import</ID>
+    <ID>ImportOrdering:DownloadRulesTest.kt:import</ID>
+    <ID>ImportOrdering:Ed2kEngine.kt:import</ID>
+    <ID>ImportOrdering:Ed2kSources.kt:import</ID>
+    <ID>ImportOrdering:EmuleClientsTab.kt:import</ID>
+    <ID>ImportOrdering:EmuleScreen.kt:import</ID>
+    <ID>ImportOrdering:EmuleServersTab.kt:import</ID>
+    <ID>ImportOrdering:EmuleSettingsScreen.kt:import</ID>
+    <ID>ImportOrdering:EmuleSharingTabs.kt:import</ID>
+    <ID>ImportOrdering:EndpointTest.kt:import</ID>
+    <ID>ImportOrdering:Engines.kt:import</ID>
+    <ID>ImportOrdering:Extractor.kt:import</ID>
+    <ID>ImportOrdering:FileNotesTest.kt:import</ID>
+    <ID>ImportOrdering:FilesScreens.kt:import</ID>
+    <ID>ImportOrdering:FinishedFiles.kt:import</ID>
+    <ID>ImportOrdering:FtpSeeds.kt:import</ID>
+    <ID>ImportOrdering:Http.kt:import</ID>
+    <ID>ImportOrdering:InternetArchiveSource.kt:import</ID>
+    <ID>ImportOrdering:Ipv6FirewallTest.kt:import</ID>
+    <ID>ImportOrdering:KeptPages.kt:import</ID>
+    <ID>ImportOrdering:LocalHostsTest.kt:import</ID>
+    <ID>ImportOrdering:MainViewModel.kt:import</ID>
+    <ID>ImportOrdering:PageBar.kt:import</ID>
+    <ID>ImportOrdering:PageSources.kt:import</ID>
+    <ID>ImportOrdering:PageSourcesTest.kt:import</ID>
+    <ID>ImportOrdering:PartMet.kt:import</ID>
+    <ID>ImportOrdering:PartageApp.kt:import</ID>
+    <ID>ImportOrdering:PortMapper.kt:import</ID>
+    <ID>ImportOrdering:PortMapperTest.kt:import</ID>
+    <ID>ImportOrdering:PublicSources.kt:import</ID>
+    <ID>ImportOrdering:RssScreen.kt:import</ID>
+    <ID>ImportOrdering:SearchPagingTest.kt:import</ID>
+    <ID>ImportOrdering:SearchScreen.kt:import</ID>
+    <ID>ImportOrdering:Seedbox.kt:import</ID>
+    <ID>ImportOrdering:ServerList.kt:import</ID>
+    <ID>ImportOrdering:SettingsScreen.kt:import</ID>
+    <ID>ImportOrdering:TorrentDetailScreen.kt:import</ID>
+    <ID>ImportOrdering:TorrentEngine.kt:import</ID>
+    <ID>ImportOrdering:TorrentFilesTest.kt:import</ID>
+    <ID>ImportOrdering:TorznabSource.kt:import</ID>
+    <ID>ImportOrdering:UnifiedSearch.kt:import</ID>
+    <ID>ImportOrdering:UnifiedSearchTest.kt:import</ID>
+    <ID>Indentation:AmuleSxTest.kt:AmuleSxTest$ </ID>
+    <ID>Indentation:EmuleDirectory.kt: </ID>
+    <ID>Indentation:EmuleSettingsScreen.kt: </ID>
+    <ID>Indentation:Engines.kt:Engines$ </ID>
+    <ID>Indentation:Http.kt:Http.LocalOnlyCleartext$ </ID>
+    <ID>Indentation:I2psnarkInteropTest.kt:I2psnarkInteropTest$ </ID>
+    <ID>Indentation:Journal.kt:Journal$ </ID>
+    <ID>Indentation:MainViewModel.kt:MainViewModel$ </ID>
+    <ID>Indentation:MediaDbs.kt:TmdbDb$ </ID>
+    <ID>Indentation:MediaFree.kt:GoogleBooksDb$ </ID>
+    <ID>Indentation:MediaKeyed.kt:IgdbDb$ </ID>
+    <ID>Indentation:MediaKeyed.kt:TvdbDb$ </ID>
+    <ID>Indentation:Messaging.kt: </ID>
+    <ID>Indentation:Prefs.kt:Prefs$ </ID>
+    <ID>Indentation:RssAutomation.kt:RssAutomation$ </ID>
+    <ID>Indentation:ServerUdpTest.kt:ServerUdpTest$ </ID>
+    <ID>Indentation:SettingsScreen.kt: </ID>
+    <ID>Indentation:TorrentEngine.kt:TorrentEngine$ </ID>
+    <ID>Kdoc:BtSettings.kt:BtSettings.Companion$/**</ID>
+    <ID>Kdoc:CreateTorrentWindow.kt:SharedPaths$/**</ID>
+    <ID>Kdoc:Ed2kEngine.kt:Ed2kEngine$/**</ID>
+    <ID>Kdoc:Ed2kLinks.kt:Ed2kLinks$/**</ID>
+    <ID>Kdoc:Ed2kUploads.kt:Ed2kUploads$/**</ID>
+    <ID>Kdoc:Ed2kUploads.kt:Ed2kUploads.Companion$/**</ID>
+    <ID>Kdoc:Engines.kt:Engines$/**</ID>
+    <ID>Kdoc:FeedRules.kt:/**</ID>
+    <ID>Kdoc:PeerBridge.kt:PeerBridge$/**</ID>
+    <ID>Kdoc:Prefs.kt:/**</ID>
+    <ID>Kdoc:TombstoneText.kt:TombstoneText.Msg.Companion$/**</ID>
+    <ID>Kdoc:TorrentEngine.kt:TorrentEngine$/**</ID>
+    <ID>Kdoc:WebUiServer.kt:WebUiServer$/**</ID>
+    <ID>LargeClass:Community.kt:Community : ClientExtension</ID>
+    <ID>LargeClass:Ed2kEngine.kt:Ed2kEngine : TransferEngine</ID>
+    <ID>LargeClass:Ed2kUploads.kt:Ed2kUploads : UploadHandler</ID>
+    <ID>LargeClass:Engines.kt:Engines</ID>
+    <ID>LargeClass:MainViewModel.kt:MainViewModel : AndroidViewModel</ID>
+    <ID>LargeClass:TorrentEngine.kt:TorrentEngine : TransferEngine</ID>
+    <ID>LongMethod:ActionsTest.kt:ActionsTest$@Test fun previewSkippedFileQueueDuplicateAndExport</ID>
+    <ID>LongMethod:AmuleInteropTest.kt:AmuleInteropTest$@Test fun repairsCorruptPartsWithAmuleAich</ID>
+    <ID>LongMethod:AmuleKadTest.kt:AmuleKadTest$private fun startAmule: Pair&lt;Int, Int&gt;</ID>
+    <ID>LongMethod:AmuleSxTest.kt:AmuleSxTest$@Test fun callsBackLowIdInQueue</ID>
+    <ID>LongMethod:AmuleSxTest.kt:AmuleSxTest$private fun startAmule: Pair&lt;Int, Int&gt;</ID>
+    <ID>LongMethod:ArchiveRecovery.kt:ArchiveRecovery$fun recoverZip: RecoveryResult</ID>
+    <ID>LongMethod:BtSettings.kt:BtSettings$fun toSettingsPack: SettingsPack</ID>
+    <ID>LongMethod:Classifier.kt:Classifier$private fun compute: ReleaseInfo</ID>
+    <ID>LongMethod:Diagnostic.kt:Diagnostic$fun build: File</ID>
+    <ID>LongMethod:Ed2kEngine.kt:Ed2kEngine$override fun start</ID>
+    <ID>LongMethod:Ed2kEngine.kt:Ed2kEngine$private fun refresh</ID>
+    <ID>LongMethod:Ed2kUploads.kt:Ed2kUploads$override fun secondTick</ID>
+    <ID>LongMethod:FeedRules.kt:FeedRuleBook$fun evaluate: RuleDecision</ID>
+    <ID>LongMethod:GeoIp.kt:GeoIp$fun import: Int</ID>
+    <ID>LongMethod:I2psnarkInteropTest.kt:I2psnarkInteropTest$@Test fun ourDhtAndI2psnarkTalk</ID>
+    <ID>LongMethod:PartMet.kt:PartMet.Companion$fun parse: PartMet</ID>
+    <ID>LongMethod:TombstoneText.kt:TombstoneText$private fun decodeOrThrow: Decoded?</ID>
+    <ID>LongMethod:TorrentEngine.kt:TorrentEngine$fun detail: BtDetail?</ID>
+    <ID>LongMethod:TransferService.kt:TransferService$private fun update</ID>
+    <ID>LongMethod:UnifiedSearch.kt:UnifiedSearch$fun run: Flow&lt;SearchSnapshot&gt;</ID>
+    <ID>LongMethod:Utp.kt:UtpConnection$internal fun onPacket</ID>
+    <ID>LongMethod:WebUiServer.kt:WebUiServer$private fun serve</ID>
+    <ID>LoopWithTooManyJumpStatements:AmuleStallWatch.kt:AmuleStallWatch$for</ID>
+    <ID>LoopWithTooManyJumpStatements:AniDb.kt:AniDbUdp$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ApiTrackers.kt:AnimeBytes$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ApiTrackers.kt:GazelleGames$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ApiTrackers.kt:PassThePopcorn$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ArchiveRecovery.kt:ArchiveRecovery$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CardigannSource.kt:CardigannSource$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CatalogLoader.kt:CatalogLoader$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Ed2kUploads.kt:Ed2kUploads$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Extractor.kt:Extractor$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Extractor.kt:Extractor$while</ID>
+    <ID>LoopWithTooManyJumpStatements:FakeCheck.kt:FakeCheck$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FakeList.kt:FakeList$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FallbackDns.kt:FallbackDns$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Filters.kt:Filters$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Fingerprint.kt:Fingerprint$while</ID>
+    <ID>LoopWithTooManyJumpStatements:FtpSeeds.kt:FtpClient$while</ID>
+    <ID>LoopWithTooManyJumpStatements:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$while</ID>
+    <ID>LoopWithTooManyJumpStatements:GeoIp.kt:GeoIp$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Anidub$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Libble$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:PixelHD$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:TorrentBytes$for</ID>
+    <ID>LoopWithTooManyJumpStatements:I2pDht.kt:I2pDht$while</ID>
+    <ID>LoopWithTooManyJumpStatements:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$while</ID>
+    <ID>LoopWithTooManyJumpStatements:I2pDhtService.kt:I2pDhtService$while</ID>
+    <ID>LoopWithTooManyJumpStatements:I2pUdpTracker.kt:I2pUdpTracker$for</ID>
+    <ID>LoopWithTooManyJumpStatements:I2pUdpTrackers.kt:I2pUdpTrackers$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ImdbDataset.kt:ImdbDataset$for</ID>
+    <ID>LoopWithTooManyJumpStatements:IpFilter.kt:IpFilter.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Ipv6Firewall.kt:Ipv6Firewall$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Ipv6Link.kt:Ipv6Link$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Ipv6Link.kt:Ipv6Link$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Irc.kt:IrcClient$while</ID>
+    <ID>LoopWithTooManyJumpStatements:KnownMet.kt:KnownMet$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LanCast.kt:LanCast$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Library.kt:Library$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LiveFeed.kt:LiveFeed$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ModName.kt:ModName$for</ID>
+    <ID>LoopWithTooManyJumpStatements:NatTraversal.kt:NatTraversal$while</ID>
+    <ID>LoopWithTooManyJumpStatements:NatTraversal.kt:UdpStream$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Opml.kt:Opml$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PageSources.kt:MagnetPageSource.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PeerBridge.kt:PeerBridge$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PinnedHttp.kt:PinnedHttp$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PortMapper.kt:PortMapper$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PublicTrackers.kt:PublicTrackers$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PublicTrackersEngineTest.kt:PublicTrackersEngineTest.FakeUdpTracker$while</ID>
+    <ID>LoopWithTooManyJumpStatements:RssAutomation.kt:RssAutomation$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SafShares.kt:SafShares$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SafShares.kt:SafShares$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SavedSearches.kt:SavedSearches$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SearchExpr.kt:Parser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SecureIdent.kt:RsaKey.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ServerMet.kt:ServerMet$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ServerUdp.kt:ServerUdp$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SharedFiles.kt:ShareScan$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SharedFiles.kt:SharedFiles$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SharedIndex.kt:RemoteIndexSource.&lt;no name provided&gt;$for</ID>
+    <ID>LoopWithTooManyJumpStatements:StreamServer.kt:StreamServer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:TorrentEngine.kt:TorrentEngine$for</ID>
+    <ID>LoopWithTooManyJumpStatements:TrackerProbe.kt:TrackerProbe$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Utp.kt:UtpConnection$while</ID>
+    <ID>LoopWithTooManyJumpStatements:WebUiServer.kt:WebUiServer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Wishes.kt:Wishes$for</ID>
+    <ID>MatchingDeclarationName:AppLockUi.kt:LockState</ID>
+    <ID>MatchingDeclarationName:EmuleProfiles.kt:EmuleProfile</ID>
+    <ID>MatchingDeclarationName:FirstLastPieces.kt:FileSpan</ID>
+    <ID>MatchingDeclarationName:Help.kt:Glossary</ID>
+    <ID>MaxLineLength:AmuleSxTest.kt:AmuleSxTest$waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }</ID>
+    <ID>MaxLineLength:BlockedSitesTest.kt:BlockedSitesTest$live.enqueue(MockResponse.Builder().body("""{"status":"ok","data":{"movies":[{"title_long":"Film (2020)","url":"u","torrents":[{"hash":"0123456789abcdef0123456789abcdef01234567","quality":"1080p","type":"web","size_bytes":1000,"seeds":5,"peers":1}]}]}}""").build())</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("addFallbackTrackers", S.DISCOVERY, "Trackers publics", "Ajoute à chaque torrent public, dès son ajout, tous les trackers publics en service (toutes les listes publiques, vérifiées chaque jour par notre robot, puis par le téléphone). Jamais aux torrents privés.", { it.addFallbackTrackers }, { b, v -&gt; b.copy(addFallbackTrackers = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -&gt; b.copy(addWebTorrentTrackers = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("autoUploadLimit", S.RATES, "Limite d'envoi automatique", "Quand le partage sature votre ligne montante (ADSL, 4G), tout ralentit, même vos téléchargements. Le délai vers des nœuds DHT le montre : l'envoi est alors réduit juste assez pour que la ligne respire, puis remonté peu à peu. Ne descend jamais sous 16 Kio/s. S'ajoute à votre propre limite.", { it.autoUploadLimit }, { b, v -&gt; b.copy(autoUploadLimit = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("banOverDownloaders", S.SECURITY, "Bannir les pairs qui téléchargent sans fin", "Un pair qui a reçu plus d'une fois et demie le torrent entier tout en annonçant moins de la moitié ment ou jette les données : banni 3 h. Un pair qui t'a envoyé quoi que ce soit n'est jamais touché.", { it.banOverDownloaders }, { b, v -&gt; b.copy(banOverDownloaders = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("checkFreeSpace", S.DISK, "Surveiller l'espace libre", "Prévient avant d'ajouter un torrent qui ne tient pas, et met les téléchargements en pause sous le seuil (le partage continue).", { it.checkFreeSpace }, { b, v -&gt; b.copy(checkFreeSpace = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtIndexer", S.DISCOVERY, "Index DHT local", "Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie.", { it.dhtIndexer }, { b, v -&gt; b.copy(dhtIndexer = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtIndexerOnMobile", S.DISCOVERY, "Index DHT aussi en données mobiles", "Activé par défaut : l'index DHT continue en 4G/5G, donc plus de torrents trouvés. Il consomme du forfait (souvent plusieurs centaines de Mo par jour) et de la batterie ; désactivé, il ne se remplit que sur Wi-Fi.", { it.dhtIndexerOnMobile }, { b, v -&gt; b.copy(dhtIndexerOnMobile = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtReadOnly", S.DISCOVERY, "DHT en lecture seule (BEP 43)", "Cherche et s'annonce comme d'habitude, mais ne répond plus aux autres nœuds : moins de trafic et de batterie, les mêmes pairs trouvés.", { it.dhtReadOnly }, { b, v -&gt; b.copy(dhtReadOnly = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("dhtReadOnlyOnMobile", S.DISCOVERY, "DHT en lecture seule en données mobiles", "Seulement en 4G/5G. Derrière l'adresse partagée de l'opérateur (CGNAT), les autres nœuds ne peuvent pas nous joindre : en lecture seule (BEP 43), on ne leur fait pas perdre de temps. Nos propres recherches de pairs ne changent pas, aucun pair n'est perdu.", { it.dhtReadOnlyOnMobile }, { b, v -&gt; b.copy(dhtReadOnlyOnMobile = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("firstLastPiecesFirst", S.QUEUE, "Premiers et derniers morceaux d'abord", "Télécharge d'abord le début et la fin de chaque fichier voulu (environ 1 %) : aperçu d'une vidéo et lecture du sommaire d'une archive bien plus tôt. Le reste suit l'ordre « le plus rare d'abord ».", { it.firstLastPiecesFirst }, { b, v -&gt; b.copy(firstLastPiecesFirst = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("harvestTrackers", S.DISCOVERY, "Récolte de trackers", "Les trackers trouvés dans les torrents et les magnets publics sont testés par le téléphone, puis ajoutés aux autres torrents s'ils fonctionnent honnêtement.", { it.harvestTrackers }, { b, v -&gt; b.copy(harvestTrackers = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("i2pBuiltIn", S.SECURITY, "Routeur I2P intégré", "Fait tourner un routeur I2P (i2pd) dans l'appli : torrents I2P sans autre appli. Le premier démarrage prend quelques minutes, le temps de rejoindre le réseau.", { it.i2pBuiltIn }, { b, v -&gt; b.copy(i2pBuiltIn = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("i2pDht", S.SECURITY, "I2P : DHT", "La DHT d'i2psnark (le client BitTorrent d'I2P) : des pairs I2P même sans tracker I2P. Demande un routeur SAM 3.3 sur ce téléphone (le routeur intégré l'est).", { it.i2pDht }, { b, v -&gt; b.copy(i2pDht = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("i2pMixed", S.SECURITY, "I2P : torrents mixtes", "Un torrent présent sur I2P et sur Internet prend ses sources des deux côtés : plus de sources, mais ton adresse est visible côté Internet.", { it.i2pMixed }, { b, v -&gt; b.copy(i2pMixed = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("limitLanPeers", S.RATES, "Limiter aussi le réseau local", "Par défaut, les échanges avec les appareils de votre propre réseau (même box, même Wi-Fi) ne sont pas bridés. Activez pour que les limites de vitesse s'appliquent à eux aussi.", { it.limitLanPeers }, { b, v -&gt; b.copy(limitLanPeers = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("preallocate", S.DISK, "Préallouer les fichiers", "Réserve tout de suite la taille complète des nouveaux fichiers : moins de fragmentation, et un disque plein se voit dès l'ajout.", { it.preallocate }, { b, v -&gt; b.copy(preallocate = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("publicTrackersHttp", S.DISCOVERY, "Trackers publics HTTP et HTTPS", "En plus des trackers UDP. Un serveur qui répond aussi en UDP n'est contacté qu'en UDP (mêmes pairs, quatre fois moins de données).", { it.publicTrackersHttp }, { b, v -&gt; b.copy(publicTrackersHttp = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("publicTrackersOnCreate", S.DISCOVERY, "Trackers publics dans les torrents créés", "Un torrent public créé ici contient tous les trackers publics en service, un par niveau.", { it.publicTrackersOnCreate }, { b, v -&gt; b.copy(publicTrackersOnCreate = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("publicTrackersRest", S.DISCOVERY, "Mise au repos des trackers inutiles", "Un tracker public qui ne connaît personne pour un torrent après 3 annonces se repose 24 h pour ce torrent seulement, et revient tout de suite si le torrent manque de pairs. Jamais un tracker qui connaît le torrent, jamais pour un torrent que tu partages seul. Aucun pair perdu.", { it.publicTrackersRest }, { b, v -&gt; b.copy(publicTrackersRest = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("seedingOutgoing", S.CONNECTION, "Connexion sortante pour le partage", "Les torrents en partage contactent eux-mêmes des pairs (peut entraîner des coûts sur données mobiles).", { it.seedingOutgoingConnections }, { b, v -&gt; b.copy(seedingOutgoingConnections = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("upnpIgnoreNonRouters", S.CONNECTION, "UPnP : ignorer les appareils hors du sous-réseau", "Évite d'ouvrir un port sur la box de quelqu'un d'autre (réseau partagé).", { it.upnpIgnoreNonRouters }, { b, v -&gt; b.copy(upnpIgnoreNonRouters = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$bool("validateHttpsTrackers", S.DISCOVERY, "Valider le certificat des trackers HTTPS", "Le certificat des trackers et web seeds HTTPS est vérifié avec le magasin du système.", { it.validateHttpsTrackers }, { b, v -&gt; b.copy(validateHttpsTrackers = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("choker", S.RATES, "Algorithme d'envoi (téléchargement)", "Par débit : récompense les pairs qui nous envoient vite.", Choker.entries.toTypedArray(), listOf("Nombre fixe d'envois", "Par débit"), { it.choker }, { b, v -&gt; b.copy(choker = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("diskIo", S.DISK, "Accès au disque", "pread multi-fils : lectures, écritures et vérifications en parallèle (le plus rapide). Mono-fil : solution de secours si un stockage pose problème. Pris en compte au prochain démarrage du moteur.", DiskIo.entries.toTypedArray(), listOf("pread multi-fils", "Mono-fil (secours)"), { it.diskIo }, { b, v -&gt; b.copy(diskIo = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("encryption", S.SECURITY, "Chiffrement", "Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter.", Encryption.entries.toTypedArray(), listOf("Désactivé", "Préféré", "Obligatoire"), { it.encryption }, { b, v -&gt; b.copy(encryption = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("mixedMode", S.CONNECTION, "Partage TCP / µTP", "Comment répartir le débit quand des pairs TCP et µTP sont connectés.", MixedMode.entries.toTypedArray(), listOf("Priorité à TCP", "Proportionnel au nombre de pairs"), { it.mixedMode }, { b, v -&gt; b.copy(mixedMode = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -&gt; b.copy(proxyType = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("closeFileIntervalSeconds", S.DISK, "Fermeture périodique des fichiers", "Ferme le fichier ouvert depuis le plus longtemps toutes les N secondes. 0 = jamais.", "s", 0, 3600, { it.closeFileIntervalSeconds }, { b, v -&gt; b.copy(closeFileIntervalSeconds = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("hashingThreads", S.DISK, "Threads de vérification", "0 = automatique : un par cœur du processeur (8 au plus). La vérification d'un torrent va presque d'autant plus vite. Mesuré sur 4 cœurs : 555 Mo/s avec 1, 1 834 Mo/s avec 4.", "", 0, 32, { it.hashingThreads }, { b, v -&gt; b.copy(hashingThreads = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("i2pInboundLength", S.SECURITY, "I2P : sauts des tunnels entrants", "Plus de sauts = plus d'anonymat, moins de débit. Pris en compte à la reconnexion au routeur.", "", 0, 7, { it.i2pInboundLength }, { b, v -&gt; b.copy(i2pInboundLength = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("outgoingPortCount", S.CONNECTION, "Ports sortants : nombre de ports", "Taille de la plage à partir du premier port. Trop petite, elle limite le nombre de pairs contactés.", "", 0, 65535, { it.outgoingPortCount }, { b, v -&gt; b.copy(outgoingPortCount = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("outgoingPortMin", S.CONNECTION, "Ports sortants : premier port", "Pour un pare-feu qui n'autorise que certains ports en sortie. 0 = ports choisis par le système.", "", 0, 65535, { it.outgoingPortMin }, { b, v -&gt; b.copy(outgoingPortMin = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("peerTurnover", S.QUEUE, "Rotation des pairs", "Part des pairs remplacés à chaque intervalle quand le torrent n'atteint pas son débit, pour en essayer de plus rapides.", "%", 0, 100, { it.peerTurnover }, { b, v -&gt; b.copy(peerTurnover = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("predictivePieceAnnounceMs", S.QUEUE, "Annonce anticipée des pièces", "Annonce une pièce un peu avant la fin de son écriture. 0 = désactivé.", "ms", 0, 10000, { it.predictivePieceAnnounceMs }, { b, v -&gt; b.copy(predictivePieceAnnounceMs = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$num("torrentConnectBoost", S.CONNECTION, "Pairs contactés au démarrage", "Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent.", "", 0, 1000, { it.torrentConnectBoost }, { b, v -&gt; b.copy(torrentConnectBoost = v) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -&gt; b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })</ID>
+    <ID>MaxLineLength:BtSettingsCatalog.kt:BtSettingsCatalog$text("fallbackTrackersUrl", S.DISCOVERY, "Liste de trackers personnelle (URL)", "Une liste de plus, en HTTPS, lue une fois par jour et ajoutée aux torrents publics comme les autres.", { it.fallbackTrackersUrl }, { b, v -&gt; b.copy(fallbackTrackersUrl = v.trim()) })</ID>
+    <ID>MaxLineLength:CardigannTest.kt:CardigannTest$.</ID>
+    <ID>MaxLineLength:CrashReports.kt:CrashReports$write</ID>
+    <ID>MaxLineLength:Ed2kEngine.kt:Ed2kEngine$val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 &amp;&amp; host.isNotBlank()) host to port else null), null)</ID>
+    <ID>MaxLineLength:EmuleServersTab.kt:"Les serveurs appris d'un autre serveur, d'un lien ou d'une liste secondaire attendent d'avoir répondu deux fois, d'indexer des fichiers et de ne pas emprunter le nom d'un autre serveur : de faux serveurs espions ont existé sur eD2k."</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"dropRank" -&gt; NumberEditor("Abandonner au-delà du rang", "Une source où tu es au-delà de ce rang dans la file est remplacée (0 : jamais)", e.dropRankAbove, { editing = null }) { v -&gt; vm.updateEmule { it.copy(dropRankAbove = v.coerceIn(0, 100_000)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"kadResults" -&gt; NumberEditor("Réponses max. par recherche Kad", "0 = toutes (conseillé). Sinon 10 au moins. Pour les recherches enregistrées ; dans l'onglet Recherche, la suite se charge page après page", e.kadMaxResults, { editing = null }) { v -&gt; vm.updateEmule { it.copy(kadMaxResults = if (v &lt;= 0) 0 else v.coerceAtLeast(10)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"maxConn" -&gt; NumberEditor("Connexions max.", "20 à 10000. Seul vrai garde-fou : Android et le routeur de l'opérateur (4G/5G) supportent mal des milliers de connexions ouvertes à la fois. Aucune source n'est perdue : au-delà, elles attendent leur tour", e.maxConnections, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"offered" -&gt; NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"srcFile" -&gt; NumberEditor("Sources max. par fichier", "0 = illimité (conseillé : une source refusée peut être la seule à avoir un fichier rare). Sinon 10 au moins", e.maxSourcesPerFile, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxSourcesPerFile = if (v &lt;= 0) 0 else v.coerceAtLeast(10)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:"srcTotal" -&gt; NumberEditor("Sources max. en tout", "0 = illimité (conseillé). Une source occupe environ 1 Ko de mémoire ; les connexions restent bornées par « Connexions max. »", e.maxSourcesTotal, { editing = null }) { v -&gt; vm.updateEmule { it.copy(maxSourcesTotal = if (v &lt;= 0) 0 else v.coerceAtLeast(100)) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Accusés de lecture", "Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message (« reçu » reste toujours envoyé). Les autres logiciels eMule ne voient que « envoyé »", e.readReceipts) { v -&gt; vm.updateEmule { it.copy(readReceipts = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Filtre qui apprend", "Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts ; il agit après 5 exemples de chaque sorte. Rien ne quitte le téléphone", e.spamLearning) { v -&gt; vm.updateEmule { it.copy(spamLearning = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -&gt; vm.updateEmule { it.copy(sharedSpamList = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Listes strictes SDC", "Listes anti-profiteurs des mods chinois (environ 500 noms). Plus strictes : elles visent aussi des mods jugés normaux ailleurs, d'où l'arrêt par défaut. Ne coupe que notre envoi, jamais votre téléchargement", e.antiLeechSdc) { v -&gt; vm.updateEmule { it.copy(antiLeechSdc = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -&gt; vm.updateEmule { it.copy(autoAttachments = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -&gt; vm.updateEmule { it.copy(spamTraps = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -&gt; vm.updateEmule { it.copy(recycleSlowSlots = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -&gt; vm.updateEmule { it.copy(chatCaptcha = v) } }</ID>
+    <ID>MaxLineLength:EmuleSettingsScreen.kt:listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · ")</ID>
+    <ID>MaxLineLength:FeedRulesScreen.kt:"Un profil dit quelles qualités prendre, de la meilleure à la moins bonne. La règle remplace une version déjà prise par une meilleure tant que le plafond n'est pas atteint, remplace par une PROPER ou une REPACK de même qualité, et peut attendre quelques heures pour prendre la meilleure version arrivée."</ID>
+    <ID>MaxLineLength:FeedRulesScreen.kt:"Une règle regarde tout ce que tes flux apportent et décide seule : télécharger, télécharger en pause, te prévenir ou mettre en favori. Un flux privé ne télécharge jamais tout seul, sauf si tu l'as permis pour ce flux : la règle te prévient alors seulement."</ID>
+    <ID>MaxLineLength:FeedScreen.kt:"Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Aucune requête de plus aux sites : ils restent lus à leur rythme, écran de recherche « En direct » ouvert."</ID>
+    <ID>MaxLineLength:FilesScreens.kt:Line("Ranger automatiquement", "Films dans « ${f.moviesFolder}/Titre (Année) », séries dans « ${f.seriesFolder}/Nom/Saison N », musique par artiste et album. Une catégorie avec son propre dossier garde la priorité.", f.organize) { v -&gt; set { it.copy(organize = v) } }</ID>
+    <ID>MaxLineLength:Help.kt:Glossary$Term("ID haute / ID basse", "Ce que le serveur eMule dit de toi. ID haute : les autres peuvent se connecter à toi, tu reçois plus de sources. ID basse : ton port n'est pas joignable depuis Internet (box, opérateur, VPN), seuls ceux qui ont une ID haute peuvent t'envoyer. Ouvrir le port (UPnP ou à la main sur la box) donne l'ID haute.", listOf("id haute", "id basse", "lowid", "highid"))</ID>
+    <ID>MaxLineLength:IrcTest.kt:IrcTest$if (l.startsWith("JOIN")) { say(":$nick2!u@h JOIN #emule"); say(":srv 353 $nick2 = #emule :@Op $nick2 Alice"); say(":srv 366 $nick2 #emule :End"); say(":Alice!a@h PRIVMSG #emule :ed2k://|file|a.bin|10|0123456789abcdef0123456789abcdef|/") }</ID>
+    <ID>MaxLineLength:MainViewModel.kt:MainViewModel$val ok = report.listUrls.filter { u -&gt; u.startsWith("https://", true) || fr.lillite.partage.core.LocalHosts.allowedUrl(u) || runCatching { fr.lillite.partage.core.LocalHosts.isHttpListSite(java.net.URI(u).host) }.getOrDefault(false) }</ID>
+    <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$200 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;u:GetExternalIPAddressResponse xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1"&gt;&lt;NewExternalIPAddress&gt;192.0.2.44&lt;/NewExternalIPAddress&gt;&lt;/u:GetExternalIPAddressResponse&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
+    <ID>MaxLineLength:PortMapperTest.kt:PortMapperTest$500 to """&lt;?xml version="1.0"?&gt;&lt;s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;s:Body&gt;&lt;s:Fault&gt;&lt;detail&gt;&lt;UPnPError xmlns="urn:schemas-upnp-org:control-1-0"&gt;&lt;errorCode&gt;725&lt;/errorCode&gt;&lt;/UPnPError&gt;&lt;/detail&gt;&lt;/s:Fault&gt;&lt;/s:Body&gt;&lt;/s:Envelope&gt;"""</ID>
+    <ID>MaxLineLength:RssScreen.kt:Text(listOf("contient « ${r.mustContain} »", r.mustNotContain.takeIf { it.isNotBlank() }?.let { "sauf « $it »" }, r.episodeFilter.takeIf { it.isNotBlank() }?.let { "épisodes $it" }).filterNotNull().joinToString(" · "), style = MaterialTheme.typography.bodySmall)</ID>
+    <ID>MaxLineLength:SeedboxTest.kt:SeedboxTest$ok("&lt;?xml version=\"1.0\"?&gt;&lt;methodResponse&gt;&lt;fault&gt;&lt;value&gt;&lt;struct&gt;&lt;member&gt;&lt;name&gt;faultCode&lt;/name&gt;&lt;value&gt;&lt;i4&gt;-503&lt;/i4&gt;&lt;/value&gt;&lt;/member&gt;&lt;member&gt;&lt;name&gt;faultString&lt;/name&gt;&lt;value&gt;&lt;string&gt;Could not find info-hash.&lt;/string&gt;&lt;/value&gt;&lt;/member&gt;&lt;/struct&gt;&lt;/value&gt;&lt;/fault&gt;&lt;/methodResponse&gt;")</ID>
+    <ID>MaxLineLength:SeedboxUi.kt:"3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films). Le certificat auto-signé livré avec DSM est refusé : installez un certificat valide (Let's Encrypt, dans DSM) ou utilisez l'adresse http:// du réseau local."</ID>
+    <ID>MaxLineLength:SettingsScreen.kt:Text(forced ?: RawSettings.valueOf(pack, e), style = MaterialTheme.typography.bodySmall, color = if (forced != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
+    <ID>MaxLineLength:SettingsScreen.kt:Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -&gt; vm.update { it.copy(keepAwake = v) } }</ID>
+    <ID>MaxLineLength:TombstoneTextTest.kt:TombstoneTextTest$assertTrue(t, t.contains("#00 pc 0000000000001234 /data/app/~~x==/fr.lillite.partage-y==/base.apk!libtorrent4j.so (Java_org_libtorrent4j_swig_libtorrent_1jni_bdecode_1node_1dict_1size+20) (BuildId: 0123456789abcdef0123456789abcdef01234567)"))</ID>
+    <ID>MaxLineLength:TorrentHistory.kt:TorrentHistory$}</ID>
+    <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastRss &gt;= 60_000 &amp;&amp; rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } }</ID>
+    <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastSaved &gt;= 60_000 &amp;&amp; savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } }</ID>
+    <ID>MaxLineLength:WebUiServer.kt:WebUiServer$link.startsWith("https://") || link.startsWith("http://") -&gt; engine.addTorrentBytesEx(engine.fetchTorrent(link), AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty())).id</ID>
+    <ID>MayBeConstant:Links.kt:Links$private val base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"</ID>
+    <ID>MayBeConstant:ReportScrubber.kt:ReportScrubber.Companion$private val PACKET_LINE = "0x[0-9A-Fa-f]{8}(?: {1,3}[0-9A-Fa-f]{2}){1,16}[^\\n]*"</ID>
+    <ID>MixedConditionOperators:CardigannSource.kt:CardigannSource.Companion$top</ID>
+    <ID>MixedConditionOperators:Classifier.kt:Classifier$kind</ID>
+    <ID>MixedConditionOperators:Classifier.kt:Classifier$m</ID>
+    <ID>MixedConditionOperators:Irc.kt:IrcClient.Companion$it</ID>
+    <ID>MixedConditionOperators:ReleaseCriteria.kt:ReleaseCriteria$"</ID>
+    <ID>MixedConditionOperators:TombstoneText.kt:TombstoneText.Msg.Companion$ok</ID>
+    <ID>MixedConditionOperators:ToolsScreens.kt:listing</ID>
+    <ID>MixedConditionOperators:TorrentFileActions.kt:l</ID>
+    <ID>MixedConditionOperators:TrackerProbe.kt:MiniBencode$i</ID>
+    <ID>MixedConditionOperators:Utp.kt:UtpConnection$!</ID>
+    <ID>MultilineLoop:ApiTrackers.kt:PassThePopcorn$for</ID>
+    <ID>MultilineLoop:Captcha.kt:Captcha$for</ID>
+    <ID>MultilineLoop:Directory.kt:Directory.Companion$when</ID>
+    <ID>MultilineLoop:EmuleAiInteropTest.kt:EmuleAiInteropTest$run</ID>
+    <ID>MultilineLoop:EmuleDownloads.kt:for</ID>
+    <ID>MultilineLoop:FeedRules.kt:FeedRuleBook$for</ID>
+    <ID>MultilineLoop:FtpSeeds.kt:FtpSeeds$for</ID>
+    <ID>MultilineLoop:FuzzTest.kt:FuzzTest$for</ID>
+    <ID>MultilineLoop:Journal.kt:Journal.Json$when</ID>
+    <ID>MultilineLoop:KadNote.kt:KadNote.Companion$when</ID>
+    <ID>MultilineLoop:LiveFeed.kt:LiveFeed$launch</ID>
+    <ID>MultilineLoop:MediaSearch.kt:MediaSearch$launch</ID>
+    <ID>MultilineLoop:ModNameTest.kt:ModNameTest$assertFalse</ID>
+    <ID>MultilineLoop:ModNameTest.kt:ModNameTest$assertTrue</ID>
+    <ID>MultilineLoop:NatTraversal.kt:UdpStream$if</ID>
+    <ID>MultilineLoop:SpecExamplesTest.kt:SpecExamplesTest$for</ID>
+    <ID>MultilineLoop:SpecExamplesTest.kt:SpecExamplesTest$if</ID>
+    <ID>MultilineLoop:Template.kt:Template$when</ID>
+    <ID>MultilineLoop:TorrentEngine.kt:TorrentEngine$if</ID>
+    <ID>MultilineLoop:UnifiedSearch.kt:UnifiedSearch$launch</ID>
+    <ID>MultilineLoop:Utp.kt:UtpConnection$for</ID>
+    <ID>NestedBlockDepth:ArchiveRecovery.kt:ArchiveRecovery$fun recoverZip: RecoveryResult</ID>
+    <ID>NestedBlockDepth:I2pDht.kt:I2pDht$suspend fun getPeers: LookupResult</ID>
+    <ID>NestedBlockDepth:PartMet.kt:PartMet$fun resumeData: Pair&lt;TransferResumeData, Int&gt;</ID>
+    <ID>NestedBlockDepth:Template.kt:Template$private fun tokens: List&lt;String&gt;</ID>
+    <ID>NestedBlockDepth:Updater.kt:Updater$private fun fetch: String?</ID>
+    <ID>NoBlankLineBeforeRbrace:SearchExpr.kt:SearchExpr.Companion$ </ID>
+    <ID>NoMultipleSpaces:Ed2kIdentity.kt:Ed2kIdentity.Tag$ </ID>
+    <ID>NoMultipleSpaces:ToolsTest.kt:ToolsTest$ </ID>
+    <ID>NoTrailingSpaces:SearchExpr.kt:SearchExpr.Companion$ </ID>
+    <ID>NoWildcardImports:MediaDbsTest.kt:import</ID>
+    <ID>ParameterListSpacing:Ed2kEngine.kt:Ed2kEngine$ </ID>
+    <ID>PropertyName:Ed2kEngine.kt:Ed2kEngine$BACKUP_FILES</ID>
+    <ID>PropertyName:Ed2kEngine.kt:Ed2kEngine$ENFORCE_FLOOR</ID>
+    <ID>PropertyName:Ed2kEngine.kt:Ed2kEngine$GRAPH_POINTS</ID>
+    <ID>PropertyName:Ed2kEngine.kt:Ed2kEngine$MAX_FORBIDDEN</ID>
+    <ID>PropertyName:Engines.kt:Engines$I2P_STOP_WAIT_MS</ID>
+    <ID>ReturnCount:Aich.kt:Aich$fun walk: ByteArray?</ID>
+    <ID>ReturnCount:AmuleCompletionNudge.kt:AmuleCompletionNudge$fun check: Boolean</ID>
+    <ID>ReturnCount:AntiLeech.kt:AntiLeech$fun onSlotRequest: Boolean</ID>
+    <ID>ReturnCount:AntiLeech.kt:AntiLeech$private fun extraVerdict: String?</ID>
+    <ID>ReturnCount:AntiLeech.kt:AntiLeech.Companion$fun judge: String?</ID>
+    <ID>ReturnCount:BtTools.kt:CreateRules.Filter$fun accepts: Boolean</ID>
+    <ID>ReturnCount:BtTools.kt:IpFilterParser$fun parseLine: IpRange?</ID>
+    <ID>ReturnCount:BtTools.kt:IpFilterParser$private fun range: IpRange?</ID>
+    <ID>ReturnCount:CardigannCatalog.kt:CardigannCatalog$private fun builtin: CardigannDefinition?</ID>
+    <ID>ReturnCount:CardigannSource.kt:CardigannSource$private fun nextPage: Triple&lt;String, List&lt;Pair&lt;String, String&gt;&gt;, String&gt;?</ID>
+    <ID>ReturnCount:CatalogLoader.kt:CatalogLoader.Companion$fun httpsGet: ByteArray?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun captchaGate: Challenge?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun filterReason: String?</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun incoming</ID>
+    <ID>ReturnCount:Community.kt:Community$private fun isSpam: Boolean</ID>
+    <ID>ReturnCount:Danger.kt:Danger$fun check: Verdict</ID>
+    <ID>ReturnCount:Directory.kt:Directory$fun tick</ID>
+    <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$fun trusted: ByteArray?</ID>
+    <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$override fun onPieceCorrupted: Boolean</ID>
+    <ID>ReturnCount:Ed2kAich.kt:Ed2kAich$private fun onAnswer</ID>
+    <ID>ReturnCount:Ed2kBuddy.kt:Ed2kBuddy$fun reach: KadReach.Buddy?</ID>
+    <ID>ReturnCount:Ed2kBuddy.kt:Ed2kBuddy$private fun relayReask</ID>
+    <ID>ReturnCount:Ed2kEngine.kt:Ed2kEngine.Companion$fun kadMatches: Boolean</ID>
+    <ID>ReturnCount:Ed2kIdentity.kt:Ed2kIdentity$private fun onSignature</ID>
+    <ID>ReturnCount:Ed2kLinks.kt:Ed2kLinks$private fun reach: PeerStream?</ID>
+    <ID>ReturnCount:Ed2kServers.kt:Ed2kServers$fun onAlert: Boolean</ID>
+    <ID>ReturnCount:Ed2kUploads.kt:Ed2kUploads$override fun onStartUpload</ID>
+    <ID>ReturnCount:Ed2kUploads.kt:Ed2kUploads$private fun best: Waiting?</ID>
+    <ID>ReturnCount:Ed2kUploads.kt:Ed2kUploads$private fun served: Served?</ID>
+    <ID>ReturnCount:EmuleAiNatT.kt:EmuleAiNatT$fun onClientUdp: Boolean</ID>
+    <ID>ReturnCount:EmuleAiNatT.kt:EmuleAiNatT$override fun onFirewalledKadSource: Boolean</ID>
+    <ID>ReturnCount:Engines.kt:Engines$private fun measureLineIfDue</ID>
+    <ID>ReturnCount:Engines.kt:Engines$suspend fun download: String</ID>
+    <ID>ReturnCount:Extractor.kt:Extractor$fun extract: Result</ID>
+    <ID>ReturnCount:FallbackDns.kt:FallbackDns$override fun lookup: List&lt;InetAddress&gt;</ID>
+    <ID>ReturnCount:FeedRules.kt:FeedRuleBook$fun evaluate: RuleDecision</ID>
+    <ID>ReturnCount:GeoIp.kt:GeoIp.Companion$fun ipv6: Pair&lt;Long, Long&gt;?</ID>
+    <ID>ReturnCount:I2pDht.kt:I2pDht$fun onRaw</ID>
+    <ID>ReturnCount:I2pDht.kt:I2pDht$fun onRepliable</ID>
+    <ID>ReturnCount:I2pDht.kt:I2pDht$private fun onAnnounce</ID>
+    <ID>ReturnCount:I2pUdpTracker.kt:I2pUdpTracker.Companion$fun parseUrl: Pair&lt;String, Int&gt;?</ID>
+    <ID>ReturnCount:Irc.kt:IrcClient$fun handle</ID>
+    <ID>ReturnCount:Journal.kt:Journal$fun enabled: Boolean</ID>
+    <ID>ReturnCount:KadPeerBootstrap.kt:KadPeerBootstrap$override fun onHelloDone</ID>
+    <ID>ReturnCount:KadPublisher.kt:KadPublisher$fun tick</ID>
+    <ID>ReturnCount:Links.kt:Links$fun parseEd2k: ParsedLink?</ID>
+    <ID>ReturnCount:Links.kt:Links$private fun ipv6SourceOf: Pair&lt;String, Int&gt;?</ID>
+    <ID>ReturnCount:LocalHosts.kt:LocalHosts$fun isLocalHost: Boolean</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$private fun handle</ID>
+    <ID>ReturnCount:NatTraversal.kt:Stun$fun parse: InetSocketAddress?</ID>
+    <ID>ReturnCount:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
+    <ID>ReturnCount:RarService.kt:RarService.Bridge$override fun begin: Int</ID>
+    <ID>ReturnCount:ServerList.kt:ServerList$private fun acceptable: Boolean</ID>
+    <ID>ReturnCount:ServerNatT.kt:ServerNatT$internal fun ask: Boolean</ID>
+    <ID>ReturnCount:ServerTrust.kt:ServerTrust$fun quarantine: String?</ID>
+    <ID>ReturnCount:StreamServer.kt:StreamServer$private fun serve</ID>
+    <ID>ReturnCount:StreamServer.kt:StreamServer.Companion$fun parseRange: Pair&lt;Long, Long&gt;?</ID>
+    <ID>ReturnCount:StrictModeText.kt:StrictModeText$fun packet: Packet?</ID>
+    <ID>ReturnCount:TorrentEngine.kt:TorrentEngine$private fun addPublicTrackers: Int</ID>
+    <ID>ReturnCount:TorrentEngine.kt:TorrentEngine.&lt;no name provided&gt;$override fun alert</ID>
+    <ID>ReturnCount:TrackerProbe.kt:TrackerProbe$fun probe: ProbeResult</ID>
+    <ID>ReturnCount:TrackerProbe.kt:TrackerProbe$private fun probeHttp: ProbeResult</ID>
+    <ID>ReturnCount:TrackerProbe.kt:TrackerProbe$private fun probeUdpOne: ProbeResult</ID>
+    <ID>ReturnCount:TrackerProbe.kt:TrackerProbe$private fun readAnnounce: Pair&lt;ProbeResult, Triple&lt;Int, Int, Int&gt;?&gt;</ID>
+    <ID>ReturnCount:TrackerSelection.kt:TrackerSelection$fun reachable: Boolean</ID>
+    <ID>ReturnCount:TrackerUrl.kt:TrackerUrl.Companion$fun parse: TrackerUrl?</ID>
+    <ID>ReturnCount:TrackerUrl.kt:TrackerUrl.Companion$private fun canonicalHost: String?</ID>
+    <ID>ReturnCount:UnifiedSearch.kt:UnifiedSearch.Companion$fun matchesFilters: Boolean</ID>
+    <ID>ReturnCount:Utp.kt:UtpConnection$internal fun onPacket</ID>
+    <ID>ReturnCount:Utp.kt:UtpEndpoint$fun onPacket</ID>
+    <ID>ReturnCount:WebUiServer.kt:WebUiServer$private fun serve</ID>
+    <ID>ReturnCount:Works.kt:WorkMerger$private fun same: Boolean</ID>
+    <ID>SpacingAroundKeyword:Ed2kIdentity.kt:Ed2kIdentity$else</ID>
+    <ID>SpacingAroundKeyword:Ed2kUploads.kt:Ed2kUploads$else</ID>
+    <ID>SpacingAroundKeyword:Engines.kt:Engines$else</ID>
+    <ID>SpacingAroundKeyword:MainViewModel.kt:MainViewModel$else</ID>
+    <ID>SpacingAroundKeyword:NatTraversal.kt:UdpStream$else</ID>
+    <ID>SpacingAroundKeyword:PageBar.kt:else</ID>
+    <ID>SpacingAroundKeyword:PeerBridge.kt:PeerBridge$finally</ID>
+    <ID>SpacingAroundKeyword:Utp.kt:UtpConnection$else</ID>
+    <ID>SpacingAroundParens:DiagnosticFixesTest.kt:DiagnosticFixesTest$ </ID>
+    <ID>SpacingAroundParens:Ed2kEngine.kt:Ed2kEngine$ </ID>
+    <ID>SpacingAroundParens:TransferService.kt:TransferService$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AlertJournal.kt:AlertJournal$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AniDb.kt:AniDbTitles$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AntiLeech.kt:AntiLeech$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AppLockUi.kt:LockState$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:AppWatch.kt:AppWatch$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Bencode.kt:@</ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:BtTorrent.kt:MetaStore$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:CardigannDefinition.kt:CardigannDefinition.Companion$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Community.kt:Community$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Credits.kt:Credits$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:DecoderFuzzTest.kt:DecoderFuzzTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Directory.kt:Directory$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kAich.kt:Ed2kAich$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kBuddy.kt:Ed2kBuddy$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kEngine.kt:Ed2kEngine$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kIndex.kt:Ed2kIndex$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kLinks.kt:Ed2kLinks$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kServers.kt:Ed2kServers$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kStats.kt:Ed2kStats$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ed2kUploads.kt:Ed2kUploads$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:EmuleAiNatT.kt:EmuleAiNatT$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:EmuleSharingTabs.kt: </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Engines.kt:Engines$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FakeEd2kServer.kt:FakeEd2kServer$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FeedBook.kt:FeedBook$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FeedStore.kt:FeedStore$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FileKeys.kt:FileKeys$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FtpSeeds.kt:FtpSeeds$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:FtpSeedsTest.kt:FtpSeedsTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:GeoIp.kt:GeoIp$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pDht.kt:I2pDht$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pDht.kt:I2pDht.Node$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pDhtService.kt:I2pDhtService$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pUdpTrackers.kt:I2pUdpTrackers.Entry$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:I2pdNative.kt:I2pdNative$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:IndexExchange.kt:IndexExchange$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:IpFilter.kt:IpFilter$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Ipv6Link.kt:Ipv6Link$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Irc.kt:IrcClient$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Journal.kt:Journal$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:KadPeerBootstrap.kt:KadPeerBootstrap$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:KadPublisher.kt:KadPublisher$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:KadRulesTest.kt:KadRulesTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:LanCast.kt:LanCast$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:LotRTest.kt:PublishedTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:LotRTest.kt:ResultSortTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MainViewModel.kt:MainViewModel$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MediaFree.kt:WikidataDb$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MediaInfo.kt:MediaInfoStore$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MediaKeyed.kt:IgdbDb$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MediaKeyed.kt:TvdbDb$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:MetClients.kt:MetClients$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:NatTraversal.kt:NatTraversal$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:NatTraversal.kt:UdpStream$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Prefs.kt:Prefs$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:PublicSources.kt:YtsSource$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:PublicTrackers.kt:PublicTrackers$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Rarity.kt:Rarity$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:RateControl.kt:SpeedSense$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:RssAutomation.kt:RssAutomation$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:ServerIpv6.kt:ServerIpv6$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:ServerList.kt:ServerList$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:ServerNatT.kt:ServerNatT$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:ServerUdp.kt:ServerUdp$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SharedFiles.kt:SharedEntry$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SharedFiles.kt:SharedFiles$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SharedIndex.kt:SharedIndex.RateLimit$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SpamLearner.kt:SpamLearner$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:SpeedWidget.kt:SpeedWidget.Companion$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:StreamServer.kt:StreamServer$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:StrictModeText.kt:StrictModeText.Throttle$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:ToolsTest.kt:ToolsTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:TorrentEngine.kt:TorrentEngine$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:TorrentFiles.kt:TorrentFiles$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:TransferService.kt:TransferService$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Utp.kt:UtpConnection$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:WebUiServer.kt:WebUiServer$ </ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AmuleInteropTest.kt:AmuleInteropTest$// aMule's Asio bug (see AmuleStallWatch) can freeze one connection under load: when that</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AniDb.kt:AniDbUdp$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AniDb.kt:AniDbUdp.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AniDb.kt:AniDbUdp.Transport$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AntiLeech.kt:AntiLeech$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AntiLeech.kt:AntiLeech.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:AutoUploadTest.kt:AutoUploadTest.Line$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:BtSettings.kt:BtSettings.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:BtSettings.kt:DiskIo.POSIX$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:BtSettings.kt:Encryption.PREFERRED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:BtSettings.kt:Encryption.REQUIRED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:BtTools.kt:CreateRules.Filter$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:CardigannCatalog.kt:CardigannCatalog$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:CardigannDefinition.kt:CardigannDefinition$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:CardigannSource.kt:CardigannSource.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.FAILED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.READ$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.RECEIVED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ChatModel.kt:MessageState.SENT$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Classifier.kt:Classifier$// Episodes: S01E02, S01E02E03, S01E02-E05, S01E02-05, 1x02, S01, S01-S03, Season 2, Saison 2, Complete, E05, " - 05 "</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Community$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Community.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Community.kt:Friend$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ConfigImport.kt:ConfigImport$// eMule writes 65535 for "unlimited"; aMule 0</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:DelugeClient.kt:DelugeClient$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kAich.kt:Ed2kAich.Peer$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kBuddy.kt:Ed2kBuddy$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kBuddy.kt:Ed2kBuddy.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEngine.kt:/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEngine.kt:Ed2kEngine$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEngine.kt:Ed2kEngine.&lt;no name provided&gt;$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEngine.kt:Ed2kEngine.&lt;no name provided&gt;$// A Partage client heard on our own Wi-Fi (LanCast): IP filters list private ranges as bogons.</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEngine.kt:Ed2kEngine.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kEvent.kt:Ed2kEvent.Finished$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kIdentity.kt:Ed2kIdentity.Tag$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kIdentity.kt:IdentState.BAD_GUY$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kIdentity.kt:IdentState.PENDING$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kLinks.kt:Ed2kLinks$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kServers.kt:Ed2kServers$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kServers.kt:Ed2kServers.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kState.kt:Reachability.FIREWALLED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kState.kt:Reachability.OFFLINE$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kState.kt:Reachability.OPEN$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kState.kt:Reachability.PARTIAL$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kStats.kt:Ed2kStats$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ed2kUploads.kt:Ed2kUploads.Slot$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:EmuleAiNatT.kt:EmuleAiNatT.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:Engines$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:LiveSearch$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Engines.kt:NumberedPager$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.ExternalOutcome.NeedsPassword$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.Result.LaterVolume$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Extractor.kt:Extractor.Result.NeedsPassword$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FakeEd2kServer.kt:FakeEd2kServer.Login$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FallbackDns.kt:FallbackDns$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FeedModel.kt:FeedModel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FeedStore.kt:FeedStore$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FilePipeline.kt:FilePipeline$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FtpSeeds.kt:FtpClient$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FtpSeeds.kt:FtpSeeds$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FtpSeeds.kt:FtpSeeds.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:FtpSeeds.kt:FtpSeeds.Host$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:GeoIp.kt:GeoIp$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:GeoIp.kt:GeoIp.V6$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pDht.kt:I2pDht$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pDhtService.kt:I2pDhtService$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pDhtService.kt:I2pDhtService.Host$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pDhtService.kt:SamUdpLink$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:I2pdNative.kt:I2pdNative$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:IndexExchange.kt:IndexExchange.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:IpFilter.kt:IpFilter.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ipv6Firewall.kt:Ipv6Firewall$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Ipv6Link.kt:Ipv6Link$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:KadPeerBootstrap.kt:KadPeerBootstrap.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:KadPublisher.kt:KadPublisher$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:KadPublisher.kt:KadReach.Buddy$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:KadPublisher.kt:KadReach.DirectCallback$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:KadPublisher.kt:KadReach.Unreachable$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:LanCast.kt:LanCast$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Links.kt:ParsedLink.Ed2kFriend$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Links.kt:ParsedLink.Ed2kNodesList$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Links.kt:ParsedLink.Ed2kSearch$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:LiveFeed.kt:RecentSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:LocalHosts.kt:LocalHosts$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:MainViewModel.kt:MainViewModel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:MainViewModel.kt:MainViewModel.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:MainViewModel.kt:MainViewModel.Pending.Links$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:MediaInfo.kt:MediaInfoStore$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Model.kt:HitMark.DELETED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PageBar.kt:// where a row stands: the « Dans « Plus » » header sits between the bar's rows and the others</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PageSources.kt:RssSources$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PeerBridge.kt:PeerBridge$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PeerBridge.kt:PeerStream$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PeerTubeSource.kt:PeerTubeSource.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PortMapper.kt:MapResult.Failed$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:AddPreset$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:Prefs$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Prefs.kt:Tabs$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PrivateTrackers.kt:PrivateTrackers$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PublicSources.kt:KnabenSource.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PublicTrackers.kt:PublicTrackers$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:PublicTrackersEngineTest.kt:PublicTrackersEngineTest$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RarExtension.kt:RarExtension.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RarExtension.kt:RarExtension.State.OtherKey$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// A Java type, not a name that happens to end like one (« Trial.and.Error », « xX_KillerException »):</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ReportScrubber.kt:ReportScrubber.Companion$// Hashes are 32, 40 or 64 hex digits; any longer run (glued to other digits) goes as a whole.</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RssAutomation.kt:RssAutomation$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:RssAutomation.kt:RssAutomation.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SavedSearches.kt:SavedSearches$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SearchScreen.kt:/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Seedbox.kt:SendResult.AddedWithoutLabel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Seedbox.kt:SendResult.Duplicate$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SeedboxStore.kt:SeedboxStore$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerIpv6.kt:ServerIpv6.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerList.kt:ServerList$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerMet.kt:ServerMet$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerMet.kt:ServerOrigin.SECONDARY$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerNatT.kt:ServerNatT.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerSources.kt:ServerSources$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerUdp.kt:ServerUdp$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerUdp.kt:ServerUdp.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:ServerUdp.kt:ServerUdpListener$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:ShareSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedEntry$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedFiles$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SharedFiles.kt:SharedFiles.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SharedIndex.kt:SharedIndex$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SiteAccess.kt:SiteAccess$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SiteInfo.kt:SiteInfo$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SitePolicy.kt:DownloadSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SitePolicy.kt:SitePolicy$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SitesScreen.kt:/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamServer$// Players open a few connections at a time (seeking): 64 leaves plenty of room, and another</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:StreamServer.kt:StreamSource$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:SynologyClient.kt:SynologyClient$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentEngine.kt:TorrentEngine$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentEngine.kt:TorrentEngine$// Upload mode is kept in the resume data: the held list is kept too, so that a torrent held</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel$// What the open picker is for: kept apart from the step so that the picker opens only once.</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Save$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.SaveMany$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Seedbox$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Share$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TorrentFilesModel.kt:TorrentFilesModel.Step.Warn$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerCatalog.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.ALIAS$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.BEP34_DENY$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.DEAD$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.FAKE_PEERS$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.HARMFUL$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.LOCAL_ADDRESS$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.OPT_OUT$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.PARKED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.REGISTERED_ONLY$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerCatalog.kt:TrackerState.UNTESTED$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerLists.kt:TrackerLists.Verdict.BROKEN$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerLists.kt:TrackerLists.Verdict.HARMFUL$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerLists.kt:TrackerLists.Verdict.OPT_OUT$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerLists.kt:TrackerLists.Verdict.OTHER$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerLists.kt:TrackerLists.Verdict.REGISTERED_ONLY$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerProbe.kt:TrackerProbe$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerSources.kt:TrackerSources.Format.BLACKLIST$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerSources.kt:TrackerSources.Format.HTML$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerSources.kt:TrackerSources.Kind.BLACKLIST$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerSources.kt:TrackerSources.Kind.RAW$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerFamily.I2P_HTTP$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerFamily.I2P_UDP$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerFamily.WS$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerFamily.WSS$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerFamily.YGGDRASIL$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TrackerUrl.kt:TrackerUrl$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:TransferService.kt:TransferService$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:Merger$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SearchSnapshot$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SourceState.Done$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SourceState.Failed$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:SourceState.Fetching$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:UnifiedSearch.kt:UnifiedSearch$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Updater.kt:Updater.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Utp.kt:UtpConnection$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Utp.kt:UtpConnection.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:VirusTotal.kt:VirusTotal.Verdict.Unknown$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:VpnForward.kt:VpnForward.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:WebUiServer.kt:WebUiServer$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Wishes.kt:Wishes.Companion$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Works.kt:MediaDb$/**</ID>
+    <ID>StringShouldBeRawString:AmuleInteropTest.kt:AmuleInteropTest$"Téléchargement non terminé : $last, AICH $st, redémarrages d'aMule : $restarts\n" + amuleLog() + "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().filter { "AICH" in it || "eMule client" in it || "Ban" in it || "ban" in it }.takeLast(120).joinToString("\n")</ID>
+    <ID>StringShouldBeRawString:AmuleInteropTest.kt:AmuleInteropTest$"envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value + "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n")</ID>
+    <ID>StringShouldBeRawString:AmuleSxTest.kt:AmuleSxTest$"B:\n" + tcpTo(bPort) + "\nserveur:\n" + tcpTo(fake.port)</ID>
+    <ID>StringShouldBeRawString:AmuleSxTest.kt:AmuleSxTest$"redémarrages pour le bogue Asio d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges}\n" + b.uploadState.value.toString() + "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it }.takeLast(300).joinToString("\n") + "\n" + amuleFiles() + "\n" + amuleLog()</ID>
+    <ID>StringShouldBeRawString:AmuleSxTest.kt:AmuleSxTest$"redémarrages pour le bogue d'aMule : $restarts\n" + amuleLog() + "\n--- journal ---\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "10.77.0." in it }.takeLast(150).joinToString("\n")</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbTitles.Companion$"&lt;anime aid=\"(\\d+)\"&gt;"</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbTitles.Companion$"type=\"([^\"]+)\""</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbTitles.Companion$"xml:lang=\"([^\"]+)\""</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tok\t${now()}\t${r.file.raw()}"</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tseveral\t${now()}\t${r.fids.joinToString("|")}"</ID>
+    <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tunknown\t${now()}\t"</ID>
+    <ID>StringShouldBeRawString:CardigannDefinition.kt:CardigannDefinition$"\\.Config\\.${Regex.escape(n)}\\b"</ID>
+    <ID>StringShouldBeRawString:CardigannDefinition.kt:CardigannDefinition.Companion.Yaml12Resolver$"^(?:[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$"</ID>
+    <ID>StringShouldBeRawString:CardigannSource.kt:CardigannSource.Companion$":(contains|containsOwn|matches|matchesOwn)\\((['\"])(.*?)\\2\\)"</ID>
+    <ID>StringShouldBeRawString:CardigannSource.kt:CardigannSource.Companion$"^http://(localhost|127\\.0\\.0\\.1|[^/]+\\.i2p)([:/]|$)"</ID>
+    <ID>StringShouldBeRawString:CardigannTest.kt:CardigannTest$"caps:\n modes:\n search: [q]\n movie-search: [q, imdbid]\n tv-search: [q, season, ep]\n"</ID>
+    <ID>StringShouldBeRawString:CardigannTest.kt:CardigannTest$"{{ re_replace .Keywords \"\\\\s+\" \"-\" }}"</ID>
+    <ID>StringShouldBeRawString:CatalogTest.kt:CatalogTest$"udp://fake.example:6969/announce # fake seeds\nudp://gone.example:1/announce # requested by sysadmin\nhttp://site.example/announce.php # registered torrents\n"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?&lt;![\\p{L}\\p{N}])((?:18|19|20)\\d{2})(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?&lt;![\\p{L}\\p{N}])(?:-|ep\\.?|episode|épisode|e)[ ._]?(\\d{1,4})(?:v\\d)?(?=[ ._]*(?:\\[|\\(|$|[ ._](?:\\[|\\()))"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])(" + w.joinToString("|") + ")(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])(360p|480p|540p|576p|720p|1080[pi]|1440p|2160p|4320p|1920x1080|3840x2160|1280x720|2k|4k|8k|uhd|fhd|sd|hd)(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])(?:season|saison|temporada|staffel|stagione)[ ._-]*(\\d{1,2})(?:[ ._-]*(?:-|to|à|a)[ ._-]*(\\d{1,2}))?(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])(\\d{1,2})x(\\d{2,3})(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])(truefrench|vff|vfq|vfi|vf2|vf|vof|vostfr|vost|subfrench|french|fran[cç]ais)(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])s(\\d{1,2})(?:[ ._-]*(?:-|to|à|a)[ ._-]*s?(\\d{1,2}))?(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"(?i)(?&lt;![\\p{L}\\p{N}])s(\\d{1,2})[ ._-]?e(\\d{1,4})((?:[ ._-]?-?[ ._-]?e?\\d{1,4})*)(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:Classifier.kt:Classifier$"^\\s*[\\[【]([^\\]】]{2,30})[\\]】]"</ID>
+    <ID>StringShouldBeRawString:Community.kt:Community$"${it.key.replace('\t', ' ')}\t${it.value}\n"</ID>
+    <ID>StringShouldBeRawString:Community.kt:Community$"${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n"</ID>
+    <ID>StringShouldBeRawString:Community.kt:Community.Companion$"(https?://|www\\.|\\.(com|net|org|ru|cn|info|biz|xyz)\\b|ed2k://)"</ID>
+    <ID>StringShouldBeRawString:ConfigImportSourcesTest.kt:ConfigImportSourcesTest$"# eMule\n176.123.5.89:4725,1,eMule Sunrise\nsrv.example.org:4242,2\nmauvais\n1.2.3.4:0,0,x\n"</ID>
+    <ID>StringShouldBeRawString:ConfigImportSourcesTest.kt:ConfigImportSourcesTest$"https://upd.emule-security.org/server.met\n\nhttp://www.gruk.org/server.met\nftp://x\njavascript:alert(1)\n"</ID>
+    <ID>StringShouldBeRawString:CrashReports.kt:CrashReports$"Fil : ${t.name}\n\n" + trace + "\n\n" + runCatching { around(trace) }.getOrDefault("")</ID>
+    <ID>StringShouldBeRawString:CrashReports.kt:CrashReports$"Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" + "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text</ID>
+    <ID>StringShouldBeRawString:CreateRulesTest.kt:CreateRulesTest$"udp://t.example:1/announce\n\nhttps://t2.example/announce\nwss://t3.example\nftp://nope\ntracker.example\n"</ID>
+    <ID>StringShouldBeRawString:CreateTorrentEntriesTest.kt:CreateTorrentEntriesTest$"\"Créer un torrent\" to \"create\""</ID>
+    <ID>StringShouldBeRawString:Danger.kt:Danger$"[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F]"</ID>
+    <ID>StringShouldBeRawString:Diagnostic.kt:Diagnostic$"\n\n==================== $title ====================\n"</ID>
+    <ID>StringShouldBeRawString:DiagnosticFixesTest.kt:DiagnosticFixesTest$" - name: apikey\n type: text\n label: API Key (Optional)\n - name: passkey\n type: text\n label: Passkey"</ID>
+    <ID>StringShouldBeRawString:DiagnosticFixesTest.kt:DiagnosticFixesTest$" k: \"{{ .Config.apikey }}\"\n p: \"{{ .Config.passkey }}\""</ID>
+    <ID>StringShouldBeRawString:DownloadLog.kt:DownloadLog$"${it.key}\t${it.at}\t${it.name}\n"</ID>
+    <ID>StringShouldBeRawString:Ed2kEngine.kt:Ed2kEngine$"# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"</ID>
+    <ID>StringShouldBeRawString:Ed2kIndex.kt:Ed2kIndex$"${e.md4}\t${e.size}\t${e.sources}\t${e.complete}\t${e.seen}\t${e.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\n"</ID>
+    <ID>StringShouldBeRawString:EmuleAiInteropTest.kt:EmuleAiInteropTest$"A ${a.transfers.value} ${a.emuleAiNatT.state()} B ${b.buddy.state()} relayés ${b.buddy.reasksRelayed}\n" + "JOURNAL\n" + fr.lillite.partage.core.Journal.recent().takeLast(120).joinToString("\n") + "\n" + eaiLog()</ID>
+    <ID>StringShouldBeRawString:EmuleIrc.kt:"ed2k://\\\\|[^\\\\s]+"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"(?i)\\.(tar\\.(gz|bz2|xz)|tgz|tbz2?|txz|7z\\.001|zip|7z|tar|gz|bz2|xz|rar)$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"\\.7z\\.(\\d{3})$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"\\.part0*(\\d+)\\.rar$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"^" + Regex.escape(prefix) + "\\.part(\\d+)\\.rar$"</ID>
+    <ID>StringShouldBeRawString:Extractor.kt:Extractor$"^(.*\\.7z)\\.(\\d{3})$"</ID>
+    <ID>StringShouldBeRawString:FakeList.kt:FakeList.Companion$"ed2k://\\|file\\|([^|]+)\\|(\\d+)\\|([0-9a-fA-F]{32})\\|"</ID>
+    <ID>StringShouldBeRawString:FallbackDns.kt:FallbackDns.Companion$"^\\d{1,3}(\\.\\d{1,3}){3}$"</ID>
+    <ID>StringShouldBeRawString:FeedEngineTest.kt:FeedEngineTest$"&lt;?xml version=\"1.0\"?&gt;&lt;!DOCTYPE x [&lt;!ENTITY e SYSTEM \"file:///etc/passwd\"&gt;]&gt;&lt;opml&gt;&lt;body&gt;&lt;outline xmlUrl=\"&amp;e;\"/&gt;&lt;/body&gt;&lt;/opml&gt;"</ID>
+    <ID>StringShouldBeRawString:FeedHealthTest.kt:FeedHealthTest$"&lt;item&gt;&lt;title&gt;Show S01E$it 1080p&lt;/title&gt;&lt;guid&gt;g$it&lt;/guid&gt;&lt;link&gt;magnet:?xt=urn:btih:${"%040x".format(it)}&lt;/link&gt;&lt;torznab:attr name=\"seeders\" value=\"3\"/&gt;&lt;/item&gt;"</ID>
+    <ID>StringShouldBeRawString:FeedModel.kt:FeedItem.Companion$"ed2k://\\|file\\|[^|]*\\|\\d+\\|([0-9a-fA-F]{32})"</ID>
+    <ID>StringShouldBeRawString:FeedModel.kt:FeedModel.Companion$"(?i)\\b(S\\d{1,2}E\\d{1,3}|S\\d{1,2}\\b|\\d{1,2}x\\d{2,3}|19\\d{2}|20\\d{2}|2160p|1080[pi]|720p|480p|complete|integrale|saison|season)\\b"</ID>
+    <ID>StringShouldBeRawString:FeedModel.kt:FeedModel.Companion$"^\\s*\\[[^\\]]*\\]\\s*"</ID>
+    <ID>StringShouldBeRawString:FeedProbe.kt:FeedProbe$"(?i)&lt;feed[^&gt;]*xmlns=\"http://www\\.w3\\.org/2005/Atom\""</ID>
+    <ID>StringShouldBeRawString:FeedRules.kt:FeedRuleBook.Companion$"(?i)\\b(S\\d{1,2}E\\d{1,3}|S\\d{1,2}\\b|\\d{1,2}x\\d{2,3}|19\\d{2}|20\\d{2}|2160p|1080[pi]|720p|480p|complete|integrale|saison|season|multi|truefrench|french|vostfr)\\b"</ID>
+    <ID>StringShouldBeRawString:FeedRules.kt:FeedRuleBook.Companion$"^\\s*\\[[^\\]]*\\]\\s*"</ID>
+    <ID>StringShouldBeRawString:Filters.kt:Filters$"[\\\\/:*?\"&lt;&gt;|]"</ID>
+    <ID>StringShouldBeRawString:Filters.kt:Filters$"\\\\\\$"</ID>
+    <ID>StringShouldBeRawString:GeoIpTest.kt:GeoIpTest$"\"5.5.5.0\",\"5.5.5.255\",\"de\""</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:BakaBT$".*(?=\\s(?:[Ee]\\d+|\\d+)$)"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:IPTorrents$"[\\u0000-\\u0008\\u000A-\\u001F\\u0100-\\uFFFF]"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:Shazbat$"(.+)\\b\\d{4}(\\.\\d{2}\\.\\d{2})?\\b"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:Shazbat$"[.\\s()\\[\\]]+"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:Shazbat$"\\((?&lt;size&gt;\\d+)\\)\\s*:(?&lt;s&gt;\\d+) / :(?&lt;l&gt;\\d+)$"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:Shazbat$"\\b[S|E]\\d+\\b"</ID>
+    <ID>StringShouldBeRawString:HtmlTrackers.kt:TorrentSyndikat$"(^|\\s)(s\\d{2})(\\s|$)"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal$"((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*(?:[^\\s/?#.]*\\.)?)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;).]|$)"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&amp;\"',;}]+"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal$"(?i)(Authorization:\\s*\\w+\\s+)\\S+"</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal.Event$",\"k\":\""</ID>
+    <ID>StringShouldBeRawString:Journal.kt:Journal.Event$",\"l\":\""</ID>
+    <ID>StringShouldBeRawString:JournalTest.kt:JournalStructuredTest$"Contact \"ajouté\"\nligne 2"</ID>
+    <ID>StringShouldBeRawString:KeyGuides.kt:KeyGuides$"(?&lt;![\\w/.:])/?(?:[\\w-]+/)*[\\w-]+\\.php(?:\\?[\\w=&amp;;-]+)?"</ID>
+    <ID>StringShouldBeRawString:KeyGuides.kt:KeyGuides$"href=[\"']([^\"']+)[\"']"</ID>
+    <ID>StringShouldBeRawString:Library.kt:Library$"(?i)\\.(7z\\.\\d{3}|r\\d{2}|part\\d+\\.rar)$"</ID>
+    <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
+    <ID>StringShouldBeRawString:LoginLog.kt:LoginEvent$"$at\t$address\t${outcome.name}\t${if (guest) 1 else 0}"</ID>
+    <ID>StringShouldBeRawString:MainActivity.kt:MainActivity$"(magnet:\\?\\S+|ed2k://\\S+)"</ID>
+    <ID>StringShouldBeRawString:MainViewModel.kt:MainViewModel.Companion$"(magnet:\\?[^\\s&lt;&gt;\"]+|ed2k://\\|[^\\s&lt;&gt;\"]+)"</ID>
+    <ID>StringShouldBeRawString:MediaDbsTest.kt:MediaDbsTest$"tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres\n" + "tt1375666\tmovie\tInception\tInception\t0\t2010\t\\N\t148\tAction\n" + "tt0944947\ttvSeries\tGame of Thrones\tGame of Thrones\t0\t2011\t2019\t57\tDrama\n" + "tt1480055\ttvEpisode\tWinter Is Coming\tWinter Is Coming\t0\t2011\t\\N\t62\tDrama\n" + "tt0211915\tmovie\tAmélie\tLe fabuleux destin d'Amélie Poulain\t0\t2001\t\\N\t122\tComedy\n"</ID>
+    <ID>StringShouldBeRawString:Messaging.kt:"(?i)(magnet:\\?[^\\s]+|ed2k://\\|[^\\s]+|https?://[^\\s]+|www\\.[^\\s]+)"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"(?i)\\s+[-–—|]*\\s*[\\[({]?\\s*(?:www\\.)?[a-z0-9-]+\\.(?:com|net|org|info|biz|tv|to|cc|ws|me|io|co|xyz|fr|ru|se|nu|li|ch|be|ca|eu|lol|club|site|top|vip|pro|one|world|link)\\s*[\\])}]?\\s*$"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"(?i)^\\s*[\\[({]?\\s*(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|net|org|info|biz|tv|to|cc|ws|me|io|co|xyz|fr|ru|se|nu|li|ch|be|ca|eu|lol|club|site|top|vip|pro|one|world|link)\\s*[\\])}]?\\s*[-–—:|_.]*\\s+"</ID>
+    <ID>StringShouldBeRawString:NameCleaner.kt:NameCleaner$"[\\\\/:*?\"&lt;&gt;|\\x00-\\x1F]"</ID>
+    <ID>StringShouldBeRawString:Opml.kt:Opml$"&lt;?xml version=\"1.0\" encoding=\"UTF-8\"?&gt;\n&lt;opml version=\"2.0\"&gt;\n &lt;head&gt;&lt;title&gt;"</ID>
+    <ID>StringShouldBeRawString:Opml.kt:Opml$"&lt;outline type=\"rss\" text=\"${escape(f.title)}\" title=\"${escape(f.title)}\" xmlUrl=\"${escape(f.url)}\"/&gt;"</ID>
+    <ID>StringShouldBeRawString:Organizer.kt:Organizer$"[\\\\/:*?\"&lt;&gt;|\\x00-\\x1F]"</ID>
+    <ID>StringShouldBeRawString:PinnedHttp.kt:PinnedHttp$"GET $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"&lt;?xml version=\"1.0\"?&gt;\r\n&lt;s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"&gt;&lt;s:Body&gt;"</ID>
+    <ID>StringShouldBeRawString:PortMapper.kt:PortMapper$"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $st\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:PortMapperTest.kt:PortMapperTest$"HTTP/1.1 200 OK\r\nLOCATION: http://93.184.216.34/desc.xml\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:PortMapperTest.kt:PortMapperTest$"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nLOCATION: $base/desc.xml\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:PortMapperTest.kt:PortMapperTest$"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:2\r\nLOCATION: $base/desc.xml\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:PortTest.kt:PortTest$"\"ip\"\\s*:\\s*\"([^\"]*)\""</ID>
+    <ID>StringShouldBeRawString:PortTest.kt:PortTest$"\"reachable\"\\s*:\\s*(true|false)"</ID>
+    <ID>StringShouldBeRawString:PortTest.kt:PortTest$"\"status\"\\s*:\\s*\"([^\"]*)\""</ID>
+    <ID>StringShouldBeRawString:PrivateTrackers.kt:PrivateTrackers$"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?(\\[[^\\]]+]|[^:/?#\\s]+)"</ID>
+    <ID>StringShouldBeRawString:ProtectionScreen.kt:"1. Sur un autre appareil, ouvre une appli d'authentification : Aegis, 2FAS, Google Authenticator, Microsoft Authenticator ou celle de ton gestionnaire de mots de passe.\n" + "2. Choisis « Ajouter » puis « Scanner un QR code », et vise ce code.\n" + "3. Sans appareil photo : choisis « Saisir une clé » et tape la clé ci-dessous (type « basé sur le temps »).\n" + "4. Sur la page de connexion de l'interface web, tape le code à 6 chiffres que l'appli affiche."</ID>
+    <ID>StringShouldBeRawString:PublicSources.kt:RssParser$"&lt;ttl&gt;\\s*(\\d{1,5})\\s*&lt;/ttl&gt;"</ID>
+    <ID>StringShouldBeRawString:PublicSourcesTest.kt:PublicSourcesTest$"\"query\":\"film\""</ID>
+    <ID>StringShouldBeRawString:Published.kt:Published$"(?i)^(?:il y a\\s+)?(\\d+|an?|une?)\\s*(sec|second|seconde|min|minute|h|hr|hour|heure|d|day|jour|w|week|semaine|mo|month|mois|y|yr|year|an|année)s?\\.?(?:\\s+ago)?$"</ID>
+    <ID>StringShouldBeRawString:Published.kt:Published$"^(\\d{1,2})[/-](\\d{1,2})[/-]\\d{4}"</ID>
+    <ID>StringShouldBeRawString:Rarity.kt:Rarity$"${it.key}\t${it.value.sources}\t${it.value.checkedAt}\n"</ID>
+    <ID>StringShouldBeRawString:ReleaseInfo.kt:ReleaseInfo.Companion$"(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,3})\\b|\\b(\\d{1,2})x(\\d{2,3})\\b"</ID>
+    <ID>StringShouldBeRawString:ReleaseInfo.kt:ReleaseInfo.Companion$"(?i)\\bS(\\d{1,2})\\b(?![ ._-]?E\\d)"</ID>
+    <ID>StringShouldBeRawString:ReleaseInfo.kt:ReleaseInfo.Companion$"-([A-Za-z0-9][A-Za-z0-9_.]{1,30})(?:\\.(?:mkv|mp4|avi|torrent|nzb))?\\s*(?:\\[[^\\]]*\\])?\\s*$"</ID>
+    <ID>StringShouldBeRawString:ReleaseInfo.kt:ReleaseInfo.Companion$"\\.(?!\\d)|(?&lt;!\\d)\\."</ID>
+    <ID>StringShouldBeRawString:ReleaseInfo.kt:ReleaseInfo.Companion$"\\b(19[2-9]\\d|20\\d{2})\\b"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"\\\$\\\$ExternalSynthetic\\w*"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"^(?:Caused by: |Exception in thread \"[^\"]*\" )?([\\w$.]+(?:Exception|Error|Throwable)[\\w$]*)"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"^\\s*#\\d+\\s+pc\\s+[0-9a-fA-F]+\\s+(\\S+)(?:\\s+\\(([^)+]+))?"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"^\\s*at\\s+([\\w$.&lt;&gt;]+)\\("</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"(?&lt;![\\d.])\\d+(?:\\.\\d+){3,}"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"(?&lt;![\\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media|Download|Movies|Music|Documents)/" + "[^\\n\"'&lt;&gt;]*?\\.[A-Za-z0-9]{1,5}(?=$|[\\s\"'&lt;&gt;),;\\]]|\\n)|/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/[^\\s\"'&lt;&gt;]*)"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"(?i)\\b((?:client\\s?)?id(?:\\s(?:haute|basse|high|low))?\\s*[=:]?\\s*)(\\d{5,10})\\b"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"(?i)\\b(https?|udp|wss?|ftp|ftps|http)://(\\[[0-9a-fA-F:.%]+]|[^\\s/:?#\"'&lt;&gt;]+)(:\\d+)?([^\\s\"'&lt;&gt;]*)"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"(?i)ed2k://\\|[^\\s\"'&lt;&gt;]*"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"\"([^\"\\n]{1,500})\""</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"magnet:\\?[^\\s\"'&lt;&gt;]*"</ID>
+    <ID>StringShouldBeRawString:ReportScrubber.kt:ReportScrubber.Companion$"«\\s*([^»\\n]{1,500}?)\\s*»"</ID>
+    <ID>StringShouldBeRawString:ReportScrubberPublicTest.kt:ReportScrubberPublicTest$"Detected cleartext network traffic from UID 10000 to /198.51.100.70x00000000 45 00 00 8B 21 A9 40 00 40 11 6C A0 C0 00 02 05 E...!.@.@.l.....\n" + "0x00000010 C6 33 64 07 F4 DF 72 8B 00 77 AC A1 64 31 3A 61 .3d...r..w..d1:a\n" + "0x00000020 64 32 3A 69 64 32 30 3A B0 97 78 B0 7B 09 26 17 d2:id20:..x.{.&amp;.\n" + "0x00000030 0A AA C9 AA 92 70 E7 BA AC 15 4E D6 39 3A 69 6E .....p....N.9:in\n" + "0x00000080 4C 54 02 13 31 3A 79 31 3A 71 65 LT..1:y1:qe \n" + "\tat android.os.StrictMode.onCleartextNetworkDetected(StrictMode.java:2723)"</ID>
+    <ID>StringShouldBeRawString:RssAutomation.kt:RssAutomation.Companion$"(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,4})\\b|\\b(\\d{1,2})x(\\d{1,4})\\b"</ID>
+    <ID>StringShouldBeRawString:SealedFieldsTest.kt:SealedFieldsTest$"\"name\":\"Mon indexeur\""</ID>
+    <ID>StringShouldBeRawString:SealedFieldsTest.kt:SealedFieldsTest$"\"proxyUser\":\"moi\""</ID>
+    <ID>StringShouldBeRawString:SealedFieldsTest.kt:SealedFieldsTest$"\"webUiGuestPassword\":\"\""</ID>
+    <ID>StringShouldBeRawString:SealedFieldsTest.kt:SealedFieldsTest$"\"webUiPassword\":\"\""</ID>
+    <ID>StringShouldBeRawString:SearchDownloads.kt:SearchDownloads$"magnet:\\?xt=urn:bt[im]h:[^\"'&lt;\\s]+"</ID>
+    <ID>StringShouldBeRawString:SearchHistory.kt:SearchHistory$"[\\t\\r\\n]+"</ID>
+    <ID>StringShouldBeRawString:SecurityTest.kt:SecurityTest$"Anti P2P corp:9.9.9.0-9.9.9.255\n# commentaire\nAutre:8.8.0.0-8.8.255.255\n"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"&lt;string&gt;d.custom1.set=\"a\\\\\\\"b\"&lt;/string&gt;"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"&lt;string&gt;d.directory.set=\"C:\\\\dl\\\\\"&lt;/string&gt;"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"name=\"" + name + "\"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r]*)\r\n"</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"name=\"torrents\"; filename=\"a.torrent\""</ID>
+    <ID>StringShouldBeRawString:SeedboxTest.kt:SeedboxTest$"{\"films\":{\"name\":\"films\",\"savePath\":\"/data/films\"}}"</ID>
+    <ID>StringShouldBeRawString:ServerSourcesTest.kt:ServerSourcesTest$"\uFEFF# liste\n176.123.5.89:4725\n\n85.17.116.222:6082 ; ed2k-rust\nn'importe quoi\n1.2.3.4:99999\n"</ID>
+    <ID>StringShouldBeRawString:SettingsScreen.kt:"\n\n==========\n\n"</ID>
+    <ID>StringShouldBeRawString:SharedFiles.kt:SharedFiles$"$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n"</ID>
+    <ID>StringShouldBeRawString:SitePolicy.kt:SitePolicy$"$k\t${cooldown[k] ?: 0}\t${strikes[k] ?: 0}\n"</ID>
+    <ID>StringShouldBeRawString:SpamTraps.kt:SpamTraps$"[\\u200B-\\u200F\\u2060-\\u2064\\uFEFF\\u00AD]"</ID>
+    <ID>StringShouldBeRawString:SpamTraps.kt:SpamTraps$"\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{2,5})?\\b"</ID>
+    <ID>StringShouldBeRawString:Step10Test.kt:Step10Test$"[eMule]\nPort=99999\nMaxUpload=0\n"</ID>
+    <ID>StringShouldBeRawString:StreamServer.kt:StreamServer$"HTTP/1.1 $code $text\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:StreamServer.kt:StreamServer$"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */${f.size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:ToolsTest.kt:ToolsTest$"a\nb\n\n\nc\n"</ID>
+    <ID>StringShouldBeRawString:TrackerListsTest.kt:TrackerListsTest$"# Error / 错误(故障)\nudp://a.example:1/announce\n# Suspicious / 可疑(恶意)\nhttp://b.example:6970/announce\n"</ID>
+    <ID>StringShouldBeRawString:TrackerListsTest.kt:TrackerListsTest$"﻿# liste\r\nudp://a.example:1/announce\r\n\r\nhttp://b.example:80/announce # bon\r\n"</ID>
+    <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" + "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 303 See Other\r\nLocation: /?erreur\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"\\d{1,3}(\\.\\d{1,3}){3}"</ID>
+    <ID>StringShouldBeRawString:WebUiTest.kt:WebUiTest$"GET /api/torrents HTTP/1.1\r\nHost: evil.example:${srv.port}\r\nCookie: $cookie\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:WebUiTest.kt:WebUiTest$"POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: http://evil.example\r\nCookie: $cookie\r\nContent-Length: ${b.length}\r\n\r\n$b"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\([^)]*\\bOR\\b[^)]*\\)"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\S+\\s+OR\\s+\\S+(?:\\s+OR\\s+\\S+)*"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\bNOT\\s+(\\([^)]*\\)|\"[^\"]*\"|\\S+)"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\s*\\((?:19|20)\\d\\d\\)\\s*$"</ID>
+    <ID>StringTemplate:AmuleInteropTest.kt:AmuleInteropTest$Limite 200 Kio/s : </ID>
+    <ID>StringTemplate:Format.kt:Format$ h </ID>
+    <ID>StringTemplate:Format.kt:Format$ min </ID>
+    <ID>StringTemplate:Format.kt:Format$${</ID>
+    <ID>StringTemplate:PerformanceTest.kt:PerformanceTest$ Mo/s, pas plus rapide qu'un fil (</ID>
+    <ID>StringTemplate:PerformanceTest.kt:PerformanceTest$vérification automatique </ID>
+    <ID>StringTemplate:TorrentEngine.kt:TorrentEngine$ (délai </ID>
+    <ID>SwallowedException:CardigannSource.kt:CardigannSource$e: Exception</ID>
+    <ID>SwallowedException:DelugeClient.kt:DelugeClient$e: RpcError</ID>
+    <ID>SwallowedException:Ed2kTags.kt:Ed2kTags$e: BufferUnderflowException</ID>
+    <ID>SwallowedException:Engines.kt:Engines$e: Exception</ID>
+    <ID>SwallowedException:Extractor.kt:Extractor$e: PasswordRequiredException</ID>
+    <ID>SwallowedException:FallbackDns.kt:FallbackDns$e: UnknownHostException</ID>
+    <ID>SwallowedException:FuzzTest.kt:FuzzTest$e: java.io.IOException</ID>
+    <ID>SwallowedException:NatTraversal.kt:NatTraversal$e: IOException</ID>
+    <ID>SwallowedException:Seedbox.kt:Seedboxes$e: IOException</ID>
+    <ID>SwallowedException:ServerUdp.kt:ServerUdp$e: SocketException</ID>
+    <ID>ThrowsCount:AniDb.kt:AniDbUdp$private suspend fun command: Reply</ID>
+    <ID>ThrowsCount:AniDb.kt:AniDbUdp$private suspend fun login</ID>
+    <ID>ThrowsCount:Bencode.kt:Bencode.Parser$fun value: Any</ID>
+    <ID>ThrowsCount:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>ThrowsCount:DelugeClient.kt:DelugeClient$private suspend fun raw: JsonElement</ID>
+    <ID>ThrowsCount:DelugeClient.kt:DelugeClient$private suspend fun ready</ID>
+    <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun external: Target?</ID>
+    <ID>ThrowsCount:Extractor.kt:Extractor.Writer$fun file</ID>
+    <ID>ThrowsCount:FloodClient.kt:FloodClient$private suspend fun login</ID>
+    <ID>ThrowsCount:FtpSeeds.kt:FtpClient$private fun reply: Pair&lt;Int, String&gt;</ID>
+    <ID>ThrowsCount:FtpSeeds.kt:FtpClient$private fun streamOnce</ID>
+    <ID>ThrowsCount:KnownMet.kt:KnownMet$fun read: List&lt;KnownFile&gt;</ID>
+    <ID>ThrowsCount:PortMapper.kt:PortMapper$private fun discoverFw6: Igd</ID>
+    <ID>ThrowsCount:PublicSources.kt:YtsSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
+    <ID>ThrowsCount:QbittorrentClient.kt:QbittorrentClient$private suspend fun login</ID>
+    <ID>ThrowsCount:RssAutomation.kt:RssAutomation$suspend fun preview: Preview</ID>
+    <ID>ThrowsCount:RtorrentClient.kt:RtorrentClient$private suspend fun call: String</ID>
+    <ID>ThrowsCount:Seedbox.kt:Seedboxes$internal suspend fun call: Pair&lt;Response, String&gt;</ID>
+    <ID>ThrowsCount:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
+    <ID>ThrowsCount:SynologyClient.kt:SynologyClient$private suspend fun login</ID>
+    <ID>ThrowsCount:Wishes.kt:Wishes$private suspend fun checkLocked: List&lt;String&gt;</ID>
+    <ID>TooGenericExceptionCaught:CardigannCatalog.kt:CardigannCatalog$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CardigannSource.kt:CardigannSource$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Directory.kt:Directory$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Ed2kAich.kt:Ed2kAich$e: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:Ed2kAich.kt:Ed2kAich$x: Exception</ID>
+    <ID>TooGenericExceptionCaught:Ed2kEngine.kt:Ed2kEngine$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Engines.kt:Engines$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Engines.kt:Engines$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:Extractor.kt:Extractor$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:FtpSeeds.kt:FtpClient$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:FtpSeeds.kt:FtpSeeds$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:GeoIp.kt:GeoIp$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:I2pDhtService.kt:I2pDhtService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:I2pUdpTrackers.kt:I2pUdpTrackers$x: Exception</ID>
+    <ID>TooGenericExceptionCaught:Irc.kt:IrcClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:KadPublisher.kt:KadPublisher$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LiveFeed.kt:LiveFeed$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MessageActions.kt:MessageActions$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PublicSources.kt:YtsSource$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:RarExtension.kt:RarExtension$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:RarExtension.kt:RarExtension$e: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:RarService.kt:RarService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ServerList.kt:ServerList.Companion$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ServerUdp.kt:ServerUdp$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SharedFiles.kt:SharedFiles$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TorrentFilesModel.kt:TorrentFilesModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:UnifiedSearch.kt:UnifiedSearch$e: Exception</ID>
+    <ID>TooManyFunctions:BtTools.kt:CreateRules</ID>
+    <ID>TooManyFunctions:BugReport.kt:BugReport</ID>
+    <ID>TooManyFunctions:CardigannCatalog.kt:CardigannCatalog</ID>
+    <ID>TooManyFunctions:CardigannSource.kt:CardigannSource : PagedSearchSourceDownloadSourceRecentSource</ID>
+    <ID>TooManyFunctions:Community.kt:Community : ClientExtension</ID>
+    <ID>TooManyFunctions:CrashReports.kt:CrashReports</ID>
+    <ID>TooManyFunctions:Ed2kAich.kt:Ed2kAich : ClientExtension</ID>
+    <ID>TooManyFunctions:Ed2kBuddy.kt:Ed2kBuddy : ClientExtensionKadBuddyListener</ID>
+    <ID>TooManyFunctions:Ed2kEngine.kt:Ed2kEngine : TransferEngine</ID>
+    <ID>TooManyFunctions:Ed2kEngine.kt:Ed2kEngine$Companion</ID>
+    <ID>TooManyFunctions:Ed2kIdentity.kt:Ed2kIdentity : ClientExtension</ID>
+    <ID>TooManyFunctions:Ed2kLinks.kt:Ed2kLinks : ClientExtension</ID>
+    <ID>TooManyFunctions:Ed2kServers.kt:Ed2kServers</ID>
+    <ID>TooManyFunctions:Ed2kUploads.kt:Ed2kUploads : UploadHandler</ID>
+    <ID>TooManyFunctions:EmuleAiNatT.kt:EmuleAiNatT : ClientExtension</ID>
+    <ID>TooManyFunctions:EmuleClientsTab.kt:fr.lillite.partage.ui.EmuleClientsTab.kt</ID>
+    <ID>TooManyFunctions:EmuleDownloads.kt:fr.lillite.partage.ui.EmuleDownloads.kt</ID>
+    <ID>TooManyFunctions:EmuleKadTab.kt:fr.lillite.partage.ui.EmuleKadTab.kt</ID>
+    <ID>TooManyFunctions:EmuleSettingsScreen.kt:fr.lillite.partage.ui.EmuleSettingsScreen.kt</ID>
+    <ID>TooManyFunctions:Engines.kt:Engines</ID>
+    <ID>TooManyFunctions:Extractor.kt:Extractor</ID>
+    <ID>TooManyFunctions:FeedModel.kt:FeedModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:FeedRules.kt:FeedRuleBook</ID>
+    <ID>TooManyFunctions:FeedRulesScreen.kt:fr.lillite.partage.ui.FeedRulesScreen.kt</ID>
+    <ID>TooManyFunctions:FeedScreen.kt:fr.lillite.partage.ui.FeedScreen.kt</ID>
+    <ID>TooManyFunctions:FeedStore.kt:FeedStore</ID>
+    <ID>TooManyFunctions:FilesScreens.kt:fr.lillite.partage.ui.FilesScreens.kt</ID>
+    <ID>TooManyFunctions:I2pDht.kt:I2pDht</ID>
+    <ID>TooManyFunctions:Irc.kt:IrcClient</ID>
+    <ID>TooManyFunctions:Journal.kt:Journal</ID>
+    <ID>TooManyFunctions:KadPublisher.kt:KadPublisher</ID>
+    <ID>TooManyFunctions:Links.kt:Links</ID>
+    <ID>TooManyFunctions:MainViewModel.kt:MainViewModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:Messaging.kt:fr.lillite.partage.ui.Messaging.kt</ID>
+    <ID>TooManyFunctions:NatTraversal.kt:NatTraversal</ID>
+    <ID>TooManyFunctions:NativeTracker.kt:NativeTracker$Companion</ID>
+    <ID>TooManyFunctions:PortMapper.kt:PortMapper</ID>
+    <ID>TooManyFunctions:PublicTrackers.kt:PublicTrackers</ID>
+    <ID>TooManyFunctions:RssAutomation.kt:RssAutomation</ID>
+    <ID>TooManyFunctions:SearchScreen.kt:fr.lillite.partage.ui.SearchScreen.kt</ID>
+    <ID>TooManyFunctions:ServerIpv6.kt:ServerIpv6 : ServerIpv6Hook</ID>
+    <ID>TooManyFunctions:ServerList.kt:ServerList</ID>
+    <ID>TooManyFunctions:ServerNatT.kt:ServerNatT : ServerNatTHook</ID>
+    <ID>TooManyFunctions:SettingsScreen.kt:fr.lillite.partage.ui.SettingsScreen.kt</ID>
+    <ID>TooManyFunctions:SharedFiles.kt:SharedFiles</ID>
+    <ID>TooManyFunctions:Template.kt:Template</ID>
+    <ID>TooManyFunctions:ToolsScreens.kt:fr.lillite.partage.ui.ToolsScreens.kt</ID>
+    <ID>TooManyFunctions:TorrentEngine.kt:TorrentEngine : TransferEngine</ID>
+    <ID>TooManyFunctions:TorrentFiles.kt:TorrentFiles</ID>
+    <ID>TooManyFunctions:TorrentFilesModel.kt:TorrentFilesModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:TorrentHistory.kt:TorrentHistory</ID>
+    <ID>TooManyFunctions:TrackerProbe.kt:TrackerProbe</ID>
+    <ID>TooManyFunctions:Updater.kt:Updater</ID>
+    <ID>TooManyFunctions:Utp.kt:UtpConnection : PeerStream</ID>
+    <ID>TooManyFunctions:WebUiServer.kt:WebUiServer : AutoCloseable</ID>
+    <ID>TooManyFunctions:Wishes.kt:Wishes</ID>
+    <ID>TrailingCommaOnCallSite:AlertJournal.kt:AlertJournal$)</ID>
+    <ID>TrailingCommaOnCallSite:AmuleInteropTest.kt:AmuleInteropTest$)</ID>
+    <ID>TrailingCommaOnCallSite:AmuleSxTest.kt:AmuleSxTest$)</ID>
+    <ID>TrailingCommaOnCallSite:AntiLeechTest.kt:AntiLeechTest$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:AnimeBytes$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:BeyondHD$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:GazelleGames$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:HDBits$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:MTeamTp$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:MyAnonamouse$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:Nebulance$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:PassThePopcorn$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:RetroFlix$)</ID>
+    <ID>TrailingCommaOnCallSite:ApiTrackers.kt:Unit3d$)</ID>
+    <ID>TrailingCommaOnCallSite:AppWatch.kt:AppWatch$)</ID>
+    <ID>TrailingCommaOnCallSite:AppWatch.kt:AppWatch.&lt;no name provided&gt;$)</ID>
+    <ID>TrailingCommaOnCallSite:AppWatch.kt:AppWatch.Health$)</ID>
+    <ID>TrailingCommaOnCallSite:AppWatch.kt:AppWatch.Watchdog$)</ID>
+    <ID>TrailingCommaOnCallSite:Avistaz.kt:Avistaz$)</ID>
+    <ID>TrailingCommaOnCallSite:Bans.kt:Bans$)</ID>
+    <ID>TrailingCommaOnCallSite:CardigannDefinition.kt:CardigannDefinition.Companion$)</ID>
+    <ID>TrailingCommaOnCallSite:CardigannDefinition.kt:CardigannDefinition.Companion.Yaml12Resolver$)</ID>
+    <ID>TrailingCommaOnCallSite:CardigannTest.kt:CardigannTest$)</ID>
+    <ID>TrailingCommaOnCallSite:CatalogTest.kt:CatalogTest$)</ID>
+    <ID>TrailingCommaOnCallSite:Community.kt:Community$)</ID>
+    <ID>TrailingCommaOnCallSite:CoroutineErrors.kt:CoroutineErrors$)</ID>
+    <ID>TrailingCommaOnCallSite:DefaultsTest.kt:DefaultsTest$)</ID>
+    <ID>TrailingCommaOnCallSite:DhtRoutersCheck.kt:DhtRoutersCheck$)</ID>
+    <ID>TrailingCommaOnCallSite:Diagnostics.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:Ed2kUploads.kt:Ed2kUploads$)</ID>
+    <ID>TrailingCommaOnCallSite:EmuleScreen.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:Engines.kt:Engines$)</ID>
+    <ID>TrailingCommaOnCallSite:FeedEngineTest.kt:FeedEngineTest$)</ID>
+    <ID>TrailingCommaOnCallSite:FeedRulesScreen.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:FeedRulesTest.kt:FeedRulesTest$)</ID>
+    <ID>TrailingCommaOnCallSite:FileCheck.kt:FileCheck$)</ID>
+    <ID>TrailingCommaOnCallSite:FilePipeline.kt:FilePipeline$)</ID>
+    <ID>TrailingCommaOnCallSite:FuzzTest.kt:FuzzTest$)</ID>
+    <ID>TrailingCommaOnCallSite:GeoIp.kt:GeoIp$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Anidex$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Anidub$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:BakaBT$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:IPTorrents$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:ImmortalSeed$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Libble$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:NorBits$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:PixelHD$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:PreToMe$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:RevolutionTT$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:SceneHD$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:Shazbat$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:SpeedCD$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:TorrentBytes$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:TorrentDay$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:TorrentSyndikat$)</ID>
+    <ID>TrailingCommaOnCallSite:HtmlTrackers.kt:XSpeeds$)</ID>
+    <ID>TrailingCommaOnCallSite:Http.kt:Http$)</ID>
+    <ID>TrailingCommaOnCallSite:Http.kt:Http.&lt;no name provided&gt;$)</ID>
+    <ID>TrailingCommaOnCallSite:I2pDhtTest.kt:I2pDhtTest$)</ID>
+    <ID>TrailingCommaOnCallSite:I2psnarkInteropTest.kt:I2psnarkInteropTest$)</ID>
+    <ID>TrailingCommaOnCallSite:Journal.kt:Journal$)</ID>
+    <ID>TrailingCommaOnCallSite:JournalTest.kt:JournalTest$)</ID>
+    <ID>TrailingCommaOnCallSite:KeystoreSealer.kt:KeystoreSealer$ </ID>
+    <ID>TrailingCommaOnCallSite:LeakTest.kt:LeakTest$ </ID>
+    <ID>TrailingCommaOnCallSite:LocalHostsTest.kt:LocalHostsTest$)</ID>
+    <ID>TrailingCommaOnCallSite:MediaFree.kt:WikidataDb$)</ID>
+    <ID>TrailingCommaOnCallSite:MediaInfo.kt:MediaInfoStore.Companion$)</ID>
+    <ID>TrailingCommaOnCallSite:MediaKeyed.kt:IgdbDb$)</ID>
+    <ID>TrailingCommaOnCallSite:MediaKeyed.kt:TraktDb$)</ID>
+    <ID>TrailingCommaOnCallSite:MediaSearch.kt:MediaCatalog$)</ID>
+    <ID>TrailingCommaOnCallSite:PeerGuardTest.kt:PeerGuardTest$)</ID>
+    <ID>TrailingCommaOnCallSite:PhoneEventsTest.kt:PhoneEventsTest$)</ID>
+    <ID>TrailingCommaOnCallSite:Prefs.kt:Prefs$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:ApiBaySource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:KnabenSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:RssSearchSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:TorrentsCsvSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:YtsSource$)</ID>
+    <ID>TrailingCommaOnCallSite:ReportScrubberPublicTest.kt:ReportScrubberPublicTest$)</ID>
+    <ID>TrailingCommaOnCallSite:ReportScrubberTest.kt:ReportScrubberTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SealedFieldsTest.kt:SealedFieldsTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SearchExtras.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:SearchRulesTest.kt:SearchRulesTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SearchSitesDialog.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:SettingsScreen.kt:)</ID>
+    <ID>TrailingCommaOnCallSite:SettingsTest.kt:SettingsTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SharedIndexTest.kt:SharedIndexTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SpeedWidget.kt:SpeedWidget.Companion$)</ID>
+    <ID>TrailingCommaOnCallSite:StreamServer.kt:StreamServer$)</ID>
+    <ID>TrailingCommaOnCallSite:TombstoneTextTest.kt:TombstoneTextTest$)</ID>
+    <ID>TrailingCommaOnCallSite:TransferService.kt:TransferService$)</ID>
+    <ID>TrailingCommaOnCallSite:TransferTest.kt:TransferTest$)</ID>
+    <ID>TrailingCommaOnCallSite:Updater.kt:Updater$)</ID>
+    <ID>TrailingCommaOnCallSite:Widgets.kt:Widgets$)</ID>
+    <ID>TrailingCommaOnCallSite:WorksScreen.kt:)</ID>
+    <ID>TrailingCommaOnDeclarationSite:AddOptions.kt:FilePriority.MAX$;</ID>
+    <ID>TrailingCommaOnDeclarationSite:BtSettings.kt:BtProfile.POOR_LINK$;</ID>
+    <ID>TrailingCommaOnDeclarationSite:Ed2kEngine.kt:Ed2kEngine$,</ID>
+    <ID>TrailingCommaOnDeclarationSite:EmuleProfiles.kt:EmuleProfile.DISCREET$;</ID>
+    <ID>TrailingCommaOnDeclarationSite:I2psnarkInteropTest.kt:I2psnarkInteropTest$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:Journal.kt:Journal$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:KnownMet.kt:SharePriority.AUTO$;</ID>
+    <ID>TrailingCommaOnDeclarationSite:MediaDbs.kt:TmdbDb$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:MediaFree.kt:GoogleBooksDb$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:MediaKeyed.kt:IgdbDb$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:MediaKeyed.kt:TvdbDb$)</ID>
+    <ID>TrailingCommaOnDeclarationSite:ModName.kt:ModName$ </ID>
+    <ID>TrailingCommaOnDeclarationSite:TrackerUrl.kt:TrackerFamily.YGGDRASIL$;</ID>
+    <ID>VariableNaming:Ed2kEngine.kt:Ed2kEngine$/** Enforce Ratio never holds the download below this (a start needs some data to share). */ private val ENFORCE_FLOOR = 10 * 1024L</ID>
+    <ID>VariableNaming:Ed2kEngine.kt:Ed2kEngine$/** Files of a full backup (configuration only: small, and nothing that a new phone could not use). */ private val BACKUP_FILES = listOf( "amis.txt", "clients.met", "known.met", "fakes.txt", "notes-clients.tsv", "notes-en-cours.tsv", "bans.tsv", "categories.properties", "history.tsv", "server.met", "stats.txt", "aich-trusted.tsv", )</ID>
+    <ID>VariableNaming:Ed2kEngine.kt:Ed2kEngine$private val GRAPH_POINTS = 360</ID>
+    <ID>VariableNaming:Ed2kEngine.kt:Ed2kEngine$private val MAX_FORBIDDEN = 500</ID>
+    <ID>VariableNaming:Engines.kt:Engines$/** Longest wait for the old router process to end before a new one starts anyway. */ private val I2P_STOP_WAIT_MS = 20_000L</ID>
+    <ID>WildcardImport:MediaDbsTest.kt:import fr.lillite.partage.search.media.*</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -1,10 +1,11 @@
 # Fuzzing guidé par la couverture (Jazzer) des décodeurs exposés au réseau : paquets eD2k des
-# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche.
+# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche, trames propres
+# à Partage P2P (messagerie, index partagé).
 # Pourquoi en plus de CodeQL : CodeQL lit le code, Jazzer l'exécute avec des millions d'entrées
 # fabriquées pour atteindre de nouvelles branches ; il trouve les plantages, débordements de
 # mémoire et boucles infinies qu'un paquet piégé déclencherait. Chaque cible tourne 5 minutes,
 # le lundi et à la demande ; le corpus est gardé d'une semaine sur l'autre. Ne bloque aucune PR.
-# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<cible> ») : la copier
+# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<Classe.cible> ») : la copier
 # dans fuzz/src/test/resources la rejoue ensuite à chaque `./gradlew test`.
 name: Fuzzing
 on:
@@ -23,23 +24,36 @@ jobs:
     name: Fuzzing (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write   # ticket si le passage du lundi trouve un problème
     strategy:
       fail-fast: false
       matrix:
-        target: [serverPackets, clientPackets, kadPackets, links, searchExpressions]
+        # Classe.cible : DecoderFuzzTest (jed2k, liens, recherche), PartageFuzzTest (trames maison).
+        target:
+          - DecoderFuzzTest.serverPackets
+          - DecoderFuzzTest.clientPackets
+          - DecoderFuzzTest.kadPackets
+          - DecoderFuzzTest.links
+          - DecoderFuzzTest.searchExpressions
+          - PartageFuzzTest.chatFrames
+          - PartageFuzzTest.sharedIndex
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
       - name: NDK de l'extension RAR (plusieurs essais)
         uses: ./.github/actions/ndk
       - name: Corpus de la semaine précédente
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz/.cifuzz-corpus
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -48,10 +62,27 @@ jobs:
         env:
           JAZZER_FUZZ: '1'
           TARGET: ${{ matrix.target }}
-        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.DecoderFuzzTest.$TARGET"
+        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.$TARGET"
+      # L'artefact n'est pas lisible partout : l'entrée fautive est aussi imprimée dans le journal
+      # (base64), pour la rejouer en la copiant dans fuzz/src/test/resources.
+      - name: Entrées qui font planter (journal)
+        if: failure()
+        run: |
+          git status --porcelain --untracked-files=all fuzz/src/test/resources | while read -r _ f; do
+            echo "::error file=$f::Entrée qui fait planter $TARGET : $f"
+            echo "----- $f (base64) -----"; base64 -w 0 "$f"; echo
+          done
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Signaler (exécution du lundi)
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Fuzzing : plantage trouvé" "Le fuzzing du lundi a trouvé une entrée qui fait planter un décodeur. L'entrée est imprimée en base64 dans le journal de l'exécution."
       - name: Entrées qui font planter
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzzing-${{ matrix.target }}
           path: |

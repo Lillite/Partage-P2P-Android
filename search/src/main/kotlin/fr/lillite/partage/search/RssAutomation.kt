@@ -234,9 +234,12 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             if (last > 0 && now - last < wait) continue
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
             if (private) synchronized(this) { state = state.copy(lastRefresh = state.lastRefresh + (feed.url to now)); save() }
+            val started = System.currentTimeMillis()
             val list = runCatching { read(feed, private, siteRecent) }
+                .onSuccess { l -> if (l != null) recordHealth(feed, started, null, l.size) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
+                    recordHealth(feed, started, it, null)
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
@@ -258,6 +261,78 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
         return RssParser.parse(xml)
+    }
+
+    /** How the last readings of a feed went (FX-15), in memory: since the app started. */
+    data class Health(
+        val lastTry: Long = 0,
+        val lastOk: Long = 0,
+        val lastMillis: Long = 0,
+        val items: Int = 0,
+        /** The last error, without the address (it may hold a key). */
+        val error: String? = null,
+        /** Failures in a row. */
+        val failures: Int = 0,
+    )
+
+    private val healthOf = java.util.concurrent.ConcurrentHashMap<String, Health>()
+
+    private fun recordHealth(feed: RssFeed, started: Long, error: Throwable?, count: Int?) {
+        val now = System.currentTimeMillis()
+        healthOf.compute(feed.url) { _, h ->
+            val old = h ?: Health()
+            if (error == null) old.copy(lastTry = now, lastOk = now, lastMillis = now - started, items = count ?: old.items, error = null, failures = 0)
+            else old.copy(lastTry = now, lastMillis = now - started, error = safeError(error), failures = old.failures + 1)
+        }
+    }
+
+    /** An error message fit to show: the feed's address and any key in it taken out. */
+    private fun safeError(e: Throwable): String {
+        var m = e.message.orEmpty().ifBlank { e.javaClass.simpleName }
+        state.feeds.mapNotNull { realUrl(it) }.forEach { u -> m = m.replace(u, "(adresse du flux)") }
+        return fr.lillite.partage.core.Journal.redact(m).take(200)
+    }
+
+    /** FX-15: the health of [f]; the last reading comes from disk when the app has just started. */
+    fun health(f: RssFeed): Health = healthOf[f.url]
+        // after a restart: a private feed's time is written before it is asked, so it says « tried », not « read »
+        ?: Health(lastTry = state.lastRefresh[f.url] ?: 0, lastOk = if (isPrivate(f)) 0 else state.lastRefresh[f.url] ?: 0, items = items[f.url]?.size ?: 0)
+
+    /** When [f] was last read (0: never). */
+    fun lastRead(f: RssFeed): Long = state.lastRefresh[f.url] ?: 0
+
+    /** Minutes of anti-overload pause left on the site of [f] (429, 503); 0 when none. */
+    fun pausedMinutes(f: RssFeed, now: Long = System.currentTimeMillis()): Long = siteKey(f)?.let { SitePolicy.pausedMinutes(it, now) } ?: 0
+
+    /** What an address gives before it is added (FX-13). */
+    data class Preview(
+        val kind: FeedProbe.Kind,
+        val title: String?,
+        val items: List<RssItem>,
+        /** The address holds a key: it will be sealed, read with care and never download by itself. */
+        val private: Boolean,
+        val ttlMinutes: Int?,
+    )
+
+    /**
+     * FX-13: reads [url] once to show what it holds, without adding it. A private tracker's address
+     * is read under the same care rules as its feed (one request at a time, paced, pauses kept).
+     */
+    suspend fun preview(url: String, account: Boolean = false): Preview {
+        val clean = url.trim()
+        require(clean.startsWith("https://") || clean.startsWith("http://")) { "adresse http(s) attendue" }
+        val private = account || looksPrivate(clean)
+        val host = runCatching { java.net.URI(clean).host }.getOrNull() ?: throw java.io.IOException("adresse illisible")
+        val key = siteIdForHost?.invoke(host) ?: "rss:$host"
+        val xml = try {
+            SitePolicy.exclusive(key, private) {
+                SitePolicy.pace(key, displayHost(clean), private)
+                try { Http.get(client, clean).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
+            }
+        } catch (e: java.io.IOException) {
+            throw java.io.IOException(fr.lillite.partage.core.Journal.redact(e.message.orEmpty().replace(clean, "(adresse)")), e)
+        }
+        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).take(10), private, RssParser.ttlMinutes(xml))
     }
 
     /**

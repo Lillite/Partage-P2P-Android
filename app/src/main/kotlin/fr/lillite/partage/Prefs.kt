@@ -36,7 +36,7 @@ data class AddPreset(
 
 @Serializable
 data class EmuleSettings(
-    /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
+    /** eMule on mobile data (on: everything at full by default, maintainer's rule of 9 Dec. 2026; CGNAT often gives a low ID). */
     val onMobile: Boolean = true,
     // ---- Connection (step 10) ----
     /** TCP port; 0 until the first start picks one at random (10000–60000). */
@@ -346,9 +346,9 @@ data class EmuleSettings(
     val limitsRev: Int = 0,
 ) {
     /**
-     * Idriss's rule (9 Dec. 2026): no setting may make him miss a file or a source. Settings
+     * The maintainer's rule (9 Dec. 2026): no setting may make the user miss a file or a source. Settings
      * saved before it get no source, search or drop limits, and at least the new connection
-     * values; later choices of his are kept (limitsRev = 1).
+     * values; later choices of the user are kept (limitsRev = 1).
      */
     fun unlimited(): EmuleSettings = (if (limitsRev >= 1) this else copy(
         maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
@@ -357,8 +357,8 @@ data class EmuleSettings(
         maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
         limitsRev = 1,
     )).let { e ->
-        // limitsRev 2 (Idriss, 9 Dec. 2026: everything at full by default): values still at the
-        // old cautious defaults move to the new ones; a value he chose himself stays.
+        // limitsRev 2 (maintainer's rule, 9 Dec. 2026: everything at full by default): values still at the
+        // old cautious defaults move to the new ones; a value the user chose stays.
         if (e.limitsRev >= 2) e else e.copy(
             onMobile = true, uploadOnMobile = true,
             uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
@@ -405,6 +405,16 @@ data class UserSettings(
     val keepAwake: Boolean = true,
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
+    /** App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. */
+    val appLock: String = "OFF",
+    /** Seconds away before the lock is asked again (0: each time). */
+    val appLockDelayS: Int = 30,
+    /** Protected screen (CF-79): 0 off, 1 preview hidden in the recent apps, 2 screenshots blocked too. */
+    val secureScreen: Int = 0,
+    /** Private data written encrypted with the Keystore's key (CF-80): conversations, friends, histories, wishes. */
+    val encryptPrivate: Boolean = true,
+    /** One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. */
+    val vpnKillSwitch: Boolean = false,
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
@@ -419,6 +429,10 @@ data class UserSettings(
     val webUiPassword: String = "",
     /** Guest account of the web interface: read only (empty: none). */
     val webUiGuestPassword: String = "",
+    /** Web interface (CF-84): one-time code of an authenticator app asked after the password (secret kept sealed). */
+    val webUiTotp: Boolean = false,
+    /** Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. */
+    val webUiLoginAlert: Boolean = true,
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -515,8 +529,11 @@ data class UserSettings(
      */
     val defaultsRev: Int = 0,
 ) {
+    /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
+    val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
+
     /**
-     * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
+     * The maintainer's rule (9 Dec. 2026): every default at its useful maximum, nothing for the user to touch.
      * Settings saved before it move to the new values where they still hold the old defaults.
      */
     fun maxed(): UserSettings {
@@ -632,22 +649,68 @@ object Tabs {
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    /**
+     * DG-13: seals the secrets of the stored document (Keystore). Creating it never fails (the key
+     * is made on first use): a Keystore failure shows up when sealing, and is reported then.
+     */
+    private val sealer: KeystoreSealer? = runCatching { KeystoreSealer("partage-reglages") }.getOrNull()
+    /** Paths of the sealed secrets that did not open in this run (declared before [_settings]: load() sets it). */
+    private val unopened = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Sealed form already on disk of each plain secret: an unchanged secret is not sealed again at each write. */
+    private val sealedOf = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var sealFailed = false
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     /** Writes [s], keeping the settings this version does not know (written by a newer one). */
     private fun store(s: UserSettings) {
         val encoded = json.encodeToString(UserSettings.serializer(), s)
-        prefs.edit { putString("v1", keepUnknownKeys(prefs.getString("v1", null), encoded)) }
+        val old = prefs.getString("v1", null)
+        val merged = keepUnknownKeys(old, encoded)
+        val written = HashMap<String, String>()
+        var out = sealer?.let { k ->
+            fr.lillite.partage.core.SealedFields.seal(merged, { b -> k.seal(b) }, failed = ::sealFailure,
+                known = { plain -> sealedOf[plain] }, done = { plain, sealed -> written[plain] = sealed })
+        } ?: merged
+        // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
+        // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
+        if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
+        prefs.edit { putString("v1", out) }
+        // Only the secrets written now stay known: an old value is forgotten once replaced.
+        sealedOf.keys.retainAll(written.keys)
+        sealedOf.putAll(written)
+    }
+
+    private fun sealFailure(field: String) {
+        if (sealFailed) return
+        sealFailed = true
+        fr.lillite.partage.core.Journal.anomaly("secret non scellé", field,
+            "Le Keystore n'a pas pu sceller un secret des réglages ($field) : gardé en clair cette fois, scellé au prochain enregistrement réussi", keyPrivate = false)
     }
 
     private fun load(): UserSettings {
-        val saved = prefs.getString("v1", null)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
+        val raw = prefs.getString("v1", null)
+        val saved = raw?.let(::opened)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
         val settings = migrate(saved ?: UserSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
-        if (saved != null && settings != saved) store(settings)
+        // Secrets still in clear (saved before DG-13) are sealed the same way.
+        if (saved != null && (settings != saved || (sealer != null && raw != null && fr.lillite.partage.core.SealedFields.hasPlain(raw)))) store(settings)
         return settings
+    }
+
+    /** The stored document with its sealed secrets opened (DG-13); plain values pass as they are. */
+    private fun opened(raw: String): String {
+        if (!raw.contains(fr.lillite.partage.core.SealedFields.PREFIX)) return raw
+        val k = sealer
+        return fr.lillite.partage.core.SealedFields.open(raw, { b -> k?.open(b) ?: error("Keystore indisponible") },
+            opened = { plain, sealed -> sealedOf[plain] = sealed }) { field, path -> lostSecret(field, path) }
+    }
+
+    private fun lostSecret(field: String, path: String) {
+        unopened += path
+        fr.lillite.partage.core.Journal.anomaly("secret illisible", field,
+        "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
     fun update(change: (UserSettings) -> UserSettings) {

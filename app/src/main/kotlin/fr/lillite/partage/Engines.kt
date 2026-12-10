@@ -34,6 +34,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import java.io.File
 
+/** Notification « coupure générale » (CF-83). */
+private const val KILL_NOTIFY_ID = 7950
+/** Notification « connexion à l'interface web » (CF-84). */
+private const val WEB_LOGIN_NOTIFY_ID = 7951
+
 /** Owns every network engine. One instance for the whole process. */
 class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -450,6 +455,64 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    // ---- CF-83: one kill switch for the whole app ----
+
+    /** Why everything is stopped (VPN down with the kill switch on), or null. */
+    fun killSwitchReason(): String? =
+        if (prefs.settings.value.vpnKillSwitch && !vpnUp()) "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour" else null
+
+    init {
+        // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
+        // missed VPN event is caught within 30 s.
+        fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+        scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
+    }
+
+    @Volatile private var killed = false
+    /** BitTorrent was running (or starting) when the kill switch stopped it: started again when the VPN is back, not otherwise. */
+    @Volatile private var killStoppedBt = false
+
+    /** Stops or restarts everything as the VPN goes and comes back. Called on each VPN change and every 30 s. */
+    @Synchronized fun applyKillSwitch() {
+        val why = killSwitchReason()
+        // At every pass, not only on the change: a BitTorrent started meanwhile is stopped again.
+        // Stopped, not paused: a paused session still talks to the DHT.
+        if (why != null && runCatching { torrent.status.value.running }.getOrDefault(false)) {
+            killStoppedBt = true
+            runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
+        }
+        if (why != null && !killed) {
+            killed = true
+            Journal.w("Réseaux", why)
+            applyEd2kLink()
+            notifyKillSwitch(why)
+        } else if (why == null && killed) {
+            killed = false
+            Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
+            if (killStoppedBt) {
+                killStoppedBt = false
+                startErrors.value = startErrors.value - fr.lillite.partage.core.NetworkId.BITTORRENT
+                if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+            }
+            applyEd2kLink()
+            runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+        }
+    }
+
+    private fun notifyKillSwitch(text: String) = runCatching {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = android.content.Intent(context, MainActivity::class.java)
+            .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = android.app.PendingIntent.getActivity(context, 4400, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        // An alert of safety: never silenced by the quiet hours.
+        nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("Coupure générale : VPN coupé")
+            .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setOngoing(true).build())
+    }
+
     /** Follows the VPN: eMule tied to it starts, stops or moves to its new address with it. */
     private fun watchVpn() {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -467,6 +530,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun vpnChanged(why: String) {
+        runCatching { torrent.forgetExternalIps() }
+        applyKillSwitch()
         if (!prefs.settings.value.emule.vpnOnly) return
         Journal.i("Réseaux", "$why : eMule suit le VPN")
         applyEd2kLink()
@@ -526,7 +591,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) { applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+            if (s.bittorrent) {
+                applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                val bt = torrentSettings(link)
+                if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+            }
             applyServerRules()
             if (ed2kAllowed()) {
                 startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
@@ -558,6 +628,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
         startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
+        // CF-83: no network starts while the kill switch holds it (VPN down)
+        killSwitchReason()?.let { why ->
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.value = startErrors.value + (id to why); return }
+        }
         try {
             block()
             startErrors.value = startErrors.value - id
@@ -834,13 +908,93 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         val want = s.webUi && started && s.webUiPassword.length >= 8
         val cur = webUi
-        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != s.webUiPassword + "\u0000" + s.webUiGuestPassword)) { cur.close(); webUi = null }
-        webUiKeys = s.webUiPassword + "\u0000" + s.webUiGuestPassword
+        val totp = if (s.webUiTotp) webUiTotpSecret() else null
+        // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
+        val totpMissing = s.webUiTotp && totp == null
+        val keys = s.webUiPassword + "\u0000" + s.webUiGuestPassword + "\u0000" + totp.orEmpty()
+        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) { cur.close(); webUi = null }
+        webUiKeys = keys
+        if (want && totpMissing) {
+            cur?.close(); webUi = null
+            webUiError = "clé du code à usage unique introuvable : crée une nouvelle clé (Réglages › Outils › Protection)"
+            Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
+            return
+        }
         if (want && webUi == null) {
             webUiError = null
-            webUi = runCatching { fr.lillite.partage.bittorrent.WebUiServer(torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k), guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword }) }
+            webUi = runCatching {
+                fr.lillite.partage.bittorrent.WebUiServer(
+                    torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k),
+                    guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword },
+                    totpSecret = totp, onLogin = ::onWebLogin,
+                )
+            }
                 .onFailure { webUiError = it.message; Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it) }.getOrNull()
         }
+    }
+
+    // --- CF-84 : code à usage unique et journal des connexions de l'interface web ---
+
+    private val totpFile get() = File(context.filesDir, "webui-totp.bin")
+    private val totpSealer by lazy { KeystoreSealer("partage-webui-totp") }
+
+    /** The authenticator secret, sealed by the Keystore (never in the settings file). */
+    fun webUiTotpSecret(): String? = runCatching {
+        if (totpFile.exists()) String(totpSealer.open(totpFile.readBytes()), Charsets.US_ASCII) else null
+    }.onFailure { Journal.w("Interface web", "Secret du code à usage unique illisible", it) }.getOrNull()
+
+    /** A new secret (the old one stops working): returned to be shown once, as text and QR code. */
+    fun newWebUiTotpSecret(): String {
+        val secret = fr.lillite.partage.core.security.Totp.newSecret()
+        val tmp = File(context.filesDir, "webui-totp.bin.tmp")
+        tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
+        if (!tmp.renameTo(totpFile)) { totpFile.delete(); tmp.renameTo(totpFile) }
+        applyWebUi()
+        return secret
+    }
+
+    private val loginFile get() = File(context.filesDir, "connexions-web.txt")
+    val webLogins = fr.lillite.partage.core.security.LoginLog().also { log ->
+        runCatching { fr.lillite.partage.core.security.PrivateStore.readLines(loginFile).let(log::load) }
+    }
+    private val _webLoginCount = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Changes at each attempt, so the log on screen follows. */
+    val webLoginCount: StateFlow<Int> = _webLoginCount
+    private val webFailures = java.util.concurrent.atomic.AtomicInteger()
+    /** One writer for the login log: writes and « Vider » never cross. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val loginWriter = Dispatchers.IO.limitedParallelism(1)
+
+    private fun onWebLogin(e: fr.lillite.partage.core.security.LoginEvent) {
+        webLogins.add(e)
+        _webLoginCount.value++
+        scope.launch(loginWriter) {
+            runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
+        }
+        val failuresInARow = if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) { webFailures.set(0); 0 } else webFailures.incrementAndGet()
+        if (!prefs.settings.value.webUiLoginAlert) return
+        // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
+        val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || failuresInARow == 3 ||
+            e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED
+        if (!alert) return
+        runCatching {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
+            val text = (if (e.guest) "Invité, " else "") + e.outcome.label + " depuis " + e.address
+            nm.notify(WEB_LOGIN_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("Interface web")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
+                    android.content.Intent(context, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE))
+                .build())
+        }
+    }
+
+    fun clearWebLogins() {
+        webLogins.clear(); _webLoginCount.value++
+        scope.launch(loginWriter) { loginFile.delete() }
     }
 
     /** Addresses where the web interface answers, for the settings screen. */
@@ -975,9 +1129,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         c.messages.takeLast(8).forEach { m ->
             val who = if (!m.incoming) null else if (c.room) androidx.core.app.Person.Builder().setName(m.from.ifBlank { "?" }).build() else them
             val body = m.text.ifEmpty { m.attachments.joinToString { "Pièce jointe : " + it.name } }
-            style.addMessage(if (prefs.settings.value.privateLockScreen) "Nouveau message" else body, m.time, who)
+            style.addMessage(if (prefs.settings.value.discreetMessages) "Nouveau message" else body, m.time, who)
         }
-        if (c.messages.isEmpty()) style.addMessage(text, System.currentTimeMillis(), them)
+        val shownText = if (prefs.settings.value.discreetMessages) "Nouveau message" else text
+        if (c.messages.isEmpty()) style.addMessage(shownText, System.currentTimeMillis(), them)
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(MessageActions.EXTRA_CHAT, c.key)
@@ -996,14 +1151,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val b = androidx.core.app.NotificationCompat.Builder(context, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(c.name)
-            .setContentText(text)
+            .setContentText(shownText)
             .setStyle(style)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(unread)
-            .setVisibility(if (prefs.settings.value.privateLockScreen) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
+            .setVisibility(if (prefs.settings.value.discreetMessages) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+        // CF-78: with the app lock on, answering happens in the app, after the unlock.
+        if (prefs.settings.value.appLock == "OFF") b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
-            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
+        b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
             .setContentIntent(pi).setAutoCancel(true)
         if (shortcut != null) b.setShortcutId(shortcut)
@@ -1229,6 +1385,117 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 
+    /**
+     * The Flux (cahier FX): every item the feeds of every network brought, kept forever by
+     * default, searchable, with its alerts. Each network plugs in by a connector. Read from
+     * disk at first use, off the main thread (the screen and the RSS loop ask from IO).
+     */
+    val flux: fr.lillite.partage.core.feed.FeedHub by lazy {
+        fr.lillite.partage.core.feed.FeedHub(
+            fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
+            fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
+        ) {
+            listOf(
+                fr.lillite.partage.search.RssFeedConnector(rss),
+                // FX-26: the live feed, for the origins the user turned on (none by default)
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }),
+            )
+        }
+    }
+
+    init {
+        // FX-26: what the live feed brings enters the Flux once a minute, only when an origin is on.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                if (runCatching { flux.book.settings.liveOrigins.isNotEmpty() }.getOrDefault(false)) collectFeed()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
+
+    /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
+    fun collectFeed() {
+        runCatching {
+            val c = flux.collectFull()
+            FeedAlerts.notify(context, c.alerts)
+            runFluxRules(c.fresh)
+        }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
+        runCatching { FluxWidget.refresh(context) }
+    }
+
+    /** The rules of the Flux (lot 3, FX-18 to FX-23): rules, profiles, quotas and the decision log. */
+    val fluxRules: fr.lillite.partage.core.feed.FeedRuleBook by lazy {
+        fr.lillite.partage.core.feed.FeedRuleBook(File(context.filesDir, "flux-regles.json"))
+    }
+
+    /** The works already downloaded or downloading, on every network (anti-duplicate, FX-20). */
+    fun fluxHave(): (String) -> Boolean {
+        val works = transfers.value.map { fr.lillite.partage.core.feed.FeedRuleBook.workKey(it.name) }.toHashSet()
+        return { it in works }
+    }
+
+    /**
+     * Whether an item may download by itself: every feed that brought it allows it (a private
+     * tracker's feed never does unless the user turned it on for that feed), and no site with
+     * an account in the live feed.
+     */
+    fun fluxMayDownload(item: fr.lillite.partage.core.feed.FeedItem): Boolean = item.sourceIds.all { id ->
+        when {
+            id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ACCOUNTS) -> false
+            // what our DHT and Kad nodes come across is anyone's upload: never downloaded by itself
+            id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.DHT) ||
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) -> false
+            id.startsWith("direct:") -> true
+            else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
+        }
+    }
+
+    private fun runFluxRules(fresh: List<fr.lillite.partage.core.feed.FeedItem>) {
+        if (fluxRules.settings.rules.none { it.enabled }) return
+        val takes = fluxRules.run(fresh, { flux.store.query() }, fluxHave(), ::fluxMayDownload)
+        if (takes.isNotEmpty()) scope.launch(Dispatchers.IO) { takes.forEach { executeFluxTake(it) } }
+    }
+
+    /** FX-22: does what a rule decided. A failed download is said in a notification, never retried in a loop. */
+    private suspend fun executeFluxTake(t: fr.lillite.partage.core.feed.RuleTake) {
+        val item = t.item
+        when (t.action) {
+            fr.lillite.partage.core.feed.RuleAction.FAVORITE -> runCatching { flux.store.change(listOf(item.key)) { it.copy(favorite = true) } }
+            fr.lillite.partage.core.feed.RuleAction.NOTIFY -> FeedAlerts.notifyRule(context, t, null)
+            fr.lillite.partage.core.feed.RuleAction.DOWNLOAD, fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> {
+                val link = item.magnet ?: item.torrentUrl ?: item.infoHash?.let { "magnet:?xt=urn:btih:$it" }
+                if (link == null || !prefs.settings.value.bittorrent) {
+                    fluxRules.untake(item.key, t.rule.id) // not taken: a later copy stays welcome
+                    FeedAlerts.notifyRule(context, t, if (link == null) "pas de lien torrent : à ouvrir dans le Flux" else "BitTorrent est coupé")
+                    return
+                }
+                // added meanwhile (an RSS rule, the user): never twice
+                if (!t.upgrade && item.infoHash != null && transfers.value.any { it.id.equals(item.infoHash, ignoreCase = true) }) return
+                val opts = fr.lillite.partage.bittorrent.AddOptions(
+                    savePath = t.rule.folder.ifBlank { null }, category = t.rule.category,
+                    startPaused = t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED, tags = setOf("flux"),
+                    origin = fr.lillite.partage.bittorrent.TorrentOrigin.RSS, originDetail = t.rule.name,
+                )
+                runCatching {
+                    ensureStarted()
+                    if (link.startsWith("magnet:")) torrent.addMagnet(link, opts)
+                    else if (fr.lillite.partage.search.SearchDownloads.handles(link)) {
+                        when (val r = fr.lillite.partage.search.SearchDownloads.resolve(link)) {
+                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> torrent.addMagnet(r.uri, opts)
+                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> torrent.addTorrentBytesEx(r.bytes, opts)
+                        }
+                    } else torrent.addTorrentBytesEx(torrent.fetchTorrent(link), opts)
+                }.onSuccess { FeedAlerts.notifyRule(context, t, null) }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Journal.w("Flux", "Règle « ${t.rule.name} » : « ${item.title.take(80)} » pas ajouté : ${Journal.redact(it.message.orEmpty())}")
+                    fluxRules.untake(item.key, t.rule.id)
+                    FeedAlerts.notifyRule(context, t, "ajout impossible, à relancer depuis le Flux")
+                }
+            }
+        }
+    }
+
     init {
         // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
         scope.launch(Dispatchers.IO) {
@@ -1313,6 +1580,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.core.Journal.w("RSS", "« ${m.item.title.take(80)} » pas ajouté, nouvel essai au prochain passage : ${it.message}")
             }
         }
+        // The Flux after the RSS rules' adds: its own rules see them as already downloading (no double fetch)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { collectFeed() }
         return added
     }
 
@@ -1524,8 +1793,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val quota = link != Link.MOBILE || e.mobileQuotaMb <= 0 || mobileUsage.usedBytes() < e.mobileQuotaMb * 1_048_576L
         val cool = !e.heatPause || !hot
         val guardOk = e.vpnGuardCountries.isEmpty() || guardCountry == null || guardCountry !in e.vpnGuardCountries
+        val kill = killSwitchReason()
         ed2kPauseReason = when {
             !s.ed2k -> null
+            kill != null -> "En pause : $kill"
             !network -> if (link == Link.MOBILE) "En pause : eMule est coupé en données mobiles" else "En pause : eMule ne tourne qu'en données mobiles"
             !quota -> "En pause : quota de données mobiles atteint (${e.mobileQuotaMb / 1024} Go ce mois-ci)"
             !cool -> "En pause : le téléphone chauffe"
@@ -1533,7 +1804,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             !guardOk -> "En pause : VPN Guard, ton adresse publique est en $guardCountry"
             else -> null
         }
-        return s.ed2k && network && quota && cool && guardOk && (!e.vpnOnly || vpnAddress() != null)
+        return s.ed2k && network && quota && cool && guardOk && kill == null && (!e.vpnOnly || vpnAddress() != null)
     }
 
     /** VPN Guard: the country of our public address, as Cloudflare sees it (null: unknown). */

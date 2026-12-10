@@ -101,7 +101,7 @@ class IndexExchange(
         }
     }
 
-    private fun packet(kind: Byte, id: Int, body: ByteArray): RawPacket {
+    internal fun packet(kind: Byte, id: Int, body: ByteArray): RawPacket {
         val b = ByteBuffer.allocate(5 + body.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         b.put(kind).putInt(id).put(body)
         return RawPacket(EMULE, OP_SHAREDINDEX, b.array())

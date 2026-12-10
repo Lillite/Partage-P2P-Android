@@ -34,20 +34,22 @@ jobs:
           - language: actions
             build-mode: none
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - if: matrix.build-mode == 'manual'
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - if: matrix.build-mode == 'manual'
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
       - name: NDK de l'extension RAR (plusieurs essais)
         if: matrix.build-mode == 'manual'
         uses: ./.github/actions/ndk
-      - uses: github/codeql-action/init@v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -72,6 +74,13 @@ jobs:
         name: Compilation observée par CodeQL
         # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
         run: ./gradlew --init-script "$RUNNER_TEMP/jspecify.gradle.kts" --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
-      - uses: github/codeql-action/analyze@v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: analyse
         with:
           category: /language:${{ matrix.language }}
+      - name: Résumé de CodeQL
+        if: always() && steps.analyse.outputs.sarif-output != ''
+        env:
+          SARIF: ${{ steps.analyse.outputs.sarif-output }}
+          LANGAGE: ${{ matrix.language }}
+        run: python3 .github/scripts/resume-sarif.py "CodeQL ($LANGAGE)" "$SARIF"

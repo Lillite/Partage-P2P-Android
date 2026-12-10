@@ -22,9 +22,18 @@ class Ipv6Link(
     private val bridge: PeerBridge,
     /** jed2k's listening socket, where incoming connections are handed. */
     private val jed2k: () -> InetSocketAddress,
-    private val addresses: () -> List<Inet6Address> = ::globalAddresses,
+    /** Global IPv6 addresses; any address in tests (the container may have no IPv6). */
+    private val addresses: () -> List<InetAddress> = ::globalAddresses,
+    /** IP filter and bans: checked on both directions, like every other path into jed2k. */
+    private val blocked: (InetAddress) -> Boolean = { false },
 ) {
     private val listeners = ConcurrentHashMap<String, ServerSocket>()
+    /**
+     * Addresses where eMule's own listening socket already answers (DG-9): jed2k listens on the
+     * wildcard, which on Android is dual-stack, so it receives IPv6 connections itself and our bind
+     * there fails (address in use). Address → port.
+     */
+    private val covered = ConcurrentHashMap<String, Int>()
     @Volatile var enabled = false
         private set
     @Volatile var accepted = 0
@@ -33,7 +42,7 @@ class Ipv6Link(
         private set
 
     /** "[2a01:…]:4662", or null without a global IPv6 address. */
-    fun advertised(): String? = if (!enabled) null else listeners.keys.firstOrNull()?.let { "[$it]:${port()}" }
+    fun advertised(): String? = if (!enabled) null else (listeners.keys.firstOrNull() ?: covered.keys.firstOrNull())?.let { "[$it]:${port()}" }
 
     /** Follows the addresses (they change with the network): every minute and on start. */
     @Synchronized
@@ -41,10 +50,19 @@ class Ipv6Link(
         enabled = on
         val want = if (on) addresses().map { it.hostAddress.substringBefore('%') }.toSet() else emptySet()
         for ((a, s) in listeners.entries.toList()) if (a !in want || s.localPort != port()) { runCatching { s.close() }; listeners.remove(a) }
+        for ((a, p) in covered.entries.toList()) if (a !in want || p != port()) covered.remove(a)
         for (a in want) {
-            if (listeners.containsKey(a)) continue
-            val s = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(a), port()), 16) } }
-                .onFailure { Journal.d(TAG, "IPv6 : écoute impossible sur [$a]:${port()} (${it.message})") }.getOrNull() ?: continue
+            if (listeners.containsKey(a) || covered.containsKey(a)) continue
+            var opened: ServerSocket? = null
+            val s = runCatching { ServerSocket().also { opened = it }.apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(a), port()), 16) } }
+                .onFailure { e ->
+                    // DG-8: a socket whose bind failed is still open; closed here, not left to the finalizer.
+                    runCatching { opened?.close() }
+                    if (e is java.net.BindException && servedByEmule(a)) {
+                        covered[a] = port()
+                        Journal.i(TAG, "IPv6 : [$a]:${port()} déjà servi par l'écoute d'eMule (double pile)")
+                    } else Journal.d(TAG, "IPv6 : écoute impossible sur [$a]:${port()} (${e.message})")
+                }.getOrNull() ?: continue
             listeners[a] = s
             Journal.i(TAG, "IPv6 : écoute sur [$a]:${port()}")
             Thread({ acceptLoop(s) }, "ipv6-écoute").apply { isDaemon = true; start() }
@@ -54,6 +72,7 @@ class Ipv6Link(
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val c = runCatching { s.accept() }.getOrNull() ?: break
+            if (runCatching { blocked(c.inetAddress) }.getOrDefault(true)) { runCatching { c.close() }; continue }
             accepted++
             bridge.incoming(SocketStream(c, KIND), jed2k(), null)
         }
@@ -62,7 +81,8 @@ class Ipv6Link(
     /** Connects to a Partage client's "[address]:port"; null when unreachable. Blocking (5 s). */
     fun connect(target: String): PeerStream? {
         val (host, p) = parse(target) ?: return null
-        if (!enabled || listeners.isEmpty()) return null
+        if (!enabled || (listeners.isEmpty() && covered.isEmpty())) return null
+        if (blocked(host)) return null
         val s = Socket()
         return runCatching {
             s.connect(InetSocketAddress(host, p), 5_000)
@@ -72,6 +92,18 @@ class Ipv6Link(
     }
 
     fun close() = refresh(false)
+
+    /**
+     * True when jed2k listens on the wildcard of our port (its handover address is loopback or
+     * « any ») and a connection to [a] on that port is answered: then IPv6 peers reach eMule
+     * directly. One short local connection, once per address.
+     */
+    private fun servedByEmule(a: String): Boolean = runCatching {
+        val j = jed2k()
+        if (j.port != port() || !(j.address.isLoopbackAddress || j.address.isAnyLocalAddress)) return false
+        Socket().use { it.connect(InetSocketAddress(InetAddress.getByName(a), port()), 1_000) }
+        true
+    }.getOrDefault(false)
 
     companion object {
         const val KIND = "IPv6"

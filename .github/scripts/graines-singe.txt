@@ -1,0 +1,4 @@
+# Graines du singe qui ont déjà trouvé un plantage : rejouées à chaque exécution de
+# tests-android.yml, sur chaque version d'Android. Une ligne : graine [nombre de gestes].
+# 20 : Android 9, premier lancement, une touche fait planter Compose (« Cannot obtain node coordinator »).
+20 3000

@@ -21,7 +21,7 @@ class DownloadLog(private val file: File, private val max: Int = 20_000) {
         if (loaded) return
         loaded = true
         runCatching {
-            if (file.isFile) file.forEachLine { l ->
+            if (file.isFile) fr.lillite.partage.core.security.PrivateStore.readLines(file).forEach { l ->
                 val p = l.split('\t', limit = 3)
                 if (p.size == 3) p[1].toLongOrNull()?.let { entries[p[0]] = Entry(p[0], it, p[2]) }
             }
@@ -37,9 +37,7 @@ class DownloadLog(private val file: File, private val max: Int = 20_000) {
         entries[e.key] = e
         while (entries.size > max) entries.remove(entries.keys.first())
         runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.printWriter().use { w -> entries.values.forEach { w.print("${it.key}\t${it.at}\t${it.name}\n") } }
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            fr.lillite.partage.core.security.PrivateStore.writeText(file, entries.values.joinToString("") { "${it.key}\t${it.at}\t${it.name}\n" })
         }
     }
 

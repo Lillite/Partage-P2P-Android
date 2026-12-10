@@ -28,7 +28,7 @@ enum class TorrentOrigin(val label: String) {
 }
 
 /**
- * One torrent ever added (Idriss, 9 Dec. 2026: a file found through the DHT must never be lost).
+ * One torrent ever added (maintainer's rule, 9 Dec. 2026: a file found through the DHT must never be lost).
  * Kept after the torrent is removed. [trackers] are the torrent's own ones, as received: for a
  * private torrent they hold the user's passkey, so they are never shown or shared as they are
  * (see [TorrentHistory.shownTracker] and [TorrentHistory.shareMagnet]).
@@ -78,8 +78,8 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
     val entries: StateFlow<List<BtHistoryEntry>> = _entries.asStateFlow()
 
     private fun load(): List<BtHistoryEntry> = runCatching {
-        if (!file.isFile) emptyList() else json.decodeFromString(serializer, file.readText()).sortedByDescending { it.lastAddedAt }
-    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible, gardé à côté : ${it.message}"); runCatching { file.copyTo(File(file.path + ".illisible"), true) } }
+        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeFromString(serializer, it).sortedByDescending { e -> e.lastAddedAt } } ?: emptyList()
+    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible, gardé à côté : ${it.message}"); runCatching { file.copyTo(File(file.path + ".illisible").let { a -> if (a.exists()) File(file.path + ".illisible-" + System.currentTimeMillis()) else a }, false) } }
         .getOrDefault(emptyList())
 
     /** Strictly increasing times: two adds in the same millisecond keep their order. */
@@ -210,9 +210,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
     private fun save() {
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(serializer, _entries.value))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            fr.lillite.partage.core.security.PrivateStore.writeText(file, json.encodeToString(serializer, _entries.value))
         }.onFailure { Journal.w(TAG, "Historique BitTorrent non enregistré : ${it.message}") }
     }
 

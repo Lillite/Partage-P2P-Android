@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import fr.lillite.partage.security.findActivity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -409,6 +410,21 @@ internal fun ChatDialog(
     conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null,
     onExpand: (() -> Unit)? = null, close: () -> Unit,
 ) {
+    // CF-78: the small conversation window of the eMule tab waits behind the lock too
+    val lockMode = fr.lillite.partage.security.LocalLockMode.current
+    val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
+    if (lockedNow && fr.lillite.partage.core.security.AppLock.covers(lockMode, messagesScreen = true)) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val activity = remember(ctx) { ctx.findActivity() }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Messages verrouillés") },
+            text = { Text("Déverrouille avec ton empreinte, ton visage ou le code du téléphone.") },
+            confirmButton = { TextButton({ activity?.let { fr.lillite.partage.security.askUnlock(it) {} } }) { Text("Déverrouiller") } },
+            dismissButton = { TextButton(close) { Text("Fermer") } },
+        )
+        return
+    }
     var text by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("") }
     val captcha = conversation?.captcha

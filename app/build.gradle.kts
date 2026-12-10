@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Profil de démarrage (Baseline Profile) produit par le module :baselineprofile.
+    alias(libs.plugins.baselineprofile)
 }
 
 // Numéro d'exécution de la CI (GITHUB_RUN_NUMBER) : il ne fait que monter, donc chaque APK
@@ -21,12 +23,18 @@ android {
 
     defaultConfig {
         applicationId = "fr.lillite.partage"
-        minSdk = 26
+        // Android 9 minimum : le moteur BitTorrent (libtorrent4j) appelle aligned_alloc, absent
+        // avant Android 9 ; sur Android 8 l'appli plantait au lancement (trouvé par le test « singe »).
+        minSdk = 28
+        // Tests sur Android (workflow tests-android.yml).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
         versionName = "1.0.0-alpha1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        // Relais des rapports de bug (Cloudflare Worker d'Idriss, dossier relais/) : adresse donnée par la CI
+        // Relais des rapports de bug (Cloudflare Worker du mainteneur, dossier relais/) : adresse donnée par la CI
         // (variable du dépôt PARTAGE_RELAIS_URL). Vide : l'appli propose seulement le ticket pré-rempli et le partage.
         val relais = providers.environmentVariable("PARTAGE_RELAIS_URL").orElse(providers.gradleProperty("relaisUrl")).getOrElse("")
         buildConfigField("String", "RELAIS_URL", "\"" + relais.replace("\"", "") + "\"")
@@ -54,7 +62,9 @@ android {
             ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
         release {
-            if (keystorePath != null) signingConfig = signingConfigs.getByName("partage")
+            // Sans la clé (mesures de performances en CI, compilation locale) : clé de débogage,
+            // pour que la version optimisée puisse quand même s'installer sur l'émulateur.
+            signingConfig = signingConfigs.getByName(if (keystorePath != null) "partage" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -76,6 +86,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
+        animationsDisabled = true
+    }
     // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI (lint.yml), sans bloquer la compilation.
     lint {
         sarifReport = true
@@ -159,6 +173,20 @@ dependencies {
     implementation(libs.slf4j.nop)
     // QR codes of ed2k links (Détails › Liens)
     implementation(libs.zxing.core)
+    // App lock (CF-78): fingerprint, face or the phone's code
+    implementation(libs.biometric)
+
+    // Installe le profil de démarrage au premier lancement, même hors Play Store (APK installé à la main).
+    implementation(libs.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     testImplementation(libs.junit)
+
+    // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuite de l'écran principal.
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestUtil(libs.androidx.test.orchestrator)
 }

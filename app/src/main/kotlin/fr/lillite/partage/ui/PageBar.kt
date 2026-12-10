@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +90,7 @@ private fun badgeText(n: Int) = if (n > 99) "99+" else n.toString()
 fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, openMore: () -> Unit) {
     val bar = Tabs.bar(order)
     val more = Tabs.more(order)
-    NavigationBar {
+    NavigationBar(Modifier.testTag("navigation")) {
         bar.forEach { id ->
             NavigationBarItem(current == id, { open(id) }, { PageIcon(id, badge(id)) }, label = { Text(Tabs.label(id), maxLines = 1) })
         }
@@ -104,7 +105,7 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
 /** On a tablet or a wide screen (BB-7): a side rail showing every page, no « Plus » needed. */
 @Composable
 fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit) {
-    NavigationRail(Modifier.verticalScroll(rememberScrollState())) {
+    NavigationRail(Modifier.testTag("navigation").verticalScroll(rememberScrollState())) {
         Tabs.order(order).forEach { id ->
             NavigationRailItem(current == id, { open(id) }, { PageIcon(id, badge(id)) }, label = { Text(Tabs.label(id), maxLines = 1) })
         }
