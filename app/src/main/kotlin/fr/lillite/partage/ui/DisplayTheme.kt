@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -176,7 +177,7 @@ fun DisplaySizes(s: DisplaySettings, content: @Composable () -> Unit) {
 @ReadOnlyComposable
 fun phoneWidthDp(phone: Density): Float {
     val measured = LocalWindowInfo.current.containerSize.width
-    return if (measured > 0) measured / phone.density else LocalContext.current.resources.displayMetrics.widthPixels / phone.density
+    return if (measured > 0) measured / phone.density else LocalResources.current.displayMetrics.widthPixels / phone.density
 }
 
 /**
