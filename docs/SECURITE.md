@@ -1,0 +1,74 @@
+# Sécurité et vie privée
+
+Ce document décrit ce que l'appli protège, comment, et ce qu'elle ne protège pas encore. Pour
+signaler une faille : le **signalement privé** de GitHub (onglet « Security » du dépôt,
+« Report a vulnerability »), jamais un ticket public.
+
+## Principes
+
+1. **Rien ne part sans l'accord de l'utilisateur.** Toute fonction qui écrit à d'autres ou
+   envoie à un service extérieur (message d'absence, VirusTotal, liste de spam partagée, salons
+   IRC, annuaire, annonce sur le réseau local, partage de l'index) est coupée par défaut.
+2. **Protéger les communautés.** Les trackers privés et leurs règles (ratio, pas de découverte de
+   pairs hors du tracker) sont respectés par construction ; voir plus bas.
+3. **Aucune information privée dans le dépôt public** : ni nom de tracker privé ou de communauté
+   discrète, ni passkey, ni information personnelle. Un contrôle CI le vérifie
+   ([ROBOTS.md](ROBOTS.md), « Origines et confidentialité »).
+4. **Interdits absolus** : triche, usurpation, nuisance à un réseau ([INTERDITS.md](INTERDITS.md)).
+
+## Torrents et trackers privés
+
+| Protection | Détail | Preuve |
+|---|---|---|
+| Reconnaissance | drapeau `private` (BEP 27) **ou** tracker présent dans la liste des trackers privés connus (`core/…/trackers-prives.txt`, dont les changements sont signalés par un robot hebdomadaire) | `PrivateTorrentTest` |
+| Pas de fuite de pairs | DHT, PEX, LSD, holepunch (correctif libtorrent 0005) et ajout de trackers coupés pour ces torrents | `PrivateTorrentTest` |
+| Recherche seulement | se connecter à un tracker privé dans la recherche ne lance aucun téléchargement | `PrivateTrackersSafetyTest` |
+| RSS en lecture seule | téléchargement automatique coupé par défaut pour un flux privé, activable flux par flux ; intervalle plancher de 30 min, `<ttl>` respecté, « Actualiser » ne le contourne pas | `PrivateTrackersSafetyTest` |
+| Politesse | une requête à la fois par site à compte ; pause sur 429 et 503 doublée de 30 min à 24 h, gardée sur disque | `PrivateTrackersSafetyTest` |
+| Passkeys | adresses de flux privés et identifiants scellés par le coffre Android, guids privés hachés | voir « Secrets » |
+
+Ces règles visent à ce que l'appli ne soit jamais la cause d'un bannissement (ADR 0008) ; elles ne
+peuvent pas garantir le comportement de chaque site.
+
+## Secrets
+
+| Donnée | Stockage |
+|---|---|
+| Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (clé AES du coffre Android, jamais exportable) |
+| Clé API d'un indexeur Torznab, mots de passe de proxy et de l'interface web | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
+| Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
+
+## Rapports de bug et diagnostic
+
+- `ReportScrubber` retire d'un rapport : clés, passkeys, mots de passe, adresses IP, noms de
+  fichiers, empreintes, pseudos, identifiants d'amis, contenus de messages. Des tests de fuite
+  (`ReportScrubberTest`) vérifient chaque catégorie.
+- Chaque envoi demande l'accord de l'utilisateur après un aperçu. Le rapport transite par un
+  relais Cloudflare Worker et devient un ticket GitHub public ; aucun service de télémétrie
+  (ADR 0007). Aucun jeton dans l'APK.
+
+## Réseau
+
+| Protection | Détail |
+|---|---|
+| Filtre IP | listes au format eMule (`ipfilter.dat`), plages statiques, liste blanche ; bannissements |
+| Anti-leecher | détections (vol de pseudo, faux mods, abus d'échange de sources) qui ne coupent que **notre** envoi, jamais un téléchargement |
+| VPN | eMule peut être lié à l'interface VPN ; VPN Guard vérifie le pays de l'adresse publique (Cloudflare `cdn-cgi/trace`) ; extensions IPv6 et traversée de NAT coupées sous VPN |
+| Obfuscation | chiffrement du protocole eMule ; MSE/PE pour BitTorrent |
+| Extensions Partage P2P | jamais envoyées à un client qui ne les a pas annoncées ([specs](specs/README.md)) |
+
+## Appli et mises à jour
+
+- **Signature fixe** : chaque APK est signé par la même clé ; la mise à jour intégrée refuse un
+  APK signé par une autre clé et vérifie l'empreinte (ADR 0011).
+- **Extension RAR** : APK séparé (licence UnRAR), permission de signature, mot de passe jamais
+  journalisé, l'appli crée chaque fichier (garde-fous de chemin) (ADR 0006).
+- **Chaîne d'approvisionnement** : sources natives vérifiées par SHA-256 ou commit, actions
+  épinglées, revue des dépendances, CodeQL, Scorecard, audit MobSF de l'APK ([ROBOTS.md](ROBOTS.md)).
+
+## Alertes connues et expliquées
+
+| Alerte | Explication |
+|---|---|
+| CodeQL : SHA-1 dans l'outil d'empreintes | calcul d'empreinte demandé par l'utilisateur (comparaison avec un site), pas une protection |
+| CodeQL : absence d'épinglage de certificat dans la mise à jour | la sécurité vient de la vérification de la signature de l'APK ; épingler les certificats de GitHub casserait les mises à jour à leur renouvellement |

@@ -1,0 +1,84 @@
+# Fonctions par réseau et par écran
+
+Carte des fonctions telles qu'on les trouve dans l'appli. Pour l'origine de chaque fonction, son
+état exact et la PR qui l'a livrée, chercher son identifiant dans [ORIGINES.md](ORIGINES.md) ; pour
+chaque réglage et sa valeur par défaut, voir [REGLAGES.md](REGLAGES.md). Les familles
+d'identifiants citées ici (ED, MOD, BT, BU, CF…) sont expliquées en tête d'ORIGINES.md.
+
+## Onglets
+
+La barre du bas montre, dans l'ordre choisi par l'utilisateur (Réglages › Ordre des onglets) :
+**Accueil**, **Recherche**, **Torrents**, **eMule**, **Réglages**. L'onglet d'ouverture est réglable
+(Recherche par défaut).
+
+### Accueil
+
+Cartes : Réseaux (état et démarrage d'eD2k, Kad, BitTorrent, I2P), Transferts en cours, Débits,
+Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S).
+
+### Recherche
+
+| Fonction | Où | Familles |
+|---|---|---|
+| Recherche unifiée simultanée : serveurs eD2k, Kad, sites publics, moteur Cardigann (définitions de Prowlarr et Jackett), indexeurs Torznab, index DHT local et partagé, bases de médias | champ de recherche | SE, RE, ED |
+| Résultats fusionnés par contenu, marqués (déjà là, en partage, faux connu, suspect) | liste de résultats | ED, RE |
+| Fenêtre « Sites » : publics, privés, autres ; filtre ; tout cocher | bouton Sites | RE |
+| Pages à la demande, tri, masquer ce qui est déjà là, filtres enregistrés | barre de résultats | CF (lot R) |
+| Fiche d'œuvre (film, série, anime) depuis les bases de médias | appui sur une œuvre | RE, CF |
+| Historique des recherches (supprimable, désactivable) | champ de recherche | RE |
+| Recherches enregistrées, liste de souhaits et séries suivies | Réglages › Liste de souhaits et séries | ED, CF |
+| Recherche vocale, sélection multiple | barre de recherche | CF |
+
+### Torrents
+
+| Fonction | Où | Familles |
+|---|---|---|
+| Liste des torrents, filtres, actions groupées | onglet Torrents | BT, BU |
+| Fiche d'un torrent : Infos, Fichiers, Pairs, Trackers, Pièces | appui sur un torrent | BT, BU |
+| Ajout d'un magnet ou d'un `.torrent` (aperçu, choix des fichiers, préréglages) | partage vers l'appli, bouton Ajouter | BT, BU |
+| Enregistrer ou partager le `.torrent`, copier le magnet | menu d'un torrent | BU |
+| Création de torrents v1, v2, hybrides | Réglages › Créer un torrent | BT |
+| Historique des téléchargements | onglet Torrents | BU |
+| Trackers publics ajoutés automatiquement (catalogue), mis au repos s'ils échouent | Réglages › Trackers publics | T |
+| Trackers privés : connexion pour la recherche seulement | Réglages › Trackers privés | RE |
+| Flux RSS et téléchargement automatique (coupé pour les flux privés) | Réglages › Flux RSS | RE, FX |
+| Seedbox | Réglages › Seedbox | SB |
+| Éditeur brut des réglages de libtorrent | Réglages › Éditeur brut libtorrent | BU |
+
+### eMule
+
+Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**, **Clients**,
+**Statistiques**.
+
+| Fonction | Où | Familles |
+|---|---|---|
+| Téléchargements : sources, parties, priorités, catégories, notes et commentaires, contrôle des fichiers | Transferts | ED, MOD |
+| Fichiers partagés : note et commentaire publiés (eD2k et Kad), priorités | Partagés | ED, MOD |
+| File d'attente d'envoi, crédits, anti-leecher | Envois | ED, MOD |
+| Liste des serveurs (simple et expert), connexion, recherche globale | Serveurs | ED, SE |
+| Kad : état, contacts, pare-feu, buddy | Kad | ED |
+| Clients rencontrés, notes privées, actions sur une source (message, fichiers, ami, bannir) | Clients | MOD |
+| Messagerie (bulles, accusés, pièces jointes, file d'envoi), dossier Spam, blocages, amis | Clients › Messages, Spam, Amis ; carte Messages de l'Accueil | CF (lot M), MOD |
+| Annuaire des utilisateurs de Partage P2P, salons | Clients › Annuaire Partage P2P | MOD, CF ; [PP-02](specs/PP-02-annuaire-kad.md) |
+| Planificateur, vitesse réduite | Réglages › Vitesse réduite et planificateur | MOD |
+| Chat IRC (coupé par défaut) | sous-onglet IRC une fois activé | MOD |
+| Statistiques et graphiques | Statistiques | ED, MOD |
+
+### Réglages
+
+Profil BitTorrent, thème, onglets, Réseaux et sources, eMule, Fichiers terminés, Trackers publics
+et privés, Filtre IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un
+torrent, Empreintes d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille,
+Sauvegarde, Statistiques, Application, batterie et stockage, Optimisation de la batterie, Garder
+l'appli active, Journal et diagnostic, Santé de l'appli, Rapports de plantage, Signaler un bug,
+Mises à jour, Nouveautés, Aide et glossaire, Revoir l'assistant de démarrage.
+
+## Fonctions transversales
+
+| Domaine | Fonctions | Familles |
+|---|---|---|
+| Fichiers terminés | nettoyage des noms, rangement, extraction d'archives (zip, 7z, tar…), RAR chiffrés par l'extension séparée, contrôle de danger, VirusTotal (coupé par défaut), corbeille cachée jamais partagée | CF (lot F) |
+| Notifications et Android | notifications par téléchargement, heures calmes, tuiles rapides, raccourcis, widgets, démarrage au boot, service de premier plan | CF (lot N) |
+| Diagnostic | journal structuré, plantages natifs et ANR, anomalies, rapport nettoyé envoyé avec accord | JR |
+| Mises à jour | vérification des releases GitHub, signature vérifiée, notes affichées | CF (lot N) |
+| Entre utilisateurs de l'appli | reconnaissance, IPv6, traversée de NAT, réseau local, index partagé | [specs](specs/README.md) |
