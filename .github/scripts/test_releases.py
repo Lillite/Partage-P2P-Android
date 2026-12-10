@@ -44,7 +44,7 @@ class FauxGitHub:
         self.releases = {r["id"]: json.loads(json.dumps(r)) for r in releases}
         self.refs = {r["tag_name"]: "sha-" + r["tag_name"] for r in releases}
         self.appels: list[tuple[str, str, dict | None]] = []
-        self.refuse_patch: set[str] = set()
+        self.refuse_commits: set[str] = set()
 
     def __call__(self, chemin, methode="GET", champs=None):
         self.appels.append((methode, chemin, champs))
@@ -56,16 +56,16 @@ class FauxGitHub:
                 raise RuntimeError("404")
             return {"object": {"type": "commit", "sha": self.refs[m.group(1)]}}
         if chemin.endswith("/git/refs") and methode == "POST":
+            if champs["sha"] in self.refuse_commits:
+                # Comme le jeton d'Actions sur un ancien commit aux workflows différents (vu le 10 déc.).
+                raise RuntimeError("gh: Resource not accessible by integration (HTTP 403)")
             self.refs[champs["ref"].removeprefix("refs/tags/")] = champs["sha"]
             return {}
         m = re.search(r"/releases/(\d+)$", chemin)
         if m and methode == "PATCH":
             r = self.releases[int(m.group(1))]
-            # Comme GitHub : une étiquette inconnue est créée sur target_commitish ; l'ancienne reste.
             if "tag_name" in champs and champs["tag_name"] not in self.refs:
-                if self.refuse_patch and r["tag_name"] in self.refuse_patch:
-                    raise RuntimeError("HTTP 403")
-                self.refs[champs["tag_name"]] = champs.get("target_commitish", "sha-par-defaut")
+                raise AssertionError("renommage vers une étiquette pas encore posée")
             r.update(champs)
             return r
         raise AssertionError(f"appel inattendu {methode} {chemin}")
@@ -121,28 +121,47 @@ class Ordre(unittest.TestCase):
         self.assertIn("v1.0.0-alpha1-build.00452", tags)
         self.assertIn("v0.3.3", tags)
         self.assertEqual(len(faux.liste()), len(AFFICHAGE_10_DEC))
-        # L'étiquette neuve est posée sur le commit exact de l'ancienne, par l'API des releases
-        # (le jeton d'Actions n'a pas le droit d'écrire dans git/refs : 403 vu le 10 déc.).
-        patches = [c for c in faux.appels if c[0] == "PATCH"]
-        self.assertTrue(patches)
-        for _, chemin, champs in patches:
-            ancien = next(r["tag_name"] for r in AFFICHAGE_10_DEC if chemin.endswith(f"/releases/{r['id']}"))
-            self.assertEqual(champs["target_commitish"], "sha-" + ancien)
-            self.assertEqual(faux.refs[champs["tag_name"]], "sha-" + ancien)
-        self.assertFalse([c for c in faux.appels if c[1].endswith("/git/refs")])
+        # L'étiquette neuve est posée sur le commit exact AVANT le renommage.
+        poses = [c for c in faux.appels if c[0] == "POST"]
+        self.assertTrue(poses)
+        for _, _, champs in poses:
+            neuf = champs["ref"].removeprefix("refs/tags/")
+            ancien = next(r["tag_name"] for r in AFFICHAGE_10_DEC if R.etiquette_triable(r["tag_name"]) == neuf)
+            self.assertEqual(champs["sha"], "sha-" + ancien)
+        premier_patch = next(i for i, c in enumerate(faux.appels) if c[0] == "PATCH")
+        self.assertLess(next(i for i, c in enumerate(faux.appels) if c[0] == "POST"), premier_patch)
 
     def test_RL03_une_release_qui_resiste_n_arrete_pas_les_autres(self):
         faux = FauxGitHub(AFFICHAGE_10_DEC)
-        faux.refuse_patch = {"v1.0.0-alpha1-build.94"}
+        faux.refuse_commits = {"sha-v1.0.0-alpha1-build.94"}
         code, out = self.lancer(faux, "--corriger")
         self.assertEqual(code, 1)
-        self.assertIn("renommage impossible", out)
+        self.assertIn("impossible à créer", out)
+        self.assertIn("JETON_RELEASES", out)  # ce qu'il faut faire est dit clairement
         tags = {r["tag_name"] for r in faux.liste()}
         self.assertIn("v1.0.0-alpha1-build.94", tags)
         self.assertIn("v1.0.0-alpha1-build.00452", tags)
         flux = (RACINE / ".github/workflows/releases.yml").read_text(encoding="utf-8")
         notes = flux[flux.index("name: Notes complètes des releases"):]
-        self.assertIn("if: ${{ !cancelled() }}", notes[:200])
+        self.assertIn("if: ${{ !cancelled() && steps.tests.outcome == 'success' }}", notes[:300])
+        self.assertIn("secrets.JETON_RELEASES || github.token", flux)
+        build = (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("tags: ['v*', '!v*-build.*']", build)
+
+    def test_RL03_etiquette_deja_posee_sur_le_meme_commit(self):
+        faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
+        faux.refs["v1.0.0-alpha1-build.00094"] = "sha-v1.0.0-alpha1-build.94"
+        code, _ = self.lancer(faux, "--corriger")
+        self.assertEqual(code, 0)
+        self.assertFalse([c for c in faux.appels if c[0] == "POST"])
+        self.assertEqual(faux.liste()[0]["tag_name"], "v1.0.0-alpha1-build.00094")
+
+    def test_RL03_erreur_autre_que_404_jamais_prise_pour_absence(self):
+        def panne(chemin, methode="GET", champs=None):
+            raise RuntimeError("gh: Server Error (HTTP 502)")
+        with mock.patch.object(R, "gh", panne):
+            with self.assertRaises(RuntimeError):
+                R.etiquette_existe("v1.0.0-alpha1-build.00094")
 
     def test_RL03_etiquette_deja_prise_par_un_autre_commit(self):
         faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
@@ -214,7 +233,7 @@ class Ordre(unittest.TestCase):
         self.lancer(faux, "--corriger")
         for methode, _, champs in faux.appels:
             if methode == "PATCH":
-                self.assertEqual(set(champs), {"tag_name", "target_commitish"})
+                self.assertEqual(set(champs), {"tag_name"})
                 self.assertNotIn("make_latest", champs)
                 self.assertNotIn("prerelease", champs)
 

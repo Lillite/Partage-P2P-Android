@@ -68,10 +68,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Tests du cahier RL
+        id: tests
         run: python3 -m unittest discover -s .github/scripts -p 'test_releases.py'
       - name: Remettre les releases dans l'ordre (étiquettes sur 5 chiffres)
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Poser une étiquette sur un ancien commit exige le droit Workflows, que le jeton d'Actions n'a
+          # jamais : jeton à grain fin facultatif JETON_RELEASES (Contents + Workflows en écriture).
+          # Ses étiquettes « -build. » ne relancent pas build.yml (motif négatif dans build.yml).
+          GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
         run: |
           mkdir -p sauvegarde
@@ -84,10 +88,10 @@ jobs:
           path: sauvegarde/
           retention-days: 90
       - name: Notes complètes des releases
-        # Même si un renommage a échoué : les notes ne dépendent pas de l'étiquette.
-        if: ${{ !cancelled() }}
+        # Même si un renommage a échoué (les notes ne dépendent pas de l'étiquette), jamais si les tests échouent.
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
           # Noms privés à ne jamais publier (secret facultatif, séparés par des virgules).
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
