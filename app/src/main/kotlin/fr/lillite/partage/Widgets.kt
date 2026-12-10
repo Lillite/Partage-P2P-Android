@@ -75,7 +75,7 @@ class MessagesWidget : AppWidgetProvider() {
             val chats = runCatching { app.engines.ed2k.community.conversations.value }.getOrDefault(emptyList())
             val unread = chats.sumOf { it.unread }
             val latest = chats.filter { it.unread > 0 }.maxByOrNull { it.messages.lastOrNull()?.time ?: 0 }
-            val discreet = app.prefs.settings.value.privateLockScreen
+            val discreet = app.prefs.settings.value.discreetMessages
             val v = RemoteViews(context.packageName, R.layout.widget_messages)
             v.setTextViewText(R.id.nombre, if (unread == 0) "Aucun message" else "$unread non lu" + if (unread > 1) "s" else "")
             v.setTextViewText(R.id.detail, when {

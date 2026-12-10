@@ -44,13 +44,26 @@ object PrivateStore {
         val s = sealer
         val opened = s?.let { runCatching { it.open(raw.copyOfRange(MAGIC.size, raw.size)) }.getOrNull() }
         if (opened == null) {
-            // Key gone (or setting turned off without a key): keep the file, never overwrite it.
-            val aside = File(f.parentFile, f.name + ".illisible")
-            if (!aside.exists()) f.renameTo(aside)
+            // Key gone (or a passing Keystore error): keep the file, never overwrite it.
+            if (!moveAside(f)) unreadable.add(f.absolutePath)
             return null
         }
         return opened
     }
+
+    /** Sealed files that could neither be opened nor moved aside: never written over. */
+    private val unreadable = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Moves [f] to a name of its own (« .illisible-<time> »), so a second failure never overwrites the first. */
+    private fun moveAside(f: File): Boolean {
+        var aside = File(f.parentFile, f.name + ".illisible-" + System.currentTimeMillis())
+        var i = 1
+        while (aside.exists()) aside = File(f.parentFile, f.name + ".illisible-" + System.currentTimeMillis() + "-" + i++)
+        return f.renameTo(aside)
+    }
+
+    /** One lock per file: two writers never share the temporary file nor publish half a file. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     fun readText(f: File): String? = readBytes(f)?.toString(Charsets.UTF_8)
 
@@ -60,10 +73,18 @@ object PrivateStore {
     fun writeBytes(f: File, plain: ByteArray) {
         val s = sealer?.takeIf { sealWrites }
         val bytes = if (s == null) plain else MAGIC + s.seal(plain)
-        f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeBytes(bytes)
-        if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error("Enregistrement impossible : ${f.name}") }
+        synchronized(locks.getOrPut(f.absolutePath) { Any() }) {
+            if (f.absolutePath in unreadable) {
+                if (f.exists() && !moveAside(f)) error("Fichier chiffré illisible gardé tel quel : ${f.name}")
+                unreadable.remove(f.absolutePath)
+            }
+            f.parentFile?.mkdirs()
+            val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
+            try {
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error("Enregistrement impossible : ${f.name}") }
+            } finally { if (tmp.exists()) tmp.delete() }
+        }
     }
 
     fun writeText(f: File, text: String) = writeBytes(f, text.toByteArray(Charsets.UTF_8))

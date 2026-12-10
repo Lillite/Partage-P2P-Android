@@ -1827,7 +1827,14 @@ class Ed2kEngine(
     fun backupFiles(): Map<String, ByteArray> {
         runCatching { saveSmallState() }
         val out = LinkedHashMap<String, ByteArray>()
-        BACKUP_FILES.forEach { n -> File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { out[n] = it.readBytes() } }
+        // Files sealed with this phone's Keystore key (CF-80) go out opened: another phone, or this
+        // one after a reinstall, has another key; the next save seals them again there.
+        BACKUP_FILES.forEach { n ->
+            File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { f ->
+                val bytes = if (fr.lillite.partage.core.security.PrivateStore.isSealed(f)) fr.lillite.partage.core.security.PrivateStore.readBytes(f) else f.readBytes()
+                bytes?.let { out[n] = it }
+            }
+        }
         out["identite.txt"] = exportIdentity().toByteArray()
         return out
     }

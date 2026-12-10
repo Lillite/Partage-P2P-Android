@@ -461,25 +461,39 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun killSwitchReason(): String? =
         if (prefs.settings.value.vpnKillSwitch && !vpnUp()) "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour" else null
 
+    init {
+        // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
+        // missed VPN event is caught within 30 s.
+        fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+        scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
+    }
+
     @Volatile private var killed = false
-    /** BitTorrent was running when the kill switch paused it: resumed when the VPN is back, not otherwise. */
-    @Volatile private var killPausedBt = false
+    /** BitTorrent was running (or starting) when the kill switch stopped it: started again when the VPN is back, not otherwise. */
+    @Volatile private var killStoppedBt = false
 
     /** Stops or restarts everything as the VPN goes and comes back. Called on each VPN change and every 30 s. */
     @Synchronized fun applyKillSwitch() {
         val why = killSwitchReason()
+        // At every pass, not only on the change: a BitTorrent started meanwhile is stopped again.
+        // Stopped, not paused: a paused session still talks to the DHT.
+        if (why != null && runCatching { torrent.status.value.running }.getOrDefault(false)) {
+            killStoppedBt = true
+            runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
+        }
         if (why != null && !killed) {
             killed = true
             Journal.w("Réseaux", why)
-            killPausedBt = runCatching { torrent.status.value.running && !torrent.isAllPaused }.getOrDefault(false)
-            if (killPausedBt) runCatching { torrent.pauseAll() }
             applyEd2kLink()
             notifyKillSwitch(why)
         } else if (why == null && killed) {
             killed = false
             Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
-            if (killPausedBt) runCatching { torrent.resumeAll() }
-            killPausedBt = false
+            if (killStoppedBt) {
+                killStoppedBt = false
+                startErrors.value = startErrors.value - fr.lillite.partage.core.NetworkId.BITTORRENT
+                if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+            }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
         }
@@ -516,6 +530,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun vpnChanged(why: String) {
+        runCatching { torrent.forgetExternalIps() }
         applyKillSwitch()
         if (!prefs.settings.value.emule.vpnOnly) return
         Journal.i("Réseaux", "$why : eMule suit le VPN")
@@ -591,9 +606,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (!vpnWatched) {
                 vpnWatched = true
                 watchVpn()
-                // CF-83: the sites' requests wait for the VPN too, and a missed VPN event is caught within 30 s
-                fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
-                scope.launch { while (true) { runCatching { applyKillSwitch() }; kotlinx.coroutines.delay(30_000) } }
                 watchQuotaAndHeat()
                 startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
@@ -611,6 +623,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
         startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
+        // CF-83: no network starts while the kill switch holds it (VPN down)
+        killSwitchReason()?.let { why ->
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.value = startErrors.value + (id to why); return }
+        }
         try {
             block()
             startErrors.value = startErrors.value - id
@@ -888,9 +904,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val want = s.webUi && started && s.webUiPassword.length >= 8
         val cur = webUi
         val totp = if (s.webUiTotp) webUiTotpSecret() else null
+        // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
+        val totpMissing = s.webUiTotp && totp == null
         val keys = s.webUiPassword + "\u0000" + s.webUiGuestPassword + "\u0000" + totp.orEmpty()
         if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) { cur.close(); webUi = null }
         webUiKeys = keys
+        if (want && totpMissing) {
+            cur?.close(); webUi = null
+            webUiError = "clé du code à usage unique introuvable : crée une nouvelle clé (Réglages › Outils › Protection)"
+            Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
+            return
+        }
         if (want && webUi == null) {
             webUiError = null
             webUi = runCatching {
@@ -931,18 +955,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private val _webLoginCount = kotlinx.coroutines.flow.MutableStateFlow(0)
     /** Changes at each attempt, so the log on screen follows. */
     val webLoginCount: StateFlow<Int> = _webLoginCount
-    private var webFailures = 0
+    private val webFailures = java.util.concurrent.atomic.AtomicInteger()
+    /** One writer for the login log: writes and « Vider » never cross. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val loginWriter = Dispatchers.IO.limitedParallelism(1)
 
     private fun onWebLogin(e: fr.lillite.partage.core.security.LoginEvent) {
         webLogins.add(e)
         _webLoginCount.value++
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        scope.launch(loginWriter) {
             runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
         }
-        if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) webFailures = 0 else webFailures++
+        val failuresInARow = if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) { webFailures.set(0); 0 } else webFailures.incrementAndGet()
         if (!prefs.settings.value.webUiLoginAlert) return
         // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
-        val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || webFailures == 3 ||
+        val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || failuresInARow == 3 ||
             e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED
         if (!alert) return
         runCatching {
@@ -962,7 +989,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     fun clearWebLogins() {
         webLogins.clear(); _webLoginCount.value++
-        loginFile.delete()
+        scope.launch(loginWriter) { loginFile.delete() }
     }
 
     /** Addresses where the web interface answers, for the settings screen. */
@@ -1097,9 +1124,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         c.messages.takeLast(8).forEach { m ->
             val who = if (!m.incoming) null else if (c.room) androidx.core.app.Person.Builder().setName(m.from.ifBlank { "?" }).build() else them
             val body = m.text.ifEmpty { m.attachments.joinToString { "Pièce jointe : " + it.name } }
-            style.addMessage(if (prefs.settings.value.privateLockScreen) "Nouveau message" else body, m.time, who)
+            style.addMessage(if (prefs.settings.value.discreetMessages) "Nouveau message" else body, m.time, who)
         }
-        if (c.messages.isEmpty()) style.addMessage(text, System.currentTimeMillis(), them)
+        val shownText = if (prefs.settings.value.discreetMessages) "Nouveau message" else text
+        if (c.messages.isEmpty()) style.addMessage(shownText, System.currentTimeMillis(), them)
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(MessageActions.EXTRA_CHAT, c.key)
@@ -1118,14 +1146,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val b = androidx.core.app.NotificationCompat.Builder(context, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(c.name)
-            .setContentText(text)
+            .setContentText(shownText)
             .setStyle(style)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(unread)
-            .setVisibility(if (prefs.settings.value.privateLockScreen) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
+            .setVisibility(if (prefs.settings.value.discreetMessages) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+        // CF-78: with the app lock on, answering happens in the app, after the unlock.
+        if (prefs.settings.value.appLock == "OFF") b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
-            .addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
+        b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
             .setContentIntent(pi).setAutoCancel(true)
         if (shortcut != null) b.setShortcutId(shortcut)

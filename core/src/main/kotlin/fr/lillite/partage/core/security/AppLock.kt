@@ -23,7 +23,9 @@ object AppLock {
         if (unlockedAt <= 0L) return true
         // Still in front since the last unlock: no new question.
         if (awaySince <= unlockedAt) return false
-        return now - awaySince >= delayS.coerceAtLeast(0) * 1000L
+        val away = now - awaySince
+        // A clock set back (negative time away) never skips the question.
+        return away < 0 || away >= delayS.coerceAtLeast(0) * 1000L
     }
 
     /** Does this screen need the lock? Everything in mode APP, the messages only in mode MESSAGES. */

@@ -7,6 +7,7 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,20 +44,23 @@ import kotlinx.coroutines.flow.asStateFlow
  * been away (in the background) longer than the chosen delay.
  */
 object LockState {
+    // Elapsed time since boot, not the wall clock: setting the clock back never skips the question.
     @Volatile private var unlockedAt = 0L
     @Volatile private var awaySince = 0L
     private val _locked = MutableStateFlow(false)
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
+    private fun now() = android.os.SystemClock.elapsedRealtime().coerceAtLeast(1L)
+
     /** The activity comes back to the front. */
-    fun onStart(mode: LockMode, delayS: Int, now: Long = System.currentTimeMillis()) {
-        _locked.value = AppLock.mustAsk(mode, unlockedAt, awaySince, delayS, now)
+    fun onStart(mode: LockMode, delayS: Int) {
+        _locked.value = AppLock.mustAsk(mode, unlockedAt, awaySince, delayS, now())
     }
 
-    /** The activity leaves the front (home, another app, screen off). */
-    fun onStop(now: Long = System.currentTimeMillis()) { awaySince = now }
+    /** The activity leaves the front (home, another app, screen off); not for a mere rotation. */
+    fun onStop() { awaySince = now() }
 
-    fun unlocked(now: Long = System.currentTimeMillis()) { unlockedAt = now; awaySince = 0; _locked.value = false }
+    fun unlocked() { unlockedAt = now(); awaySince = 0; _locked.value = false }
 
     /** Turned off in the settings: nothing to ask any more. */
     fun turnedOff() { _locked.value = false }
@@ -62,12 +69,27 @@ object LockState {
 /** Fingerprint, face, or the phone's PIN, pattern or password. */
 private const val AUTHENTICATORS = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
 
-/** Null when the lock can work; otherwise why not, in plain words (no screen lock on the phone…). */
-fun lockUnavailable(activity: android.content.Context): String? = when (BiometricManager.from(activity).canAuthenticate(AUTHENTICATORS)) {
-    BiometricManager.BIOMETRIC_SUCCESS -> null
-    BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "Le téléphone n'a ni empreinte, ni visage, ni code de verrouillage : ajoute-en un dans les réglages d'Android."
-    BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE, BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> "Ce téléphone ne propose pas de vérification d'identité aux applis."
-    else -> "La vérification d'identité n'est pas disponible pour l'instant."
+/** The activity behind a context (a dialog's context wraps it). */
+tailrec fun android.content.Context.findActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Null when the lock can work; otherwise why not, in plain words. Only a phone with no screen
+ * lock at all counts: a sensor busy for a moment, or an unknown answer from an old Android,
+ * still asks (the phone's code is always there as a fallback).
+ */
+fun lockUnavailable(context: android.content.Context): String? {
+    val secure = runCatching { context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure }.getOrDefault(true)
+    if (secure) return null
+    return when (BiometricManager.from(context).canAuthenticate(AUTHENTICATORS)) {
+        BiometricManager.BIOMETRIC_SUCCESS -> null
+        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED, BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+            "Le téléphone n'a ni empreinte, ni visage, ni code de verrouillage : ajoute-en un dans les réglages d'Android pour que le verrou fonctionne."
+        else -> null
+    }
 }
 
 fun askUnlock(activity: FragmentActivity, onDone: (Boolean) -> Unit) {
@@ -87,23 +109,36 @@ fun askUnlock(activity: FragmentActivity, onDone: (Boolean) -> Unit) {
 val LocalLockMode = androidx.compose.runtime.staticCompositionLocalOf { LockMode.OFF }
 
 /**
- * What the lock covers ([messages]: the messages only), drawn instead of the content while the
- * app is locked. The question opens by itself once, then from the button.
+ * What the lock covers ([messages]: the messages only). While locked, an opaque screen is drawn
+ * over the content, which stays composed underneath (tab, drafts and scroll are kept) but hidden
+ * from accessibility services. The question opens by itself once, then from the button.
  */
 @Composable
 fun LockGate(messages: Boolean, mode: LockMode = LocalLockMode.current, content: @Composable () -> Unit) {
-    val locked by LockState.locked.collectAsState()
-    if (!locked || !AppLock.covers(mode, messages)) { content(); return }
-    val activity = LocalContext.current as? FragmentActivity
-    // No way to check (no screen lock any more): the app is not kept closed for good.
-    val why = activity?.let { lockUnavailable(it) }
-    LaunchedEffect(Unit) { if (activity != null && why == null) askUnlock(activity) {} else LockState.unlocked() }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val lockedNow by LockState.locked.collectAsState()
+    val covered = lockedNow && AppLock.covers(mode, messages)
+    Box(Modifier.fillMaxSize()) {
+        Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { content() }
+        if (covered) LockScreen(messages)
+    }
+}
+
+@Composable
+private fun LockScreen(messages: Boolean) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    // Only a phone without any screen lock left: the app is not kept closed for good.
+    val why = remember(context) { lockUnavailable(context) }
+    LaunchedEffect(Unit) { if (why != null) LockState.unlocked() else activity?.let { askUnlock(it) {} } }
+    Surface(
+        Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+        color = MaterialTheme.colorScheme.background,
+    ) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
             Text(if (messages) "Messages verrouillés" else "Partage P2P est verrouillée", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
             Text("Les transferts continuent en arrière-plan.", Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            Button({ activity?.let { a -> askUnlock(a) {} } }, Modifier.padding(top = 24.dp)) { Text("Déverrouiller") }
+            Button({ activity?.let { a -> askUnlock(a) {} } }, Modifier.padding(top = 24.dp), enabled = activity != null) { Text("Déverrouiller") }
         }
     }
 }

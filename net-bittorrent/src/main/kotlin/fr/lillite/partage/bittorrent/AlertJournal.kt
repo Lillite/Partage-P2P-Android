@@ -45,6 +45,9 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
     @Volatile var externalIps: Map<String, String> = emptyMap()
         private set
 
+    /** The route changed (VPN on or off): what was seen before no longer says anything. */
+    fun forgetExternalIps() { externalIps = emptyMap() }
+
     override fun types(): IntArray = (kinds.keys + "SESSION_STATS").mapNotNull { n ->
         runCatching { AlertType.valueOf(n).swig() }.getOrNull()
     }.toIntArray()

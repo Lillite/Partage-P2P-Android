@@ -34,12 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.security.LeakCheck
 import fr.lillite.partage.core.security.LockMode
 import fr.lillite.partage.core.security.Totp
 import fr.lillite.partage.security.askUnlock
+import fr.lillite.partage.security.findActivity
 import fr.lillite.partage.security.lockUnavailable
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -53,7 +53,7 @@ import java.util.Date
 fun ProtectionScreen(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val ctx = LocalContext.current
-    val activity = ctx as? FragmentActivity
+    val activity = remember(ctx) { ctx.findActivity() }
     val scope = rememberCoroutineScope()
     var wipe by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

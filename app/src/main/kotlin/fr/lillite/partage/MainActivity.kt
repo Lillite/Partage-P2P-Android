@@ -80,7 +80,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        fr.lillite.partage.security.LockState.onStop()
+        // A rotation is not « away »: the lock is not asked again for it.
+        if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -104,10 +104,13 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
                 done { if (conv != null) vm.openChat(conv.key) else openTab(Tabs.EMULE) }
             }))
         }
+        // CF-78: while the messages are locked, their texts stay out of the search
+        val messagesLocked = fr.lillite.partage.security.LockState.locked.value &&
+            fr.lillite.partage.core.security.AppLock.covers(fr.lillite.partage.core.security.LockMode.of(vm.settings.value.appLock), messagesScreen = true)
         chats.filter { has(it.name) }.take(20).forEach { c ->
-            add(Found("Conversations", c.name, c.messages.lastOrNull()?.text.orEmpty(), { done { vm.openChat(c.key) } }))
+            add(Found("Conversations", c.name, if (messagesLocked) "Messages verrouillés" else c.messages.lastOrNull()?.text.orEmpty(), { done { vm.openChat(c.key) } }))
         }
-        runCatching { vm.searchMessages(q.trim()) }.getOrDefault(emptyList()).take(30).forEach { (c, m) ->
+        if (!messagesLocked) runCatching { vm.searchMessages(q.trim()) }.getOrDefault(emptyList()).take(30).forEach { (c, m) ->
             add(Found("Messages", c.name, m.text, { done { vm.openChat(c.key) } }))
         }
         shared.filter { has(it.known.name) }.take(30).forEach { f ->

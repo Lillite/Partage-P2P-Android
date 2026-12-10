@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import fr.lillite.partage.security.findActivity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -413,7 +414,8 @@ internal fun ChatDialog(
     val lockMode = fr.lillite.partage.security.LocalLockMode.current
     val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
     if (lockedNow && fr.lillite.partage.core.security.AppLock.covers(lockMode, messagesScreen = true)) {
-        val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val activity = remember(ctx) { ctx.findActivity() }
         AlertDialog(
             onDismissRequest = close,
             title = { Text("Messages verrouillés") },

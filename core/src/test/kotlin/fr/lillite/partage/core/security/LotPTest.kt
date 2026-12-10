@@ -48,6 +48,7 @@ class AppLockTest {
         assertFalse("revenue avant le délai", AppLock.mustAsk(LockMode.APP, 1_000, 2_000, 30, 31_000))
         assertTrue("revenue après le délai", AppLock.mustAsk(LockMode.APP, 1_000, 2_000, 30, 32_000))
         assertTrue("délai nul", AppLock.mustAsk(LockMode.MESSAGES, 1_000, 2_000, 0, 2_000))
+        assertTrue("horloge reculée", AppLock.mustAsk(LockMode.APP, 1_000, 2_000, 30, 1_500))
     }
 
     @Test fun messagesModeCoversMessagesOnly() {
@@ -91,7 +92,22 @@ class PrivateStoreTest {
                 override fun open(sealed: ByteArray): ByteArray = error("clé perdue")
             }
             assertNull(PrivateStore.readText(f))
-            assertTrue(java.io.File(dir, "conversations.tsv.illisible").isFile)
+            fun asides() = dir.listFiles()!!.count { it.name.startsWith("conversations.tsv.illisible-") }
+            assertEquals(1, asides())
+            // A second failure keeps both copies: none is ever written over.
+            PrivateStore.sealer = object : PrivateStore.Sealer {
+                override fun seal(plain: ByteArray) = plain
+                override fun open(sealed: ByteArray): ByteArray = plain(sealed)
+                fun plain(b: ByteArray) = b
+            }
+            PrivateStore.writeText(f, "autre\n")
+            PrivateStore.sealer = object : PrivateStore.Sealer {
+                override fun seal(plain: ByteArray) = plain
+                override fun open(sealed: ByteArray): ByteArray = error("clé perdue")
+            }
+            assertNull(PrivateStore.readText(f))
+            assertEquals(2, asides())
+            assertTrue("aucun fichier temporaire laissé", dir.listFiles()!!.none { it.name.endsWith(".tmp") })
         } finally {
             PrivateStore.sealer = null
             PrivateStore.sealWrites = true

@@ -527,6 +527,9 @@ data class UserSettings(
      */
     val defaultsRev: Int = 0,
 ) {
+    /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
+    val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
+
     /**
      * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
      * Settings saved before it move to the new values where they still hold the old defaults.

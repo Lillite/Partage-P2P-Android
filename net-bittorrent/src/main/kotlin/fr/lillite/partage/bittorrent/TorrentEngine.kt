@@ -147,6 +147,9 @@ class TorrentEngine(
     /** CF-82: the public addresses (IPv4, IPv6) the other BitTorrent clients report seeing. */
     val externalIps: Collection<String> get() = alertJournal.externalIps.values
 
+    /** The VPN came or went: the addresses learnt before are forgotten (no false « leak »). */
+    fun forgetExternalIps() = alertJournal.forgetExternalIps()
+
     private val listener = object : AlertListener {
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),

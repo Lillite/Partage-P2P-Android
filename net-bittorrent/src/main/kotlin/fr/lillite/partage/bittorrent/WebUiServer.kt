@@ -49,7 +49,10 @@ class WebUiServer(
     private val json = Json { encodeDefaults = true }
     @Volatile private var open = true
     /** Time step of the last one-time code accepted: a code is never accepted twice. */
-    @Volatile private var lastTotpStep = Long.MIN_VALUE
+    /** Step of the last one-time code accepted, per account (full, guest): a code never serves twice. */
+    private val lastTotpStep = HashMap<Boolean, Long>()
+    /** Lockouts already written to the log (ip → start of the lockout): one line per lockout, not per request. */
+    private val lockLogged = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     val port: Int get() = server.localPort
 
@@ -110,17 +113,18 @@ class WebUiServer(
             method == "POST" && path == "/login" -> {
                 val f = failures[ip]
                 if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < lockMs(f.first)) {
-                    log(ip, fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED, false)
+                    if (lockLogged.put(ip, f.second) != f.second) log(ip, fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED, false)
                     return text(out, 429, "Trop d'essais, réessayez dans ${(lockMs(f.first) / 60_000)} minute(s)")
                 }
                 // Old failures are forgotten, so the table cannot grow without end.
-                if (failures.size > 1_000) failures.entries.removeIf { now - it.value.second > 60L * 60_000 }
+                if (failures.size > 1_000) { failures.entries.removeIf { now - it.value.second > 60L * 60_000 }; lockLogged.keys.retainAll(failures.keys) }
                 val given = form["password"].orEmpty()
                 val full = constantEquals(given, password)
                 val guest = !full && !guestPassword.isNullOrEmpty() && constantEquals(given, guestPassword)
                 // CF-84: the right password is not enough when a one-time code is asked
-                val codeOk = (!full && !guest) || totpSecret == null || synchronized(this) {
-                    fr.lillite.partage.core.security.Totp.verify(totpSecret, form["code"].orEmpty(), now, lastTotpStep)?.also { lastTotpStep = it } != null
+                val codeOk = (!full && !guest) || totpSecret == null || synchronized(lastTotpStep) {
+                    fr.lillite.partage.core.security.Totp.verify(totpSecret, form["code"].orEmpty(), now, lastTotpStep[full] ?: Long.MIN_VALUE)
+                        ?.also { lastTotpStep[full] = it } != null
                 }
                 val outcome = when {
                     !full && !guest -> fr.lillite.partage.core.security.LoginEvent.Outcome.BAD_PASSWORD
@@ -129,7 +133,7 @@ class WebUiServer(
                 }
                 log(ip, outcome, guest)
                 if ((full || guest) && codeOk) {
-                    failures.remove(ip)
+                    failures.remove(ip); lockLogged.remove(ip)
                     val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
                     sessions[sid] = System.currentTimeMillis() to full
                     write(out, "HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
