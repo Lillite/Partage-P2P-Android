@@ -3,7 +3,6 @@
 
 Lancés par .github/workflows/origines.yml :  python3 -m unittest discover -s .github/scripts -p "test_*.py"
 """
-import hashlib
 import importlib.util
 import io
 import os
@@ -277,7 +276,7 @@ class TestConfidentialite(DepotFactice):
 
     def test_prenom_de_personne_bloque(self):
         personnes = set(confid.PERSONNES)
-        confid.PERSONNES.add(hashlib.sha256((confid.SEL_PERSONNES + "zorglub").encode()).hexdigest()[:20])
+        confid.PERSONNES.add("zorglub")  # nom inventé
         try:
             ecrire(self.r, "docs/a.md", "Décision de Zorglub.\n")
             code, sortie = self.lancer(confid.verifier)
@@ -309,7 +308,7 @@ class TestReglages(unittest.TestCase):
         self.ancienne = reglages.RACINE
         reglages.RACINE = self.tmp.name
         self.personnes = set(reglages.PERSONNES)
-        reglages.PERSONNES.add(reglages.empreinte_personne("Zorglub"))  # prénom inventé
+        reglages.PERSONNES.add("zorglub")  # nom inventé
         ecrire(self.tmp.name, "A.kt", """
 @Serializable
 data class Exemple(

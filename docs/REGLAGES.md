@@ -105,7 +105,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 
 | Réglage | Type | Défaut | Description (commentaire du code) |
 |---|---|---|---|
-| `onMobile` | `Boolean` | `true` | eMule on mobile data (on: everything at full by default, the maintainer 9 Dec. 2026; CGNAT often gives a low ID). |
+| `onMobile` | `Boolean` | `true` | eMule on mobile data (on: everything at full by default, maintainer's rule of 9 Dec. 2026; CGNAT often gives a low ID). |
 | **Connection** | | | |
 | `tcpPort` | `Int` | `0` | TCP port; 0 until the first start picks one at random (10000–60000). |
 | `udpPort` | `Int` | `0` | UDP port (Kad, UDP sources, global search); 0 = TCP + 10. |

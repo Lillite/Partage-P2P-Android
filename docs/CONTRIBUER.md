@@ -33,6 +33,8 @@ Détails, prérequis et adversaires d'interopérabilité (aMule, i2psnark, i2pd,
 5. **Rien de privé dans la documentation** : aucun nom, domaine, adresse ni capture de tracker
    privé ou de communauté discrète ; aucune passkey ; exemples avec des adresses de documentation
    (192.0.2.x, 198.51.100.x, 203.0.113.x, 2001:db8::), des pseudos et des empreintes inventés.
+   Aucune information personnelle sur qui que ce soit (nom, prénom, adresse mail) : dans le
+   code, les commits, les PR et la documentation, on écrit « le mainteneur ».
 6. **Respect des réseaux** : réglages par défaut au maximum utile, mais jamais au point de
    surcharger un serveur, un tracker, un site ou un nœud ; respect des délais demandés par les
    serveurs et trackers ; trackers privés en recherche seule (ADR 0008).

@@ -78,9 +78,10 @@ SIGLES = {
     "b7f3959380ecddc30777", "08cfed98db22d3a03f79",
 }
 # Noms courts (3 ou 4 caractères) tirés des domaines mais qui sont aussi des mots ou sigles courants.
-# Prénoms de personnes réelles liées au projet : jamais dans la documentation publique (empreintes salées).
-SEL_PERSONNES = "partage-p2p-personnes"
-PERSONNES = {"fd0485206a7b9268955f"}
+# Noms de personnes réelles liées au projet : jamais dans la documentation publique. Ils viennent de la
+# variable d'environnement PARTAGE_NOMS_PRIVES (secret du dépôt en CI), jamais du dépôt lui-même, pas
+# même sous forme d'empreinte (un prénom haché se retrouve par dictionnaire).
+PERSONNES = {n.strip().lower() for n in os.environ.get("PARTAGE_NOMS_PRIVES", "").split(",") if n.strip()}
 COURTS_COURANTS = {"open", "utp", "kiev", "0day", "521", "gtk", "myds", "lst", "pte", "0ff"}
 SUFFIXES_DOUBLES = {"co", "com", "org", "net", "ac", "gov", "edu"}
 
@@ -247,8 +248,8 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
                     break
         if motif is None:
             for m in re.finditer(r"(?<![A-Za-z])([A-Z][a-z]{2,})(?![a-z])", ligne):
-                if hashlib.sha256((SEL_PERSONNES + m.group(1).lower()).encode()).hexdigest()[:20] in PERSONNES:
-                    motif = "prénom d'une personne (écrire « le mainteneur »)"
+                if m.group(1).lower() in PERSONNES:
+                    motif = "nom d'une personne (écrire « le mainteneur »)"
                     break
         if motif:
             trouves.append((chemin, n, motif))

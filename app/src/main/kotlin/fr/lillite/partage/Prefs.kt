@@ -36,7 +36,7 @@ data class AddPreset(
 
 @Serializable
 data class EmuleSettings(
-    /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
+    /** eMule on mobile data (on: everything at full by default, maintainer's rule of 9 Dec. 2026; CGNAT often gives a low ID). */
     val onMobile: Boolean = true,
     // ---- Connection (step 10) ----
     /** TCP port; 0 until the first start picks one at random (10000–60000). */

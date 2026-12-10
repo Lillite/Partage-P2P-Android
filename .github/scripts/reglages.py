@@ -12,7 +12,6 @@ réglages BitTorrent les donne, et les valeurs des profils BitTorrent.
 Sortie : 0 si le document correspond au code, 1 sinon (avec la marche à suivre).
 """
 import difflib
-import hashlib
 import os
 import re
 import sys
@@ -34,10 +33,10 @@ CLASSES = [
     ("Indexer", PREFS, "Indexeurs Torznab ou flux de recherche ajoutés", "Réglages › Recherche › Indexeurs"),
 ]
 
-# Les commentaires du code nomment parfois une personne (le mainteneur) : la documentation publique ne
-# nomme personne. Les prénoms sont reconnus par empreinte salée, pour ne pas les écrire ici non plus.
-SEL_PERSONNES = "partage-p2p-personnes"
-PERSONNES = {"fd0485206a7b9268955f"}
+# La documentation publique ne nomme personne. Les noms à remplacer par « the maintainer » viennent
+# de la variable d'environnement PARTAGE_NOMS_PRIVES (noms séparés par des virgules, fournie en CI par
+# un secret du dépôt) : aucun nom, même sous forme d'empreinte, n'est écrit dans le dépôt.
+PERSONNES = {n.strip().lower() for n in os.environ.get("PARTAGE_NOMS_PRIVES", "").split(",") if n.strip()}
 
 
 def lire(chemin):
@@ -45,13 +44,9 @@ def lire(chemin):
         return fh.read()
 
 
-def empreinte_personne(mot):
-    return hashlib.sha256((SEL_PERSONNES + mot.lower()).encode()).hexdigest()[:20]
-
-
 def neutre(texte):
     def remplacer(m):
-        if empreinte_personne(m.group(1)) not in PERSONNES:
+        if m.group(1).lower() not in PERSONNES:
             return m.group(0)
         return "the maintainer's" if m.group(2) else "the maintainer"
     return re.sub(r"\b([A-Z][a-z]+)('s)?\b", remplacer, texte)

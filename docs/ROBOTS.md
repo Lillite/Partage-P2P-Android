@@ -93,6 +93,10 @@ python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
 ```
 
+Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
+`PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le
+dépôt, pas même sous forme d'empreinte, car un nom haché se retrouve par dictionnaire.
+
 ### Dependabot
 
 `.github/dependabot.yml` : dépendances Gradle chaque jour, actions GitHub chaque semaine. Les
