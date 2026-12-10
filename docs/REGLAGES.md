@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 67 réglages)
+## Réglages généraux (`UserSettings`, 78 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -49,6 +49,18 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `secureScreen` | `Int` | `0` | Protected screen (CF-79): 0 off, 1 preview hidden in the recent apps, 2 screenshots blocked too. |
 | `encryptPrivate` | `Boolean` | `true` | Private data written encrypted with the Keystore's key (CF-80): conversations, friends, histories, wishes. |
 | `vpnKillSwitch` | `Boolean` | `false` | One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. |
+| **Automation, backup (CF-63 to CF-68, CF-86 to CF-90)** | | | |
+| `profiles` | `List<fr.lillite.partage.core.automation.SettingsProfile>` | `emptyList()` | Profiles: named parts of the settings applied by the network rules and the « si… alors… » rules (CF-66, CF-86). |
+| `networkRules` | `List<fr.lillite.partage.core.automation.NetworkRule>` | `emptyList()` | A profile per known Wi-Fi, public Wi-Fi, mobile data (CF-66). Empty: nothing changes by itself. |
+| `autoRules` | `List<fr.lillite.partage.core.automation.AutoRule>` | `emptyList()` | « Si… alors… » rules (CF-86). |
+| `stopWhenDone` | `Int` | `0` | Stop the app when everything is done (CF-88): 0 never, 1 every download finished, 2 finished and ratio reached. |
+| `stopRatio` | `Float` | `2f` | — |
+| `backupEveryDays` | `Int` | `0` | Scheduled backup (CF-64): every 1 (daily) or 7 (weekly) days, 0 off; into [backupFolder] (a folder chosen in Android's picker), keeping the [backupKeep] newest. |
+| `backupFolder` | `String` | `""` | — |
+| `backupKeep` | `Int` | `5` | — |
+| `lastBackupAt` | `Long` | `0` | — |
+| `externalCommands` | `Boolean` | `false` | Tasker / Automate commands (CF-87), off by default; each command must carry the code shown in the settings. |
+| `remoteDevices` | `List<RemoteDevice>` | `emptyList()` | Other Partage P2P driven from this one (CF-89): name and address of their web interface. |
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
@@ -538,6 +550,50 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
 
+## Réglages imbriqués : `SettingsProfile` (`SettingsProfile`, 3 réglages)
+
+Où : champ de type `SettingsProfile` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `id` | `String` | `(obligatoire)` | — |
+| `name` | `String` | `(obligatoire)` | — |
+| `settings` | `String` | `"{}"` | — |
+
+## Réglages imbriqués : `NetworkRule` (`NetworkRule`, 3 réglages)
+
+Où : champ de type `NetworkRule` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `match` | `String` | `(obligatoire)` | « wifi:<ssid> » a known Wi-Fi, « wifi-public » any other Wi-Fi, « mobile » mobile data, « ethernet ». |
+| `profile` | `String` | `""` | The profile applied (id), or empty for none. |
+| `requireVpn` | `Boolean` | `false` | Public Wi-Fi: nothing runs without a VPN. |
+
+## Réglages imbriqués : `AutoRule` (`AutoRule`, 8 réglages)
+
+Où : champ de type `AutoRule` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `id` | `String` | `(obligatoire)` | — |
+| `name` | `String` | `""` | — |
+| `enabled` | `Boolean` | `true` | — |
+| `trigger` | `String` | `(obligatoire)` | CHARGER_ON, CHARGER_OFF, BATTERY_BELOW, BATTERY_ABOVE, DOWNLOAD_DONE, ALL_DONE, NETWORK_WIFI, NETWORK_MOBILE, VPN_DOWN, TIME. |
+| `value` | `Int` | `0` | Threshold (battery %), minute of the day (TIME), or 0. |
+| `filter` | `String` | `""` | Text filter for DOWNLOAD_DONE (name contains, empty = any). |
+| `action` | `String` | `(obligatoire)` | SPEED_MAX, SPEED_TURTLE, PAUSE_ALL, RESUME_ALL, PROFILE, MOVE_AND_SHARE, NOTIFY, STOP_APP. |
+| `target` | `String` | `""` | Profile id (PROFILE) or folder (MOVE_AND_SHARE, a SAF tree address). |
+
+## Réglages imbriqués : `RemoteDevice` (`RemoteDevice`, 2 réglages)
+
+Où : champ de type `RemoteDevice` d'un réglage ci-dessus. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | — |
+| `url` | `String` | `(obligatoire)` | — |
+
 ## Réglages imbriqués : `SavedFilter` (`SavedFilter`, 12 réglages)
 
 Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/kotlin/fr/lillite/partage/wishes/SavedFilter.kt`.
@@ -605,4 +661,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 444 réglages documentés.
+Total : 471 réglages documentés.
