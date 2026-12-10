@@ -208,6 +208,7 @@ private fun PortStep(vm: MainViewModel) {
 fun EmuleStep(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val st by vm.ed2kState.collectAsState()
+    val link by vm.link.collectAsState()
     var profiles by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf(false) }
     val e = s.emule
@@ -234,7 +235,7 @@ fun EmuleStep(vm: MainViewModel) {
         Text(if (link.highId) "ID haute" else "ID basse", fontWeight = FontWeight.SemiBold)
         Text(
             if (link.highId) fr.lillite.partage.ed2k.EmuleHealth.HIGH_ID
-            else fr.lillite.partage.ed2k.EmuleHealth.LOW_ID + if (vm.link.value == fr.lillite.partage.Link.MOBILE) " " + fr.lillite.partage.ed2k.EmuleHealth.CGNAT else "",
+            else fr.lillite.partage.ed2k.EmuleHealth.LOW_ID + if (link == fr.lillite.partage.Link.MOBILE) " " + fr.lillite.partage.ed2k.EmuleHealth.CGNAT else "",
             style = MaterialTheme.typography.bodySmall,
         )
     }
