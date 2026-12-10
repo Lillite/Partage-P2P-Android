@@ -1612,8 +1612,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
     suspend fun siteRecent(id: String): List<fr.lillite.partage.search.RssItem>? {
         // DG-18: Internet Archive's latest additions are a ready-made feed too
-        val source = (if (id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE) { if (!prefs.settings.value.internetArchive) return null; InternetArchiveSource() } else sites.sourceFor(id))
-            as? fr.lillite.partage.core.RecentSource ?: return null
+        val archive = id == fr.lillite.partage.search.FluxRecommandes.ARCHIVE
+        if (archive && !prefs.settings.value.internetArchive) return null
+        val source = (if (archive) InternetArchiveSource() else sites.sourceFor(id)) as? fr.lillite.partage.core.RecentSource ?: return null
         // DG-29: a public site is read page after page until an item already seen (3 pages at most)
         val hits = if (source is fr.lillite.partage.core.PagedSearchSource && source.feedOrigin == fr.lillite.partage.core.FeedOrigin.SITES) {
             val known = rss.items[fr.lillite.partage.search.RssAutomation.SITE + id].orEmpty().mapTo(HashSet()) { it.guid }

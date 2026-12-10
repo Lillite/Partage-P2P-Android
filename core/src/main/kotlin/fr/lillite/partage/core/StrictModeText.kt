@@ -93,8 +93,10 @@ object StrictModeText {
     sealed interface Tally {
         /** La première : notée en entier, avec sa pile. */
         data object First : Tally
+
         /** Comptée en silence. */
         data object Silent : Tally
+
         /** La période est passée : [count] violations depuis la dernière ligne. */
         data class Summary(val count: Int, val minutes: Long) : Tally
     }
@@ -103,6 +105,7 @@ object StrictModeText {
     class VendorTally(private val periodMs: Long = 10 * 60_000L, private val clock: () -> Long = System::currentTimeMillis) {
         private val since = HashMap<String, Long>()
         private val count = HashMap<String, Int>()
+
         @Synchronized fun record(key: String): Tally {
             val now = clock()
             val start = since[key]

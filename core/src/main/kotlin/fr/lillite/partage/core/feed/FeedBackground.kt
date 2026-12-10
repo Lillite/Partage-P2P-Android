@@ -15,8 +15,10 @@ object FeedBackground {
     const val SCREEN = "ecran"
     const val OFF = "coupe"
     val MODES = listOf(CONTINUOUS, SCREEN, OFF)
+
     /** Choices offered for the rhythm, in minutes. */
     val MINUTES = listOf(15, 30, 60, 120, 240)
+
     /** Spacing of the first requests of the sources: no burst at start. */
     const val STAGGER_MS = 5_000L
 
@@ -61,8 +63,11 @@ object FeedBackground {
                 dhtSampled == 0L -> "$got. Index DHT en route : il cherche des nœuds qui répondent, les premiers noms arrivent en quelques minutes."
                 else -> "$got. Index DHT : $dhtSampled nom(s) aperçu(s), $dhtIndexed torrent(s) indexé(s)."
             }
+
             FeedOrigin.KAD -> "$got. Kad n'apporte que ce que d'autres clients eMule publient chez nous : peu quand Kad est derrière un pare-feu."
+
             FeedOrigin.ACCOUNTS -> "$got. Seulement les sites où tu es connecté, lus toutes les ${maxOf(minutes, 30)} min au moins. " + modeText(mode)
+
             else -> "$got. Lu toutes les ${maxOf(minutes, MINUTES.first())} min au moins. " + modeText(mode)
         }
     }

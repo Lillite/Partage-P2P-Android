@@ -1,8 +1,8 @@
 package fr.lillite.partage.search
 
-import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.NumberedPager
+import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.feed.FeedBook
 import fr.lillite.partage.core.feed.FeedHub
 import fr.lillite.partage.core.feed.FeedStore
@@ -24,7 +24,7 @@ import java.nio.file.Files
  * moved past a whole page between two readings.
  */
 class FluxCompletTest {
-    private fun rss(items: IntRange, seeders: Int = 1, extra: String = "") = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Test</title>" +
+    private fun rss(items: IntRange, seeders: Int = 1, extra: String = "") = """<?xml version="1.0"?><rss version="2.0"><channel><title>Test</title>""" +
         items.joinToString("") { "<item><title>Release $it</title><guid>g$it</guid><link>magnet:?xt=urn:btih:${"%040x".format(it)}</link><seeders>$seeders</seeders></item>" } +
         extra + "</channel></rss>"
 
@@ -68,7 +68,7 @@ class FluxCompletTest {
     @Test fun dg26AnItemWithoutATitleIsKept() {
         val xml = "<rss><channel>" +
             "<item><title></title><link>magnet:?xt=urn:btih:${"a".repeat(40)}&amp;dn=Nom%20du%20fichier</link></item>" +
-            "<item><enclosure url=\"https://site.example/dl/Mon.Film.2026.torrent\"/><guid>x1</guid></item>" +
+            """<item><enclosure url="https://site.example/dl/Mon.Film.2026.torrent"/><guid>x1</guid></item>""" +
             "<item><guid>seulement-un-guid</guid><link>https://site.example/p/1</link></item>" +
             "<item></item></channel></rss>"
         val items = RssParser.parse(xml)
@@ -78,7 +78,7 @@ class FluxCompletTest {
 
     @Test fun dg27APageThatIsNotAFeedIsAnErrorNeverASilentZero() = runBlocking {
         MockWebServer().use { srv ->
-            srv.serve("<html><head><title>Just a moment...</title></head><body>Vérification</body></html>", "<rss version=\"2.0\"><channel><title>Vide</title></channel></rss>")
+            srv.serve("<html><head><title>Just a moment...</title></head><body>Vérification</body></html>", """<rss version="2.0"><channel><title>Vide</title></channel></rss>""")
             val w = World()
             val page = w.rss.addFeed(srv.url("/page").toString(), "Page")
             val empty = w.rss.addFeed(srv.url("/vide").toString(), "Vide")
@@ -126,7 +126,8 @@ class FluxCompletTest {
     }
 
     @Test fun dg26APrivateFeedNeverShowsItsGuidOrLinkAsATitle() {
-        val xml = "<rss><channel><item><guid>https://t.example/dl/0123456789abcdef0123456789abcdef/42</guid><enclosure url=\"https://t.example/dl/0123456789abcdef0123456789abcdef/42.torrent\"/></item></channel></rss>"
+        val key = "0123456789abcdef0123456789abcdef"
+        val xml = """<rss><channel><item><guid>https://t.example/dl/$key/42</guid><enclosure url="https://t.example/dl/$key/42.torrent"/></item></channel></rss>"""
         val t = RssParser.parse(xml, private = true).single().title
         assertTrue(t.startsWith("Sans titre ") && !t.contains("0123456789abcdef"))
     }

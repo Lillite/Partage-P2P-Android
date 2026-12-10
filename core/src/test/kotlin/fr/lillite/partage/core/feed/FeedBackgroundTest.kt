@@ -25,7 +25,12 @@ import java.io.IOException
 class FeedBackgroundTest {
     private class Fake(override val feedOrigin: FeedOrigin, override val name: String = feedOrigin.label, override val recentEveryMillis: Long = 40L, val fail: String? = null) : RecentSource {
         @Volatile var calls = 0
-        override suspend fun recent(): List<SearchHit> { calls++; fail?.let { throw IOException(it) }; return listOf(SearchHit("${feedOrigin.name} $calls", 10, "magnet:?xt=urn:btih:%040x".format(feedOrigin.ordinal * 1000 + calls), NetworkId.BITTORRENT, "t", ContentId.BtInfoHash("%040x".format(feedOrigin.ordinal * 1000 + calls)))) }
+        override suspend fun recent(): List<SearchHit> {
+            calls++
+            fail?.let { throw IOException(it) }
+            val hex = "%040x".format(feedOrigin.ordinal * 1000 + calls)
+            return listOf(SearchHit("${feedOrigin.name} $calls", 10, "magnet:?xt=urn:btih:$hex", NetworkId.BITTORRENT, "t", ContentId.BtInfoHash(hex)))
+        }
     }
 
     @Test fun onlyTheSiteOriginsTurnedOnAreReadAndOnlyInContinuousMode() {
@@ -76,8 +81,9 @@ class FeedBackgroundTest {
         val job = launch(Dispatchers.Default) { feed.poll(sources.filter { it.feedOrigin in want }, active) }
         withTimeout(5_000) { while (flux.latest().map { it.seen.first().sourceId }.toSet().size < 3) delay(10) }
         job.cancelAndJoin()
-        for (o in listOf(FeedOrigin.SITES, FeedOrigin.PEERTUBE, FeedOrigin.ARCHIVE))
+        for (o in listOf(FeedOrigin.SITES, FeedOrigin.PEERTUBE, FeedOrigin.ARCHIVE)) {
             assertTrue("$o remplit le Flux", flux.latest().any { it.seen.first().sourceId == LiveFeedConnector.sourceId(o) })
+        }
     }
 
     @Test fun backoffDoublesAfterEachErrorAndSlowDownPausesAnHour() {

@@ -37,7 +37,7 @@ class FluxEcranVideTest {
         assertTrue(pass.contains("FluxDefaults.firstRun(this@Engines)") && pass.contains("Dispatchers.IO"))
         val recent = e.substringAfter("suspend fun siteRecent(").substringBefore("\n    }")
         assertTrue("Internet Archive en flux prêt à l'emploi", recent.contains("FluxRecommandes.ARCHIVE") && recent.contains("InternetArchiveSource()"))
-        assertTrue("seulement s'il est activé", recent.contains("if (!prefs.settings.value.internetArchive) return null"))
+        assertTrue("seulement s'il est activé", recent.contains("if (archive && !prefs.settings.value.internetArchive) return null"))
     }
 
     @Test fun theDiagnosticHasAFluxSectionWithNumbersOnly() {

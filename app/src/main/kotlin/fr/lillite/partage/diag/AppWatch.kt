@@ -114,8 +114,10 @@ object AppWatch {
         when (val t = vendorTally.record(origin)) {
             fr.lillite.partage.core.StrictModeText.Tally.First -> Journal.log(Journal.Level.DEBUG, "StrictMode",
                 "Fil principal : $name, venue du système ($origin), sans code de l'appli ; les suivantes sont comptées toutes les 10 min", v, emptyMap())
+
             is fr.lillite.partage.core.StrictModeText.Tally.Summary -> Journal.event(Journal.Level.DEBUG, "StrictMode",
                 "Système ($origin) : ${t.count} violation(s) de plus en ${t.minutes} min, sans code de l'appli", "violation" to name)
+
             fr.lillite.partage.core.StrictModeText.Tally.Silent -> Unit
         }
     }

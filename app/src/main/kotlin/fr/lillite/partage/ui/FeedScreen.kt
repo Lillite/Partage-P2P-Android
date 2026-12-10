@@ -735,7 +735,13 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 OutlinedButton({ exporter.launch("flux-partage-p2p.opml") }) { Text("Exporter OPML") }
                 OutlinedButton({ dialog = "folder" }) { Text("Nouveau dossier") }
             }
-            if (sources.isEmpty()) Text("Aucun flux pour l'instant. « Ajouter un flux » en ajoute un, « Importer OPML » en importe plusieurs, et les flux prêts à l'emploi ci-dessous s'ajoutent d'un geste.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            if (sources.isEmpty()) {
+                Text(
+                    "Aucun flux pour l'instant. « Ajouter un flux » en ajoute un, « Importer OPML » en importe plusieurs, " +
+                        "et les flux prêts à l'emploi ci-dessous s'ajoutent d'un geste.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         // DG-21: the ready-made feeds, theme by theme
         item(key = "recommandes") { RecommendedFeeds(vm, model, sources.map { it.id }.toSet()) }
@@ -764,7 +770,9 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("En direct dans le Flux", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Les sites sont lus à un rythme poli (jamais plus d'une fois par quart d'heure par site, plus lentement en données mobiles, pause longue si un site demande de ralentir).",
+                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. " +
+                        "Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Les sites sont lus à un rythme poli " +
+                        "(jamais plus d'une fois par quart d'heure par site, plus lentement en données mobiles, pause longue si un site demande de ralentir).",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // DG-33: what each origin brought, and why it may be empty
@@ -800,7 +808,11 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 }
                 if (fr.lillite.partage.core.feed.FeedBackground.mode(app.fluxLiveMode) == fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS) {
                     TextButton({ dialog = "rythme" }) { Text("Rythme : toutes les ${app.fluxLiveMinutes} min par site au moins") }
-                    Text("En pause hors ligne, quand les transferts sont en pause (Wi-Fi uniquement, chargeur, batterie) et pendant que l'écran « En direct » lit à sa place ; trois fois plus lent en données mobiles.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "En pause hors ligne, quand les transferts sont en pause (Wi-Fi uniquement, chargeur, batterie) " +
+                            "et pendant que l'écran « En direct » lit à sa place ; trois fois plus lent en données mobiles.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
