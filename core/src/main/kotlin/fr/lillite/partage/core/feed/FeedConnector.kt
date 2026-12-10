@@ -41,11 +41,16 @@ class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: 
     fun sources(): List<FeedSourceInfo> = connectors().flatMap { runCatching { it.sources() }.getOrDefault(emptyList()) }
 
     /** Takes in what the connectors hold; returns the alerts hit, for the notifications. */
-    @Synchronized fun collect(): Map<FeedAlert, List<FeedItem>> {
+    @Synchronized fun collect(): Map<FeedAlert, List<FeedItem>> = collectFull().alerts
+
+    /** What a collection brought: the alerts hit and the items never seen before (for the rules, lot 3). */
+    data class Collected(val alerts: Map<FeedAlert, List<FeedItem>>, val fresh: List<FeedItem>)
+
+    @Synchronized fun collectFull(): Collected {
         val incoming = connectors().flatMap { runCatching { it.latest() }.getOrDefault(emptyList()) }
         val fresh = store.add(incoming)
         purge()
-        return book.checkAlerts(fresh)
+        return Collected(book.checkAlerts(fresh), fresh)
     }
 
     /** Keeps the history within the user's choice (FX-16; forever by default). */
