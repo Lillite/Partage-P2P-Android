@@ -1234,7 +1234,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * default, searchable, with its alerts. Each network plugs in by a connector. Read from
      * disk at first use, off the main thread (the screen and the RSS loop ask from IO).
      */
-    val feed by lazy {
+    val flux by lazy {
         fr.lillite.partage.core.feed.FeedHub(
             fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
             fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
@@ -1243,7 +1243,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
     fun collectFeed() {
-        runCatching { FeedAlerts.notify(context, feed.collect()) }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
+        runCatching { FeedAlerts.notify(context, flux.collect()) }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
     }
 
     init {

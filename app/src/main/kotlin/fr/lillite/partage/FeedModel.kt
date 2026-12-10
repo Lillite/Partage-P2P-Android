@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  */
 class FeedModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
-    private val hub get() = app.engines.feed
+    private val hub get() = app.engines.flux
 
     private val _filter = MutableStateFlow(FeedFilter())
     val filter: StateFlow<FeedFilter> = _filter.asStateFlow()
