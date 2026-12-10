@@ -1,0 +1,53 @@
+## 2026-12-09
+# Instant messaging and anti-spam
+- Full-screen messaging: bubbles, send time, pending, sent, received and read states (between two Partage P2P apps).
+- Conversations are saved, and pending messages go out on their own as soon as the other person is back.
+- Attachments shared with the recipient only, downloaded automatically when they come from a friend.
+- Reply straight from the notification, unread message counter on the eMule tab.
+- Block a sender, « This is spam », a filter that learns, known spammer tricks recognised.
+- Friends online, favourites, groups, QR code of your friend link; directory with profile, interests, sorting and rooms.
+- Files shared with your friends only.
+
+# Home, setup assistant and help
+- New Home tab: speeds, transfers in progress, messages, network status and free space at a glance.
+- A single search finds a setting, a transfer, a friend, a shared file or a conversation.
+- First-launch assistant: networks, folder, permissions explained, port test.
+- Glossary and help buttons to understand every word (Low ID, ratio, DHT, Kad…).
+- A magnet or ed2k link copied elsewhere is offered when you come back to the app.
+- Swipe an eMule row to pause or resume it; named add presets.
+- Opening tab and tab order of your choice, badges on tabs, back gesture everywhere.
+- Real icon (works with themed icons) and splash screen.
+
+# Notifications, widgets and updates
+- One notification per download with its progress, and Pause and Open buttons; live progress on Android 16.
+- Quiet hours: no sound at night, a summary in the morning. Discreet lock screen: no file name or contact name.
+- Widgets in your phone's colours: transfers in progress, unread messages, search bar.
+- Quick settings tiles: reduced speeds, eMule, BitTorrent, add the copied link.
+- Long press on the icon: the tabs and your latest conversations.
+- « Download with Partage P2P » in other apps' Share menu (.torrent, collections, links).
+- « Keep the app running » assistant if the phone stops it in the background, and a warning when it did.
+- Built-in updates: new version checked (file and signature) then installed without going through the browser.
+- Report a bug in one gesture: report cleaned of anything personal, shown before sending.
+- App health: what works badly without crashing, explained, with what to do; fuller, filterable log.
+
+# Finished files
+- « My files » on Home: your finished files by type, search, sorting, previews, open, share, delete.
+- « All transfers »: BitTorrent and eMule in a single list; a tap opens the network's full page.
+- Start a transfer later: at a set time, on Wi-Fi only, or both.
+- Delete with « Undo », and a recycle bin kept 7 days (adjustable).
+- Clean names when a download finishes, with your own rules; automatic sorting of films, series and music.
+- Extraction of zip, 7z (even split into parts or password-protected), tar, gz, bz2 and xz archives.
+- RAR archives, even password-protected or split into parts, with the RAR extension installed from Settings › Finished files.
+- File hashes (eD2k, SHA-1, SHA-256, BitTorrent), comparison and source search.
+- Warning before opening a program or a disguised file; VirusTotal check by hash, with your free key (off by default).
+- Space used: what takes room, unused leftovers to clean.
+
+# One-tap update and history of what's new
+- When a new version comes out, a window opens in the app: « Download and install » is enough, no need to go through the settings. « Later » or « Ignore this version » remain possible.
+- After each update, a window shows what changed; « All versions » goes back over what was new in each previous version (also in Settings › What's new).
+
+# .torrent files and seedbox
+- Wherever you touch a torrent (search, add, details, selection), you can also save the .torrent file on the phone, share it with another app or copy its magnet link.
+- A bare magnet link becomes a real .torrent file: the app first asks peers for its information.
+- Before sharing a private torrent, a warning reminds you that your personal key is inside.
+- Direct sending to your seedbox in one tap: qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 and Synology, with folder, category, pause and piece order of your choice. Credentials encrypted on the phone, guide to get them (Settings › Seedbox).

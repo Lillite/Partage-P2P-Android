@@ -147,7 +147,9 @@ jobs:
             [[ "$tag" == *-* ]] && flags="--prerelease"
             title="Partage P2P ${tag}"
           else
-            tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+            # Numéro sur 5 chiffres (build.00460) : GitHub range les releases d'un même jour en comparant
+            # les noms comme du texte ; sans les zéros, « build.94 » passait devant « build.452 ».
+            tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
             flags="--prerelease"
             title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           fi
@@ -188,6 +190,13 @@ jobs:
 
           Changements : voir les pull requests fusionnées dans ce commit.
           NOTES
+          # Notes complètes (cahier RL) : d'où on part, nouveautés FR/EN, pull requests, tous les commits,
+          # sans nom de tracker privé ni adresse. En cas d'échec, la release part avec les notes ci-dessus.
+          if python3 .github/scripts/releases.py notes --tag "$tag" --sha "$GITHUB_SHA" --sortie bloc.md && [ -s bloc.md ]; then
+            { cat bloc.md; printf '\n---\n\n'; cat notes.md; } > notes-completes.md && mv notes-completes.md notes.md
+          else
+            echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
           else
