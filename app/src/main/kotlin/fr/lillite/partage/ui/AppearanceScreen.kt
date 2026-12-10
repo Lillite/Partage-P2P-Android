@@ -5,14 +5,11 @@
 package fr.lillite.partage.ui
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -385,24 +382,14 @@ private fun Entry(title: String, summary: String, enabled: Boolean = true, onCli
 
 /** AF-14: the main colour of a picked image, read from a small copy (about 128 px), off the main thread. */
 private fun imageColor(context: Context, uri: Uri): Int? = runCatching {
-    val bitmap = if (Build.VERSION.SDK_INT >= 28) decodeSmall(context, uri) else decodeSmallOld(context, uri) ?: return@runCatching null
+    val bitmap = decodeSmall(context, uri)
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     bitmap.recycle()
     Display.dominantColor(pixels)
 }.getOrNull()
 
-/** Before Android 9: BitmapFactory, sampled down by powers of two. */
-private fun decodeSmallOld(context: Context, uri: Uri): android.graphics.Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 128) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-}
-
-@RequiresApi(28)
+/** Android 9 and later (minSdk 28): ImageDecoder, scaled down while decoding. */
 private fun decodeSmall(context: Context, uri: Uri): android.graphics.Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         val w = info.size.width.coerceAtLeast(1)
