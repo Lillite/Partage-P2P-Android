@@ -85,6 +85,7 @@
     <ID>BlankLineBetweenWhenConditions:PublicTrackers.kt:PublicTrackers.Companion$ </ID>
     <ID>BlankLineBetweenWhenConditions:PublicTrackers.kt:PublicTrackers.Companion$// unique local</ID>
     <ID>BlankLineBetweenWhenConditions:PublicTrackersEngineTest.kt:PublicTrackersEngineTest.FakeUdpTracker$ </ID>
+    <ID>BlankLineBetweenWhenConditions:Published.kt:Published$ </ID>
     <ID>BlankLineBetweenWhenConditions:QbittorrentClient.kt:QbittorrentClient$ </ID>
     <ID>BlankLineBetweenWhenConditions:RarExtension.kt:RarExtension$ </ID>
     <ID>BlankLineBetweenWhenConditions:RarService.kt:RarService.&lt;no name provided&gt;$ </ID>
@@ -93,9 +94,11 @@
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:ScheduleRule$ </ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:ScheduleRule$// the whole day</ID>
     <ID>BlankLineBetweenWhenConditions:RateControl.kt:SpeedSense$ </ID>
+    <ID>BlankLineBetweenWhenConditions:ResultSort.kt:ResultSort$ </ID>
     <ID>BlankLineBetweenWhenConditions:SearchDownloads.kt:SearchDownloads$ </ID>
     <ID>BlankLineBetweenWhenConditions:SearchExpr.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:SearchExpr.kt:Parser$ </ID>
+    <ID>BlankLineBetweenWhenConditions:SearchExtras.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:SearchSitesDialog.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:SeedboxUi.kt: </ID>
     <ID>BlankLineBetweenWhenConditions:ServerList.kt:ServerList.Companion$ </ID>
@@ -316,18 +319,19 @@
     <ID>CyclomaticComplexMethod:PartMet.kt:PartMet.Companion$fun parse: PartMet</ID>
     <ID>CyclomaticComplexMethod:PinnedHttp.kt:PinnedHttp$fun get: Reply</ID>
     <ID>CyclomaticComplexMethod:PublicSources.kt:RssParser$fun parse: List&lt;RssItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:Published.kt:Published$fun parse: Long?</ID>
     <ID>CyclomaticComplexMethod:QbittorrentClient.kt:QbittorrentClient$private suspend fun request: String</ID>
     <ID>CyclomaticComplexMethod:RarContract.kt:RarContract$fun describe: String</ID>
     <ID>CyclomaticComplexMethod:RarExtension.kt:RarExtension$override fun extract: Extractor.ExternalOutcome</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun describe: String</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:ScheduleRule$fun matches: Boolean</ID>
     <ID>CyclomaticComplexMethod:RateControl.kt:SpeedSense$fun step: Long</ID>
+    <ID>CyclomaticComplexMethod:ReleaseCriteria.kt:ReleaseCriteria$fun keeps: Boolean</ID>
     <ID>CyclomaticComplexMethod:RssAutomation.kt:RssAutomation$@Synchronized fun process: List&lt;RssMatch&gt;</ID>
     <ID>CyclomaticComplexMethod:RssAutomation.kt:RssAutomation$suspend fun refresh: List&lt;RssMatch&gt;</ID>
     <ID>CyclomaticComplexMethod:SafShares.kt:SafShares$private fun walk</ID>
     <ID>CyclomaticComplexMethod:SearchDownloads.kt:SearchDownloads$suspend fun torrent: Result</ID>
     <ID>CyclomaticComplexMethod:SearchExpr.kt:Parser$private fun and: SearchExpr?</ID>
-    <ID>CyclomaticComplexMethod:SearchScreen.kt:Filters$fun keeps: Boolean</ID>
     <ID>CyclomaticComplexMethod:ServerList.kt:ServerList$fun merge: Int</ID>
     <ID>CyclomaticComplexMethod:ServerList.kt:ServerList$private fun acceptable: Boolean</ID>
     <ID>CyclomaticComplexMethod:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
@@ -353,6 +357,7 @@
     <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$private suspend fun trackerLoop</ID>
     <ID>CyclomaticComplexMethod:TorrentEngine.kt:TorrentEngine$suspend fun fetchMetadata: TorrentPreview?</ID>
     <ID>CyclomaticComplexMethod:TorrentFiles.kt:TorrentFiles$fun complete: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:TorznabSource.kt:TorznabSource$fun parse: List&lt;SearchHit&gt;</ID>
     <ID>CyclomaticComplexMethod:TrackerLists.kt:TrackerLists$fun verdictOf: Verdict</ID>
     <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$fun isReserved: Boolean</ID>
     <ID>CyclomaticComplexMethod:TrackerProbe.kt:TrackerProbe$fun probe: ProbeResult</ID>
@@ -371,6 +376,7 @@
     <ID>CyclomaticComplexMethod:Utp.kt:UtpConnection$internal fun tick</ID>
     <ID>CyclomaticComplexMethod:Utp.kt:UtpConnection$private fun onAck</ID>
     <ID>CyclomaticComplexMethod:WebUiServer.kt:WebUiServer$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:Wishes.kt:Wishes$private suspend fun checkLocked: List&lt;String&gt;</ID>
     <ID>CyclomaticComplexMethod:Works.kt:WorkMerger$private fun combine</ID>
     <ID>CyclomaticComplexMethod:Works.kt:WorkMerger$private fun same: Boolean</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SecureIdent.kt:Der$val (n, e, d, p, q, dp) = v.toList()</ID>
@@ -410,6 +416,7 @@
     <ID>EmptyElseBlock:StartTest.kt:StartTest$if (condition()) return</ID>
     <ID>EmptyElseBlock:Template.kt:Template.Parser$if (pos &lt; t.size &amp;&amp; t[pos] == ")") pos++</ID>
     <ID>EmptyElseBlock:TorrentHistoryEngineTest.kt:TorrentHistoryEngineTest$if (ok()) return</ID>
+    <ID>EmptyElseBlock:Wishes.kt:Wishes$if (it is kotlinx.coroutines.CancellationException) throw it</ID>
     <ID>EmptyElseBlock:WorksScreen.kt:if (text.isNotBlank()) save(text.trim())</ID>
     <ID>EmptyFunctionBlock:Engines.kt:Engines.&lt;no name provided&gt;${}</ID>
     <ID>Filename:EmuleProfiles.kt:package</ID>
@@ -578,6 +585,7 @@
     <ID>LoopWithTooManyJumpStatements:TrackerProbe.kt:TrackerProbe$while</ID>
     <ID>LoopWithTooManyJumpStatements:Utp.kt:UtpConnection$while</ID>
     <ID>LoopWithTooManyJumpStatements:WebUiServer.kt:WebUiServer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Wishes.kt:Wishes$for</ID>
     <ID>MatchingDeclarationName:EmuleProfiles.kt:EmuleProfile</ID>
     <ID>MatchingDeclarationName:FirstLastPieces.kt:FileSpan</ID>
     <ID>MatchingDeclarationName:Help.kt:Glossary</ID>
@@ -651,14 +659,14 @@
     <ID>MaxLineLength:SettingsScreen.kt:Text(forced ?: RawSettings.valueOf(pack, e), style = MaterialTheme.typography.bodySmall, color = if (forced != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
     <ID>MaxLineLength:SettingsScreen.kt:Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -&gt; vm.update { it.copy(keepAwake = v) } }</ID>
     <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastRss &gt;= 60_000 &amp;&amp; rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } }</ID>
-    <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastSaved &gt;= 60_000 &amp;&amp; savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() } } finally { savedRunning.set(false) } } }</ID>
+    <ID>MaxLineLength:TransferService.kt:TransferService$if (t - lastSaved &gt;= 60_000 &amp;&amp; savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } }</ID>
     <ID>MaxLineLength:WebUiServer.kt:WebUiServer$link.startsWith("https://") || link.startsWith("http://") -&gt; engine.addTorrentBytesEx(engine.fetchTorrent(link), AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty())).id</ID>
     <ID>MayBeConstant:Links.kt:Links$private val base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"</ID>
     <ID>MixedConditionOperators:CardigannSource.kt:CardigannSource.Companion$top</ID>
     <ID>MixedConditionOperators:Classifier.kt:Classifier$kind</ID>
     <ID>MixedConditionOperators:Classifier.kt:Classifier$m</ID>
     <ID>MixedConditionOperators:Irc.kt:IrcClient.Companion$it</ID>
-    <ID>MixedConditionOperators:SearchScreen.kt:Filters$"</ID>
+    <ID>MixedConditionOperators:ReleaseCriteria.kt:ReleaseCriteria$"</ID>
     <ID>MixedConditionOperators:TorrentFileActions.kt:l</ID>
     <ID>MixedConditionOperators:TrackerProbe.kt:MiniBencode$i</ID>
     <ID>MixedConditionOperators:Utp.kt:UtpConnection$!</ID>
@@ -817,6 +825,8 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:KadPublisher.kt:KadPublisher$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:KadRulesTest.kt:KadRulesTest$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:LanCast.kt:LanCast$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:LotRTest.kt:PublishedTest$ </ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:LotRTest.kt:ResultSortTest$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:MainViewModel.kt:MainViewModel$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:MediaFree.kt:WikidataDb$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:MediaInfo.kt:MediaInfoStore$ </ID>
@@ -936,6 +946,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:MainViewModel.kt:MainViewModel.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:MainViewModel.kt:MainViewModel.Pending.Links$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:MediaInfo.kt:MediaInfoStore$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Model.kt:HitMark.DELETED$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeSource$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:NativeTracker.kt:NativeTracker.Companion$/**</ID>
@@ -1032,6 +1043,7 @@
     <ID>SpacingBetweenDeclarationsWithComments:VirusTotal.kt:VirusTotal.Verdict.Unknown$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:VpnForward.kt:VpnForward.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:WebUiServer.kt:WebUiServer$/**</ID>
+    <ID>SpacingBetweenDeclarationsWithComments:Wishes.kt:Wishes.Companion$/**</ID>
     <ID>SpacingBetweenDeclarationsWithComments:Works.kt:MediaDb$/**</ID>
     <ID>StringShouldBeRawString:AmuleInteropTest.kt:AmuleInteropTest$"envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts)\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value + "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n")</ID>
     <ID>StringShouldBeRawString:AmuleSxTest.kt:AmuleSxTest$"B:\n" + tcpTo(bPort) + "\nserveur:\n" + tcpTo(fake.port)</ID>
@@ -1069,6 +1081,7 @@
     <ID>StringShouldBeRawString:Diagnostic.kt:Diagnostic$"\n\n==================== $title ====================\n"</ID>
     <ID>StringShouldBeRawString:DiagnosticFixesTest.kt:DiagnosticFixesTest$" - name: apikey\n type: text\n label: API Key (Optional)\n - name: passkey\n type: text\n label: Passkey"</ID>
     <ID>StringShouldBeRawString:DiagnosticFixesTest.kt:DiagnosticFixesTest$" k: \"{{ .Config.apikey }}\"\n p: \"{{ .Config.passkey }}\""</ID>
+    <ID>StringShouldBeRawString:DownloadLog.kt:DownloadLog$"${it.key}\t${it.at}\t${it.name}\n"</ID>
     <ID>StringShouldBeRawString:Ed2kEngine.kt:Ed2kEngine$"# Identité eMule (Partage P2P) : à garder secrète\nuserhash=$userHashHex\ncryptkey=$key\n"</ID>
     <ID>StringShouldBeRawString:Ed2kIndex.kt:Ed2kIndex$"${e.md4}\t${e.size}\t${e.sources}\t${e.complete}\t${e.seen}\t${e.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\n"</ID>
     <ID>StringShouldBeRawString:EmuleAiInteropTest.kt:EmuleAiInteropTest$"A ${a.transfers.value} ${a.emuleAiNatT.state()} B ${b.buddy.state()} relayés ${b.buddy.reasksRelayed}\n" + "JOURNAL\n" + fr.lillite.partage.core.Journal.recent().takeLast(120).joinToString("\n") + "\n" + eaiLog()</ID>
@@ -1120,6 +1133,8 @@
     <ID>StringShouldBeRawString:PrivateTrackers.kt:PrivateTrackers$"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?(\\[[^\\]]+]|[^:/?#\\s]+)"</ID>
     <ID>StringShouldBeRawString:PublicSources.kt:RssParser$"&lt;ttl&gt;\\s*(\\d{1,5})\\s*&lt;/ttl&gt;"</ID>
     <ID>StringShouldBeRawString:PublicSourcesTest.kt:PublicSourcesTest$"\"query\":\"film\""</ID>
+    <ID>StringShouldBeRawString:Published.kt:Published$"(?i)^(?:il y a\\s+)?(\\d+|an?|une?)\\s*(sec|second|seconde|min|minute|h|hr|hour|heure|d|day|jour|w|week|semaine|mo|month|mois|y|yr|year|an|année)s?\\.?(?:\\s+ago)?$"</ID>
+    <ID>StringShouldBeRawString:Published.kt:Published$"^(\\d{1,2})[/-](\\d{1,2})[/-]\\d{4}"</ID>
     <ID>StringShouldBeRawString:Rarity.kt:Rarity$"${it.key}\t${it.value.sources}\t${it.value.checkedAt}\n"</ID>
     <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"\\\$\\\$ExternalSynthetic\\w*"</ID>
     <ID>StringShouldBeRawString:ReportScrubber.kt:CrashSignature$"^(?:Caused by: |Exception in thread \"[^\"]*\" )?([\\w$.]+(?:Exception|Error|Throwable)[\\w$]*)"</ID>
@@ -1160,6 +1175,10 @@
     <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"\\d{1,3}(\\.\\d{1,3}){3}"</ID>
     <ID>StringShouldBeRawString:WebUiTest.kt:WebUiTest$"GET /api/torrents HTTP/1.1\r\nHost: evil.example:${srv.port}\r\nCookie: $cookie\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:WebUiTest.kt:WebUiTest$"POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: http://evil.example\r\nCookie: $cookie\r\nContent-Length: ${b.length}\r\n\r\n$b"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\([^)]*\\bOR\\b[^)]*\\)"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\S+\\s+OR\\s+\\S+(?:\\s+OR\\s+\\S+)*"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\bNOT\\s+(\\([^)]*\\)|\"[^\"]*\"|\\S+)"</ID>
+    <ID>StringShouldBeRawString:Wishlist.kt:Wishlist$"\\s*\\((?:19|20)\\d\\d\\)\\s*$"</ID>
     <ID>StringTemplate:AmuleInteropTest.kt:AmuleInteropTest$Limite 200 Kio/s : </ID>
     <ID>StringTemplate:Format.kt:Format$ h </ID>
     <ID>StringTemplate:Format.kt:Format$ min </ID>
@@ -1196,6 +1215,7 @@
     <ID>ThrowsCount:Seedbox.kt:Seedboxes$internal suspend fun call: Pair&lt;Response, String&gt;</ID>
     <ID>ThrowsCount:ServerMet.kt:ServerMet$fun read: List&lt;ServerEntry&gt;</ID>
     <ID>ThrowsCount:SynologyClient.kt:SynologyClient$private suspend fun login</ID>
+    <ID>ThrowsCount:Wishes.kt:Wishes$private suspend fun checkLocked: List&lt;String&gt;</ID>
     <ID>TooGenericExceptionCaught:CardigannCatalog.kt:CardigannCatalog$e: Exception</ID>
     <ID>TooGenericExceptionCaught:CardigannSource.kt:CardigannSource$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Directory.kt:Directory$e: Exception</ID>
@@ -1271,6 +1291,7 @@
     <ID>TooManyFunctions:Updater.kt:Updater</ID>
     <ID>TooManyFunctions:Utp.kt:UtpConnection : PeerStream</ID>
     <ID>TooManyFunctions:WebUiServer.kt:WebUiServer : AutoCloseable</ID>
+    <ID>TooManyFunctions:Wishes.kt:Wishes</ID>
     <ID>TrailingCommaOnCallSite:AlertJournal.kt:AlertJournal$)</ID>
     <ID>TrailingCommaOnCallSite:AmuleInteropTest.kt:AmuleInteropTest$)</ID>
     <ID>TrailingCommaOnCallSite:AmuleSxTest.kt:AmuleSxTest$)</ID>
@@ -1337,7 +1358,11 @@
     <ID>TrailingCommaOnCallSite:MediaSearch.kt:MediaCatalog$)</ID>
     <ID>TrailingCommaOnCallSite:PublicSources.kt:ApiBaySource$)</ID>
     <ID>TrailingCommaOnCallSite:PublicSources.kt:KnabenSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:RssSearchSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:TorrentsCsvSource$)</ID>
+    <ID>TrailingCommaOnCallSite:PublicSources.kt:YtsSource$)</ID>
     <ID>TrailingCommaOnCallSite:ReportScrubberTest.kt:ReportScrubberTest$)</ID>
+    <ID>TrailingCommaOnCallSite:SearchExtras.kt:)</ID>
     <ID>TrailingCommaOnCallSite:SearchRulesTest.kt:SearchRulesTest$)</ID>
     <ID>TrailingCommaOnCallSite:SearchSitesDialog.kt:)</ID>
     <ID>TrailingCommaOnCallSite:SettingsScreen.kt:)</ID>
