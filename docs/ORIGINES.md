@@ -41,7 +41,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc. 2026) | 174 | 38 | 2 | 133 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
-| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-H6 (accepté d'avance le 10 déc. 2026) | 73 | 0 | 22 | 51 | 0 |
+| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026) | 83 | 0 | 22 | 61 | 0 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
@@ -51,7 +51,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **835** | **523** | **56** | **211** | **45** |
+| **Total** | | **845** | **523** | **56** | **221** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -609,7 +609,7 @@ Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n cr
 
 ## PF
 
-Cahier performances et fluidité, PF-A1 à PF-H6 (accepté d'avance le 10 déc. 2026). Règle : rien retiré, gain mesuré.
+Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026). Règle : rien retiré, gain mesuré.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -686,6 +686,16 @@ Cahier performances et fluidité, PF-A1 à PF-H6 (accepté d'avance le 10 déc. 
 | PF-H4 | Mesure par étape du lancement | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | En cours, PR 51 |
 | PF-H5 | Tableau public de performances | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
 | PF-H6 | Ticket du lundi étendu aux nouvelles mesures | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
+| PF-I1 | Réglage « Limite du processeur » : désactivé, automatique (thermique, par défaut), taux cible | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I2 | Automatique : aucun bridage à froid, paliers selon l'état thermique d'Android | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I3 | Mesure de la charge réelle de l'appli (/proc/self/stat) | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I4 | Régulateur vers le taux cible, sans oscillation | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I5 | Paliers du plus doux au plus fort (écran, recherches, hachage, connexions par seconde, débit en dernier) | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I6 | Paliers par-dessus les réglages, jamais écrits dedans | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I7 | Jamais d'arrêt des transferts, moteurs ou réseau | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I8 | Indication « Processeur limité » sur l'Accueil et la notification | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I9 | Diagnostic thermique et de charge | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I10 | Essai sur émulateur avec chauffe simulée | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
 
 ## T
 
