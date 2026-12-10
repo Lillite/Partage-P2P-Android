@@ -1,0 +1,107 @@
+# Building, testing and the repository robots
+
+*Version française : [ROBOTS.md](ROBOTS.md).*
+
+## Building locally
+
+Requirements: Linux x86-64 (native and interoperability tests only run there), JDK 21, Android
+SDK (platform given by `compileSdk` in the `build.gradle.kts` files), `git`, `curl`, `perl`,
+`make`, a C++ compiler and Python 3. The NDK, Boost, OpenSSL and the libtorrent and i2pd sources
+are downloaded and checked by the native script.
+
+```sh
+# 1. Native engine for the JVM tests (long the first time; native/work keeps the sources)
+native/build-native.sh linux-x86_64
+# 2. For the APK: the three Android architectures
+for c in android-arm64 android-arm android-x86_64; do native/build-native.sh "$c"; done
+# 3. Module tests (model, search, real BitTorrent locally, eD2k)
+./gradlew test
+# 4. Debug APK (and the RAR extension)
+./gradlew :app:assembleDebug :extension-rar:assembleDebug
+```
+
+Without `native/out/linux-x86_64/libtorrent4j.so`, the `net-bittorrent` tests stop with the
+message "Moteur natif absent" (native engine missing). CI only rebuilds the engine when the native
+script, `native/versions.properties`, the patches, `native/i2pd/` or libtorrent4j's SWIG files
+change (cache key).
+
+### Interoperability tests locally
+
+Tests against real clients skip themselves (`assumeTrue`) when their counterpart is missing:
+
+| Counterpart | Setup | Tests |
+|---|---|---|
+| aMule 2.3.3 | `sudo apt-get install amule-daemon amule-utils` then `for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done` (aMule refuses 127/8 as a source or server) | `net-ed2k/…/Amule*Test.kt` |
+| i2psnark | `net-bittorrent/interop/i2psnark.sh` (clones `i2p.i2p` at the version in `libs.versions.toml`) | `I2psnarkInteropTest` |
+| i2pd | real i2pd router built in the repository | `I2pRouterTest` (only test that starts i2pd); `I2pDhtSamTest` uses a simulated SAM bridge and `I2pUdpTrackerTest` a simulated tracker |
+| eMuleAI 1.6 | Docker and Wine (`.github/workflows/interop-emuleai.yml`) | `EmuleAiInteropTest` (~30 min) |
+
+The uTP measurement of `PerformanceTest` depends on the system's socket buffer ceiling:
+`sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304`, as in CI.
+
+### Known pitfalls
+
+- **aMule 2.3.3 stops reading a connection under heavy CPU load** (receive queue frozen, visible
+  in `/proc/net/tcp`). The tests detect it (`AmuleStallWatch`, 10 s) and restart aMule. The aMule
+  tests of `net-ed2k` avoid running at the same time as the Kotlin compilation of `app`.
+- **aMule can stay stuck at "Completing"** at 100 % (race in its `ThreadScheduler`): the file never
+  reaches `Incoming`. A test fix is in progress in the eMule work stream.
+- **Low ID callback**: aMule and eMule ignore a callback arriving while they believe the previous
+  connection is still open (`CLOSE_WAIT`). The engine waits 10 s after a close before any
+  callback, then retries at 20 s.
+- **libtorrent and signals**: its `SIGSEGV`/`SIGBUS` handler does not chain; JVM tests preload
+  `libjsig.so` (configured in `net-bittorrent/build.gradle.kts`). A native crash leaves an
+  `hs_err` report in `build/hs_err/`.
+- **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
+  `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
+  jour" (SWIG bindings up to date) job fails otherwise.
+
+## The robots (GitHub Actions)
+
+All robots are in `.github/workflows/`. Project rules: a robot must really serve; a check is never
+weakened nor a test turned off to get green; a transient infrastructure failure may be re-run,
+never a real failure.
+
+| Robot | File | Trigger | What it checks or produces |
+|---|---|---|---|
+| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`, release on a `v*` tag |
+| Native engine | `moteur-natif.yml` | called by `build.yml` | building libtorrent and i2pd for 4 targets; SWIG bindings up to date |
+| CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |
+| Android Lint | `lint.yml` | push to `main`, PR to `main` | permissions, too-recent APIs, leaks, accessibility |
+| Dependencies | `dependances.yml` | push to `main`, PR to `main` | full graph for Dependabot; refusal of an added library carrying a high or critical vulnerability |
+| Dependabot auto-merge | `dependabot-auto.yml` | Dependabot PRs | merge once CI is green: patch versions always (except libtorrent4j), minor except the Android plugin, Kotlin and libtorrent4j, major never (reviewed) |
+| Fuzzing | `fuzzing.yml` | every Monday, PRs touching `fuzz/` or this robot | Jazzer on eD2k and Kad packets, magnet and ed2k links, search expressions, messaging frames (`PartageFuzzTest.chatFrames`) and shared index (`PartageFuzzTest.sharedIndex`) |
+| eMuleAI interoperability | `interop-emuleai.yml` | every Tuesday, PRs touching NAT-T, uTP, the buddy, jed2k's Kad or this test | real eMuleAI 1.6 under Wine: Kad buddy, relayed rendezvous, uTP, full download |
+| APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
+| Scorecard | `scorecard.yml` | push to `main`, every Monday | repository security practices (OpenSSF) |
+| Origins and privacy | `origines.yml` | push, PR; links every Monday | identifiers and dependencies documented, patches, ADRs and protocol extensions documented, English version of every document, internal links valid, settings up to date, nothing private in the documentation |
+| Report relay | `relais.yml` | PRs touching `relais/` | Worker tests; deployment on `main` when the secrets exist |
+| Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
+| Native engine watch | `veille-natif.yml` | every Monday | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version |
+| Android SDK watch | `veille-sdk.yml` | every Monday | issue when a newer Android platform is published |
+| eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
+| Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
+| Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
+
+Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
+check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in
+`main`.
+
+### Documentation checks (run before a PR)
+
+```sh
+python3 -m unittest discover -s .github/scripts -p "test_*.py"
+python3 .github/scripts/verifier-origines.py
+python3 .github/scripts/verifier-confidentialite.py
+python3 .github/scripts/reglages.py            # --ecrire to regenerate docs/REGLAGES.md
+```
+
+The privacy check also refuses the person names listed in the `PARTAGE_NOMS_PRIVES` variable
+(optional repository secret in CI); these names are never written in the repository, not even as
+hashes, since a hashed name is recovered by dictionary.
+
+### Dependabot
+
+`.github/dependabot.yml`: Gradle dependencies every day, GitHub actions every week. Native
+components (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR) are invisible to Dependabot: the
+native engine watch follows them.
