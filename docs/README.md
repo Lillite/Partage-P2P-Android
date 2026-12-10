@@ -10,6 +10,12 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 | [ORIGINES.md](ORIGINES.md) | Chaque fonction de l'appli (762 lignes, une par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
 | [PROJETS.md](PROJETS.md) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
+| [adr/](adr/README.md) | Décisions d'architecture (ADR) : contexte, décision, conséquences, options écartées. |
+| [CORRECTIFS.md](CORRECTIFS.md) | Chaque correctif de libtorrent et d'i2pd : problème, correctif, mesure ou test qui le justifie, remontée en amont. |
+| [REGLAGES.md](REGLAGES.md) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
+| [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
+| [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
 | [serveurs-emule.md](serveurs-emule.md) | Recensement des serveurs eD2k publics et des sources d'amorçage Kad. |
 | [../native/README.md](../native/README.md) | Moteurs natifs (libtorrent, Boost, OpenSSL, i2pd), compilation et correctifs maison. |
 | [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
@@ -17,13 +23,6 @@ spécialistes du pair-à-pair ; les débutants y trouvent aussi un point d'entr�
 
 ## Prévu (lots suivants de la documentation)
 
-- **Architecture** : modules, fils d'exécution, flux de données, frontière entre l'appli Android
-  et les moteurs indépendants d'Android ; décisions d'architecture (ADR) ; correctifs de
-  libtorrent et d'i2pd avec la mesure ou le test qui les justifie.
-- **Réglages** : chaque réglage, sa valeur par défaut et son effet, vérifié contre le code.
-- **Compiler et robots** : compilation locale et en CI, chaque robot et ce qu'il vérifie,
-  harnais de test et pièges connus (aMule, natif, émulateurs).
-- **Contribuer** : guide du développeur, conventions, ajouter une fonction, un réseau, un réglage.
 - **Fonctions, protocoles, sécurité** : fonctions par réseau et par écran ; protocoles
   implémentés (BEP, eD2k/Kad, NAT-T eMuleAI, ICS, DHT I2P) ; spécifications publiques de nos
   extensions (annuaire Kad, messagerie, échange d'index) rédigées comme des normes ; sécurité et
@@ -45,7 +44,8 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 1. Toute fonction ajoutée ou modifiée a sa ligne dans [ORIGINES.md](ORIGINES.md), avec son
    identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
 2. Toute dépendance, action GitHub, image Docker ou composant natif ajouté ou mis à jour est
-   reporté dans [PROJETS.md](PROJETS.md).
+   reporté dans [PROJETS.md](PROJETS.md) ; tout correctif natif dans [CORRECTIFS.md](CORRECTIFS.md) ;
+   tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md).
 3. Aucune information sur les communautés privées dans la documentation : ni nom, ni domaine,
    ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
    IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
@@ -56,6 +56,7 @@ Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pu
 ```sh
 python3 .github/scripts/verifier-origines.py          # identifiants et dépendances documentés
 python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
+python3 .github/scripts/reglages.py                   # REGLAGES.md à jour (--ecrire pour le régénérer)
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
 ```
 
