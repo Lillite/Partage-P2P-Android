@@ -804,10 +804,11 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
                 android.webkit.WebView(c).also { w ->
                     // The other device's web interface is a script page: it needs JavaScript. Only local
                     // addresses are loaded (checked again on every navigation), no file access.
-                    w.settings.javaScriptEnabled = true
+                    // Explicit setter calls (CodeQL does not follow Kotlin property syntax on WebSettings).
+                    w.getSettings().setAllowContentAccess(false)
+                    w.getSettings().setAllowFileAccess(false)
+                    w.getSettings().setJavaScriptEnabled(true)
                     w.settings.domStorageEnabled = true
-                    w.settings.allowFileAccess = false
-                    w.settings.allowContentAccess = false
                     w.webViewClient = object : android.webkit.WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
                             !remoteOk(request.url.toString())
