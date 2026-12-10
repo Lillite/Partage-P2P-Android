@@ -7,7 +7,7 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -860,7 +860,7 @@ class Ed2kEngine(
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
-        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null
+        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null; kadFallbackDone = false
         Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val st = Settings().apply {
@@ -1593,7 +1593,7 @@ class Ed2kEngine(
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
                 // CX-13: 20 s after the start, no contact answered (all the saved ones are gone):
                 // nodes.dat (user's, then the app's) joins in, whatever the bootstrap timer says.
-                if (tick == KAD_FALLBACK_TICK) kad?.let { kadFallback(it) }
+                if (!kadFallbackDone && tick >= KAD_FALLBACK_TICK) kad?.let { kadFallbackDone = true; kadFallback(it) }
                 if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
@@ -2524,6 +2524,8 @@ class Ed2kEngine(
     }
     @Volatile internal var kadFallbacks = 0
         private set
+    /** The 20 s check ran for this start (reset by start()). */
+    @Volatile private var kadFallbackDone = false
 
     private fun userNodes(): ByteArray? = runCatching { userNodesFile.takeIf { it.isFile }?.readBytes() }.getOrNull()
 
@@ -2551,6 +2553,12 @@ class Ed2kEngine(
         return null
     }
 
+    /** Test hook run halfway through the Kad state write, to stand for a kill there (CX-12). */
+    @Volatile internal var kadWriteCut: (() -> Unit)? = null
+
+    /** Writes the Kad state now (test hook). */
+    internal fun saveKadNow() { kad?.let { saveKad(it) } }
+
     private fun saveKad(t: DhtTracker) {
         val data = DhtInitialData()
         data.target = kadId ?: return
@@ -2558,7 +2566,12 @@ class Ed2kEngine(
         val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         data.put(buf)
         // Atomic (CX-12): a kill during the write used to leave a cut file, and the next start lost its Kad id and contacts.
-        kadFile.writeBytesAtomically(buf.array())
+        val bytes = buf.array()
+        kadFile.writeAtomically { out ->
+            out.write(bytes, 0, bytes.size / 2)
+            kadWriteCut?.invoke() // test hook: a kill in the middle of the write
+            out.write(bytes, bytes.size / 2, bytes.size - bytes.size / 2)
+        }
     }
 
     // ---- persistence ----

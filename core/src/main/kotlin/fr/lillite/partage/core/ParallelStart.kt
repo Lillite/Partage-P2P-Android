@@ -31,13 +31,18 @@ object ParallelStart {
             return errors.toList()
         }
         val threads = steps.indices.toList().dropLast(1).map { i ->
-            Thread({
-                synchronized(running) { running += Thread.currentThread() }
-                try { runOne(i) } finally { synchronized(running) { running -= Thread.currentThread() } }
-            }, "demarrage-" + steps[i].name.lowercase().filter { it.isLetterOrDigit() }).apply { start() }
+            Thread({ runOne(i) }, "demarrage-" + steps[i].name.lowercase().filter { it.isLetterOrDigit() })
         }
-        runOne(steps.lastIndex)
-        threads.forEach { it.join() }
+        // known before they run: the stuck-start report sees them from their first instant
+        synchronized(running) { running += threads }
+        try {
+            threads.forEach { it.start() }
+            runOne(steps.lastIndex)
+        } finally {
+            // the caller never returns (nor lets go of its lock) while a helper still starts its network
+            threads.forEach { t -> if (t.state != Thread.State.NEW) t.join() }
+            synchronized(running) { running -= threads.toSet() }
+        }
         return errors.toList()
     }
 }

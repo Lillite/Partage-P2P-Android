@@ -3,7 +3,6 @@ package fr.lillite.partage.core.files
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -22,7 +21,7 @@ class AtomicWriteTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), f.readBytes())
         f.writeTextAtomically("nouveau")
         assertEquals("nouveau", f.readText())
-        assertFalse("aucun fichier temporaire laissé", File(f.path + ".tmp").exists())
+        assertEquals("aucun fichier temporaire laissé", listOf("etat"), f.parentFile.list()!!.toList())
     }
 
     /** A kill in the middle of the write: the old content stays whole. */
@@ -38,7 +37,7 @@ class AtomicWriteTest {
         }
         assertTrue(r.isFailure)
         assertArrayEquals("ancien contenu intact", old, f.readBytes())
-        assertFalse("le morceau écrit est effacé", File(f.path + ".tmp").exists())
+        assertEquals("le morceau écrit est effacé", listOf("kad.state"), dir.list()!!.toList())
     }
 
     /** What the plain write did before: the same cut leaves a broken file (the « avant »). */
@@ -55,5 +54,16 @@ class AtomicWriteTest {
         File(f.path + ".tmp").writeBytes(ByteArray(10) { 9 })
         f.writeTextAtomically("bon")
         assertEquals("bon", f.readText())
+    }
+
+    /** Two writers of the same file at once: each result is whole, never a mix or a lost file. */
+    @Test fun concurrentWritersNeverBreakTheFile() {
+        val f = File(dir, "ipfilter.cache")
+        val a = ByteArray(200_000) { 1 }; val b = ByteArray(300_000) { 2 }
+        val threads = (0 until 8).map { i -> Thread { repeat(20) { f.writeBytesAtomically(if (i % 2 == 0) a else b) } }.apply { start() } }
+        threads.forEach { it.join() }
+        val got = f.readBytes()
+        assertTrue(got.contentEquals(a) || got.contentEquals(b))
+        assertEquals(listOf("ipfilter.cache"), dir.list()!!.toList())
     }
 }

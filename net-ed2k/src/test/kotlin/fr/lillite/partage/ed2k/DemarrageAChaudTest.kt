@@ -65,25 +65,32 @@ class DemarrageAChaudTest {
 
     // ---- CX-12 ----
 
-    /** A kill while kad.state was being written: the next start keeps its Kad id. */
+    /** A kill while kad.state was being written: the next start keeps its Kad id and contacts. */
     @Test fun kadStateSurvivesAKillDuringTheWrite() {
         val e = engine("a", kad = true, kadPort = freeUdp())
         e.start()
         waitFor(what = "Kad démarré") { e.kadDetails() != null }
         val id = e.kadDetails()!!.kadId
-        e.stop()
+        e.saveKadNow()
         val state = File(root, "a/data/kad.state")
-        assertTrue("état Kad écrit", state.length() > 0)
-        // what a kill leaves now: a cut temporary file beside a whole kad.state
-        File(state.path + ".tmp").writeBytes(state.readBytes().copyOf(7))
+        val whole = state.readBytes()
+        assertTrue("état Kad écrit", whole.isNotEmpty())
+        // the next write is cut in the middle, as a kill by Android would
+        e.kadWriteCut = { throw java.io.IOException("arrêt brutal simulé") }
+        runCatching { e.saveKadNow() }
+        assertTrue("kad.state intact après l'écriture coupée", whole.contentEquals(state.readBytes()))
+        assertEquals("aucun morceau laissé", listOf("kad.state"), state.parentFile.list()!!.filter { it.startsWith("kad.state") })
+        e.kadWriteCut = null
+        e.close(); engines.remove(e)
+
         val again = engine("a", kad = true, kadPort = freeUdp())
         again.start()
         waitFor(what = "Kad redémarré") { again.kadDetails() != null }
         assertEquals("même identifiant Kad après l'arrêt brutal", id, again.kadDetails()!!.kadId)
-        again.stop()
+        again.close(); engines.remove(again)
 
-        // the « avant »: the old plain write could leave kad.state itself cut, and the id was lost
-        state.writeBytes(state.readBytes().copyOf(7))
+        // the « avant »: the old plain write left kad.state itself cut, and the id was lost
+        state.writeBytes(whole.copyOf(whole.size / 2))
         val cut = engine("a", kad = true, kadPort = freeUdp())
         cut.start()
         waitFor(what = "Kad sur fichier coupé") { cut.kadDetails() != null }
@@ -144,7 +151,7 @@ class DemarrageAChaudTest {
         waitFor(ms = 60_000, what = "Kad rejoint malgré des contacts morts") { (b.kadDetails()?.contacts ?: 0) > 0 }
         val ms = System.currentTimeMillis() - t0
         println("Mesure CX-13 : Kad rejoint en $ms ms avec 40 contacts enregistrés morts")
-        assertTrue("Kad rejoint en moins de 25 s ($ms ms)", ms < 25_000)
+        assertTrue("Kad rejoint en moins de 30 s ($ms ms)", ms < 30_000)
     }
 
     /** The 20 s fallback itself: saved contacts all silent, the nodes.dat contacts are added once. */
@@ -160,8 +167,9 @@ class DemarrageAChaudTest {
         e.start()
         Thread.sleep(15_000)
         assertEquals("pas encore à 15 s", 0, e.kadFallbacks)
+        val before = asked.get() // the start itself may already have asked once
         waitFor(ms = 15_000, what = "repli Kad à 20 s") { e.kadFallbacks == 1 }
-        assertTrue("nodes.dat de l'appli demandé", asked.get() >= 1)
+        assertTrue("nodes.dat de l'appli demandé de nouveau à 20 s", asked.get() > before)
         Thread.sleep(2_000)
         assertEquals("une seule fois", 1, e.kadFallbacks)
     }

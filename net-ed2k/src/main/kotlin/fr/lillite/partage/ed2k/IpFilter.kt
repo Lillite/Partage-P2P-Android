@@ -39,6 +39,9 @@ class IpFilter(private val dir: File) {
 
     private val cacheFile get() = File(dir, "ipfilter.cache")
 
+    /** Reads the text list; a test replaces it to make the read fail. */
+    internal var readList: (File) -> ByteArray = { it.readBytes() }
+
     /** How the last load went: from the binary cache (CX-29) or by reading the text list. */
     @Volatile var loadedFromCache = false; private set
 
@@ -53,8 +56,10 @@ class IpFilter(private val dir: File) {
         if (!f.isFile) return
         loadedFromCache = runCatching { readCache(f) }.onFailure { Journal.w(TAG, "Cache du filtre IP illisible, liste relue", it) }.getOrDefault(false)
         if (!loadedFromCache) {
-            runCatching { apply(f.readBytes()) }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
-            writeCache(f)
+            // the cache is written only from a list read in full: a failed read never becomes an empty cache
+            runCatching { val lvl = level; apply(parse(readList(f), lvl)); lvl }
+                .onSuccess { writeCache(f, it) }
+                .onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
         }
         updated = f.lastModified()
         source = runCatching { File(dir, "ipfilter.source").readText().trim().ifEmpty { null } }.getOrNull()
@@ -65,14 +70,15 @@ class IpFilter(private val dir: File) {
         val text = unpack(bytes)
         // Checked before anything is installed: a page of HTML instead of the list must not
         // empty the filter in use.
-        val parsed = parse(text, level)
+        val usedLevel = level
+        val parsed = parse(text, usedLevel)
         require(parsed.isNotEmpty()) { "Aucune plage reconnue" }
         val n = apply(parsed)
         dir.mkdirs()
         val tmp = File(dir, "ipfilter.dat.tmp")
         tmp.writeBytes(text)
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        writeCache(file)
+        writeCache(file, usedLevel)
         File(dir, "ipfilter.source").writeText(from ?: "")
         updated = System.currentTimeMillis(); source = from
         return n
@@ -94,7 +100,7 @@ class IpFilter(private val dir: File) {
     }
 
     /** Applies the current level again (the raw list is kept on disk). */
-    fun reapply() { runCatching { if (file.isFile) { apply(file.readBytes()); writeCache(file) } } }
+    fun reapply() { runCatching { if (file.isFile) { val lvl = level; apply(parse(file.readBytes(), lvl)); writeCache(file, lvl) } } }
 
     fun clear() {
         starts = LongArray(0); ends = LongArray(0); reasons = arrayOf()
@@ -153,21 +159,21 @@ class IpFilter(private val dir: File) {
 
     // ---- binary cache (CX-29) ----
 
-    /** Writes the ranges in force, tied to [src] (size, date) and the level they were read at. */
-    private fun writeCache(src: File) {
+    /** Writes the ranges in force, tied to [src] (size, date) and the level [lvl] they were read at. */
+    private fun writeCache(src: File, lvl: Int) {
         runCatching {
             val s = starts; val e = ends; val r = reasons
             val names = LinkedHashMap<String, Int>()
             val idx = IntArray(r.size) { i -> names.getOrPut(r[i]) { names.size } }
             cacheFile.writeAtomically { raw ->
                 java.io.DataOutputStream(java.io.BufferedOutputStream(raw, 1 shl 16)).let { out ->
-                    out.writeInt(CACHE_MAGIC); out.writeInt(level)
+                    out.writeInt(CACHE_MAGIC); out.writeInt(CACHE_FORMAT); out.writeInt(lvl)
                     out.writeLong(src.length()); out.writeLong(src.lastModified())
                     out.writeInt(s.size)
                     for (v in s) out.writeInt(v.toInt())
                     for (v in e) out.writeInt(v.toInt())
                     out.writeInt(names.size)
-                    for (n in names.keys) out.writeUTF(if (n.length > 1000) n.substring(0, 1000) else n)
+                    for (n in names.keys) out.writeUTF(n.take(MAX_REASON))
                     for (v in idx) out.writeInt(v)
                     out.flush()
                 }
@@ -180,10 +186,11 @@ class IpFilter(private val dir: File) {
         val c = cacheFile
         if (!c.isFile) return false
         java.io.DataInputStream(java.io.BufferedInputStream(c.inputStream(), 1 shl 16)).use { inp ->
-            if (inp.readInt() != CACHE_MAGIC || inp.readInt() != level) return false
+            if (inp.readInt() != CACHE_MAGIC || inp.readInt() != CACHE_FORMAT || inp.readInt() != level) return false
             if (inp.readLong() != src.length() || inp.readLong() != src.lastModified()) return false
             val n = inp.readInt()
-            require(n in 0..MAX_RANGES) { "taille $n" }
+            // bounded by what the file can hold (8 bytes per range at least): a damaged count allocates nothing big
+            require(n >= 0 && n.toLong() * 8 <= c.length()) { "taille $n" }
             val ss = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
             val ee = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
             val m = inp.readInt()
@@ -202,7 +209,10 @@ class IpFilter(private val dir: File) {
         private const val TAG = "eMule sécurité"
         /** « PFC1 »: version 1 of the binary cache. */
         private const val CACHE_MAGIC = 0x50464331
-        private const val MAX_RANGES = 20_000_000
+        /** Raised whenever [parse] or the layout changes: an older cache is then read again from the list. */
+        private const val CACHE_FORMAT = 1
+        /** Longest description kept (writeUTF's limit is 65 535 bytes; real lists stay far below). */
+        private const val MAX_REASON = 1000
         /** eMule's default: ranges with a level below 127 are blocked. */
         const val DEFAULT_LEVEL = 127
         const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"
@@ -275,7 +285,8 @@ class IpFilter(private val dir: File) {
                     if (lvl >= level) return@forEach
                     why = rest.getOrNull(2)?.trim().orEmpty()
                 }
-                out += Triple(a, z, names.getOrPut(why) { why })
+                val kept = why.take(MAX_REASON)
+                out += Triple(a, z, names.getOrPut(kept) { kept })
             }
             return out
         }

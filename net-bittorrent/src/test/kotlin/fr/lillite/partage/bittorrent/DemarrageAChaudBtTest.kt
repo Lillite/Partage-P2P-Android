@@ -65,13 +65,13 @@ class DemarrageAChaudBtTest {
         } finally { root.deleteRecursively() }
     }
 
-    /** The kept port is taken by another app: a new one is drawn and kept, the session listens. */
+    /** The kept port is taken by another app: the port libtorrent really got (or a new one) is used and kept. */
     @Test fun busyKeptPortIsReplaced() {
         val root = Files.createTempDirectory("port3").toFile()
         var busy: Int
         var tcp: ServerSocket? = null; var udp: DatagramSocket? = null
         while (true) {
-            busy = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).random()
+            busy = (RANDOM_PORT_FIRST..65000).random()
             tcp = runCatching { ServerSocket().apply { reuseAddress = false; bind(InetSocketAddress("0.0.0.0", busy)) } }.getOrNull() ?: continue
             udp = runCatching { DatagramSocket(InetSocketAddress("0.0.0.0", busy)) }.getOrNull()
             if (udp != null) break
@@ -129,19 +129,21 @@ class DemarrageAChaudBtTest {
                 File(dl, "partage$i.bin").writeBytes(Random(i).nextBytes(256 * 1024))
                 e.addTorrentBytes(TorrentBuilder().path(File(dl, "partage$i.bin")).generate().entry().bencode())
             }
-            // the file of this one is elsewhere: it stays a download with nothing yet
+            // the files of these are elsewhere: they stay downloads with nothing yet
             val elsewhere = File(root, "ailleurs").apply { mkdirs() }
-            File(elsewhere, "film.bin").writeBytes(Random(99).nextBytes(512 * 1024))
-            val active = e.addTorrentBytes(TorrentBuilder().path(File(elsewhere, "film.bin")).generate().entry().bencode())
+            val actives = (1..3).map { i ->
+                File(elsewhere, "film$i.bin").writeBytes(Random(90 + i).nextBytes(512 * 1024))
+                e.addTorrentBytes(TorrentBuilder().path(File(elsewhere, "film$i.bin")).generate().entry().bencode())
+            }
             waitFor(60, "partages vérifiés") { seeds.all { s -> e.transfers.value.any { it.id == s && it.progress >= 1f } } }
             e.stop()
-            waitFor(10) { File(data, "resume/$active.resume").isFile && seeds.all { File(data, "resume/$it.resume").isFile } }
+            waitFor(10) { (actives + seeds).all { File(data, "resume/$it.resume").isFile } }
             e.close()
             e = TorrentEngine(data, dl, options())
             e.start()
-            println("Mesure CX-16 : ordre de reprise ${e.lastRestoreOrder.map { if (it == active) "TÉLÉCHARGEMENT" else "partage" }}")
-            assertEquals("le téléchargement actif passe avant les partages", active, e.lastRestoreOrder.first())
-            assertEquals(7, e.lastRestoreOrder.size)
+            println("Mesure CX-16 : ordre de reprise ${e.lastRestoreOrder.map { if (it in actives) "TÉLÉCHARGEMENT" else "partage" }}")
+            assertEquals("les 3 téléchargements actifs passent avant les 6 partages", actives.toSet(), e.lastRestoreOrder.take(3).toSet())
+            assertEquals(9, e.lastRestoreOrder.size)
         } finally { e.close(); root.deleteRecursively() }
     }
 

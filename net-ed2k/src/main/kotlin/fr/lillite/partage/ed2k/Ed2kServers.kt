@@ -63,10 +63,24 @@ internal class Ed2kServers(
     private val lastHighFile: java.io.File? = null,
 ) {
     /** Last server that gave a high ID, and when (ms): tried first at the next start (CX-14). */
-    @Volatile private var lastHigh: Pair<String, Long>? = runCatching {
-        lastHighFile?.takeIf { it.isFile }?.readText()?.trim()?.split('\t')?.takeIf { it.size == 2 }
-            ?.let { (id, at) -> at.toLongOrNull()?.let { id to it } }
-    }.getOrNull()
+    @Volatile private var lastHighRead = false
+    @Volatile private var lastHighValue: Pair<String, Long>? = null
+    /** Read on first use (the engine thread), not when the engine is built. */
+    private var lastHigh: Pair<String, Long>?
+        get() {
+            if (!lastHighRead) {
+                lastHighValue = runCatching {
+                    lastHighFile?.takeIf { it.isFile }?.readText()?.trim()?.split('\t')?.takeIf { it.size == 2 }
+                        ?.let { (id, at) -> at.toLongOrNull()?.let { id to it } }
+                }.getOrNull()
+                lastHighRead = true
+            }
+            return lastHighValue
+        }
+        set(v) { lastHighValue = v; lastHighRead = true }
+
+    /** The memory is used for the first connection of a start only; reconnections keep the usual order. */
+    @Volatile private var firstConnectionDone = false
 
     internal val lastHighId: String? get() = lastHigh?.first
 
@@ -84,8 +98,11 @@ internal class Ed2kServers(
      * priorities always win.
      */
     private fun lastHighCandidate(c: List<ServerEntry>, usual: ServerEntry?, busy: Set<String>): ServerEntry? {
+        if (firstConnectionDone) return null
         val (id, at) = lastHigh ?: return null
-        if (now() - at > LAST_HIGH_MAX_AGE) return null
+        val age = now() - at
+        // too old, or dated in the future (clock moved back): not trusted
+        if (age > LAST_HIGH_MAX_AGE || age < -24 * 3_600_000L) return null
         val e = c.firstOrNull { it.id == id } ?: return null
         if (e.id in busy || recentlyFailed(e.id) || e.fails >= BACKOFF_FAILS) return null
         if (usual != null && (ServerList.prioRank(e.priority) > ServerList.prioRank(usual.priority) || (usual.static && !e.static))) return null
@@ -149,7 +166,7 @@ internal class Ed2kServers(
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
         portsOpenedAt = 0L; relogsForHighId = 0
-        networkDropped.clear(); resumeEntry = null
+        networkDropped.clear(); resumeEntry = null; firstConnectionDone = false
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
         udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
@@ -218,6 +235,7 @@ internal class Ed2kServers(
             ?: usual
             ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
             ?: return
+        firstConnectionDone = true
         openPrimary(next)
     }
 

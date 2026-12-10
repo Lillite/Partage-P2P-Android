@@ -85,4 +85,16 @@ class IpFilterCacheTest {
         f.clear()
         assertFalse(File(dir, "ipfilter.cache").exists())
     }
+
+    /** A list that cannot be read in full never leaves an empty cache that later starts would trust. */
+    @Test fun failedReadWritesNoCache() {
+        IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
+        File(dir, "ipfilter.cache").delete()
+        val broken = IpFilter(dir).also { it.readList = { throw OutOfMemoryError("simulé") }; it.load() }
+        assertEquals(0, broken.size)
+        assertFalse("aucun cache vide écrit", File(dir, "ipfilter.cache").exists())
+        val next = IpFilter(dir).also { it.load() }
+        assertFalse(next.loadedFromCache)
+        assertNotNull("la liste est relue au démarrage suivant", next.match(InetAddress.getByName("1.2.3.4"), false))
+    }
 }
