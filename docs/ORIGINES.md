@@ -911,10 +911,10 @@ Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 dé
 | EM-16 |Copier le diagnostic eMule, IP et pseudo masqués | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
 | EM-17 |Bandeau de l'onglet eMule plus clair | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleScreen.kt) | — | Réimplémentation | Fait, lot 2 |
 | EM-18 |Réparation automatique douce (serveurs, Kad) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 |
-| EM-20 |Étape eMule de l'assistant de premier lancement | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
-| EM-21 |Connexion eMule montrée en direct dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
-| EM-22 |Interrupteur eMule en données mobiles dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt) | — | Réimplémentation | Fait, lot 3 |
-| EM-23 |Revoir l'assistant eMule depuis Réglages › eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
+| EM-20 |Étape eMule de l'assistant de premier lancement | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-21 |Connexion eMule montrée en direct dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-22 |Interrupteur eMule en données mobiles dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-23 |Revoir l'assistant eMule depuis Réglages › eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
 | EM-24 |Premiers pas dans l'onglet eMule vide | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
 | EM-25 |Bulle du premier téléchargement eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
 | EM-30 |Bouton « Réglages recommandés » qui garde tout ce qui est personnel | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
