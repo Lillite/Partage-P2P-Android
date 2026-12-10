@@ -39,6 +39,8 @@ class IpFilter(private val dir: File) {
 
     private val cacheFile get() = File(dir, "ipfilter.cache")
 
+    private val cache = RangesCache { cacheFile }
+
     /** Reads the text list; a test replaces it to make the read fail. */
     internal var readList: (File) -> ByteArray = { it.readBytes() }
 
@@ -54,11 +56,17 @@ class IpFilter(private val dir: File) {
     fun load() {
         val f = file
         if (!f.isFile) return
-        loadedFromCache = runCatching { readCache(f) }.onFailure { Journal.w(TAG, "Cache du filtre IP illisible, liste relue", it) }.getOrDefault(false)
+        val cached = runCatching { cache.read(f, level) }
+            .onFailure { Journal.w(TAG, "Cache du filtre IP illisible, liste relue", it) }.getOrNull()
+        loadedFromCache = cached != null
+        if (cached != null) {
+            starts = cached.first; ends = cached.second; reasons = cached.third
+            Journal.i(TAG, "Filtre IP : ${starts.size} plages (niveau < $level), depuis le cache")
+        }
         if (!loadedFromCache) {
             // the cache is written only from a list read in full: a failed read never becomes an empty cache
             runCatching { val lvl = level; apply(parse(readList(f), lvl)); lvl }
-                .onSuccess { writeCache(f, it) }
+                .onSuccess { cache.write(f, it, starts, ends, reasons) }
                 .onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
         }
         updated = f.lastModified()
@@ -78,7 +86,7 @@ class IpFilter(private val dir: File) {
         val tmp = File(dir, "ipfilter.dat.tmp")
         tmp.writeBytes(text)
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        writeCache(file, usedLevel)
+        cache.write(file, usedLevel, starts, ends, reasons)
         File(dir, "ipfilter.source").writeText(from ?: "")
         updated = System.currentTimeMillis(); source = from
         return n
@@ -100,7 +108,7 @@ class IpFilter(private val dir: File) {
     }
 
     /** Applies the current level again (the raw list is kept on disk). */
-    fun reapply() { runCatching { if (file.isFile) { val lvl = level; apply(parse(file.readBytes(), lvl)); writeCache(file, lvl) } } }
+    fun reapply() { runCatching { if (file.isFile) { val lvl = level; apply(parse(file.readBytes(), lvl)); cache.write(file, lvl, starts, ends, reasons) } } }
 
     fun clear() {
         starts = LongArray(0); ends = LongArray(0); reasons = arrayOf()
@@ -157,62 +165,10 @@ class IpFilter(private val dir: File) {
         return ss.size
     }
 
-    // ---- binary cache (CX-29) ----
-
-    /** Writes the ranges in force, tied to [src] (size, date) and the level [lvl] they were read at. */
-    private fun writeCache(src: File, lvl: Int) {
-        runCatching {
-            val s = starts; val e = ends; val r = reasons
-            val names = LinkedHashMap<String, Int>()
-            val idx = IntArray(r.size) { i -> names.getOrPut(r[i]) { names.size } }
-            cacheFile.writeAtomically { raw ->
-                java.io.DataOutputStream(java.io.BufferedOutputStream(raw, 1 shl 16)).let { out ->
-                    out.writeInt(CACHE_MAGIC); out.writeInt(CACHE_FORMAT); out.writeInt(lvl)
-                    out.writeLong(src.length()); out.writeLong(src.lastModified())
-                    out.writeInt(s.size)
-                    for (v in s) out.writeInt(v.toInt())
-                    for (v in e) out.writeInt(v.toInt())
-                    out.writeInt(names.size)
-                    for (n in names.keys) out.writeUTF(n.take(MAX_REASON))
-                    for (v in idx) out.writeInt(v)
-                    out.flush()
-                }
-            }
-        }.onFailure { cacheFile.delete(); Journal.w(TAG, "Cache du filtre IP non écrit", it) }
-    }
-
-    /** Installs the cached ranges when they match [src] and the level; false otherwise (nothing changed). */
-    private fun readCache(src: File): Boolean {
-        val c = cacheFile
-        if (!c.isFile) return false
-        java.io.DataInputStream(java.io.BufferedInputStream(c.inputStream(), 1 shl 16)).use { inp ->
-            if (inp.readInt() != CACHE_MAGIC || inp.readInt() != CACHE_FORMAT || inp.readInt() != level) return false
-            if (inp.readLong() != src.length() || inp.readLong() != src.lastModified()) return false
-            val n = inp.readInt()
-            // bounded by what the file can hold (8 bytes per range at least): a damaged count allocates nothing big
-            require(n >= 0 && n.toLong() * 8 <= c.length()) { "taille $n" }
-            val ss = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
-            val ee = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
-            val m = inp.readInt()
-            require(m in 0..n.coerceAtLeast(1)) { "noms $m" }
-            val names = Array(m) { inp.readUTF() }
-            val rr = Array(n) { names[inp.readInt()] }
-            for (i in 1 until n) require(ss[i] > ee[i - 1]) { "plages non triées" }
-            for (i in 0 until n) require(ee[i] >= ss[i]) { "plage inversée" }
-            starts = ss; ends = ee; reasons = rr
-        }
-        Journal.i(TAG, "Filtre IP : ${starts.size} plages (niveau < $level), depuis le cache")
-        return true
-    }
-
     companion object {
         private const val TAG = "eMule sécurité"
-        /** « PFC1 »: version 1 of the binary cache. */
-        private const val CACHE_MAGIC = 0x50464331
-        /** Raised whenever [parse] or the layout changes: an older cache is then read again from the list. */
-        private const val CACHE_FORMAT = 1
         /** Longest description kept (writeUTF's limit is 65 535 bytes; real lists stay far below). */
-        private const val MAX_REASON = 1000
+        internal const val MAX_REASON = 1000
         /** eMule's default: ranges with a level below 127 are blocked. */
         const val DEFAULT_LEVEL = 127
         const val DEFAULT_URL = "http://upd.emule-security.org/ipfilter.zip"
@@ -290,5 +246,65 @@ class IpFilter(private val dir: File) {
             }
             return out
         }
+    }
+}
+
+/**
+ * Binary cache of the merged ranges (CX-29), tied to the text list it was read from (size, date)
+ * and to the level used: the next start reads it instead of parsing the whole list again.
+ */
+private class RangesCache(private val fileOf: () -> File) {
+    /** Writes the ranges in force, tied to [src] (size, date) and the level [lvl] they were read at. */
+    fun write(src: File, lvl: Int, s: LongArray, e: LongArray, r: Array<String>) {
+        val cacheFile = fileOf()
+        runCatching {
+            val names = LinkedHashMap<String, Int>()
+            val idx = IntArray(r.size) { i -> names.getOrPut(r[i]) { names.size } }
+            cacheFile.writeAtomically { raw ->
+                java.io.DataOutputStream(java.io.BufferedOutputStream(raw, 1 shl 16)).let { out ->
+                    out.writeInt(MAGIC); out.writeInt(FORMAT); out.writeInt(lvl)
+                    out.writeLong(src.length()); out.writeLong(src.lastModified())
+                    out.writeInt(s.size)
+                    for (v in s) out.writeInt(v.toInt())
+                    for (v in e) out.writeInt(v.toInt())
+                    out.writeInt(names.size)
+                    for (n in names.keys) out.writeUTF(n.take(IpFilter.MAX_REASON))
+                    for (v in idx) out.writeInt(v)
+                    out.flush()
+                }
+            }
+        }.onFailure { cacheFile.delete(); Journal.w(TAG, "Cache du filtre IP non écrit", it) }
+    }
+
+    /** The cached ranges when they match [src] and [level]; null otherwise. Throws on a damaged cache. */
+    fun read(src: File, level: Int): Triple<LongArray, LongArray, Array<String>>? {
+        val c = fileOf()
+        if (!c.isFile) return null
+        java.io.DataInputStream(java.io.BufferedInputStream(c.inputStream(), 1 shl 16)).use { inp ->
+            val header = inp.readInt() == MAGIC && inp.readInt() == FORMAT && inp.readInt() == level
+            if (!header || inp.readLong() != src.length() || inp.readLong() != src.lastModified()) return null
+            val n = inp.readInt()
+            // bounded by what the file can hold (8 bytes per range at least): a damaged count allocates nothing big
+            require(n >= 0 && n.toLong() * 8 <= c.length()) { "taille $n" }
+            val ss = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
+            val ee = LongArray(n) { inp.readInt().toLong() and 0xFFFFFFFFL }
+            val m = inp.readInt()
+            require(m in 0..n.coerceAtLeast(1)) { "noms $m" }
+            val names = Array(m) { inp.readUTF() }
+            val rr = Array(n) { names[inp.readInt()] }
+            for (i in 1 until n) require(ss[i] > ee[i - 1]) { "plages non triées" }
+            for (i in 0 until n) require(ee[i] >= ss[i]) { "plage inversée" }
+            return Triple(ss, ee, rr)
+        }
+    }
+
+    private companion object {
+        const val TAG = "eMule sécurité"
+
+        /** « PFC1 »: version 1 of the binary cache. */
+        const val MAGIC = 0x50464331
+
+        /** Raised whenever the parse or the layout changes: an older cache is then read again from the list. */
+        const val FORMAT = 1
     }
 }

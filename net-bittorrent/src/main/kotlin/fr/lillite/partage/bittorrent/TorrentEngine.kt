@@ -156,7 +156,8 @@ class TorrentEngine(
         val gen = startGen
         scope.launch {
             synchronized(sessionLock) {
-                if (gen != startGen || !session.isRunning || !portIsOurs() || port == sessionPort) return@synchronized
+                val stale = gen != startGen || !session.isRunning
+                if (stale || !portIsOurs() || port == sessionPort) return@synchronized
                 Journal.i(TAG, "Port $sessionPort occupé : libtorrent écoute sur $port, gardé pour les prochains démarrages")
                 if (port in RANDOM_PORT_FIRST..RANDOM_PORT_LAST) rememberPort(port)
                 sessionPort = port
@@ -174,7 +175,8 @@ class TorrentEngine(
         val err = runCatching { a.error() }.getOrNull()
         Journal.w(TAG, "Écoute impossible sur le port $port : ${err?.message ?: "?"}")
         val inUse = err != null && (err.value == EADDRINUSE || err.message.contains("in use", ignoreCase = true))
-        if (!inUse || !portIsOurs() || port != sessionPort || portRedrawn) return
+        val ours = portIsOurs() && port == sessionPort
+        if (!inUse || !ours || portRedrawn) return
         portRedrawn = true
         val gen = startGen
         scope.launch {
@@ -2350,6 +2352,7 @@ internal fun isAnswer(n: org.libtorrent4j.swig.bdecode_node): Boolean =
 /** Range « 0 = au hasard » draws from (dynamic ports, RFC 6335), CX-11. */
 internal const val RANDOM_PORT_FIRST = 49152
 internal const val RANDOM_PORT_LAST = 65535
+
 /** errno « Address already in use » on Linux and Android. */
 private const val EADDRINUSE = 98
 

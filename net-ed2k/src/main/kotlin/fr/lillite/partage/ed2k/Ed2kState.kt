@@ -82,14 +82,19 @@ enum class Reachability {
 enum class PortStatus {
     /** Not tried yet (eMule stopped or just starting). */
     UNKNOWN,
+
     /** The setting is off, or the network has no router to ask (mobile data). */
     OFF,
+
     /** Asking the router right now, nothing open yet. */
     PENDING,
+
     /** Every port eMule needs is open. */
     OPEN,
+
     /** Some ports are open, not all. */
     PARTIAL,
+
     /** The router refused or did not answer: nothing open. */
     CLOSED,
 }

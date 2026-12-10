@@ -21,6 +21,8 @@ object ParallelStart {
         if (steps.isEmpty()) return emptyList()
         val errors = arrayOfNulls<Throwable>(steps.size)
         fun runOne(i: Int) {
+            // Every error is handed back to the caller (one per step): none may stop the other step.
+            @Suppress("TooGenericExceptionCaught")
             try { steps[i].block() } catch (t: Throwable) {
                 if (t is VirtualMachineError && t !is OutOfMemoryError) throw t
                 errors[i] = t

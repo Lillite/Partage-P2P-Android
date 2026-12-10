@@ -28,8 +28,20 @@ class DemarrageAChaudBtTest {
 
     private fun waitFor(seconds: Int, what: String = "", condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
-        while (System.currentTimeMillis() < end) { if (runCatching(condition).getOrDefault(false)) return; Thread.sleep(50) }
+        while (System.currentTimeMillis() < end) {
+            if (runCatching(condition).getOrDefault(false)) return
+            Thread.sleep(50)
+        }
         error("Délai dépassé ($seconds s) $what")
+    }
+
+    /** Takes [port] in TCP and UDP, as another app would, or null when it is not free. */
+    private fun takePort(port: Int): Triple<Int, ServerSocket, DatagramSocket>? {
+        val tcp = runCatching { ServerSocket().apply { reuseAddress = false; bind(InetSocketAddress("0.0.0.0", port)) } }.getOrNull()
+            ?: return null
+        val udp = runCatching { DatagramSocket(InetSocketAddress("0.0.0.0", port)) }.getOrNull()
+        if (udp == null) tcp.close()
+        return udp?.let { Triple(port, tcp, it) }
     }
 
     // ---- CX-11 ----
@@ -68,15 +80,9 @@ class DemarrageAChaudBtTest {
     /** The kept port is taken by another app: the port libtorrent really got (or a new one) is used and kept. */
     @Test fun busyKeptPortIsReplaced() {
         val root = Files.createTempDirectory("port3").toFile()
-        var busy: Int
-        var tcp: ServerSocket? = null; var udp: DatagramSocket? = null
-        while (true) {
-            busy = (RANDOM_PORT_FIRST..65000).random()
-            tcp = runCatching { ServerSocket().apply { reuseAddress = false; bind(InetSocketAddress("0.0.0.0", busy)) } }.getOrNull() ?: continue
-            udp = runCatching { DatagramSocket(InetSocketAddress("0.0.0.0", busy)) }.getOrNull()
-            if (udp != null) break
-            tcp.close()
-        }
+        var taken: Triple<Int, ServerSocket, DatagramSocket>? = null
+        while (taken == null) taken = takePort((RANDOM_PORT_FIRST..65000).random())
+        val (busy, tcp, udp) = taken
         File(root, "data").mkdirs()
         File(root, "data/port-ecoute").writeText(busy.toString())
         val e = TorrentEngine(File(root, "data"), File(root, "dl"), options())
@@ -86,7 +92,7 @@ class DemarrageAChaudBtTest {
             val kept = File(root, "data/port-ecoute").readText().toInt()
             assertEquals(e.listenPort, kept)
             assertNotEquals(busy, kept)
-        } finally { e.close(); tcp?.close(); udp?.close(); root.deleteRecursively() }
+        } finally { e.close(); tcp.close(); udp.close(); root.deleteRecursively() }
     }
 
     /** A peer that knew our port before the restart finds us again, with no new announce. */

@@ -98,16 +98,25 @@ internal class Ed2kServers(
      * priorities always win.
      */
     private fun lastHighCandidate(c: List<ServerEntry>, usual: ServerEntry?, busy: Set<String>): ServerEntry? {
-        if (firstConnectionDone) return null
-        val (id, at) = lastHigh ?: return null
+        val (id, at) = lastHigh?.takeUnless { firstConnectionDone } ?: return null
         val age = now() - at
         // too old, or dated in the future (clock moved back): not trusted
-        if (age > LAST_HIGH_MAX_AGE || age < -24 * 3_600_000L) return null
-        val e = c.firstOrNull { it.id == id } ?: return null
-        if (e.id in busy || recentlyFailed(e.id) || e.fails >= BACKOFF_FAILS) return null
-        if (usual != null && (ServerList.prioRank(e.priority) > ServerList.prioRank(usual.priority) || (usual.static && !e.static))) return null
-        if (usual != null && policy().preferred.isNotEmpty() && usual.id in policy().preferred && e.id !in policy().preferred) return null
-        return e
+        val fresh = age <= LAST_HIGH_MAX_AGE && age >= -24 * 3_600_000L
+        val e = c.firstOrNull { it.id == id }?.takeIf { fresh && usable(it, busy) } ?: return null
+        return e.takeIf { usual == null || !outranks(usual, e) }
+    }
+
+    /** Free to dial now: not busy, not just failed, not resting after repeated failures. */
+    private fun usable(e: ServerEntry, busy: Set<String>): Boolean =
+        e.id !in busy && !recentlyFailed(e.id) && e.fails < BACKOFF_FAILS
+
+    /** [usual] must go before [e]: higher priority, static against non-static, or a favourite of the user. */
+    private fun outranks(usual: ServerEntry, e: ServerEntry): Boolean {
+        val higher = ServerList.prioRank(e.priority) > ServerList.prioRank(usual.priority)
+        val staticFirst = usual.static && !e.static
+        val pref = policy().preferred
+        val favourite = pref.isNotEmpty() && usual.id in pref && e.id !in pref
+        return higher || staticFirst || favourite
     }
 
     private var session: Session? = null
@@ -229,7 +238,7 @@ internal class Ed2kServers(
             if (r.id !in busy) { openPrimary(r); return }
         }
         val c = tcpCandidates()
-        val usual = c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
+        val usual = c.firstOrNull { usable(it, busy) }
         val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
             ?: lastHighCandidate(c, usual, busy)
             ?: usual

@@ -1,7 +1,7 @@
 package fr.lillite.partage.ed2k
 
-import org.dkf.jed2k.Utils
 import org.dkf.jed2k.DhtInitialData
+import org.dkf.jed2k.Utils
 import org.dkf.jed2k.kad.NodeEntry
 import org.dkf.jed2k.protocol.Container
 import org.dkf.jed2k.protocol.Endpoint
