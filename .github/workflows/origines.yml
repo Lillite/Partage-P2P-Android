@@ -1,0 +1,44 @@
+# Documentation des origines et confidentialité (docs/README.md) :
+#  - chaque identifiant de cahier cité dans le code a sa ligne dans docs/ORIGINES.md ;
+#  - chaque dépendance, action, image Docker et composant natif est cité dans docs/PROJETS.md ;
+#  - la documentation publique ne contient rien des communautés privées (domaines et noms de
+#    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues.
+# Chaque semaine (et à la demande), les liens de PROJETS.md sont aussi vérifiés.
+name: Origines et confidentialité de la doc
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: origines-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests des contrôles (cas pièges)
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+      - name: Identifiants et dépendances documentés
+        run: python3 .github/scripts/verifier-origines.py
+      - name: Rien de privé dans la documentation
+        run: python3 .github/scripts/verifier-confidentialite.py
+  liens:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Liens de PROJETS.md
+        run: python3 .github/scripts/verifier-origines.py --liens
