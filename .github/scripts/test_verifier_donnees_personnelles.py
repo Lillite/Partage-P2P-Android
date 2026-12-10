@@ -183,7 +183,8 @@ class DP9JamaisEnClair(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "a.md"), "w") as f:
                 f.write("Demandé par Zéphyrin Tartempion\n")
-            env = dict(os.environ, PARTAGE_NOMS_PRIVES=NOM)
+            # Hors CI (les lignes ::add-mask:: de la CI sont lues par GitHub, jamais affichées).
+            env = dict(os.environ, PARTAGE_NOMS_PRIVES=NOM, GITHUB_ACTIONS="false")
             r = subprocess.run([sys.executable, "-I", SCRIPT, "--arbre", d], capture_output=True, text=True, env=env)
             self.assertEqual(1, r.returncode)
             sortie = (r.stdout + r.stderr).lower()
