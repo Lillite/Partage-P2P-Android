@@ -123,6 +123,7 @@ class VerifierRelease(unittest.TestCase):
     def test_certificat(self):
         self.assertEqual("ab12", verif.certificat("Signer #1 certificate DN: CN=x\nSigner #1 certificate SHA-256 digest: ab12\n"))
         self.assertIsNone(verif.certificat("DOES NOT VERIFY"))
+        self.assertEqual("cd34", verif.certificat("Verified using v3 scheme (APK Signature Scheme v3): true\nSigner (minSdkVersion=28, maxSdkVersion=2147483647) certificate SHA-256 digest: cd34\n"))
 
     def test_nom_des_apk(self):
         with tempfile.TemporaryDirectory() as d:

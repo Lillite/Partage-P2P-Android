@@ -108,7 +108,8 @@ def profileable_shell(xmltree: str) -> bool:
 
 
 def certificat(texte: str) -> str | None:
-    m = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-f]+)", texte)
+    # « Signer #1 certificate… » ou, selon le schéma de signature, « Signer (minSdkVersion=…) certificate… ».
+    m = re.search(r"^Signer[^\n]*? certificate SHA-256 digest: ([0-9a-f]+)", texte, re.M)
     return m.group(1) if m else None
 
 
@@ -123,7 +124,11 @@ def outil(nom: str) -> str:
 
 
 def lancer(*args) -> str:
-    return subprocess.run(list(args), capture_output=True, text=True, check=False).stdout
+    """Sortie de l'outil ; ses erreurs sont montrées dans le journal pour comprendre un échec."""
+    r = subprocess.run(list(args), capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        print(f"{os.path.basename(args[0])} {' '.join(args[1:3])} : code {r.returncode}\n{r.stderr.strip()[:2000]}", file=sys.stderr)
+    return r.stdout
 
 
 def apk_de(dossier: str, abi: str) -> str | None:
@@ -157,8 +162,8 @@ def main() -> int:
             ici.append("l'APK optimisé est débogable")
         if not profileable_shell(lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", r)):
             ici.append("profileable shell absent")
-        cd = certificat(lancer(apksigner, "verify", "--print-certs", d))
-        cr = certificat(lancer(apksigner, "verify", "--print-certs", r))
+        cd = certificat(lancer(apksigner, "verify", "--print-certs", "-v", d))
+        cr = certificat(lancer(apksigner, "verify", "--print-certs", "-v", r))
         if cd is None or cd != cr:
             ici.append(f"certificat différent ou absent ({cd} / {cr})")
         ici += controle_zip(r)
