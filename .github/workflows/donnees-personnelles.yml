@@ -1,0 +1,113 @@
+# Données personnelles (règle du mainteneur, 10 déc. 2026, cahier DP) : bloque toute pull
+# request dont un fichier, le titre, la description, la branche ou un commit (message, auteur)
+# contient une donnée personnelle (nom ou mot privé, adresse mail privée ou personnelle, ligne
+# « Requested by »). Les noms viennent du secret PARTAGE_NOMS_PRIVES, jamais du dépôt.
+#
+# pull_request_target : le robot et son script viennent de main (jamais de la PR) ; le code de
+# la PR est seulement LU comme des données (aucune compilation, aucune exécution, aucun jeton
+# conservé), ce qui donne le secret aux PR venues de forks et de Dependabot sans risque.
+name: Données personnelles
+on:
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] le code de la PR est lu comme des données, jamais exécuté ; le script vient de main
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: donnees-personnelles-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  controle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Script de contrôle (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: robot
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Tests du contrôle
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: python3 -I -m unittest discover -s robot/.github/scripts -p "test_verifier_donnees_personnelles.py" -v
+      - name: Fichiers à vérifier (lus comme des données)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: verifie
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Commits de la PR
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.event.pull_request.number }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          page=1; echo '[]' > commits.json
+          while :; do
+            gh api "repos/$DEPOT/pulls/$NUMERO/commits?per_page=100&page=$page" > page.json
+            n=$(jq length page.json)
+            jq -s '.[0] + .[1]' commits.json page.json > tout.json && mv tout.json commits.json
+            [ "$n" -lt 100 ] && break
+            page=$((page + 1))
+          done
+      - name: Commits poussés sur main
+        if: github.event_name == 'push'
+        run: jq '.commits // []' "$GITHUB_EVENT_PATH" > commits.json
+      - name: Aucune donnée personnelle
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: |
+          set -- --arbre verifie
+          [ -s commits.json ] && set -- "$@" --commits commits.json
+          [ "$GITHUB_EVENT_NAME" = pull_request_target ] && set -- "$@" --evenement "$GITHUB_EVENT_PATH"
+          python3 -I robot/.github/scripts/verifier-donnees-personnelles.py "$@"
+  publie:
+    # Chaque jour et à la demande : tout ce qui est déjà publié (titres et descriptions de toutes
+    # les PR, commentaires, notes de release). Un oubli ou une modification à la main est signalé.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lire les publications
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          lire() {  # $1 = chemin de l'API, $2 = fichier ; pages de 100 jusqu'à la dernière
+            echo '[]' > "$2"; page=1
+            while :; do
+              gh api "repos/$DEPOT/${1}per_page=100&page=$page" > page.json
+              n=$(jq length page.json)
+              jq -s '.[0] + .[1]' "$2" page.json > tout.json && mv tout.json "$2"
+              [ "$n" -lt 100 ] && break
+              page=$((page + 1))
+            done
+          }
+          lire "pulls?state=all&" pulls.json
+          lire "issues?state=all&" tickets.json
+          lire "issues/comments?" commentaires-tickets.json
+          lire "pulls/comments?" commentaires-revues.json
+          lire "releases?" releases.json
+          jq -s 'add' tickets.json commentaires-tickets.json commentaires-revues.json > commentaires.json
+      - name: Aucune donnée personnelle publiée
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: python3 -I .github/scripts/verifier-donnees-personnelles.py --pulls pulls.json --commentaires commentaires.json --releases releases.json

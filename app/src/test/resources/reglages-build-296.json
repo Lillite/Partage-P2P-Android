@@ -276,7 +276,7 @@
         "vpnOnly": false,
         "vpnInterface": "",
         "vpnForward": 0,
-        "vpnGateway": "10.2.0.1",
+        "vpnGateway": "10.0.0.1",
         "vpnFixedTcp": 0,
         "vpnFixedUdp": 0,
         "linkIpv6": true,

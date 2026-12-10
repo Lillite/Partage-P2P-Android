@@ -58,3 +58,20 @@ python3 .github/scripts/verifier-origines.py          # identifiants et dépenda
 python3 .github/scripts/verifier-confidentialite.py   # rien de privé dans la documentation
 python3 .github/scripts/verifier-origines.py --liens  # liens de PROJETS.md (robot hebdomadaire)
 ```
+
+## Données personnelles (cahier DP)
+
+Le dépôt est public : aucune donnée personnelle d'une personne réelle liée au projet n'y est
+écrite (prénom, nom, adresse mail, ville, appareil décrit comme le sien…), ni dans les fichiers,
+ni dans les titres, descriptions et commits des pull requests. On écrit « le mainteneur » ; les
+tests et exemples utilisent des valeurs inventées (`utilisateur`, `Exemple`, `@example.org`).
+
+Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers,
+titre, description, branche, messages et auteurs des commits), à chaque poussée sur main et
+chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, notes de release). Les
+noms viennent du secret du dépôt `PARTAGE_NOMS_PRIVES`, jamais du dépôt ; ses messages ne citent
+jamais la donnée trouvée.
+
+```sh
+PARTAGE_NOMS_PRIVES="Nom1, Nom2" python3 .github/scripts/verifier-donnees-personnelles.py --arbre .
+```
