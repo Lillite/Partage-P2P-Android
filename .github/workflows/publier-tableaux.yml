@@ -1,0 +1,73 @@
+# Met en ligne les tableaux publics (interopérabilité, performances, compilations reproductibles)
+# sur GitHub Pages, à partir de la branche de données « tableaux » (écrite par publier-tableaux.sh).
+# Appelé par interop.yml, performances.yml et reproductibilite.yml après chaque mise à jour, et
+# à la main. Tant que GitHub Pages n'est pas activé (Settings › Pages › Source « GitHub Actions »),
+# le robot le signale dans le journal et réussit : les données restent lisibles dans la branche.
+name: Tableaux publics
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-tableaux
+  cancel-in-progress: false
+jobs:
+  verifier:
+    name: GitHub Pages activé ?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: read
+    outputs:
+      actif: ${{ steps.pages.outputs.actif }}
+    steps:
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type > pages.txt 2>/dev/null; then
+            echo "GitHub Pages actif (source : $(cat pages.txt))."
+            echo "actif=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages n'est pas encore activé : les tableaux restent lisibles dans la branche « tableaux ». Activation (une fois) : Settings › Pages › Source « GitHub Actions »."
+            echo "actif=non" >> "$GITHUB_OUTPUT"
+          fi
+
+  pages:
+    name: Mise en ligne
+    needs: verifier
+    if: needs.verifier.outputs.actif == 'oui'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: code
+      - name: Données (branche tableaux)
+        run: |
+          mkdir donnees
+          if git -C donnees init -q && git -C donnees fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" tableaux; then
+            git -C donnees checkout -q FETCH_HEAD
+          else
+            echo "Branche tableaux absente : pages vides."
+          fi
+      - name: Pages HTML
+        run: python3 -I code/.github/scripts/tableaux.py site --donnees donnees --sortie _site --depot "$GITHUB_REPOSITORY"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+      - id: deploiement
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Adresse
+        env:
+          URL: ${{ steps.deploiement.outputs.page_url }}
+        run: echo "Tableaux en ligne, adresse $URL" | tee -a "$GITHUB_STEP_SUMMARY"

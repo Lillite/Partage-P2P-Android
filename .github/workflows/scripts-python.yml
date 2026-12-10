@@ -1,0 +1,40 @@
+# Tests des scripts des tableaux publics et des compilations reproductibles (.github/scripts).
+# Rapide (moins d'une minute) ; une ligne du cahier = un test (docs/cahiers/interop-performances-reproductible.md).
+name: Tests des scripts
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/scripts/**'
+      - 'scripts/verifier-reproductible.sh'
+      - 'reproductible/**'
+      - '.github/workflows/scripts-python.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/scripts/**'
+      - 'scripts/verifier-reproductible.sh'
+      - 'reproductible/**'
+      - '.github/workflows/scripts-python.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scripts-python-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests unitaires
+        run: python3 -m unittest discover -v -s .github/scripts/tests
+      - name: Syntaxe des scripts shell
+        run: |
+          for f in .github/scripts/*.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh; do
+            bash -n "$f" || exit 1
+          done
+          shellcheck -S error .github/scripts/publier-tableaux.sh .github/scripts/compiler-passe.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh
