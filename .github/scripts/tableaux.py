@@ -165,10 +165,34 @@ def lire_junit(dossier: pathlib.Path) -> list[dict]:
         cases.append({
             "reseau": reseau, "client": client, "scenario": methode,
             "libelle": LIBELLES.get(methode, methode), "statut": statut,
-            "message": "" if statut == "reussi" else messages.get((classe, methode), ""),
+            "message": "" if statut == "reussi" else nettoyer(messages.get((classe, methode), "")),
             "duree_s": round(durees.get((classe, methode), 0.0), 1), "essais": len(etats),
         })
     return cases
+
+
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+_IPV6 = re.compile(r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:])")
+_CLE32 = re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{32}(?![0-9A-Za-z])")
+
+
+def nettoyer(texte: str) -> str:
+    """Rien de réel dans un message publié (règle de confidentialité de docs/) : adresses IP
+    autres que locales remplacées, suites de 32 chiffres hexadécimaux (passkeys) masquées."""
+    def ip4(m):
+        a = m.group(0)
+        if a.startswith("127.") or a == "0.0.0.0":
+            return a
+        return "x.x.x.x" if all(int(g) <= 255 for g in m.groups()) else a
+    texte = _IPV4.sub(ip4, texte or "")
+    def ip6(m):
+        a = m.group(0)
+        # Une adresse IPv6 a « :: » ou au moins 5 groupes (une heure 08:42:39 n'en a que 3).
+        if a in ("::", "::1") or ("::" not in a and a.count(":") < 4):
+            return a
+        return "x:x::x"
+    texte = _IPV6.sub(ip6, texte)
+    return _CLE32.sub("[masqué]", texte)
 
 
 def lire_cases_json(dossier: pathlib.Path) -> list[dict]:
@@ -183,7 +207,7 @@ def lire_cases_json(dossier: pathlib.Path) -> list[dict]:
             continue
         c.setdefault("reseau", "BitTorrent")
         c.setdefault("libelle", c.get("scenario", "?"))
-        c.setdefault("message", "")
+        c["message"] = nettoyer(str(c.get("message") or ""))
         cases.append(c)
     return cases
 

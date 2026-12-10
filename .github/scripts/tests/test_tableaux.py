@@ -122,6 +122,21 @@ class Interop(unittest.TestCase):
             b = json.loads((data / "badge.json").read_text())
             self.assertEqual(b["message"], "2/4")  # 3 cases aMule du rapport JUnit + la case en échec
 
+    # TC-6 : aucune adresse IP réelle ni passkey dans un message publié
+    def test_tc6_messages_nettoyes(self):
+        m = T.nettoyer("pair 52.168.10.4:6881 et 127.0.0.1:80, v6 2001:db8:85a3::8a2e:370:7334, "
+                       "cle 0123456789abcdef0123456789abcdef, version 1.37.0, à 08:42:39, hash " + "a" * 40)
+        self.assertNotIn("52.168.10.4", m)
+        self.assertNotIn("2001:db8", m)
+        self.assertNotIn("0123456789abcdef0123456789abcdef", m)
+        self.assertIn("127.0.0.1", m)
+        self.assertIn("1.37.0", m)
+        self.assertIn("08:42:39", m)
+        self.assertIn("a" * 40, m)
+        with tempfile.TemporaryDirectory() as d:
+            r = self.preparer(d, [case("aria2", "S1", "echec", message="délai, pair 10.1.0.4")])
+            self.assertIn("x.x.x.x", T.lire_cases_json(r)[0]["message"])
+
     # IO-3 : une case « non applicable » n'est jamais comptée comme réussie
     def test_io3_na_jamais_reussi(self):
         self.assertFalse(T.STATUTS["na"][3])
