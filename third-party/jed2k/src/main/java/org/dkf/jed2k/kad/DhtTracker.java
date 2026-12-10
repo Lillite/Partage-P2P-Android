@@ -541,6 +541,9 @@ public class DhtTracker extends Thread {
 
     public volatile ClientUdpHandler clientUdpHandler = null;
 
+    /** Files that other clients publish at our node (keyword publishes we keep for them). */
+    public volatile java.util.function.Consumer<org.dkf.jed2k.protocol.kad.KadSearchEntry> publishListener = null;
+
     /** eMuleAI NAT traversal (protocol 0xB2 on the client UDP port): [type] is the frame type. */
     public interface NatFrameHandler {
         void onNatFrame(byte type, byte[] payload, InetSocketAddress from);

@@ -33,9 +33,12 @@ class FallbackDns(
         .dns(Dns.SYSTEM)
         .build()
     private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+    /** Names whose phone answer led to a server that could not prove it was the site: asked over encrypted DNS. */
+    private val distrusted = ConcurrentHashMap<String, Long>()
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun lookup(hostname: String): List<InetAddress> {
+        if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
         if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
         if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
@@ -49,6 +52,29 @@ class FallbackDns(
         }
         if (!first.isNullOrEmpty()) return first
         throw UnknownHostException("$hostname introuvable, même en DNS chiffré")
+    }
+
+    /**
+     * The secure connection to [hostname] failed (a certificate for another name, a refused cipher):
+     * some operators send blocked names to their own server instead of a sinkhole. Asks the name over
+     * encrypted DNS; when that gives other addresses, they are used for a while and true is returned,
+     * so the caller can try once more. The certificate is still checked as strictly: only the
+     * address changes, and only a server that proves it is the site is accepted.
+     */
+    fun distrust(hostname: String): Boolean {
+        if (isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
+        val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty().map { it.hostAddress }.toSet()
+        for (ep in endpoints) {
+            val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
+            if (found.first.isEmpty()) continue
+            if (found.first.map { it.hostAddress }.toSet() == phone) return false // same answer: the site itself is at fault
+            Journal.i("DNS", "$hostname : le réseau mène à un autre serveur (blocage probable) : adresse obtenue en DNS chiffré (${ep.toHttpUrl().host})")
+            val ttl = found.second.coerceIn(60, 3_600) * 1_000L
+            cache[hostname] = found.first to clock() + ttl
+            distrusted[hostname] = clock() + ttl
+            return true
+        }
+        return false
     }
 
     /** JSON DNS (Cloudflare, Google and Quad9 all serve it): A then AAAA. */

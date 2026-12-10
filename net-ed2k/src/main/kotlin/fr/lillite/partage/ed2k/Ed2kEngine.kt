@@ -653,6 +653,8 @@ class Ed2kEngine(
      * once, not only the connected one. Same hash from several servers: shown once.
      */
     val globalSearch: SearchSource = object : SearchSource {
+        // asks every server by UDP: rare in a live search
+        override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.HEAVY_MS
         override val name = "Tous les serveurs eD2k"
         override val network = NetworkId.ED2K
         override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
@@ -728,6 +730,7 @@ class Ed2kEngine(
      * to make a link: from our own files, the notes, or else nothing is shown.
      */
     val hashSearch: SearchSource = object : SearchSource {
+        override val liveEveryMillis: Long? = null
         override val name = "Empreinte (Kad)"
         override val network = NetworkId.KAD
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
@@ -2183,6 +2186,9 @@ class Ed2kEngine(
         return KadMe(userHash(), options.tcpPort, options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
     }
 
+    /** Called for each file another client publishes at our Kad node (from Kad's thread: keep it short). */
+    @Volatile var onKadPublished: ((SearchHit) -> Unit)? = null
+
     private fun startKad(s: Session) {
         val saved = runCatching {
             if (!kadFile.isFile) null else DhtInitialData().apply { get(ByteBuffer.wrap(kadFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN)) }
@@ -2193,6 +2199,8 @@ class Ed2kEngine(
         t.bindAddress = s.bindAddress
         t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
         t.buddyListener = buddy
+        // Files other clients publish at our node: the live feed shows them (Kad's only « what's new »).
+        t.publishListener = java.util.function.Consumer { e -> onKadPublished?.let { f -> runCatching { f(hit(e, NetworkId.KAD, "Kad (publié chez nous)")) } } }
         t.natFrameHandler = DhtTracker.NatFrameHandler { type, payload, from -> emuleAiNatT.onNatFrame(type, payload, from) }
         t.guard.isAllowLan = options.kadLan
         t.guard.setBlocked { a -> peerFilter.blocked(a) }

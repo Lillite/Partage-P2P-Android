@@ -51,7 +51,7 @@ class CardigannSource(
     /** Mirror chosen by the user; the definition's first address otherwise. */
     siteLink: String? = null,
     private val client: OkHttpClient = Http.client,
-) : PagedSearchSource, fr.lillite.partage.search.DownloadSource {
+) : PagedSearchSource, fr.lillite.partage.search.DownloadSource, fr.lillite.partage.core.RecentSource {
     private val def = definition
     override val name: String = def.name
     override val network = NetworkId.BITTORRENT
@@ -70,11 +70,22 @@ class CardigannSource(
      * answer (429, 503), and recent answers reused instead of asked again.
      */
     val careful: Boolean = def.type != "public"
+    override val liveEveryMillis = if (careful) fr.lillite.partage.core.LiveSearch.CAREFUL_MS else fr.lillite.partage.core.LiveSearch.PUBLIC_MS
+    override val feedOrigin = if (careful) fr.lillite.partage.core.FeedOrigin.ACCOUNTS else fr.lillite.partage.core.FeedOrigin.SITES
+    override val recentEveryMillis = if (careful) fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS else fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
+
+    /** The site's latest uploads: its search without words, as Prowlarr's RSS sync asks for them. */
+    override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0)
 
     override fun pager(query: SearchQuery): SearchPager =
         NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
 
     // ---- requests ----
+
+    /** Search parameters the site takes besides words (caps.modes: imdbid, tmdbid, season, ep…). */
+    private val idParams: Set<String> by lazy {
+        (map(def.caps["modes"]) ?: emptyMap()).values.flatMap { list(it).mapNotNull { p -> str(p)?.trim()?.lowercase() } }.toSet()
+    }
 
     internal class Request(val url: String, val method: String, val form: List<Pair<String, String>>, val headers: Map<String, String>, val type: String, val noResults: String?)
 
@@ -90,6 +101,21 @@ class CardigannSource(
         vars[".Query.Limit"] = PAGE_GUESS.toString()
         vars[".Query.Offset"] = (page * PAGE_GUESS).toString()
         vars[".Categories"] = siteCategories(query.category)
+        // Identifiers of the work (media databases), only where the site says it takes them.
+        val modes = idParams
+        val ids = query.ids
+        fun put(param: String, key: String, value: Any?) { if (value != null && param in modes) vars[key] = value.toString() }
+        put("imdbid", ".Query.IMDBID", ids.imdb)
+        put("imdbid", ".Query.IMDBIDShort", ids.imdb?.removePrefix("tt"))
+        put("tmdbid", ".Query.TMDBID", ids.tmdb)
+        put("tvdbid", ".Query.TVDBID", ids.tvdb)
+        put("tvmazeid", ".Query.TVMazeID", ids.tvmaze)
+        put("traktid", ".Query.TraktID", ids.trakt)
+        put("doubanid", ".Query.DoubanID", ids.douban)
+        put("year", ".Query.Year", ids.year)
+        if (query.season > 0 && "season" in modes) vars[".Query.Season"] = query.season.toString()
+        if (query.episode > 0 && "ep" in modes) vars[".Query.Ep"] = query.episode.toString()
+        if (!ids.isEmpty || query.season > 0) vars[".Query.Type"] = if (query.season > 0 || ids.tvdb != null || ids.tvmaze != null) "tvsearch" else "movie"
         vars[".True"] = "True"
         vars[".False"] = ""
         java.time.LocalDate.now().let { vars[".Today.Year"] = it.year.toString(); vars[".Today.Month"] = it.monthValue.toString(); vars[".Today.Day"] = it.dayOfMonth.toString() }
@@ -185,13 +211,19 @@ class CardigannSource(
         for (r in requests(query, page)) {
             val key = def.id + "\u0000" + r.method + r.url + r.form
             SitePolicy.cached(key)?.let { out += it; continue }
-            pace()
-            val (body, finalUrl) = try {
-                Http.fetch(client, r.url, r.method, r.form, r.headers, charset)
-            } catch (e: java.io.IOException) {
-                SitePolicy.failed(def.id, careful, e)
-                throw e
+            val fetched = SitePolicy.exclusive(def.id, careful) {
+                // Another request may have answered the same thing while this one waited its turn.
+                SitePolicy.cached(key)?.let { return@exclusive null }
+                pace()
+                try {
+                    Http.fetch(client, r.url, r.method, r.form, r.headers, charset).also { SitePolicy.succeeded(def.id) }
+                } catch (e: java.io.IOException) {
+                    SitePolicy.failed(def.id, careful, e)
+                    throw e
+                }
             }
+            if (fetched == null) { out += SitePolicy.cached(key).orEmpty(); continue }
+            val (body, finalUrl) = fetched
             if (def.login != null && looksLikeLogin(finalUrl)) {
                 SiteAccess.forget(host(site))
                 throw NeedsVerification(finalUrl, "${def.name} : la session a expiré, reconnectez-vous")

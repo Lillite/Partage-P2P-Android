@@ -475,9 +475,10 @@ object Journal {
     /**
      * Private trackers often put the passkey in the path of the announce address
      * (https://tracker/0123…abcdef/announce, udp://tracker:80/0123…/announce): any path segment
-     * of 24 letters or digits and more in an address is masked. Torrent ids printed alone stay.
+     * of 24 letters or digits and more in an address is masked, also after a dot (UNIT3D's RSS
+     * « /rss/12.<key> »). Torrent ids printed alone stay.
      */
-    private val urlKey = Regex("((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;)]|$)")
+    private val urlKey = Regex("((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*(?:[^\\s/?#.]*\\.)?)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;).]|$)")
 
     /** Masks passwords, API keys, session ids and tracker passkeys. */
     fun redact(s: String): String {
