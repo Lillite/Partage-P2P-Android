@@ -79,6 +79,18 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.versionCode("v1.0.0"))
     }
 
+    /** RL-2 : étiquettes sur 5 chiffres (build.00460) et anciennes étiquettes (build.94) : même nombre, comparaison numérique. */
+    @Test fun versionCodeFromPaddedTag() {
+        assertEquals(1094L, UpdatePolicy.versionCode("v1.0.0-alpha1-build.00094"))
+        assertEquals(1094L, UpdatePolicy.versionCode("v1.0.0-alpha1-build.94"))
+        assertEquals(1460L, UpdatePolicy.versionCode("v1.0.0-alpha1-build.00460"))
+        assertEquals(100_999L, UpdatePolicy.versionCode("v1.0.0-alpha1-build.99999"))
+        // Un APK installé depuis l'ancienne build 452 voit la build 00460 comme plus récente, et pas la 00094.
+        assertTrue(UpdatePolicy.announcedNewer("v1.0.0-alpha1-build.00460", 1452))
+        assertFalse(UpdatePolicy.announcedNewer("v1.0.0-alpha1-build.00094", 1452))
+        assertTrue(UpdatePolicy.versionCode("v1.0.0-alpha1-build.00452")!! > UpdatePolicy.versionCode("v1.0.0-alpha1-build.94")!!)
+    }
+
     @Test fun installOnlyWhenReadyAndAllowed() {
         val ready = State.Ready(r, File("x"))
         assertTrue(UpdatePolicy.installNow(ready, true))
