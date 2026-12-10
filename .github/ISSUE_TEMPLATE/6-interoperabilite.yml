@@ -1,0 +1,64 @@
+name: Problème avec un autre client
+description: Partage P2P communique mal avec un autre logiciel (eMule, aMule, eMuleAI, qBittorrent, Transmission, i2psnark…).
+title: "Interopérabilité : "
+labels: [interoperabilite]
+body:
+  - type: dropdown
+    id: reseau
+    attributes:
+      label: Réseau
+      options:
+        - "eMule (eD2k)"
+        - "Kad"
+        - "BitTorrent"
+        - "DHT BitTorrent"
+        - "I2P"
+        - "WebTorrent"
+        - "Autre"
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: L'autre client et sa version
+      placeholder: "aMule 2.3.3, eMuleAI 1.6, qBittorrent 5.1, i2psnark 2.14…"
+    validations:
+      required: true
+  - type: dropdown
+    id: sens
+    attributes:
+      label: Dans quel sens ?
+      options:
+        - "Partage P2P télécharge depuis l'autre client"
+        - "L'autre client télécharge depuis Partage P2P"
+        - "Les deux"
+        - "Connexion impossible"
+        - "Messages ou chat"
+        - "Autre"
+    validations:
+      required: true
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Ce qui se passe
+      description: Messages d'erreur, état affiché de chaque côté, obfuscation ou chiffrement activés, ID haute ou basse, pare-feu.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de Partage P2P
+    validations:
+      required: true
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journaux (facultatif)
+      description: Journal nettoyé de Partage P2P, journal de l'autre client. Retire adresses IP, userhash, pseudos et passkeys.
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Confidentialité
+      options:
+        - label: Je n'ai cité aucun tracker privé, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true

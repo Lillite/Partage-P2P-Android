@@ -119,6 +119,8 @@ enum class HitMark(val label: String) {
     DOWNLOADED("Déjà téléchargé"),
     FAKE("Faux connu"),
     SUSPECT("Suspect"),
+    /** Downloaded here before, then deleted (CF-38). */
+    DELETED("Supprimé depuis"),
 }
 
 /** Marks of one merged result and why (shown in the result's detail). */
@@ -146,6 +148,8 @@ data class SearchHit(
     val completeSources: Int = 0,
     val pageUrl: String? = null,
     val meta: FileMeta? = null,
+    /** When the source says the file was published (epoch milliseconds); null when it does not say (CF-37). */
+    val published: Long? = null,
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }

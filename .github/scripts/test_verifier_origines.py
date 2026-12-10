@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Tests des contrôles verifier-origines.py et verifier-confidentialite.py (cas pièges).
+
+Lancés par .github/workflows/origines.yml :  python3 -m unittest discover -s .github/scripts -p "test_*.py"
+"""
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+
+
+def charger(nom, fichier):
+    spec = importlib.util.spec_from_file_location(nom, os.path.join(ICI, fichier))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+origines = charger("verifier_origines", "verifier-origines.py")
+confid = charger("verifier_confidentialite", "verifier-confidentialite.py")
+
+
+def ecrire(racine, chemin, texte):
+    complet = os.path.join(racine, chemin)
+    os.makedirs(os.path.dirname(complet), exist_ok=True)
+    with open(complet, "w", encoding="utf-8") as f:
+        f.write(texte)
+
+
+class DepotFactice(unittest.TestCase):
+    def setUp(self):
+        # Les sorties sont comparées au format local ; le format des annotations a son propre test.
+        self.env_ci = os.environ.pop("GITHUB_ACTIONS", None)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.r = self.tmp.name
+        ecrire(self.r, "docs/ORIGINES.md", "| ID | F |\n|---|---|\n| CF-12 | x |\n| BU-047 | y |\n| P-7 | z |\n| ED-NF-01 | w |\n")
+        ecrire(self.r, "docs/PROJETS.md", "[okhttp](https://github.com/square/okhttp) actions/checkout libtorrent\n")
+        ecrire(self.r, "gradle/libs.versions.toml", '[libraries]\nokhttp = { module = "com.squareup.okhttp3:okhttp", version = "5" }\n')
+        ecrire(self.r, "native/versions.properties", "libtorrent=2.1.3\n")
+        ecrire(self.r, ".github/workflows/a.yml", "steps:\n  - uses: actions/checkout@v7\n  - uses: ./.github/actions/ndk\n")
+        ecrire(self.r, "core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt",
+               "# commentaire\nsiteprive-exemple.invalid\nannonces.autreprive.invalid\ntorrent.invalid\n"
+               "nomcompose.org.invalid\nvenom.invalid\nqzt.invalid\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        if self.env_ci is not None:
+            os.environ["GITHUB_ACTIONS"] = self.env_ci
+
+    def lancer(self, fonction):
+        sortie = io.StringIO()
+        code = fonction(self.r, sortie=sortie)
+        return code, sortie.getvalue()
+
+
+class TestOrigines(DepotFactice):
+    def test_depot_complet_passe(self):
+        ecrire(self.r, "core/A.kt", "// CF-12, BU-47 (zéros ignorés), cahier P-7.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_identifiant_absent_bloque(self):
+        ecrire(self.r, "core/A.kt", "// voir CF-99\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("CF-99", sortie)
+
+    def test_faux_identifiants_ignores(self):
+        # Numéros de version, chemins, UUID, mots composés : pas des identifiants de cahier.
+        ecrire(self.r, "core/A.kt", 'val a = "UTF-8"; val b = "SHA-256"; // ISO-8859-1, x/CF-3.txt, BU-1.2, MP-4\n')
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_docs_non_lues_pour_les_identifiants(self):
+        ecrire(self.r, "docs/notes.md", "CF-500 cité dans la doc seulement\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_dependance_absente_bloque(self):
+        ecrire(self.r, "gradle/libs.versions.toml", '[libraries]\njsoup = { module = "org.jsoup:jsoup", version = "1" }\n')
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("org.jsoup:jsoup", sortie)
+
+    def test_action_absente_bloque_et_action_locale_ignoree(self):
+        ecrire(self.r, ".github/workflows/b.yml", "steps:\n  - uses: actions/cache@v5\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("actions/cache", sortie)
+        self.assertNotIn("./.github", sortie)
+
+    def test_composant_natif_absent_bloque(self):
+        ecrire(self.r, "native/versions.properties", "libtorrent=2.1.3\ni2pd=3.0.0.1\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("i2pd", sortie)
+
+    def test_image_docker_absente_bloque(self):
+        ecrire(self.r, ".github/workflows/c.yml", "run: docker pull editeur/image:1.0\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("editeur/image", sortie)
+
+    def test_lien_non_chiffre_ou_mal_forme_bloque(self):
+        for cible in ("ftp://exemple.invalid/x", "http://exemple.invalid/x", "javascript:alert(1)"):
+            ecrire(self.r, "docs/PROJETS.md", "okhttp actions/checkout libtorrent [x](%s)\n" % cible)
+            code, sortie = self.lancer(origines.verifier)
+            self.assertEqual(code, 1, cible)
+            self.assertIn("https exigé", sortie)
+
+    def test_liens_relatifs_et_parentheses_acceptes(self):
+        ecrire(self.r, "docs/PROJETS.md", "okhttp actions/checkout libtorrent [o](ORIGINES.md) [w](https://fr.wikipedia.org/wiki/Kad_(réseau))\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(origines.liens("[a](https://b.example/c_(d))"), ["https://b.example/c_(d)"])
+
+    def test_identifiant_en_fin_de_phrase_controle(self):
+        ecrire(self.r, "core/A.kt", "// voir CF-77.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("CF-77", sortie)
+
+
+class TestConfidentialite(DepotFactice):
+    def test_doc_propre_passe(self):
+        ecrire(self.r, "docs/a.md", "Les trackers privés sont pris en charge (Cardigann). Exemple : 192.0.2.10, 10.0.0.1, 239.255.77.84, i2pd 3.0.0.1.\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_domaine_prive_bloque_et_texte_jamais_affiche(self):
+        ecrire(self.r, "docs/a.md", "ligne 1\nVoir https://www.siteprive-exemple.invalid/forum\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/a.md:2", sortie)
+        self.assertNotIn("siteprive", sortie)  # le journal public de la CI ne doit pas le répéter
+
+    def test_annotation_github(self):
+        ecrire(self.r, "docs/a.md", "ligne 1\nVoir siteprive-exemple.invalid\n")
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            code, sortie = self.lancer(confid.verifier)
+        finally:
+            del os.environ["GITHUB_ACTIONS"]
+        self.assertEqual(code, 1)
+        self.assertIn("::error file=docs/a.md,line=2::domaine de tracker privé", sortie)
+        self.assertNotIn("siteprive", sortie)
+
+    def test_sous_domaine_prive_bloque(self):
+        ecrire(self.r, "README.md", "tracker : tr.annonces.autreprive.invalid\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+    def test_nom_de_site_seul_bloque(self):
+        ecrire(self.r, "docs/a.md", "Compatible avec Siteprive-Exemple et d'autres.\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+    def test_mot_courant_non_bloque(self):
+        ecrire(self.r, "docs/a.md", "Un torrent public.\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_passkey_bloque(self):
+        for texte in ("https://x.invalid/announce.php?passkey=0123456789abcdef0123",
+                      "https://x.invalid/0123456789abcdef0123456789abcdef/announce",
+                      "https://x.invalid/0123456789abcdef0123456789abcdef01234567/announce",
+                      "https://x.invalid/announce/0123456789abcdef0123456789abcdef",
+                      "passkey: 0123456789abcdef0123",
+                      "rss?torrent_pass=ABCDEF123456789"):
+            ecrire(self.r, "docs/a.md", texte + "\n")
+            code, _ = self.lancer(confid.verifier)
+            self.assertEqual(code, 1, texte)
+
+    def test_ip_publique_bloque_sauf_annuaire_serveurs(self):
+        ecrire(self.r, "docs/a.md", "pair 93.184.216.34:4662\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+        os.remove(os.path.join(self.r, "docs/a.md"))
+        ecrire(self.r, "docs/serveurs-emule.md", "serveur public 93.184.216.34:4661\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_ressources_de_l_appli_jamais_lues(self):
+        # La liste des trackers privés et le code de l'appli restent intacts et ne sont pas contrôlés.
+        ecrire(self.r, "search/src/main/resources/cardigann/x.yml", "links: [https://siteprive-exemple.invalid/]\n")
+        ecrire(self.r, "core/B.kt", 'val u = "https://siteprive-exemple.invalid/"\n')
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_nom_en_plusieurs_mots_bloque(self):
+        for texte in ("Compatible avec Site Prive Exemple.", "voir siteprive exemple", "un Nom-Compose"):
+            ecrire(self.r, "docs/a.md", texte + "\n")
+            code, _ = self.lancer(confid.verifier)
+            self.assertEqual(code, 1, texte)
+
+    def test_accents_ne_collent_pas_les_mots(self):
+        # « de débit » ne doit pas devenir « de » + « bit » ; ni « dé » + « bit ».
+        ecrire(self.r, "core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt", "dedbit.invalid\ndebit2.invalid\n")
+        ecrire(self.r, "docs/a.md", "Limite de débit et réglage débit2 absent.\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_domaine_a_double_suffixe(self):
+        ecrire(self.r, "docs/a.md", "Le site Nomcompose est privé.\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+    def test_mot_courant_signale_seulement_comme_nom_propre(self):
+        ecrire(self.r, "docs/a.md", "Venom est un mot. Un venom discret. Le venin (venom) aussi.\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+        ecrire(self.r, "docs/a.md", "Compatible avec Venom et d'autres.\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+    def test_nom_court_bloque(self):
+        ecrire(self.r, "docs/a.md", "Fonctionne sur qzt aussi.\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+    def test_sigle_par_empreinte(self):
+        sigles = set(confid.SIGLES)
+        confid.SIGLES.add(confid.empreinte("QZX"))
+        try:
+            ecrire(self.r, "docs/a.md", "Compatible QZX.\n")
+            code, _ = self.lancer(confid.verifier)
+            self.assertEqual(code, 1)
+            ecrire(self.r, "docs/a.md", "Compatible qzx en minuscules (pas un sigle).\n")
+            code, sortie = self.lancer(confid.verifier)
+            self.assertEqual(code, 0, sortie)
+        finally:
+            confid.SIGLES.clear()
+            confid.SIGLES.update(sigles)
+        with open(os.path.join(ICI, "verifier-confidentialite.py"), encoding="utf-8") as fh:
+            self.assertNotIn("qzx", fh.read().lower())
+
+    def test_ip_version_resolveur_et_ipv6(self):
+        ecrire(self.r, "native/versions.properties", "libtorrent=2.1.3\ni2pd=5.6.7.8\n")
+        ecrire(self.r, "docs/a.md", "i2pd 5.6.7.8, DNS 1.1.1.1 et 9.9.9.9, doc 2001:db8::1, lien fe80::1, heure 12:30:00\n")
+        code, sortie = self.lancer(confid.verifier)
+        self.assertEqual(code, 0, sortie)
+        for texte in ("pair 8.8.4.5", "pair 5.9.1.2", "pair 2a00:1450:4007:80b::200e"):
+            ecrire(self.r, "docs/a.md", texte + "\n")
+            code, _ = self.lancer(confid.verifier)
+            self.assertEqual(code, 1, texte)
+
+    def test_modeles_de_tickets_et_notes_controles(self):
+        ecrire(self.r, ".github/ISSUE_TEMPLATE/x.yml", "placeholder: siteprive-exemple.invalid\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+        os.remove(os.path.join(self.r, ".github/ISSUE_TEMPLATE/x.yml"))
+        ecrire(self.r, "app/src/main/assets/nouveautes.txt", "# Nouveau\nSiteprive-exemple pris en charge\n")
+        code, _ = self.lancer(confid.verifier)
+        self.assertEqual(code, 1)
+
+
+class TestFormulaires(unittest.TestCase):
+    def test_options_en_liste_a_tirets(self):
+        # « options: [eMule (eD2k, Kad), …] » coupe l'option à la virgule : listes à tirets seulement.
+        dossier = os.path.join(ICI, "..", "ISSUE_TEMPLATE")
+        for f in sorted(os.listdir(dossier)):
+            if f.endswith(".yml") and f[0] in "45678":
+                with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                    self.assertNotRegex(fh.read(), r"options:\s*\[", f)
+
+
+class TestVraiDepot(unittest.TestCase):
+    """Le dépôt lui-même doit passer les deux contrôles."""
+
+    racine = os.path.abspath(os.path.join(ICI, "..", ".."))
+
+    def test_origines(self):
+        sortie = io.StringIO()
+        self.assertEqual(origines.verifier(self.racine, sortie=sortie), 0, sortie.getvalue())
+
+    def test_confidentialite(self):
+        sortie = io.StringIO()
+        self.assertEqual(confid.verifier(self.racine, sortie=sortie), 0, sortie.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

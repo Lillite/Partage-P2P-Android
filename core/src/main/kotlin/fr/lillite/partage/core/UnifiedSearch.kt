@@ -49,6 +49,9 @@ data class MergedHit(
 ) {
     /** The link to download first: the one with the most sources. */
     val best: SearchHit get() = links.maxBy { it.sources }
+
+    /** The newest publication date a source gave for this file, if any (CF-37). */
+    val published: Long? get() = links.mapNotNull { it.published }.maxOrNull()
 }
 
 data class SearchSnapshot(
