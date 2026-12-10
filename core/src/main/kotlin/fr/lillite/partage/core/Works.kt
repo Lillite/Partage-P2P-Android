@@ -34,6 +34,10 @@ data class Work(
     val sources: Set<String> = emptySet(),
     /** Page of the work on the database that gave it. */
     val page: String? = null,
+    /** Average rating out of 10, when the database gives one (CF-42). */
+    val rating: Double? = null,
+    /** Length in minutes (a film, or an episode of a series), when known (CF-42). */
+    val runtime: Int? = null,
 ) {
     /** The titles to search files with: the main one, the original, then the others, without repeats. */
     fun searchTitles(max: Int = 4): List<String> =
@@ -97,5 +101,7 @@ object WorkMerger {
         creator = a.creator ?: b.creator,
         sources = a.sources + b.sources,
         page = a.page ?: b.page,
+        rating = a.rating ?: b.rating,
+        runtime = a.runtime ?: b.runtime,
     )
 }
