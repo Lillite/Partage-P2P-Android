@@ -196,7 +196,7 @@ private fun FeedList(vm: MainViewModel, model: FeedModel) {
                     val seen = HashSet<Any>()
                     snapshotFlow { state.firstVisibleItemIndex to state.layoutInfo.visibleItemsInfo.map { it.key } }
                         .collect { (first, visible) ->
-                            seen += visible
+                            seen.addAll(visible)
                             val past = shown.take(first).mapNotNull { (it as? ListRow.Item)?.item }.filter { !it.read && ("i:" + it.key) in seen }.map { it.key }
                             if (past.isNotEmpty()) model.markRead(past)
                         }
