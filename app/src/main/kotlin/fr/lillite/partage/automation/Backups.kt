@@ -103,6 +103,10 @@ object Backups {
      */
     fun restore(context: Context, engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>): Int {
         runCatching { engines.stop() }
+        // Nothing of this run may write over the restored files before the restart: the history,
+        // the traffic and the settings are frozen, and the settings are written at once (commit).
+        runCatching { engines.automation.freeze() }
+        prefs.commitWrites = true
         val root = context.filesDir.canonicalFile
         var n = 0
         fun target(rel: String): File {
@@ -172,6 +176,8 @@ object Backups {
     fun restart(context: Context) {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         context.startActivity(Intent.makeRestartActivityTask(launch.component))
+        // Lets the last asynchronous writes of other stores (SharedPreferences apply) reach the disk.
+        Thread.sleep(1_500)
         Runtime.getRuntime().exit(0)
     }
 
@@ -208,33 +214,42 @@ object Backups {
         atomic(f, KeystoreSealer("partage-sauvegarde").seal(String(password).toByteArray()))
     }
 
-    @Volatile var lastError: String? = null; private set
+    private val _lastError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The last failure of a scheduled backup, for the screen (null: the last one went through). */
+    val lastError: kotlinx.coroutines.flow.StateFlow<String?> = _lastError
+
+    /** A password is kept for the scheduled backups (checked without opening it). */
+    fun hasSchedulePassword(context: Context) = File(context.filesDir, passwordFile).isFile
 
     fun runIfDue(context: Context, engines: Engines, prefs: Prefs, force: Boolean = false): Boolean {
         val s = prefs.settings.value
         if (!force && !BackupRotation.due(s.lastBackupAt, s.backupEveryDays, System.currentTimeMillis())) return false
-        if (s.backupFolder.isBlank()) { lastError = "Aucun dossier choisi"; return false }
-        val password = schedulePassword(context) ?: run { lastError = "Mot de passe de sauvegarde absent : le saisir de nouveau"; return false }
+        if (s.backupFolder.isBlank()) { _lastError.value = "Aucun dossier choisi"; return false }
+        val password = schedulePassword(context) ?: run { _lastError.value = "Mot de passe de sauvegarde absent : le saisir de nouveau"; return false }
         return runCatching {
             val tree = Uri.parse(s.backupFolder)
             val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
-            val doc = DocumentsContract.createDocument(context.contentResolver, dir, "application/octet-stream", name) ?: error("Le dossier refuse le fichier")
+            // The whole file is ready before anything appears in the folder: a failure never leaves
+            // an empty or partial backup that would count among the newest and push out good ones.
             val bytes = BackupArchive.write(collect(context, engines, prefs), password)
-            context.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
+            val doc = DocumentsContract.createDocument(context.contentResolver, dir, "application/octet-stream", name) ?: error("Le dossier refuse le fichier")
+            runCatching { context.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) } }
+                .onFailure { e -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }; throw e }
             // Only our own files of this form are ever deleted from the folder.
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val names = HashMap<String, String>()
-            context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
-                while (c.moveToNext()) names[c.getString(1)] = c.getString(0)
+            context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+                // Only whole files count (an older failure could have left a stub): a stub never pushes a good backup out.
+                while (c.moveToNext()) if (c.isNull(2) || c.getLong(2) > BackupArchive.HEADER_BYTES) names[c.getString(1)] = c.getString(0)
             }
             BackupRotation.toDelete(names.keys.toList(), s.backupKeep).forEach { n ->
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, names[n])) }
             }
             prefs.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
-            lastError = null
+            _lastError.value = null
             Journal.i(TAG, "Sauvegarde planifiée écrite : $name")
             true
-        }.getOrElse { lastError = it.message ?: it.javaClass.simpleName; Journal.w(TAG, "Sauvegarde planifiée impossible", it); false }
+        }.getOrElse { _lastError.value = it.message ?: it.javaClass.simpleName; Journal.w(TAG, "Sauvegarde planifiée impossible", it); false }
     }
 }

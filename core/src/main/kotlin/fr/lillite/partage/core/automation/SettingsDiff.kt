@@ -17,6 +17,19 @@ object SettingsDiff {
 
     fun isSecret(path: String): Boolean = SECRET.containsMatchIn(path.substringAfterLast('.'))
 
+    /**
+     * A value that holds a secret somewhere inside (a list of sites with their API keys): it is
+     * neither kept nor shown, like a secret leaf.
+     */
+    fun holdsSecret(v: JsonElement?): Boolean = when (v) {
+        is JsonObject -> v.any { (k, x) -> (SECRET.containsMatchIn(k) && x is JsonPrimitive && x.content.isNotEmpty() && x !is JsonNull) || holdsSecret(x) }
+        is kotlinx.serialization.json.JsonArray -> v.any { holdsSecret(it) }
+        else -> false
+    }
+
+    /** The path or one of its two values holds a secret. */
+    fun isSecretChange(path: String, before: JsonElement?, after: JsonElement?) = isSecret(path) || holdsSecret(before) || holdsSecret(after)
+
     fun flatten(e: JsonElement, prefix: String = "", out: MutableMap<String, JsonElement> = LinkedHashMap()): Map<String, JsonElement> {
         if (e is JsonObject && (e.isNotEmpty() || prefix.isEmpty())) e.forEach { (k, v) -> flatten(v, if (prefix.isEmpty()) k else "$prefix.$k", out) }
         else out[prefix] = e
@@ -58,6 +71,7 @@ object SettingsDiff {
     fun show(path: String, v: JsonElement?): String = when {
         v == null || v is JsonNull -> "—"
         isSecret(path) -> "••••"
+        holdsSecret(v) -> "(contient une clé, masquée)"
         v is JsonPrimitive && v.isString -> v.content.ifEmpty { "(vide)" }.take(120)
         v is JsonPrimitive -> when (v.content) { "true" -> "oui"; "false" -> "non"; else -> v.content }
         else -> v.toString().take(120)
@@ -91,9 +105,9 @@ class SettingsHistory(private val max: Int = 1_000) {
     private val events = ArrayDeque<SettingEvent>()
 
     /** Records what changed between two versions of the settings (JSON). Returns the new events. */
-    @Synchronized fun record(before: JsonElement, after: JsonElement, at: Long, ignored: Set<String> = emptySet()): List<SettingEvent> {
-        val added = SettingsDiff.diff(before, after, ignored).map { c ->
-            val secret = SettingsDiff.isSecret(c.path)
+    @Synchronized fun record(before: JsonElement, after: JsonElement, at: Long, ignored: Set<String> = emptySet(), skip: (String) -> Boolean = { false }): List<SettingEvent> {
+        val added = SettingsDiff.diff(before, after, ignored).filterNot { skip(it.path) }.map { c ->
+            val secret = SettingsDiff.isSecretChange(c.path, c.before, c.after)
             SettingEvent(at, c.path, if (secret) null else c.before?.toString(), if (secret) null else c.after?.toString(), secret)
         }
         added.forEach { events.addFirst(it) }

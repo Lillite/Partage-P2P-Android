@@ -89,7 +89,7 @@ class PartageApp : Application() {
         }
         watchNetwork()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
-        runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) }
+        io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
 
     private fun processName(): String =

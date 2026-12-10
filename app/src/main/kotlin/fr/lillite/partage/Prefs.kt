@@ -698,7 +698,7 @@ class Prefs(context: Context) {
         // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
         // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
         if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
-        prefs.edit { putString("v1", out) }
+        prefs.edit(commit = commitWrites) { putString("v1", out) }
         // Only the secrets written now stay known: an old value is forgotten once replaced.
         sealedOf.keys.retainAll(written.keys)
         sealedOf.putAll(written)
@@ -736,7 +736,11 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
-    fun update(change: (UserSettings) -> UserSettings) {
+    /** Set before the process ends on purpose (restore, CF-63/65): writes are finished on disk at once. */
+    @Volatile var commitWrites = false
+
+    /** Serialized: rules, network changes, backups and screens change the settings from several threads. */
+    @Synchronized fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
         store(next)

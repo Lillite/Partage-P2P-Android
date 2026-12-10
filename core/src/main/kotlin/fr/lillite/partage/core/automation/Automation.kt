@@ -39,8 +39,10 @@ object NetworkProfiles {
         val rule = when (ctx.kind) {
             NetContext.Kind.WIFI -> {
                 val ssid = ctx.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
-                rules.firstOrNull { ssid != null && it.match == "wifi:$ssid" }
-                    ?: rules.firstOrNull { it.match == "wifi-public" && (ssid == null || rules.none { r -> r.match == "wifi:$ssid" }) }
+                // A Wi-Fi whose name Android hides (no location permission, app in the background) is
+                // not taken for a public one: the home Wi-Fi would then be held for a VPN.
+                if (ssid == null) null
+                else rules.firstOrNull { it.match == "wifi:$ssid" } ?: rules.firstOrNull { it.match == "wifi-public" }
             }
             NetContext.Kind.MOBILE -> rules.firstOrNull { it.match == "mobile" }
             NetContext.Kind.ETHERNET -> rules.firstOrNull { it.match == "ethernet" }

@@ -30,11 +30,12 @@ class TransferService : LifecycleService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
     /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
-    private val autoPaused = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
+    private val autoPaused get() = AUTO_PAUSED
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
     override fun onCreate() {
+        running = true
         super.onCreate()
         val app = application as PartageApp
         channel()
@@ -105,6 +106,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        running = false
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         runCatching { TransferNotifications.cancelAll(this) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -238,6 +240,11 @@ class TransferService : LifecycleService() {
     }
 
     companion object {
+        /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
+        /** The service is up (so « Tout arrêter » goes through it). */
+        @Volatile var running = false
+            private set
+        val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"

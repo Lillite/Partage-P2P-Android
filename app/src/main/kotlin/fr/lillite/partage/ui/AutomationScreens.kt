@@ -55,7 +55,6 @@ import fr.lillite.partage.automation.ExternalCommands
 import fr.lillite.partage.automation.Handovers
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
 import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.LocalHosts
 import fr.lillite.partage.core.automation.AutoRule
 import fr.lillite.partage.core.automation.AutoRules
 import fr.lillite.partage.core.automation.NetworkRule
@@ -88,7 +87,7 @@ fun ChangedSettingsScreen(vm: MainViewModel) {
     val count by center.historyCount.collectAsState()
     var tab by remember { mutableStateOf(0) }
     var clear by remember { mutableStateOf(false) }
-    val changes = remember(s) { center.changes() }
+    val changes = remember(s) { center.changes(s) }
     val history = remember(s, count) { center.history.all() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,7 +155,8 @@ fun FullBackupScreen(vm: MainViewModel) {
     var restorePass by remember { mutableStateOf("") }
     var readParts by remember { mutableStateOf<Map<String, ByteArray>?>(null) }
     var schedPass by remember { mutableStateOf("") }
-    var hasSchedPass by remember { mutableStateOf(Backups.schedulePassword(ctx) != null) }
+    var hasSchedPass by remember { mutableStateOf(Backups.hasSchedulePassword(ctx)) }
+    val lastError by Backups.lastError.collectAsState()
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -219,19 +219,22 @@ fun FullBackupScreen(vm: MainViewModel) {
             supportingText = { Text("Gardé chiffré par le coffre d'Android, jamais dans les réglages ni dans une sauvegarde.") },
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ Backups.setSchedulePassword(ctx, schedPass.toCharArray()); schedPass = ""; hasSchedPass = true }, enabled = schedPass.length >= 8) { Text("Enregistrer le mot de passe") }
+            TextButton({
+                val pw = schedPass.toCharArray(); schedPass = ""
+                scope.launch { withContext(Dispatchers.IO) { Backups.setSchedulePassword(ctx, pw) }; pw.fill(' '); hasSchedPass = true }
+            }, enabled = schedPass.length >= 8) { Text("Enregistrer le mot de passe") }
             TextButton({
                 busy = true
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { Backups.runIfDue(ctx, vm.engines, vm.settingsStore, force = true) }
-                    note = if (ok) "Sauvegarde écrite dans le dossier." else "Échec : " + (Backups.lastError ?: "erreur")
+                    note = if (ok) "Sauvegarde écrite dans le dossier." else "Échec : " + (Backups.lastError.value ?: "erreur")
                     busy = false
                 }
             }, enabled = !busy && hasSchedPass && s.backupFolder.isNotBlank()) { Text("Sauvegarder maintenant") }
         }
         ASmall(
             (if (s.lastBackupAt > 0) "Dernière sauvegarde : " + dateTime(s.lastBackupAt) else "Aucune sauvegarde automatique pour l'instant.") +
-                (Backups.lastError?.let { "\nDernière erreur : $it" } ?: ""),
+                (lastError?.let { "\nDernière erreur : $it" } ?: ""),
         )
     }
 
@@ -263,8 +266,9 @@ fun FullBackupScreen(vm: MainViewModel) {
                 TextButton({
                     readParts = null; busy = true
                     scope.launch {
+                        // Restarted even after a partial failure: the networks are stopped and this run's stores are frozen.
                         withContext(Dispatchers.IO) { runCatching { Backups.restore(ctx, vm.engines, vm.settingsStore, parts) } }
-                            .onSuccess { Backups.restart(ctx) }.onFailure { note = "Échec : " + (it.message ?: "erreur"); busy = false }
+                        withContext(Dispatchers.IO) { Backups.restart(ctx) }
                     }
                 }) { Text("Restaurer") }
             },
@@ -285,6 +289,7 @@ fun HandoverScreen(vm: MainViewModel) {
     var withTransfers by remember { mutableStateOf(true) }
     var pasted by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmMove by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { Handovers.close() } }
 
     fun offer(mode: String) {
@@ -299,21 +304,29 @@ fun HandoverScreen(vm: MainViewModel) {
         Handovers.pendingLink.value = null
         scope.launch {
             val ok = withContext(Dispatchers.IO) { Handovers.receive(ctx, vm.engines, vm.settingsStore, l) }
-            if (ok && fr.lillite.partage.core.backup.Handover.Offer.parse(l)?.mode != "sync") Backups.restart(ctx)
+            if (ok && !l.contains("&m=sync")) withContext(Dispatchers.IO) { Backups.restart(ctx) }
         }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->
+            // Literal addresses only (see Handover.isLocal): no name lookup here.
+            val offer = remember(l) { fr.lillite.partage.core.backup.Handover.Offer.parse(l) }
             ATitle("Code reçu d'un autre appareil")
-            val sync = fr.lillite.partage.core.backup.Handover.Offer.parse(l)?.mode == "sync"
-            ASmall(
-                if (sync) "Synchroniser avec cet appareil : amis, recherches enregistrées, souhaits, séries et réglages communs sont mis en commun, rien n'est retiré."
-                else "Récupérer tout depuis l'ancien téléphone : les données de celui-ci sont remplacées, puis l'appli redémarre.",
-            )
-            Row(Modifier.padding(horizontal = 8.dp)) {
-                TextButton({ receive(l) }) { Text(if (sync) "Synchroniser" else "Tout récupérer") }
-                TextButton({ Handovers.pendingLink.value = null }) { Text("Ignorer") }
+            if (offer == null) {
+                ASmall("Ce code n'est pas valable : il doit venir d'un appareil du même réseau Wi-Fi.")
+                TextButton({ Handovers.pendingLink.value = null }, Modifier.padding(horizontal = 8.dp)) { Text("Fermer") }
+            } else {
+                val sync = offer.mode == "sync"
+                ASmall(
+                    "Appareil : ${offer.host}\n" + if (sync) "Synchroniser avec cet appareil : amis, recherches enregistrées, souhaits, séries et réglages communs sont mis en commun, rien n'est retiré."
+                    else "Récupérer tout depuis l'ancien téléphone : TOUTES les données de ce téléphone (réglages, identité eMule, amis, conversations, torrents) sont remplacées, puis l'appli redémarre.",
+                )
+                if (!sync) ASmall("Ne continue que si tu viens toi-même d'afficher ce code sur ton ancien téléphone. Un lien ouvert depuis une page web ou un message ne doit jamais servir ici.")
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton({ if (sync) receive(l) else confirmMove = l }) { Text(if (sync) "Synchroniser" else "Tout récupérer…") }
+                    TextButton({ Handovers.pendingLink.value = null }) { Text("Ignorer") }
+                }
             }
             HorizontalDivider()
         }
@@ -352,6 +365,15 @@ fun HandoverScreen(vm: MainViewModel) {
         }
         error?.let { ASmall("Erreur : $it") }
     }
+    confirmMove?.let { l ->
+        AlertDialog(
+            onDismissRequest = { confirmMove = null },
+            title = { Text("Remplacer toutes les données de ce téléphone ?") },
+            text = { Text("Réglages, identité eMule, amis, conversations, torrents, recherches et clés de ce téléphone sont remplacés par ceux de l'autre appareil. Ce qui est ici sans être là-bas est perdu.") },
+            confirmButton = { TextButton({ confirmMove = null; receive(l) }) { Text("Remplacer") } },
+            dismissButton = { TextButton({ confirmMove = null }) { Text("Annuler") } },
+        )
+    }
 }
 
 // ---------------------------------------------------------------- CF-66
@@ -376,7 +398,7 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
         TextButton({ newProfile = true }, Modifier.padding(horizontal = 8.dp)) { Text("Nouveau profil à partir des réglages actuels…") }
         HorizontalDivider()
         ATitle("Selon le réseau")
-        val now = center.netContext
+        val now by center.network.collectAsState()
         ASmall("Réseau actuel : " + center.label(now) + if (now.vpn) " (VPN actif)" else "")
         s.networkRules.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -394,7 +416,7 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
             // The Wi-Fi name needs the location permission: asked only here, when a rule is added.
             location.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
         }, Modifier.padding(horizontal = 8.dp)) { Text("Ajouter une règle…") }
-        ASmall("Android ne donne le nom du Wi-Fi qu'avec l'autorisation de localisation. Sans elle, chaque Wi-Fi compte comme « Wi-Fi public ».")
+        ASmall("Android ne donne le nom du Wi-Fi qu'avec l'autorisation de localisation. Sans elle, aucune règle Wi-Fi ne s'applique (un Wi-Fi sans nom n'est jamais pris pour un Wi-Fi public).")
     }
     if (newProfile) ProfileDialog(vm) { newProfile = false }
     if (addRule) NetworkRuleDialog(vm, center.currentSsid()) { addRule = false }
@@ -530,7 +552,7 @@ private fun RuleDialog(vm: MainViewModel, onClose: () -> Unit) {
     val needsValue = trigger == "BATTERY_BELOW" || trigger == "BATTERY_ABOVE" || trigger == "TIME"
     val number = if (trigger == "TIME") value.split(':').let { p -> (p.getOrNull(0)?.toIntOrNull() ?: -1) * 60 + (p.getOrNull(1)?.toIntOrNull() ?: 0) } else value.toIntOrNull() ?: -1
     val valueOk = !needsValue || (if (trigger == "TIME") number in 0..1439 else number in 1..99)
-    val targetOk = when (action) { "PROFILE" -> s.profiles.any { it.id == target }; "MOVE_AND_SHARE" -> target.isNotBlank(); else -> true }
+    val targetOk = when (action) { "PROFILE" -> s.profiles.any { it.id == target }; "MOVE_AND_SHARE" -> target.isNotBlank() && trigger == "DOWNLOAD_DONE"; else -> true }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Nouvelle règle") },
@@ -538,7 +560,11 @@ private fun RuleDialog(vm: MainViewModel, onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Si…", style = MaterialTheme.typography.titleSmall)
                 AutoRules.TRIGGERS.forEach { (k, label) ->
-                    Row(Modifier.fillMaxWidth().selectable(trigger == k) { trigger = k; if (k == "TIME") value = "02:00" else if (k.startsWith("BATTERY")) value = "20" }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().selectable(trigger == k) {
+                        trigger = k
+                        if (k == "TIME") value = "02:00" else if (k.startsWith("BATTERY")) value = "20"
+                        if (k != "DOWNLOAD_DONE" && action == "MOVE_AND_SHARE") { action = "NOTIFY"; target = "" }
+                    }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(trigger == k, null); Text(label)
                     }
                 }
@@ -664,7 +690,9 @@ private fun Legend(c: androidx.compose.ui.graphics.Color, label: String) {
 fun ExternalCommandScreen(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val ctx = LocalContext.current
-    var code by remember { mutableStateOf(ExternalCommands.code(ctx)) }
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -672,15 +700,20 @@ fun ExternalCommandScreen(vm: MainViewModel) {
                 Text("Coupé par défaut. Chaque commande doit porter le code secret ci-dessous.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(s.externalCommands, { v ->
-                if (v && code == null) code = ExternalCommands.newCode(ctx)
                 vm.update { it.copy(externalCommands = v) }
-                ExternalCommands.setEnabled(ctx, v)
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
+                        ExternalCommands.setEnabled(ctx, v)
+                    }
+                    code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) }
+                }
             })
         }
         if (s.externalCommands) {
             ATitle("Code secret")
             SelectionContainer { Text(code ?: "—", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium) }
-            TextButton({ code = ExternalCommands.newCode(ctx) }, Modifier.padding(horizontal = 8.dp)) { Text("Changer le code (l'ancien ne marche plus)") }
+            TextButton({ scope.launch { code = withContext(Dispatchers.IO) { ExternalCommands.newCode(ctx) } } }, Modifier.padding(horizontal = 8.dp)) { Text("Changer le code (l'ancien ne marche plus)") }
         }
         ATitle("Comment s'en servir")
         ASmall(
@@ -750,10 +783,10 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
     }
 }
 
-/** Only an http(s) address of the local network: the web interface is never reached over the Internet from here. */
+/** Only an http(s) literal address of the local network: the web interface is never reached over the Internet from here, nor through a name. */
 internal fun remoteOk(url: String): Boolean = runCatching {
     val u = java.net.URI(url)
-    (u.scheme == "http" || u.scheme == "https") && u.host != null && LocalHosts.isLocalHost(u.host)
+    (u.scheme == "http" || u.scheme == "https") && u.host != null && fr.lillite.partage.core.backup.Handover.isLocal(u.host.trim('[', ']'))
 }.getOrDefault(false)
 
 @Composable
@@ -776,11 +809,16 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
                     w.webViewClient = object : android.webkit.WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
                             !remoteOk(request.url.toString())
+
+                        // Scripts, images and requests too: nothing leaves the local network.
+                        override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
+                            if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Refusé", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                     }
                     if (remoteOk(d.url)) w.loadUrl(d.url)
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            onRelease = { it.destroy() },
         )
     }
 }

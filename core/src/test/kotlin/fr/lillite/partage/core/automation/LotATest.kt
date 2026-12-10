@@ -44,6 +44,13 @@ class SettingsDiffTest {
         assertEquals(3, h.all().size)
         val back = SettingsHistory().apply { load(h.lines()) }
         assertEquals(h.all(), back.all())
+        // A list whose items hold a key (sites with their API key): neither kept nor shown.
+        val sites0 = Json.parseToJsonElement("""{"indexers":[]}""")
+        val sites1 = Json.parseToJsonElement("""{"indexers":[{"name":"x","apiKey":"ABCDEF"}],"lastBackupAt":5}""")
+        val e2 = SettingsHistory().record(sites0, sites1, at = 2_000, skip = { it == "lastBackupAt" })
+        assertEquals(listOf("indexers"), e2.map { it.path })
+        assertTrue(e2[0].secret); assertNull(e2[0].after)
+        assertTrue(!SettingsDiff.show("indexers", (sites1 as JsonObject)["indexers"]).contains("ABCDEF"))
         val odd = SettingEvent(5, "x", "a\tb\nc\\", null)
         assertEquals(odd, SettingEvent.parse(odd.line()))
     }
@@ -90,6 +97,9 @@ class AutomationTest {
         assertFalse(NetworkProfiles.choose(rules, NetContext(NetContext.Kind.WIFI, "Café", vpn = true)).holdForVpn)
         assertEquals("mobile", NetworkProfiles.choose(rules, NetContext(NetContext.Kind.MOBILE)).profile)
         assertNull(NetworkProfiles.choose(rules, NetContext(NetContext.Kind.NONE)).rule)
+        // A hidden Wi-Fi name is never taken for a public Wi-Fi (no VPN hold at home in the background).
+        assertNull(NetworkProfiles.choose(rules, NetContext(NetContext.Kind.WIFI, null)).rule)
+        assertNull(NetworkProfiles.choose(rules, NetContext(NetContext.Kind.WIFI, "<unknown ssid>")).rule)
     }
 
     @Test fun rulesFireOnTheirEventOnly() {
@@ -127,16 +137,16 @@ class TrafficHistoryTest {
         val d1 = LocalDate.of(2026, 12, 1); val d2 = LocalDate.of(2026, 12, 10)
         h.sample(TrafficHistory.Net.BITTORRENT, 1_000, 0, TrafficHistory.Link.WIFI, d1) // baseline
         h.sample(TrafficHistory.Net.BITTORRENT, 11_000, 25_000, TrafficHistory.Link.WIFI, d1)
-        h.sample(TrafficHistory.Net.ED2K, 0, 0, TrafficHistory.Link.MOBILE, d2)
-        h.sample(TrafficHistory.Net.ED2K, 30_000, 0, TrafficHistory.Link.MOBILE, d2)
+        h.sample(TrafficHistory.Net.ED2K, 0, 0, TrafficHistory.Link.MOBILE, d2) // engine not started yet: reads 0
+        h.sample(TrafficHistory.Net.ED2K, 30_000, 0, TrafficHistory.Link.MOBILE, d2) // its lifetime total appears: not today's traffic
         h.sample(TrafficHistory.Net.ED2K, 10, 0, TrafficHistory.Link.MOBILE, d2) // engine reset: no negative
         h.sample(TrafficHistory.Net.ED2K, 20, 5, TrafficHistory.Link.MOBILE, d2)
-        assertEquals(TrafficHistory.Total(40_010, 25_005), h.total(d1, d2))
+        assertEquals(TrafficHistory.Total(10_010, 25_005), h.total(d1, d2))
         assertEquals(TrafficHistory.Total(10_000, 25_000), h.total(d1, d2, link = TrafficHistory.Link.WIFI))
         val bars = h.bars(TrafficHistory.Period.WEEK, d2, 2)
         assertEquals(listOf(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 7)), bars.map { it.from })
-        assertEquals(30_010, bars[1].mobile.down)
-        assertEquals("Ce mois-ci : 40010 reçus, 25005 envoyés, ratio 0,6", h.monthSummary(d2) { it.toString() })
+        assertEquals(10, bars[1].mobile.down)
+        assertEquals("Ce mois-ci : 10010 reçus, 25005 envoyés, ratio 2,5", h.monthSummary(d2) { it.toString() })
         val back = TrafficHistory().apply { load(h.lines()) }
         assertEquals(h.all(), back.all())
     }
@@ -172,5 +182,45 @@ class HandoverTest {
             Thread.sleep(200)
             assertTrue(server.closed)
         }
+    }
+
+    @Test fun finishClosesTheOffer() {
+        val server = Handover.Server({ listOf(Handover.Item("sauvegarde", 3)) }, { "abc".byteInputStream() }, bind = java.net.InetAddress.getLoopbackAddress())
+        server.use {
+            var done = false
+            server.onFinished = { done = true }
+            val c = Handover.Client(server.offer("127.0.0.1", "move"))
+            val bo = java.io.ByteArrayOutputStream(); c.fetch(c.list()[0], 0, bo)
+            c.finish()
+            Thread.sleep(200)
+            assertTrue(server.closed); assertTrue(done)
+        }
+    }
+
+    @Test fun aCutChangedOrOversizedStreamFails() {
+        val key = Handover.newKey()
+        val data = ByteArray(2_500_000) { it.toByte() } // 3 chunks
+        val bo = java.io.ByteArrayOutputStream()
+        Handover.sendEncrypted(key, "f:0", data.inputStream(), bo)
+        val full = bo.toByteArray()
+        val ok = java.io.ByteArrayOutputStream()
+        Handover.receiveEncrypted(key, "f:0", full.inputStream(), ok)
+        assertArrayEquals(data, ok.toByteArray())
+        // Cut after the first chunk: no « last » mark, so it fails instead of looking complete.
+        val firstLen = 8 + 4 + 1 + ((full[8].toInt() and 0xFF) shl 24 or ((full[9].toInt() and 0xFF) shl 16) or ((full[10].toInt() and 0xFF) shl 8) or (full[11].toInt() and 0xFF))
+        try { Handover.receiveEncrypted(key, "f:0", full.copyOf(firstLen).inputStream(), java.io.ByteArrayOutputStream()); error("flux coupé accepté") } catch (_: java.io.EOFException) {}
+        // Marking the first chunk as the last one breaks its authentication.
+        val forged = full.copyOf(firstLen).also { it[12] = 1 }
+        try { Handover.receiveEncrypted(key, "f:0", forged.inputStream(), java.io.ByteArrayOutputStream()); error("faux dernier morceau accepté") } catch (_: javax.crypto.AEADBadTagException) {}
+        // Another stream's name does not read it (no mix-up between files or directions).
+        try { Handover.receiveEncrypted(key, "f:1", full.inputStream(), java.io.ByteArrayOutputStream()); error("lu sous un autre nom") } catch (_: javax.crypto.AEADBadTagException) {}
+        // Never more than announced.
+        try { Handover.receiveEncrypted(key, "f:0", full.inputStream(), java.io.ByteArrayOutputStream(), max = 1000); error("trop lu") } catch (_: IllegalArgumentException) {}
+        // Two streams of the same data never share a nonce: their bytes differ.
+        val again = java.io.ByteArrayOutputStream().also { Handover.sendEncrypted(key, "f:0", data.inputStream(), it) }.toByteArray()
+        assertTrue(!again.copyOf(64).contentEquals(full.copyOf(64)))
+        // An empty file still ends with an authenticated last chunk.
+        val empty = java.io.ByteArrayOutputStream().also { Handover.sendEncrypted(key, "x", ByteArray(0).inputStream(), it) }.toByteArray()
+        assertEquals(0L, Handover.receiveEncrypted(key, "x", empty.inputStream(), java.io.ByteArrayOutputStream()))
     }
 }

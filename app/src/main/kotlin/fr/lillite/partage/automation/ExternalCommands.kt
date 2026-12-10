@@ -36,7 +36,9 @@ class ExternalCommands : BroadcastReceiver() {
         val expected = code(context)
         val given = intent.getStringExtra("code").orEmpty()
         if (expected == null || !MessageDigest.isEqual(expected.toByteArray(), given.trim().toByteArray())) {
-            Journal.w(TAG, "Commande refusée : code absent ou faux")
+            // One line a minute at most: an app that tries codes in a loop cannot flood the journal.
+            val now = System.currentTimeMillis()
+            if (now - lastRefusalLog > 60_000) { lastRefusalLog = now; Journal.w(TAG, "Commande refusée : code absent ou faux") }
             return
         }
         val command = intent.getStringExtra("commande").orEmpty().trim().lowercase()
@@ -87,6 +89,7 @@ class ExternalCommands : BroadcastReceiver() {
         const val ACTION = "fr.lillite.partage.COMMANDE"
         const val ACTION_STATE = "fr.lillite.partage.ETAT"
         private const val TAG = "Commande externe"
+        @Volatile private var lastRefusalLog = 0L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val sealer by lazy { KeystoreSealer("partage-commande") }
         private fun file(context: Context) = File(context.filesDir, "commande-code.bin")

@@ -198,7 +198,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // Names, folders, archives and checks first (lot F), then the copy above.
         onFinishedDownload = { id, file, cat ->
             files.ed2kFinished(id, file, cat?.folder)
-            runCatching { automation.downloadDone(file.name, file.absolutePath) }
             // Kept after a deletion: the search shows « Supprimé depuis » (CF-38).
             runCatching { downloadLog.record(fr.lillite.partage.core.ContentId.Ed2kHash(id.lowercase()), file.name) }
         },
@@ -222,9 +221,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ).also { p ->
             torrent.onTorrentFinished = { id ->
                 p.torrentFinished(id)
-                runCatching {
-                    torrent.torrents.value.firstOrNull { it.id == id }?.let { t -> automation.downloadDone(t.name, File(t.savePath, t.name).absolutePath) }
-                }
                 runCatching {
                     val name = torrent.torrents.value.firstOrNull { it.id == id }?.name ?: id
                     downloadLog.record(fr.lillite.partage.core.ContentId.BtInfoHash(id.lowercase()), name)
@@ -522,7 +518,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // An alert of safety: never silenced by the quiet hours.
         nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Coupure générale : VPN coupé")
+            .setContentTitle(if (text.startsWith("Wi-Fi public")) "Wi-Fi public : en attente d'un VPN" else "Coupure générale : VPN coupé")
             .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi).setOngoing(true).build())
     }

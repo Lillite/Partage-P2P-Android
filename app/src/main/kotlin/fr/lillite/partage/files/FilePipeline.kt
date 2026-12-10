@@ -84,6 +84,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             check(f)
             if (s.extract) extractQuietly(f)
             FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+            // The rules (CF-86) see the file once it is named, filed and unpacked: where it really is.
+            runCatching { engines.automation.downloadDone(f.name, f.absolutePath) }
         }
     }
 
@@ -147,6 +149,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 check(f)
                 if (s.extract) extractQuietly(f)
             }
+            // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
+            val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
+            runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
         }
     }
 

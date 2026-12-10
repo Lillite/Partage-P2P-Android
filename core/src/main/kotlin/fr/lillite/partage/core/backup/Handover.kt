@@ -21,8 +21,9 @@ import javax.crypto.spec.SecretKeySpec
  * Moving to a new phone (CF-65) and syncing two devices (CF-90) over the home Wi-Fi: the old
  * phone shows a QR code with its address, a one-time token and a random 256-bit key; the new
  * one reads it and fetches everything. Nothing leaves the local network; every byte is
- * encrypted (AES-256-GCM, 1 MiB chunks, chunk number in the nonce) with the key of the QR code,
- * which never goes over the network. The offer ends after [Server.ttlMs] or when closed.
+ * encrypted (AES-256-GCM, 1 MiB chunks, see [sendEncrypted]) with the key of the QR code, which
+ * never goes over the network. The offer belongs to the first device that uses it (any other
+ * address, or a wrong token, closes it) and ends after [Server.ttlMs], at « /fin », or when closed.
  */
 object Handover {
     const val SCHEME = "partagep2p"
@@ -50,7 +51,9 @@ object Handover {
     /** One file of the offer: [name] is a key (« sauvegarde », « transferts/… »), never a path on the other side. */
     data class Item(val name: String, val size: Long)
 
+    /** A literal local address only (never a name: no DNS, nothing that could point elsewhere later). */
     fun isLocal(host: String): Boolean = runCatching {
+        require(host.matches(Regex("[0-9.]+")) || host.contains(':'))
         val a = InetAddress.getByName(host)
         a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress ||
             (a is java.net.Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC)
@@ -62,41 +65,62 @@ object Handover {
     private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     private fun unb64(s: String) = Base64.getUrlDecoder().decode(s)
 
-    private fun nonce(file: Int, chunk: Long) = ByteArray(12).also { n ->
-        for (i in 0 until 4) n[i] = (file ushr (24 - 8 * i)).toByte()
-        for (i in 0 until 8) n[4 + i] = (chunk ushr (56 - 8 * i)).toByte()
+    /**
+     * Each stream starts with 8 random bytes in clear: nonce = those bytes + the chunk number, so
+     * two streams never share a nonce under the key (several requests, both directions). Every
+     * chunk is [len 4][last 1][ciphertext+tag], with the stream's kind, the chunk number and the
+     * « last » mark authenticated: a changed, reordered or cut stream fails, never half-trusted.
+     */
+    private fun nonce(prefix: ByteArray, chunk: Int) = ByteArray(12).also { n ->
+        prefix.copyInto(n, 0, 0, 8)
+        for (i in 0 until 4) n[8 + i] = (chunk ushr (24 - 8 * i)).toByte()
     }
 
-    /** Writes [input] encrypted, chunk by chunk: [len 4][ciphertext+tag], then a zero length. */
-    fun sendEncrypted(key: ByteArray, fileNo: Int, input: InputStream, out: OutputStream) {
-        val buf = ByteArray(CHUNK)
-        var chunk = 0L
+    private fun aad(stream: String, chunk: Int, last: Boolean) = "$stream|$chunk|${if (last) 1 else 0}".toByteArray()
+
+    /** Writes [input] encrypted, chunk by chunk, the last one marked. [stream] names what it is (« liste », « f:3 », « envoi:fusion »). */
+    fun sendEncrypted(key: ByteArray, stream: String, input: InputStream, out: OutputStream, random: SecureRandom = SecureRandom()) {
+        val prefix = ByteArray(8).also(random::nextBytes)
+        out.write(prefix)
+        var cur = ByteArray(CHUNK); var next = ByteArray(CHUNK)
+        fun fill(b: ByteArray): Int { var n = 0; while (n < CHUNK) { val r = input.read(b, n, CHUNK - n); if (r < 0) break; n += r }; return n }
+        var n = fill(cur)
+        var chunk = 0
         while (true) {
-            var n = 0
-            while (n < CHUNK) { val r = input.read(buf, n, CHUNK - n); if (r < 0) break; n += r }
-            if (n == 0) break
+            // Read ahead one chunk to know whether this one is the last.
+            val m = if (n == CHUNK) fill(next) else 0
+            val last = m == 0
             val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(fileNo, chunk++)))
-            val enc = c.doFinal(buf, 0, n)
-            out.write(int(enc.size)); out.write(enc)
-            if (n < CHUNK) break
+            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(prefix, chunk)))
+            c.updateAAD(aad(stream, chunk, last))
+            val enc = c.doFinal(cur, 0, n)
+            out.write(int(enc.size)); out.write(if (last) 1 else 0); out.write(enc)
+            if (last) break
+            chunk++
+            val t = cur; cur = next; next = t; n = m
         }
-        out.write(int(0)); out.flush()
+        out.flush()
     }
 
-    /** Reads what [sendEncrypted] wrote into [out]; a changed or cut stream fails, never half-trusted. */
-    fun receiveEncrypted(key: ByteArray, fileNo: Int, input: InputStream, out: OutputStream): Long {
+    /** Reads what [sendEncrypted] wrote into [out], at most [max] bytes; anything changed or cut fails. */
+    fun receiveEncrypted(key: ByteArray, stream: String, input: InputStream, out: OutputStream, max: Long = Long.MAX_VALUE): Long {
         val din = DataInputStream(input)
-        var chunk = 0L; var total = 0L
+        val prefix = ByteArray(8); din.readFully(prefix)
+        var chunk = 0; var total = 0L
         while (true) {
             val len = din.readInt()
-            if (len == 0) return total
-            require(len in 17..(CHUNK + 16)) { "flux abîmé" }
+            require(len in 16..(CHUNK + 16)) { "flux abîmé" }
+            val last = when (din.readUnsignedByte()) { 0 -> false; 1 -> true; else -> error("flux abîmé") }
             val enc = ByteArray(len); din.readFully(enc)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(fileNo, chunk++)))
+            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(prefix, chunk)))
+            c.updateAAD(aad(stream, chunk, last))
             val plain = c.doFinal(enc)
-            out.write(plain); total += plain.size
+            total += plain.size
+            require(total <= max) { "trop de données" }
+            out.write(plain)
+            if (last) return total
+            chunk++
         }
     }
 
@@ -123,6 +147,10 @@ object Handover {
         @Volatile var closed = false; private set
         /** Called with each item sent, for the progress on screen. */
         @Volatile var onSent: ((String, Long) -> Unit)? = null
+        /** Called when the other device says it has everything (« /fin »): the offer is closed. */
+        @Volatile var onFinished: (() -> Unit)? = null
+        /** The one device this offer serves: the first that shows the right token. */
+        @Volatile private var client: InetAddress? = null
 
         private val thread = Thread({ loop() }, "passage").apply { isDaemon = true; start() }
 
@@ -147,9 +175,11 @@ object Handover {
             while (true) { val h = readLine(inp); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toLong() }
             val q = path.substringAfter('?', "").split('&').filter { it.contains('=') }.associate { val (k, v) = it.split('=', limit = 2); k to URLDecoder.decode(v, "UTF-8") }
             val out = s.getOutputStream()
-            if (q["t"] != token) {
+            val from = s.inetAddress
+            val ok = q["t"] == token && synchronized(this) { (client ?: from.also { client = it }) == from }
+            if (!ok) {
                 out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
-                close() // one wrong token ends the offer: nothing can be guessed
+                close() // a wrong token or a second device ends the offer: nothing can be guessed nor shared
                 return
             }
             val route = path.substringBefore('?')
@@ -157,7 +187,7 @@ object Handover {
                 method == "GET" && route == "/liste" -> {
                     val list = items().joinToString("\n") { "${it.size}\t${it.name}" }
                     header(out)
-                    sendEncrypted(key, 0, list.toByteArray().inputStream(), out)
+                    sendEncrypted(key, "liste", list.toByteArray().inputStream(), out)
                 }
                 method == "GET" && route == "/f" -> {
                     val name = q["n"] ?: return
@@ -166,7 +196,7 @@ object Handover {
                     if (i < 0) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); return }
                     val src = open(name) ?: return
                     header(out)
-                    src.use { sendEncrypted(key, i + 1, it, out) }
+                    src.use { sendEncrypted(key, "f:$i", it, out) }
                     served++
                     onSent?.invoke(name, all[i].size)
                 }
@@ -174,9 +204,14 @@ object Handover {
                     val name = q["n"] ?: return
                     require(len in 0..BackupArchive.MAX_BYTES)
                     val bo = java.io.ByteArrayOutputStream()
-                    receiveEncrypted(key, -1, inp, bo)
+                    receiveEncrypted(key, "envoi:$name", inp, bo, BackupArchive.MAX_BYTES)
                     receive.invoke(name, bo.toByteArray())
                     out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
+                }
+                route == "/fin" -> {
+                    out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
+                    close()
+                    onFinished?.invoke()
                 }
                 else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
             }
@@ -221,7 +256,7 @@ object Handover {
             val (s, inp) = request("GET", "/liste")
             s.use {
                 val bo = java.io.ByteArrayOutputStream()
-                receiveEncrypted(offer.key, 0, inp, bo)
+                receiveEncrypted(offer.key, "liste", inp, bo, 16L * 1024 * 1024)
                 return bo.toString("UTF-8").lines().filter { it.isNotBlank() }.map { l -> Item(l.substringAfter('\t'), l.substringBefore('\t').toLongOrNull() ?: 0) }
             }
         }
@@ -229,7 +264,8 @@ object Handover {
         /** Fetches [item] into [out] (number [index] in [list]'s order). */
         fun fetch(item: Item, index: Int, out: OutputStream): Long {
             val (s, inp) = request("GET", "/f", "&n=" + URLEncoder.encode(item.name, "UTF-8"))
-            s.use { return receiveEncrypted(offer.key, index + 1, inp, out) }
+            // Never more than announced: the list said how big each item is.
+            s.use { return receiveEncrypted(offer.key, "f:$index", inp, out, item.size) }
         }
 
         fun fetchToFile(item: Item, index: Int, target: File): Long {
@@ -242,8 +278,13 @@ object Handover {
 
         /** Sync (CF-90): sends [bytes] back under [name]. */
         fun send(name: String, bytes: ByteArray) {
-            val (s, _) = request("POST", "/envoi", "&n=" + URLEncoder.encode(name, "UTF-8")) { out -> sendEncrypted(offer.key, -1, bytes.inputStream(), out) }
+            val (s, _) = request("POST", "/envoi", "&n=" + URLEncoder.encode(name, "UTF-8")) { out -> sendEncrypted(offer.key, "envoi:$name", bytes.inputStream(), out) }
             s.close()
+        }
+
+        /** Tells the other device that everything arrived: it closes its offer. */
+        fun finish() {
+            runCatching { request("GET", "/fin").first.close() }
         }
     }
 }

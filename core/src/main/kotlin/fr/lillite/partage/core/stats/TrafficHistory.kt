@@ -27,9 +27,12 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
     @Synchronized fun sample(net: Net, down: Long, up: Long, link: Link, today: LocalDate) {
         val before = last[net]
         last[net] = down to up
-        if (before == null) return
-        val dd = (down - before.first).coerceAtLeast(0)
-        val du = (up - before.second).coerceAtLeast(0)
+        // No baseline yet, or an engine not started (its totals read 0 until it loads them), or a
+        // total that went back (engine reset): this reading only becomes the new starting point.
+        // Otherwise the whole lifetime total would land on today.
+        if (before == null || (before.first == 0L && before.second == 0L) || down < before.first || up < before.second) return
+        val dd = down - before.first
+        val du = up - before.second
         if (dd == 0L && du == 0L) return
         val a = days.getOrPut(Triple(today, net, link)) { LongArray(2) }
         a[0] += dd; a[1] += du

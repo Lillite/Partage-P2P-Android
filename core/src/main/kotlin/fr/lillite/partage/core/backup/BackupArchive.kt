@@ -26,6 +26,8 @@ object BackupArchive {
     /** Refuses archives bigger than this (a backup holds settings and lists, not downloads). */
     const val MAX_BYTES = 512L * 1024 * 1024
     const val EXTENSION = "ppsav"
+    /** Magic, salt, rounds, nonce and tag: a file not longer than this holds nothing. */
+    const val HEADER_BYTES = 7 + 16 + 4 + 12 + 16
 
     class WrongPassword : Exception("Mot de passe incorrect ou fichier abîmé")
     class NotABackup : Exception("Ce fichier n'est pas une sauvegarde de Partage P2P")
@@ -42,10 +44,16 @@ object BackupArchive {
                 val e = z.nextEntry ?: break
                 // Names are keys, never paths: nothing in a backup can write outside its place.
                 if (e.isDirectory || e.name.contains("..") || e.name.startsWith("/")) continue
-                val b = z.readBytes()
-                total += b.size
-                require(total <= MAX_BYTES) { "Sauvegarde trop grande" }
-                out[e.name] = b
+                // Counted while reading: a small archive can never inflate past the limit in memory.
+                val bo = ByteArrayOutputStream()
+                val buf = ByteArray(65536)
+                while (true) {
+                    val r = z.read(buf); if (r < 0) break
+                    total += r
+                    require(total <= MAX_BYTES) { "Sauvegarde trop grande" }
+                    bo.write(buf, 0, r)
+                }
+                out[e.name] = bo.toByteArray()
             }
         }
         return out
@@ -66,7 +74,7 @@ object BackupArchive {
         var o = MAGIC.size
         val salt = file.copyOfRange(o, o + 16); o += 16
         val rounds = ((file[o].toInt() and 0xFF) shl 24) or ((file[o + 1].toInt() and 0xFF) shl 16) or ((file[o + 2].toInt() and 0xFF) shl 8) or (file[o + 3].toInt() and 0xFF); o += 4
-        if (rounds !in 10_000..10_000_000) throw NotABackup()
+        if (rounds !in 10_000..2_000_000) throw NotABackup()
         val iv = file.copyOfRange(o, o + 12); o += 12
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(password, salt, rounds), GCMParameterSpec(128, iv))

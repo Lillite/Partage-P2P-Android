@@ -8,6 +8,7 @@ import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.Handover
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.builtins.serializer
 import java.io.File
 
 /**
@@ -30,11 +31,19 @@ object Handovers {
     /** A « partagep2p://piloter » link (CF-89): another Partage P2P to add, on confirmation. */
     val pendingRemote = MutableStateFlow<String?>(null)
 
-    /** The phone's address on the home network (Wi-Fi), or null when not on one. */
-    fun localAddress(): String? = runCatching {
-        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isVirtual }
-            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }?.hostAddress
+    /**
+     * The phone's address on the home network: the Wi-Fi (or cable) interface only, never mobile
+     * data (carriers also hand out 10.x addresses) nor a VPN. Null when not on such a network.
+     */
+    @Suppress("DEPRECATION") // allNetworks: the only way to look at the Wi-Fi while a VPN is the default network
+    fun localAddress(context: Context): java.net.InetAddress? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.allNetworks.firstNotNullOfOrNull { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@firstNotNullOfOrNull null
+            val lan = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!lan || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return@firstNotNullOfOrNull null
+            cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.filterIsInstance<java.net.Inet4Address>()?.firstOrNull { it.isSiteLocalAddress }
+        }
     }.getOrNull()
 
     // ---- The old phone ----
@@ -58,19 +67,27 @@ object Handovers {
     /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link. */
     fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean): String {
         close()
-        val host = localAddress() ?: error("Connecte le téléphone au Wi-Fi de la maison")
+        val address = localAddress(context) ?: error("Connecte le téléphone au Wi-Fi de la maison")
+        // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
+        if (mode == "move" && withTransfers) runCatching { engines.stop() }
         val backup by lazy { BackupArchive.zip(if (mode == "sync") Syncs.collect(engines, prefs) else Backups.collect(context, engines, prefs)) }
         val transfers = if (mode == "move" && withTransfers) transferFiles(engines) else emptyMap()
         val s = Handover.Server(
             items = { listOf(Handover.Item("sauvegarde", backup.size.toLong())) + transfers.map { (n, f) -> Handover.Item(n, f.length()) } },
             open = { n -> if (n == "sauvegarde") backup.inputStream() else transfers[n]?.inputStream() },
             receive = if (mode == "sync") { name, bytes -> if (name == "fusion") runCatching { Syncs.apply(engines, prefs, BackupArchive.unzip(bytes)) }.onFailure { Journal.w(TAG, "Synchronisation reçue illisible", it) } } else null,
+            bind = address,
         )
         server = s
-        s.onSent = { n, size -> _progress.value = Progress("Envoyé : ${n.substringAfterLast('/')}", s.served.toLong(), size) }
+        val count = 1 + transfers.size
+        s.onSent = { n, _ -> _progress.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong()) }
+        s.onFinished = {
+            _progress.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
+            server = null
+        }
         _progress.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), 15 minutes")
-        return s.offer(host, mode).link()
+        return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
     }
 
     fun close() { server?.close(); server = null }
@@ -93,7 +110,10 @@ object Handovers {
             items.forEachIndexed { i, item ->
                 _progress.value = Progress("Reçu : ${item.name.substringAfterLast('/')}", done, total)
                 when {
-                    item.name == "sauvegarde" -> { val bo = java.io.ByteArrayOutputStream(); c.fetch(item, i, bo); parts.putAll(BackupArchive.unzip(bo.toByteArray())) }
+                    item.name == "sauvegarde" -> {
+                        require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
+                        val bo = java.io.ByteArrayOutputStream(); c.fetch(item, i, bo); parts.putAll(BackupArchive.unzip(bo.toByteArray()))
+                    }
                     item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { c.fetchToFile(item, i, it) }
                 }
                 done += item.size
@@ -101,8 +121,10 @@ object Handovers {
             if (offer.mode == "sync") {
                 Syncs.apply(engines, prefs, parts)
                 c.send("fusion", BackupArchive.zip(Syncs.collect(engines, prefs)))
+                c.finish()
                 _progress.value = Progress("Synchronisation faite dans les deux sens", total, total, finished = true)
             } else {
+                c.finish()
                 Backups.restore(context, engines, prefs, parts)
                 _progress.value = Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
             }
@@ -141,8 +163,13 @@ object Syncs {
     val COMMON = listOf(
         "theme", "dynamicColor", "blockedWords", "hideFakes", "liveSearch", "showOrigins", "searchHistoryOff", "searchSort", "hideOwned",
         "searchEmule", "searchBittorrent", "emuleSearchMode", "disabledSources", "mediaDbsOff", "savedSearchHours", "wishHours", "savedFilters",
-        "startTab", "tabOrder", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen", "profiles", "autoRules",
+        "startTab", "tabOrder", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen",
     )
+
+    /** Lists that are added together (nothing removed on either side), whatever their dates. */
+    private val MERGED = setOf("blockedWords", "disabledSources", "savedFilters")
+
+    private val DATES = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Long.serializer())
 
     fun collect(engines: Engines, prefs: Prefs): Map<String, ByteArray> {
         val json = kotlinx.serialization.json.Json { encodeDefaults = true }
@@ -153,7 +180,7 @@ object Syncs {
         out["reglages-communs.json"] = doc.toString().toByteArray()
         // When each common setting last changed here, so the newest wins on both sides.
         val times = COMMON.associateWith { k -> app.history.all().firstOrNull { it.path == k || it.path.startsWith("$k.") }?.at ?: 0L }
-        out["reglages-dates.json"] = json.encodeToString(kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.builtins.serializer<String>(), kotlinx.serialization.builtins.serializer<Long>()), times).toByteArray()
+        out["reglages-dates.json"] = json.encodeToString(DATES, times).toByteArray()
         out["amis.tsv"] = engines.ed2k.community.friends.value.joinToString("\n") { f -> listOf(f.name, f.host, f.port, f.userHash.orEmpty(), f.group, f.alias).joinToString("\t") { it.toString().replace('\t', ' ') } }.toByteArray()
         out["recherches.json"] = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(fr.lillite.partage.SavedSearch.serializer()), engines.savedSearches.list.value).toByteArray()
         out["souhaits.json"] = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(fr.lillite.partage.wishes.Wish.serializer()), engines.wishes.wishes.value).toByteArray()
@@ -189,18 +216,25 @@ object Syncs {
             engines.wishes.changeShows { mine -> mine + theirs.filter { t -> mine.none { it.tvmaze == t.tvmaze } } }
         }
         val common = parts["reglages-communs.json"]?.let { kotlinx.serialization.json.Json.parseToJsonElement(String(it)) as? kotlinx.serialization.json.JsonObject } ?: return
-        val theirTimes = parts["reglages-dates.json"]?.let { json.decodeFromString(kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.builtins.serializer<String>(), kotlinx.serialization.builtins.serializer<Long>()), String(it)) }.orEmpty()
+        val theirTimes = parts["reglages-dates.json"]?.let { json.decodeFromString(DATES, String(it)) }.orEmpty()
         val history = engines.automation.history.all()
         val newer = COMMON.filter { k ->
+            if (k in MERGED || common[k] == null) return@filter false
             val mine = history.firstOrNull { it.path == k || it.path.startsWith("$k.") }?.at ?: 0L
-            (theirTimes[k] ?: 0L) > mine && common[k] != null
+            (theirTimes[k] ?: 0L) > mine
         }
-        if (newer.isEmpty()) return
+        val merged = MERGED.filter { common[it] is kotlinx.serialization.json.JsonArray }
         prefs.update { cur ->
             var doc = prefs.toJson(cur)
             newer.forEach { k -> doc = kotlinx.serialization.json.JsonObject(doc + (k to common[k]!!)) }
+            merged.forEach { k ->
+                val mine = doc[k] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val theirs = common[k] as kotlinx.serialization.json.JsonArray
+                doc = kotlinx.serialization.json.JsonObject(doc + (k to kotlinx.serialization.json.JsonArray(mine + theirs.filter { it !in mine })))
+            }
             runCatching { prefs.fromJson(doc) }.getOrDefault(cur)
         }
+        if (newer.isEmpty()) return
         Journal.i("Synchronisation", "Réglages communs repris de l'autre appareil : " + newer.joinToString())
     }
 }
