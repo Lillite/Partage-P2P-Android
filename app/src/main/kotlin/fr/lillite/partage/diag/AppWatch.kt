@@ -17,6 +17,7 @@ import android.os.StrictMode
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.FreezeWatch
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.CoroutineScope
@@ -52,12 +53,28 @@ object AppWatch {
     /** Time from process start to the first screen drawn (JR-22). */
     @Volatile private var drawn = false
 
+    /** When the main screen was created (DG-16); 0 before. */
+    @Volatile private var activityAt = 0L
+
+    /** Called by MainActivity.onCreate: the first screen is also timed from here. */
+    fun activityCreated() { if (activityAt == 0L) activityAt = SystemClock.uptimeMillis() }
+
+    /** Whether Android started the process for a screen (Android 15+), null when unknown. */
+    private val startedForScreen = kotlinx.coroutines.CompletableDeferred<Boolean?>()
+
     fun firstFrame() {
         if (drawn) return
         drawn = true
-        val ms = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
-        Journal.event(Journal.Level.INFO, "Interface", "Premier écran affiché $ms ms après le lancement", "ms" to ms)
-        if (ms > 5_000) Journal.anomaly("démarrage lent", "appli", "L'appli a mis ${ms / 1000} s à afficher son premier écran")
+        val now = SystemClock.uptimeMillis()
+        val ms = now - Process.getStartUptimeMillis()
+        val sinceActivity = activityAt.takeIf { it > 0 }?.let { now - it }
+        // Measured on the main thread, written off it once the start reason is known.
+        scope.launch {
+            val forScreen = kotlinx.coroutines.withTimeoutOrNull(3_000) { startedForScreen.await() }
+            val f = fr.lillite.partage.core.PhoneEvents.firstScreen(ms, sinceActivity, forScreen)
+            Journal.event(Journal.Level.INFO, "Interface", f.text, "ms" to ms, "ecranMs" to sinceActivity, "pourEcran" to forScreen)
+            if (f.slow) Journal.anomaly("démarrage lent", "appli", "L'appli a mis ${f.ms / 1000} s à afficher son premier écran")
+        }
     }
 
     // ---- StrictMode (JR-30): debuggable builds only, noted in the log, never a crash ----
@@ -73,12 +90,36 @@ object AppWatch {
         StrictMode.setVmPolicy(
             StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
                 .detectFileUriExposure().detectCleartextNetwork()
-                .penaltyListener(exec) { v ->
-                    Journal.log(Journal.Level.WARN, "StrictMode", "Fuite ou mauvaise pratique : ${v.javaClass.simpleName}", v, emptyMap())
-                    Journal.anomaly("StrictMode", v.javaClass.simpleName, "Android signale « ${v.javaClass.simpleName} » (ressource non fermée ou fuite)")
-                }
+                .penaltyListener(exec) { v -> vmViolation(v) }
                 .build(),
         )
+    }
+
+    private val cleartextThrottle = fr.lillite.partage.core.StrictModeText.Throttle()
+
+    /**
+     * A VM-policy report (DG-7). Peer-to-peer traffic in clear (DHT, UPnP, Kad, eD2k, BitTorrent)
+     * is expected: noted in detail once a minute per protocol and port, without its packet and
+     * without an anomaly. Plain web traffic and every other violation stay warnings and anomalies,
+     * with the violation's name readable in reports (DG-5) and a label that fits it.
+     */
+    @androidx.annotation.RequiresApi(28)
+    private fun vmViolation(v: android.os.strictmode.Violation) {
+        val name = v.javaClass.simpleName
+        if (name == "CleartextNetworkViolation") {
+            val p = fr.lillite.partage.core.StrictModeText.packet(v.message)
+            if (!fr.lillite.partage.core.StrictModeText.isPlainWeb(p)) {
+                val key = fr.lillite.partage.core.StrictModeText.throttleKey(p)
+                if (cleartextThrottle.allow(key)) Journal.event(Journal.Level.DEBUG, "StrictMode",
+                    "Trafic pair-à-pair non chiffré (attendu) : ${p?.protocol ?: "?"} vers le port ${p?.port ?: "?"}", "violation" to name)
+                return
+            }
+            Journal.log(Journal.Level.WARN, "StrictMode", "Trafic web non chiffré : TCP vers le port ${p?.port}", v, mapOf("violation" to name))
+            Journal.anomaly("StrictMode", name, "Android signale « $name » (${fr.lillite.partage.core.StrictModeText.meaning(name)})", keyPrivate = false)
+            return
+        }
+        Journal.log(Journal.Level.WARN, "StrictMode", "Fuite ou mauvaise pratique : $name", v, emptyMap())
+        Journal.anomaly("StrictMode", name, "Android signale « $name » (${fr.lillite.partage.core.StrictModeText.meaning(name)})", keyPrivate = false)
     }
 
     // ---- Memory trend (JR-31) ----
@@ -116,6 +157,16 @@ object AppWatch {
                 "arrierePlanRestreint" to restricted, "seau" to bucket)
             if (restricted) Journal.anomaly("arrière-plan restreint", "appli", "Android limite l'appli en arrière-plan : les transferts s'arrêtent écran éteint")
         }
+        // DG-16: why Android started the process (Android 15+): a screen opened by the user, or the
+        // transfer service restarted after a crash, the phone booting… Read off the main thread.
+        if (Build.VERSION.SDK_INT >= 35) scope.launch {
+            val reason = runCatching {
+                am.getHistoricalProcessStartReasons(1).firstOrNull()?.also { i ->
+                    Journal.event(Journal.Level.INFO, "Appli", "Raison du lancement : ${startReason(i.reason)}", "raison" to i.reason, "type" to i.startType)
+                }?.reason
+            }.getOrNull()
+            startedForScreen.complete(reason?.let(::forScreen))
+        } else startedForScreen.complete(null)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_LOW); addAction(Intent.ACTION_BATTERY_OKAY)
@@ -132,9 +183,24 @@ object AppWatch {
                         Intent.ACTION_BATTERY_OKAY -> "Batterie de nouveau suffisante"
                         PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> "Économie d'énergie " + if (pm.isPowerSaveMode) "activée" else "désactivée"
                         PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> "Veille profonde (Doze) " + if (pm.isDeviceIdleMode) "commencée" else "terminée"
-                        else -> "Stockage presque plein"
+                        else -> null
                     }
-                    Journal.event(Journal.Level.INFO, "Batterie", what, "niveau" to battery(app))
+                    if (what != null) { Journal.event(Journal.Level.INFO, "Batterie", what, "niveau" to battery(app)); return }
+                    // DG-12: the free space really left, and whether Android only repeats a state it kept.
+                    // Read off the main thread (disk), the sticky flag before leaving onReceive.
+                    val atLaunch = isInitialStickyBroadcast
+                    val level = battery(app)
+                    Thread({
+                        val root = runCatching { app.engines.downloadRoot }.getOrNull()
+                        val free = runCatching { root!!.usableSpace / 1048576 }.getOrNull()
+                        // What Android could free for us too (clearable caches of other apps).
+                        val allocatable = runCatching {
+                            val sm = app.getSystemService(android.os.storage.StorageManager::class.java)
+                            sm.getAllocatableBytes(sm.getUuidForPath(root!!)) / 1048576
+                        }.getOrNull()
+                        Journal.event(Journal.Level.INFO, "Batterie", fr.lillite.partage.core.PhoneEvents.storageLow(free, atLaunch, allocatable),
+                            "niveau" to level, "libreMio" to free, "allouableMio" to allocatable, "auLancement" to atLaunch)
+                    }, "stockage").apply { isDaemon = true; start() }
                 }
             }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
@@ -146,38 +212,48 @@ object AppWatch {
         }
     }
 
+    @androidx.annotation.RequiresApi(35)
+    private fun forScreen(r: Int): Boolean = r == android.app.ApplicationStartInfo.START_REASON_LAUNCHER ||
+        r == android.app.ApplicationStartInfo.START_REASON_LAUNCHER_RECENTS || r == android.app.ApplicationStartInfo.START_REASON_START_ACTIVITY
+
+    @androidx.annotation.RequiresApi(35)
+    private fun startReason(r: Int): String = when (r) {
+        android.app.ApplicationStartInfo.START_REASON_LAUNCHER, android.app.ApplicationStartInfo.START_REASON_LAUNCHER_RECENTS -> "ouverture par l'utilisateur"
+        android.app.ApplicationStartInfo.START_REASON_START_ACTIVITY -> "écran ouvert"
+        android.app.ApplicationStartInfo.START_REASON_SERVICE -> "service (redémarrage du service de transfert)"
+        android.app.ApplicationStartInfo.START_REASON_BOOT_COMPLETE -> "démarrage du téléphone"
+        android.app.ApplicationStartInfo.START_REASON_BROADCAST -> "message du système"
+        android.app.ApplicationStartInfo.START_REASON_JOB -> "tâche planifiée"
+        android.app.ApplicationStartInfo.START_REASON_ALARM -> "alarme"
+        else -> "autre ($r)"
+    }
+
     fun battery(c: Context): Int = runCatching { c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrDefault(-1)
 
     // ---- Main thread watchdog (JR-27) ----
 
-    private object Watchdog : Runnable {
+    private object Watchdog {
         private val main = Handler(Looper.getMainLooper())
-        @Volatile private var tick = 0L
-        override fun run() { tick = SystemClock.uptimeMillis() }
 
+        /** DG-15: checked every 250 ms (FreezeWatch), so freezes from about 2.5 s are seen, not only those past 4 s. */
         fun start() {
             Thread({
-                var reported = 0L
-                while (true) {
-                    val sent = SystemClock.uptimeMillis()
-                    main.post(this)
-                    runCatching { Thread.sleep(2_000) }
-                    if (tick < sent) {
+                FreezeWatch(
+                    post = { r -> main.post(r) },
+                    now = SystemClock::uptimeMillis,
+                    sleep = { ms -> runCatching { Thread.sleep(ms) } },
+                    onFreeze = {
                         // Blocked for 2 s: note where, once per freeze.
-                        if (reported != sent) {
-                            reported = sent
-                            val stack = Looper.getMainLooper().thread.stackTrace.joinToString("\n") { "    at $it" }
-                            Journal.log(Journal.Level.WARN, "Interface", "Fil principal bloqué depuis plus de 2 s\n$stack", null, emptyMap())
-                            val top = Looper.getMainLooper().thread.stackTrace.firstOrNull { it.className.startsWith("fr.lillite") }
-                            Journal.anomaly("écran figé", top?.let { "${it.className.substringAfterLast('.')}.${it.methodName}" } ?: "inconnu",
-                                "L'écran n'a pas répondu pendant plus de 2 s" + (top?.let { " (dans ${it.className.substringAfterLast('.')}.${it.methodName})" } ?: ""))
-                        }
-                        // Wait for the main thread before the next check.
-                        while (tick < sent) runCatching { Thread.sleep(500) }
-                        val ms = tick - sent
-                        Journal.event(Journal.Level.WARN, "Interface", "Fil principal libéré après $ms ms", "ms" to ms)
-                    }
-                }
+                        val trace = Looper.getMainLooper().thread.stackTrace
+                        val stack = trace.joinToString("\n") { "    at $it" }
+                        Journal.log(Journal.Level.WARN, "Interface", "Fil principal bloqué depuis plus de 2 s\n$stack", null, emptyMap())
+                        val top = trace.firstOrNull { it.className.startsWith("fr.lillite") }
+                        Journal.anomaly("écran figé", top?.let { "${it.className.substringAfterLast('.')}.${it.methodName}" } ?: "inconnu",
+                            "L'écran n'a pas répondu pendant plus de 2 s" + (top?.let { " (dans ${it.className.substringAfterLast('.')}.${it.methodName})" } ?: ""),
+                            keyPrivate = false)
+                    },
+                    onFreed = { ms -> Journal.event(Journal.Level.WARN, "Interface", "Fil principal libéré après $ms ms", "ms" to ms) },
+                ).run()
             }, "veilleur").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
         }
     }

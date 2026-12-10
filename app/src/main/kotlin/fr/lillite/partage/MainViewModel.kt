@@ -578,9 +578,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         /** Where it was found, kept in the BitTorrent history. */
         val origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.LINK,
         val originDetail: String = "",
+        /** Which opening this sheet belongs to: a late result of an older one never lands on it. */
+        val token: Long = 0,
     )
 
     private val _addRequest = MutableStateFlow<AddRequest?>(null)
+    private val addTokens = java.util.concurrent.atomic.AtomicLong()
+
+    /** Replaces the sheet with [change] of it, only while it still belongs to the opening [token]. */
+    private fun updateAdd(token: Long, change: (AddRequest) -> AddRequest) =
+        _addRequest.update { cur -> if (cur != null && cur.token == token) change(cur) else cur }
     val addRequest: StateFlow<AddRequest?> = _addRequest.asStateFlow()
     private var metadataJob: Job? = null
 
@@ -623,7 +630,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
         val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
-        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true, origin = origin, originDetail = originDetail)
+        val token = addTokens.incrementAndGet()
+        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true, origin = origin, originDetail = originDetail, token = token)
+        previewJob?.cancel()
         metadataJob?.cancel()
         metadataJob = viewModelScope.launch {
             val result = runCatching {
@@ -633,12 +642,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     engines.torrent.preview(engines.torrent.fetchTorrent((parsed as fr.lillite.partage.core.ParsedLink.TorrentUrl).url))
                 }
             }
-            _addRequest.value = _addRequest.value?.copy(
+            updateAdd(token) { it.copy(
                 preview = result.getOrNull(),
                 loading = false,
                 error = result.exceptionOrNull()?.message
                     ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
-            )
+            ) }
         }
     }
 
@@ -658,13 +667,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         originDetail: String = "",
     ) {
         ensureRunning()
-        _addRequest.value = runCatching { engines.torrent.preview(bytes) }.fold(
-            { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail) },
-            { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide") },
-        )
+        // DG-14: reading a .torrent (bdecode, file list, hashes) is off the main thread; the sheet
+        // opens at once in its loading state, as for a magnet.
+        // Each opening has its own token: a late result (reading cannot be interrupted, and two
+        // files with the same origin give equal sheets) only lands on the sheet it was made for.
+        val token = addTokens.incrementAndGet()
+        _addRequest.value = AddRequest(magnet = null, label = "Fichier .torrent", loading = true, origin = origin, originDetail = originDetail, token = token)
+        previewJob?.cancel()
+        metadataJob?.cancel()
+        previewJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val r = runCatching { engines.torrent.preview(bytes) }.fold(
+                { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail, token = token) },
+                { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide", token = token) },
+            )
+            if (coroutineContext[Job]?.isActive == false) return@launch
+            // Only if the sheet is still this one (not cancelled or replaced meanwhile).
+            updateAdd(token) { r }
+        }
     }
 
+    private var previewJob: Job? = null
+
     fun cancelAdd() {
+        previewJob?.cancel()
         metadataJob?.cancel()
         _addRequest.value = null
     }

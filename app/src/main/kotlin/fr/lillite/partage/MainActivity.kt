@@ -79,6 +79,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val wanted = buildList {

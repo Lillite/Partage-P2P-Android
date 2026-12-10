@@ -1,0 +1,61 @@
+# Veille des nœuds d'amorçage DHT (cahier DG-11) : la liste BtSettings.DHT_ROUTERS est lue dans
+# le code, chaque nom est résolu et reçoit un vrai ping DHT (BEP 5). Chaque lundi ; si un nœud ne
+# répond plus, un ticket est ouvert (un seul à la fois) et fermé dès que tout répond de nouveau.
+# Sur une PR qui touche ce robot ou son script, seul l'auto-test hors réseau tourne.
+name: Veille nœuds DHT
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/veille-dht-amorcage.yml'
+      - '.github/scripts/dht_amorcage.py'
+      - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
+permissions:
+  contents: read
+jobs:
+  autotest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Auto-test du script (sans réseau)
+        run: python3 -I .github/scripts/dht_amorcage.py selftest
+  veille:
+    if: github.event_name != 'pull_request'
+    needs: autotest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Résoudre et pinguer chaque nœud
+        id: check
+        run: |
+          set +e
+          python3 -I .github/scripts/dht_amorcage.py > rapport.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat rapport.md >> "$GITHUB_STEP_SUMMARY"
+          cat rapport.md
+      - name: Ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          title="Nœuds DHT : un nœud d'amorçage ne répond plus"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 0 ]; then
+            [ -z "$n" ] || gh issue close "$n" --comment "Tous les nœuds d'amorçage répondent de nouveau ($(date -u +%F)).
+
+          _Fermé par le robot « Veille nœuds DHT »._"
+            exit 0
+          fi
+          body="$(cat rapport.md)
+
+          Une seule panne peut être passagère : le robot repasse chaque lundi. Si le même nœud échoue deux semaines de suite, le remplacer ou le retirer de BtSettings.DHT_ROUTERS (avec la raison), et ajouter une migration des réglages enregistrés.
+
+          _Ouvert par le robot « Veille nœuds DHT »._"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
