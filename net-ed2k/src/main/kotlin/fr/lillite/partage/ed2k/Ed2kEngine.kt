@@ -2101,26 +2101,13 @@ class Ed2kEngine(
                     Journal.w(TAG, mappingNote!!)
                     return@launch
                 }
-                val failures = mutableListOf<String>()
                 val wanted = wantedMappings()
                 val forWhat = mappingTarget()
                 val results = mapper.mapAll(wanted)
                 // eMule stopped or another network came meanwhile: nothing to keep.
                 if (!current()) return@launch
                 mappedFor = forWhat
-                wanted.zip(results).forEach { (w, r) ->
-                    val (proto, port) = w
-                    when (r) {
-                        is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
-                        is MapResult.Failed -> failures += "${proto.name} $port"
-                    }
-                }
-                val done = mappings.values.map { it.method.label }.distinct()
-                mappingNote = when {
-                    failures.isEmpty() -> "Ports ouverts sur la box (${done.joinToString()})"
-                    mappings.isEmpty() -> "Ports non ouverts sur la box : ouverture automatique refusée ou absente"
-                    else -> "Ports ouverts en partie (${done.joinToString()}) ; échec : ${failures.joinToString()}"
-                }
+                recordMappings(wanted, results)
                 // the wait ends before the loop is told, so the login it triggers is not held again
                 portsWaitUntil = 0L
                 if (mappings.isNotEmpty()) {
@@ -2133,6 +2120,24 @@ class Ed2kEngine(
                     portsSettled = true
                 }
             }
+        }
+    }
+
+    /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
+    private fun recordMappings(wanted: List<Pair<MapProtocol, Int>>, results: List<MapResult>) {
+        val failures = mutableListOf<String>()
+        wanted.zip(results).forEach { (w, r) ->
+            val (proto, port) = w
+            when (r) {
+                is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
+                is MapResult.Failed -> failures += "${proto.name} $port"
+            }
+        }
+        val done = mappings.values.map { it.method.label }.distinct()
+        mappingNote = when {
+            failures.isEmpty() -> "Ports ouverts sur la box (${done.joinToString()})"
+            mappings.isEmpty() -> "Ports non ouverts sur la box : ouverture automatique refusée ou absente"
+            else -> "Ports ouverts en partie (${done.joinToString()}) ; échec : ${failures.joinToString()}"
         }
     }
 

@@ -115,7 +115,8 @@ interface MethodMemory {
             runCatching {
                 file.parentFile?.mkdirs()
                 val tmp = java.io.File(file.path + ".tmp")
-                tmp.writeText(map.entries.joinToString("") { "${it.key.replace('\n', ' ').replace('\t', ' ')}\t${it.value}\n" })
+                val lines = map.entries.map { it.key.replace('\n', ' ').replace('\t', ' ') + "\t" + it.value }
+                tmp.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
                 if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
             }
         }
@@ -158,8 +159,10 @@ class PortMapper(
 
     /** Upnp control point found by the last successful discovery, reused for renewals and removal. */
     @Volatile private var igd: Igd? = null
+
     /** [igd] with the box it belongs to (CX-10), read and written together: another network never reuses the old box's control URL. */
     @Volatile private var igdOf: Pair<String, Igd>? = null
+
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 

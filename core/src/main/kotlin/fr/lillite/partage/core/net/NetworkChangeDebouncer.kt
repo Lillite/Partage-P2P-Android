@@ -26,6 +26,7 @@ class NetworkChangeDebouncer(
 ) {
     private var pending: Job? = null
     private var lastRun = Long.MIN_VALUE / 2
+
     /** Recoveries run so far (tests, journal). */
     @Volatile var runs = 0
         private set

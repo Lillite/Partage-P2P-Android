@@ -237,7 +237,7 @@ class PortMapperTest {
         http.start()
         val ssdp = udpServer { req ->
             if (!String(req).startsWith("M-SEARCH")) null
-            else { searches.incrementAndGet(); "HTTP/1.1 200 OK\r\nLOCATION: $base/desc.xml\r\n\r\n".toByteArray() }
+            else { searches.incrementAndGet(); listOf("HTTP/1.1 200 OK", "LOCATION: $base/desc.xml", "", "").joinToString("\r\n").toByteArray() }
         }
         return InetSocketAddress(loopback, ssdp)
     }

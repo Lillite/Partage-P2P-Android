@@ -186,7 +186,7 @@ class ConnexionRapideTest {
         val srv = FakeEd2kServer("A", bind = lan!!).also { closers += it }
         val gone = AtomicBoolean(false)
         val e = engine(serverList(srv, host = lan.hostAddress), mapping = false, gateway = { null },
-            live = { if (gone.get()) setOf(InetAddress.getLoopbackAddress()) else Ed2kEngine.interfaceAddresses() })
+            live = { if (gone.get()) setOf(InetAddress.getLoopbackAddress()) else Ed2kEngine.interfaceAddresses() },)
         e.start()
         waitFor(what = "connexion") { e.state.value.server != null }
         val hex = "0123456789abcdef0123456789abcdef"
@@ -203,7 +203,7 @@ class ConnexionRapideTest {
         e.networkChanged()
         waitFor(what = "nouvelle connexion au même serveur") { srv.logins.get() == 2 && e.state.value.server != null }
         val ms = System.currentTimeMillis() - t0
-        println("Mesure CX-1 : serveur reconnecté ${ms} ms après le changement de réseau (avant : attente de l'expiration du lien mort)")
+        println("Mesure CX-1 : serveur reconnecté $ms ms après le changement de réseau (avant : attente de l'expiration du lien mort)")
         assertTrue("$ms ms", ms < 5_000)
         assertEquals("Serveur A", e.state.value.server!!.server.name)
         // Not a failure of the server, and the download is never put in error (CX-3).
@@ -280,7 +280,7 @@ class ConnexionRapideTest {
         val srv = FakeEd2kServer("A", bind = lan!!).also { closers += it }
         val gone = AtomicBoolean(false)
         val e = engine(serverList(srv, host = lan.hostAddress), mapping = false, gateway = { null },
-            live = { if (gone.get()) setOf(InetAddress.getLoopbackAddress()) else Ed2kEngine.interfaceAddresses() })
+            live = { if (gone.get()) setOf(InetAddress.getLoopbackAddress()) else Ed2kEngine.interfaceAddresses() },)
         e.start()
         waitFor(what = "connexion") { e.state.value.server != null }
         gone.set(true)
@@ -298,7 +298,7 @@ class ConnexionRapideTest {
         val srv = FakeEd2kServer("A").also { closers += it }
         val local = java.util.concurrent.atomic.AtomicReference(InetAddress.getByName("10.0.0.5"))
         val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() },
-            live = { setOf(local.get(), InetAddress.getLoopbackAddress()) })
+            live = { setOf(local.get(), InetAddress.getLoopbackAddress()) },)
         e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
         e.start()
         waitFor(what = "ports ouverts") { e.state.value.portMapping?.startsWith("Ports ouverts") == true }

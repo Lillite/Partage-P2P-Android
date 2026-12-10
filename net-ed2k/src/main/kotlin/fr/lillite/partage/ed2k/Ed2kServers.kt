@@ -191,19 +191,7 @@ internal class Ed2kServers(
 
     fun onAlert(a: Alert): Boolean {
         when (a) {
-            is ServerIdAlert -> {
-                val slot = slots[a.identifier] ?: return true
-                // this link is the new one: a mark left for an older link of the same server is stale
-                closing.remove(a.identifier); networkDropped.remove(a.identifier)
-                slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
-                list.onConnected(slot.entry.id)
-                runCatching { onLogin() }
-                // the ports may have opened while this login was on its way (CX-8)
-                if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
-                val kind = if (slot.primary) "principal" else "secondaire"
-                Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
-                    (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
-            }
+            is ServerIdAlert -> onServerId(a)
             is ServerStatusAlert -> slots[a.identifier]?.let {
                 slots[a.identifier] = it.copy(users = a.usersCount.toLong() and 0xFFFFFFFFL, files = a.filesCount.toLong() and 0xFFFFFFFFL)
                 list.onConnected(it.entry.id, it.users, it.files)
@@ -229,37 +217,56 @@ internal class Ed2kServers(
                 list.merge(found + found6, ServerOrigin.SERVER)
                 // New servers get a status request soon, which fills their name and figures.
             }
-            is ServerConectionClosed -> {
-                if (closing.remove(a.identifier)) return true
-                if (networkDropped.remove(a.identifier)) {
-                    // Cut because the phone changed network, not by the server: no failure, same server again.
-                    val slot = slots.remove(a.identifier) ?: return true
-                    val t = now()
-                    // A network that flaps (weak Wi-Fi): the same server at most once per minute, else the
-                    // usual 2-minute rest and the next server, as after any drop.
-                    if (t - (networkResumedAt[slot.entry.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) {
-                        Journal.i(TAG, "Serveur ${slot.entry.name} : réseau instable, pas de nouvelle connexion avant 2 min")
-                        failedAt[slot.entry.id] = t
-                        if (slot.primary) connectNext()
-                        return true
-                    }
-                    networkResumedAt[slot.entry.id] = t
-                    Journal.i(TAG, "Serveur ${slot.entry.name} : lien sur l'ancien réseau fermé, reconnexion sur le nouveau")
-                    if (slot.primary) { resumeEntry = slot.entry; connectNext() }
-                    return true
-                }
-                val slot = slots.remove(a.identifier) ?: return true
-                failedAt[slot.entry.id] = now()
-                if (!slot.loggedIn) list.onFailure(slot.entry.id)
-                Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
-                if (slot.primary) {
-                    if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
-                    promoteOrReconnect()
-                }
-            }
+            is ServerConectionClosed -> onServerClosed(a)
             else -> return false
         }
         return true
+    }
+
+    /** A server gave us our ID: the link is logged in (part of [onAlert]). */
+    private fun onServerId(a: ServerIdAlert) {
+        val slot = slots[a.identifier] ?: return
+        // this link is the new one: a mark left for an older link of the same server is stale
+        closing.remove(a.identifier); networkDropped.remove(a.identifier)
+        slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
+        list.onConnected(slot.entry.id)
+        runCatching { onLogin() }
+        // the ports may have opened while this login was on its way (CX-8)
+        if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
+        val kind = if (slot.primary) "principal" else "secondaire"
+        Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
+            (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
+    }
+
+    /** A server link closed: network change, our own close, or a real drop (part of [onAlert]). */
+    private fun onServerClosed(a: ServerConectionClosed) {
+        if (closing.remove(a.identifier)) return
+        if (networkDropped.remove(a.identifier)) { onNetworkLinkClosed(a.identifier); return }
+        val slot = slots.remove(a.identifier) ?: return
+        failedAt[slot.entry.id] = now()
+        if (!slot.loggedIn) list.onFailure(slot.entry.id)
+        Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
+        if (slot.primary) {
+            if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
+            promoteOrReconnect()
+        }
+    }
+
+    /** Cut because the phone changed network, not by the server: no failure, same server again. */
+    private fun onNetworkLinkClosed(id: String) {
+        val slot = slots.remove(id) ?: return
+        val t = now()
+        // A network that flaps (weak Wi-Fi): the same server at most once per minute, else the
+        // usual 2-minute rest and the next server, as after any drop.
+        if (t - (networkResumedAt[slot.entry.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) {
+            Journal.i(TAG, "Serveur ${slot.entry.name} : réseau instable, pas de nouvelle connexion avant 2 min")
+            failedAt[slot.entry.id] = t
+            if (slot.primary) connectNext()
+            return
+        }
+        networkResumedAt[slot.entry.id] = t
+        Journal.i(TAG, "Serveur ${slot.entry.name} : lien sur l'ancien réseau fermé, reconnexion sur le nouveau")
+        if (slot.primary) { resumeEntry = slot.entry; connectNext() }
     }
 
     /**
@@ -297,9 +304,10 @@ internal class Ed2kServers(
         val p = primary ?: return
         val t = now()
         val opened = portsOpenedAt
-        if (opened == 0L || p.since >= opened) return
-        if (!autoConnect || !p.loggedIn || Ed2kState.isHighId(p.clientId)) return
-        if (relogsForHighId >= 1 || t - lastRelog < RETRY_DELAY) return
+        val loggedBeforePorts = opened != 0L && p.since < opened
+        val lowId = autoConnect && p.loggedIn && !Ed2kState.isHighId(p.clientId)
+        val allowed = relogsForHighId < 1 && t - lastRelog >= RETRY_DELAY
+        if (!loggedBeforePorts || !lowId || !allowed) return
         relogsForHighId++
         lastRelog = t
         Journal.i(TAG, "Ports ouverts après la connexion à ${p.entry.name} (ID basse) : une reconnexion pour l'ID haute")
