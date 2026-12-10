@@ -1,5 +1,7 @@
 # PP-02 : annuaire des utilisateurs sur Kad
 
+*English version: [PP-02-annuaire-kad.en.md](PP-02-annuaire-kad.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/Directory.kt` (`entryOf`, `parse`, `reported`).
 - **Tests** : `DirectoryTest`, `AmuleKadTest.directoryProfileThroughAmule` (fiche stockée par un

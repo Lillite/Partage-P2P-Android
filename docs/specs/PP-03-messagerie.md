@@ -1,5 +1,7 @@
 # PP-03 : messagerie entre clients Partage P2P (`OP_PPCHAT`)
 
+*English version: [PP-03-messagerie.en.md](PP-03-messagerie.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `core/…/core/chat/ChatCodec.kt` (format), `net-ed2k/…/ed2k/Community.kt`
   (transport, accusés, salons), `core/…/core/chat/Outbox.kt` (file d'envoi).

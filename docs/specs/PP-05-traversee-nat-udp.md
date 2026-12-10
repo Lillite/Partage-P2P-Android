@@ -1,5 +1,7 @@
 # PP-05 : traversée de NAT par UDP et liaison IPv6 entre clients Partage P2P
 
+*English version: [PP-05-traversee-nat-udp.en.md](PP-05-traversee-nat-udp.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/NatTraversal.kt` (`Stun`, `NatTraversal`, `UdpStream`),
   `Ipv6Link.kt`, `PeerBridge.kt`, `Ed2kLinks.kt`.

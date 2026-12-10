@@ -1,5 +1,7 @@
 # Spécifications des extensions de protocole de Partage P2P
 
+*English version: [README.en.md](README.en.md).*
+
 Ce dossier décrit, octet par octet, chaque extension que Partage P2P ajoute aux protocoles
 eD2k et Kad. Le but : qu'un autre client puisse les implémenter et parler avec Partage P2P sans
 lire notre code. Chaque spécification est écrite depuis le code et ses tests, jamais de mémoire.

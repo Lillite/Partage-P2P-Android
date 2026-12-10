@@ -1,5 +1,7 @@
 # PP-01 : reconnaissance entre clients Partage P2P
 
+*English version: [PP-01-reconnaissance.en.md](PP-01-reconnaissance.en.md).*
+
 - **Statut** : en service (version 1).
 - **Code** : `net-ed2k/…/ed2k/Ed2kLinks.kt` (`tags()`, `isPartage`, `onKadSource`), `ModName.kt`.
 - **Tests** : `PartageLinksTest`, `ModNameTest`, `EmuleAiInteropTest`, `SpecExamplesTest`.
