@@ -487,11 +487,18 @@ class AmuleInteropTest {
         assertTrue("octets envoyés : ${e.uploadState.value.sessionSent}", e.uploadState.value.sessionSent >= random.size)
     }
 
-    /** A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. */
+    /**
+     * A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. Never one
+     * ending in .0 (some CI machines have 10.0.130.0): eD2k IDs are little-endian IPs, and an
+     * ID below 2^24 is a low ID, so aMule drops such a source as unreachable. The addresses
+     * the CI adds on lo (10.77.0.x) come first.
+     */
     private fun lanAddress(): java.net.Inet4Address? =
         java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
+            .filter { it.isSiteLocalAddress && it.address[3] != 0.toByte() }
+            .sortedBy { if (it.hostAddress.startsWith("10.77.0.")) 0 else 1 }
+            .firstOrNull()
 
     private companion object {
         const val EC_PASSWORD = "interop"
