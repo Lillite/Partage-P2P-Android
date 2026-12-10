@@ -122,7 +122,9 @@ jobs:
   # une version à chaque étiquette v* (par ex. v1.0.0).
   release:
     needs: build
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # Les étiquettes « -build. » sont celles des pré-versions (posées par cette CI ou par releases.yml lors
+    # d'une remise en ordre) : elles ne republient jamais d'APK.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-build.')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -192,8 +194,10 @@ jobs:
           NOTES
           # Notes complètes (cahier RL) : d'où on part, nouveautés FR/EN, pull requests, tous les commits,
           # sans nom de tracker privé ni adresse. En cas d'échec, la release part avec les notes ci-dessus.
-          if python3 .github/scripts/releases.py notes --tag "$tag" --sha "$GITHUB_SHA" --sortie bloc.md && [ -s bloc.md ]; then
-            { cat bloc.md; printf '\n---\n\n'; cat notes.md; } > notes-completes.md && mv notes-completes.md notes.md
+          if timeout 300 python3 .github/scripts/releases.py notes --tag "$tag" --sha "$GITHUB_SHA" --sortie bloc.md && [ -s bloc.md ] \
+            && { cat bloc.md; printf '\n---\n\n'; cat notes.md; } > notes-completes.md \
+            && [ "$(wc -m < notes-completes.md)" -lt 125000 ]; then
+            mv notes-completes.md notes.md
           else
             echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
           fi

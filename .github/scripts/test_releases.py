@@ -102,7 +102,7 @@ class Etiquettes(unittest.TestCase):
 class Ordre(unittest.TestCase):
     def lancer(self, faux, *args):
         with mock.patch.object(R, "gh", faux), mock.patch.object(R, "toutes_les_releases", faux.liste), \
-                redirect_stdout(io.StringIO()) as out:
+                mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}), redirect_stdout(io.StringIO()) as out:
             code = R.main(["ordre", *args])
         return code, out.getvalue()
 
@@ -121,6 +121,21 @@ class Ordre(unittest.TestCase):
                             for c in poses))
         premier_patch = next(i for i, c in enumerate(faux.appels) if c[0] == "PATCH")
         self.assertLess(next(i for i, c in enumerate(faux.appels) if c[0] == "POST"), premier_patch)
+
+    def test_RL03_etiquette_deja_prise_par_un_autre_commit(self):
+        faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
+        faux.refs["v1.0.0-alpha1-build.00094"] = "un-autre-commit"
+        code, out = self.lancer(faux, "--corriger")
+        self.assertEqual(code, 1)
+        self.assertFalse([c for c in faux.appels if c[0] == "PATCH"])
+        self.assertEqual(faux.liste()[0]["tag_name"], "v1.0.0-alpha1-build.94")
+
+    def test_RL03_renommage_refuse_hors_actions(self):
+        faux = FauxGitHub(AFFICHAGE_10_DEC)
+        with mock.patch.object(R, "gh", faux), mock.patch.object(R, "toutes_les_releases", faux.liste), \
+                mock.patch.dict("os.environ", {"GITHUB_ACTIONS": ""}), redirect_stdout(io.StringIO()):
+            self.assertEqual(R.main(["ordre", "--corriger"]), 1)
+        self.assertFalse([c for c in faux.appels if c[0] != "GET"])
 
     def test_RL04_rien_n_est_supprime(self):
         faux = FauxGitHub(AFFICHAGE_10_DEC)
@@ -149,7 +164,7 @@ class Ordre(unittest.TestCase):
                 r = dict(r, assets=r["assets"][:1])
             return r
         with mock.patch.object(R, "gh", perd_un_fichier), mock.patch.object(R, "toutes_les_releases", faux.liste), \
-                redirect_stdout(io.StringIO()):
+                mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}), redirect_stdout(io.StringIO()):
             self.assertEqual(R.main(["ordre", "--corriger"]), 1)
         self.assertEqual(R.empreinte_apk(AFFICHAGE_10_DEC[0]), R.empreinte_apk(json.loads(json.dumps(AFFICHAGE_10_DEC[0]))))
 
@@ -282,6 +297,10 @@ class Automatisation(unittest.TestCase):
         self.assertIsNone(R.precedente(rs, "v0.3.3"))
         # La release elle-même, sous son ancien ou son nouveau nom, n'est jamais sa propre précédente.
         self.assertEqual(R.precedente(rs, "v1.0.0-alpha1-build.00094")["tag_name"], "v1.0.0-alpha1-build.64")
+        # Une version finale sans numéro de build compte, à sa date.
+        avec_finale = rs + [rel("v1.0.0", "2026-12-24T10:00:00Z")]
+        self.assertEqual(R.precedente(avec_finale, "v1.0.0-alpha1-build.00600")["tag_name"], "v1.0.0")
+        self.assertEqual(R.precedente(avec_finale, "v1.0.0")["tag_name"], "v1.0.0-alpha1-build.452")
 
     def test_RL22_nouveautes_ajoutees_depuis_la_precedente(self):
         avant = "## 2026-12-09\n# Accueil\n- Ligne A\n"
@@ -338,6 +357,17 @@ class Automatisation(unittest.TestCase):
         self.assertIn("comparaison complète", t)
         self.assertTrue(t.rstrip().endswith(R.FIN))
 
+    def test_RL27_liste_des_pr_geante_aussi_coupee(self):
+        prs = [{"number": i, "title": "x" * 300, "body": "", "html_url": "u"} for i in range(800)]
+        t = R.rendu(contexte_exemple(prs=prs))
+        self.assertLessEqual(len(t), R.LIMITE)
+        self.assertTrue(t.rstrip().endswith(R.FIN))
+        geant = R.rendu(contexte_exemple(texte_main="y" * 200_000))
+        self.assertLessEqual(len(geant), R.LIMITE)
+        commits = [{"sha": "%040d" % i, "message": "c%d" % i, "url": "u"} for i in range(400)]
+        t = R.rendu(contexte_exemple(commits=commits))
+        self.assertIn("et 100 autres", t)
+
     def test_RL28_relance_sans_doublon(self):
         origine = "Texte d'origine."
         une = R.fusionner(origine, R.DEBUT + "\nv1\n" + R.FIN)
@@ -364,12 +394,33 @@ class Automatisation(unittest.TestCase):
         self.assertEqual(len(patchs), 2)
         self.assertTrue(all("Texte d'origine." in c[2]["body"] and set(c[2]) == {"body", "name"} for c in patchs))
 
+    def test_RL29_passage_quotidien_econome_et_erreurs_isolees(self):
+        rs = [rel("v1.0.0-alpha1-build.10", "2026-12-01T00:00:00Z", body=R.DEBUT + "x" + R.FIN),
+              rel("v1.0.0-alpha1-build.11", "2026-12-02T00:00:00Z"),
+              rel("v1.0.0-alpha1-build.12", "2026-12-09T00:00:00Z", body=R.DEBUT + "x" + R.FIN)]
+        tags = [r["tag_name"] for r in R.a_traiter(rs, 3, None, "2026-12-10T00:00:00+00:00")]
+        self.assertEqual(tags, ["v1.0.0-alpha1-build.11", "v1.0.0-alpha1-build.12"])
+        self.assertEqual([r["tag_name"] for r in R.a_traiter(rs, None, 1, "2026-12-10T00:00:00+00:00")], ["v1.0.0-alpha1-build.12"])
+        faux = FauxGitHub(rs[:2])
+
+        def contexte_qui_echoue(tag, *a, **k):
+            if tag.endswith(".10"):
+                raise RuntimeError("API")
+            return contexte_exemple(tag=tag)
+        with mock.patch.object(R, "gh", faux), mock.patch.object(R, "toutes_les_releases", faux.liste), \
+                mock.patch.object(R, "contexte", contexte_qui_echoue), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(R.main(["toutes", "--publier"]), 0)
+        self.assertIn("::warning::v1.0.0-alpha1-build.10", out.getvalue())
+        self.assertEqual(len([c for c in faux.appels if c[0] == "PATCH"]), 1)
+
     def test_RL30_une_note_ratee_ne_bloque_jamais_l_apk(self):
         flux = (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertTrue("releases.py notes" in flux, "build.yml n'appelle pas releases.py notes")
         i = flux.index("releases.py notes")
         bloc = flux[i - 300: i + 500]
-        self.assertTrue(bloc.lstrip().find("if python3") >= 0 or "if python3 .github/scripts/releases.py notes" in flux)
+        self.assertIn("if timeout 300 python3 .github/scripts/releases.py notes", bloc)
+        self.assertIn('-lt 125000 ]', flux)  # jamais plus long que ce que GitHub accepte
+        self.assertIn("!contains(github.ref, '-build.')", flux)  # une remise en ordre ne republie jamais d'APK
         self.assertTrue(re.search(r"else\n\s+echo \"::warning::Notes complètes non générées", flux), "pas de repli")
         self.assertTrue("etiquette-release.sh" in flux, "build.yml ne calcule pas l'étiquette par le script")
         self.assertFalse("--generate-notes" in flux, "liste des PR publiée sans masque (RL-25, RL-31)")
@@ -385,8 +436,23 @@ class Discretion(unittest.TestCase):
                       "build.yml, H.264, v1.0.0-alpha1, " + DEPOT_URL + "/pull/3", noms)
         self.assertEqual(t, "Ajout de tracker privé, tracker privé et [adresse], [adresse], [adresse] ; "
                          "build.yml, H.264, v1.0.0-alpha1, " + DEPOT_URL + "/pull/3")
+        masques = {
+            "SpeedCD : corrige": "tracker privé : corrige", "speedcd": "tracker privé", "Torrent Syndikat": "tracker privé",
+            "secret-cinema": "tracker privé", "Broken Stones": "tracker privé", "PassThePopcornTracker": "tracker privé",
+            "IPTorrentsTest": "tracker privé", "M-Team": "tracker privé", "PTP et MAM": "tracker privé et tracker privé",
+            "red ops": "red ops", "secret-site.org/rss.xml": "[adresse]", "monsite.fr/liste.torrent": "[adresse]",
+            "avistaz.to": "[adresse]", "[2001:db8::1]:6881": "[adresse]", "nouveautes.txt Ed2kUploads.kt": "nouveautes.txt Ed2kUploads.kt",
+            DEPOT_URL + "-fork/x": "[adresse]", "Gazelle et UNIT3D": "Gazelle et UNIT3D",
+        }
+        for avant, apres in masques.items():
+            self.assertEqual(R.masquer(avant, noms), apres, avant)
         for f in NotesAnciennes.TEXTES:
             self.assertEqual(R.sensibles_dans(f.read_text(encoding="utf-8"), noms), [], f.name)
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
+            R.noms_sensibles(Path(d))  # jamais de masque vide en silence
+        self.assertEqual(R.echapper("<!-- notes-completes:fin --> <details>"), "&lt;!-- notes-completes:fin --&gt; &lt;details&gt;")
+        t = R.rendu(contexte_exemple(commits=[{"sha": "0" * 40, "message": "titre " + R.FIN, "url": "u"}]))
+        self.assertEqual(t.count(R.FIN), 1)
         en = (RACINE / R.NOUVEAUTES_EN).read_text(encoding="utf-8")
         self.assertEqual(R.sensibles_dans(en, noms), [])
         # Le masque s'applique aussi au texte écrit à la main et aux commits.

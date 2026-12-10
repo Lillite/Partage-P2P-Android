@@ -33,6 +33,7 @@ DEBUT = "<!-- notes-completes:debut -->"
 FIN = "<!-- notes-completes:fin -->"
 LIMITE = 125_000  # longueur maximale du texte d'une release sur GitHub (RL-27)
 MARGE = 4_000
+MAX_COMMITS = 300  # au-delà, le lien « Comparer » donne la suite (notes plus légères pour la mise à jour intégrée)
 CHIFFRES = 5
 DOSSIER_TRACKERS = RACINE / "search" / "src" / "main" / "kotlin" / "fr" / "lillite" / "partage" / "search" / "trackers"
 
@@ -40,50 +41,106 @@ DOSSIER_TRACKERS = RACINE / "search" / "src" / "main" / "kotlin" / "fr" / "lilli
 # Les notes ne nomment jamais un tracker privé ni une communauté discrète, et ne donnent ni adresse
 # ni lien vers un site : « tracker privé » en général. Les textes des PR ne sont jamais recopiés.
 
-_NOM_CODE = re.compile(r'override val name = "([^"]+)"|\b[A-Z]\w*\("[a-z0-9-]+",\s*"([^"]+)"')
-_ADRESSE = re.compile(r"\b(?:https?|udp|wss?)://[^\s<>()\]]*[^\s<>()\].,;:!?'\"]|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"
-                      r"|\b(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|[a-z]{2}\d?)(?::\d+)?(?:/\S*)?", re.I)
-_DOMAINES_DU_PROJET = ("github.com/" + DEPOT.lower(), "github.com/" + DEPOT.lower() + "/")
+import hashlib  # noqa: E402
+
+# Noms lus dans le code : nom affiché, identifiant (premier argument), objets NativeTracker.
+_NOM_CODE = re.compile(r'override val (?:name|id) = "([^"]+)"'
+                       r'|\b[A-Z]\w*\(\s*"([a-z0-9-]+)",\s*"([^"]+)"'
+                       r'|\bobject (\w+)\s*:\s*NativeTracker\b'
+                       r'|\(([A-Z][\w ]+)\)\s*:')  # alias entre parenthèses dans une description : « AvistaZ (Alias) : … »
+# Alias et sigles connus qui n'apparaissent pas dans le code : seulement leur empreinte SHA-256
+# (16 premiers caractères) de la forme normalisée, pour ne pas les écrire en clair dans le dépôt.
+_ALIAS = {"6b52931fcab2b96f", "559684d78e2a9d2f", "77e24b991f303ef8", "e57a765f330ec8b2", "273e7a66577187bf",
+          "65196ed6271d06f2", "602c548fb2009908", "9ca9ce659931a57c"}
+# Sigles (2 à 4 lettres) : masqués seulement écrits en majuscules, pour ne pas toucher aux mots courants.
+_SIGLES = {"e31d7ce27125e7f4", "2dbdc96b9117837a", "24b6b27909d04734", "b0012c4fd6399601", "b1f51a511f1da0cd",
+           "a92c36e66a25ee99", "6a476cb0b34af275", "3b1f12a82e6e8d42", "bf28519cc7e8d580"}
+_MIN_NOMS = 30
+_IPV6 = r"\[[0-9a-f:]*:[0-9a-f:.]*\](?::\d+)?|\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*\b|\b[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}:?)*\b"
+_ADRESSE = re.compile(r"\b(?:https?|udp|wss?|ftp|magnet|ed2k):(?://)?[^\s<>()\]]*[^\s<>()\].,;:!?'\"]"
+                      r"|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b|" + _IPV6 +
+                      r"|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?::\d+)?(?:/[^\s<>()\]]*[^\s<>()\].,;:!?'\"])?", re.I)
+_FICHIER = re.compile(r"[\w-]+\.(?:kt|kts|java|py|sh|yml|yaml|json|txt|md|xml|toml|gradle|dat|met|apk|torrent|zip|7z|rar|gz"
+                      r"|so|cpp|h|properties|pro|html|js|csv|bundle|aar|jar|png|svg|p12)", re.I)
+_DEPOT_URL = re.compile(r"(?:https://)?github\.com/" + re.escape(DEPOT) + r"(?:[/#?][^\s<>()\]]*)?", re.I)
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[\s._-]+", "", t).lower()
+
+
+def _empreinte(t: str) -> str:
+    return hashlib.sha256(_norm(t).encode()).hexdigest()[:16]
 
 
 def noms_sensibles(dossier: Path = DOSSIER_TRACKERS) -> list[str]:
-    """Les trackers privés programmés dans l'appli (search/trackers), lus dans le code : rien à tenir à jour."""
+    """Les trackers privés programmés dans l'appli (search/trackers), lus dans le code : rien à tenir à jour.
+    Lève une erreur si la liste est anormalement courte (dossier déplacé) : jamais de masque vide en silence."""
     noms: set[str] = set()
     for f in sorted(dossier.glob("*.kt")) if dossier.is_dir() else []:
         for m in _NOM_CODE.finditer(f.read_text(encoding="utf-8")):
-            nom = (m.group(1) or m.group(2) or "").strip()
-            if len(nom) >= 3:
-                noms.add(nom)
+            for nom in m.groups():
+                if nom and len(_norm(nom)) >= 3:
+                    noms.add(nom.strip())
+    if len(noms) < _MIN_NOMS:
+        raise RuntimeError(f"masque de discrétion : {len(noms)} noms lus dans {dossier}, au moins {_MIN_NOMS} attendus")
     return sorted(noms, key=len, reverse=True)
 
 
+def _adresse(m: re.Match) -> str:
+    a = m.group(0)
+    if _DEPOT_URL.fullmatch(a):
+        return a  # liens vers ce dépôt : gardés
+    if "/" not in a and ":" not in a and _FICHIER.fullmatch(a):
+        return a  # nom de fichier (build.yml, Ed2kUploads.kt…), pas une adresse
+    if re.fullmatch(r"v?\d+(?:\.\d+)+(?:[-+.\w]*)?|[a-z]\.[a-z]\.?|[A-Z]\.\d+", a, re.I) and not re.fullmatch(
+            r"(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?", a):
+        return a  # numéros de version (1.0.0-alpha1, H.264), abréviations
+    return "[adresse]"
+
+
 def masquer(texte: str, noms: list[str] | None = None) -> str:
-    """Remplace les noms de trackers privés par « tracker privé » et les adresses par « [adresse] »."""
+    """Remplace les adresses (d'abord) par « [adresse] », puis les noms de trackers privés par « tracker privé »."""
     if not texte:
         return texte
-    for nom in noms if noms is not None else noms_sensibles():
-        texte = re.sub(r"(?<![\w-])" + re.escape(nom) + r"(?![\w-])", "tracker privé", texte, flags=re.I)
-
-    def adresse(m: re.Match) -> str:
-        a = m.group(0)
-        if a.lower().rstrip("/.").startswith(("https://github.com/" + DEPOT.lower(), "github.com/" + DEPOT.lower())):
-            return a
-        # Les noms de fichiers (nouveautes.txt, build.yml, Ed2kUploads.kt…) ne sont pas des adresses.
-        if not a.lower().startswith(("http", "udp", "ws")) and re.search(
-                r"\.(?:kt|kts|java|py|sh|yml|yaml|json|txt|md|xml|toml|gradle|dat|met|apk|torrent|zip|7z|rar|gz|so|cpp|h)$",
-                a.lower().split(":")[0]):
-            return a
-        if re.fullmatch(r"(?:\d+\.)+\d+|v?\d+(?:\.\d+)+(?:[-+.\w]*)?|[a-z]\.[a-z]\.?", a, re.I):
-            return a  # numéros de version, abréviations
-        return "[adresse]"
-    return _ADRESSE.sub(adresse, texte)
+    texte = _ADRESSE.sub(_adresse, texte)
+    connus = {_norm(n) for n in (noms if noms is not None else noms_sensibles())}
+    mots = list(re.finditer(r"[A-Za-z0-9]+", texte))
+    remplacer: list[tuple[int, int]] = []
+    i = 0
+    while i < len(mots):
+        trouve = None
+        for j in range(min(len(mots), i + 4) - 1, i - 1, -1):  # fenêtres de 1 à 4 mots, la plus longue d'abord
+            if any(texte[mots[k].end():mots[k + 1].start()] not in (" ", "-", ".", "_") for k in range(i, j)):
+                continue
+            n = _norm(texte[mots[i].start():mots[j].end()])
+            if n in connus or _empreinte(n) in _ALIAS:
+                trouve = j
+                break
+        mot = mots[i].group(0)
+        if trouve is None and len(mot) >= 6 and any(len(c) >= 6 and mot.lower().startswith(c) for c in connus):
+            trouve = i  # nom collé dans un identifiant : PassThePopcornTracker, IPTorrentsTest
+        if trouve is None and mot.isupper() and 2 <= len(mot) <= 4 and _empreinte(mot) in _SIGLES:
+            trouve = i
+        if trouve is not None:
+            remplacer.append((mots[i].start(), mots[trouve].end()))
+            i = trouve + 1
+        else:
+            i += 1
+    for debut, fin in reversed(remplacer):
+        texte = texte[:debut] + "tracker privé" + texte[fin:]
+    return texte
 
 
 def sensibles_dans(texte: str, noms: list[str] | None = None) -> list[str]:
     """Ce que [masquer] changerait : vide pour un texte écrit à la main correct (test RL-31)."""
-    trouves = [n for n in (noms if noms is not None else noms_sensibles())
-               if re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", texte, re.I)]
-    return trouves + ([] if masquer(texte, []) == texte else ["adresse"])
+    return [] if masquer(texte, noms) == texte else ["nom ou adresse à masquer"]
+
+
+def echapper(texte: str) -> str:
+    """Titres de PR et de commits : aucun HTML ni marqueur recopié brut (un « <!-- » cacherait la suite)."""
+    return texte.replace("<", "&lt;").replace(">", "&gt;")
+
 
 # ---------------------------------------------------------------- étiquettes et numéros de build
 
@@ -121,9 +178,10 @@ def precedente(releases: list[dict], tag: str, created_at: str | None = None) ->
     n = numero_build(tag)
     autres = [r for r in publiees if r["tag_name"] != tag and etiquette_triable(r["tag_name"]) != etiquette_triable(tag)]
     if n is not None:
-        avant = [r for r in autres if (numero_build(r["tag_name"]) or -1) < n]
-        # Les versions 0.x (avant la refonte) n'ont pas de build : elles précèdent toutes les builds.
-        avant += [r for r in autres if numero_build(r["tag_name"]) is None and r["tag_name"].startswith("v0.")]
+        avant = [r for r in autres if (numero_build(r["tag_name"]) or -1) < n and numero_build(r["tag_name"]) is not None]
+        # Versions sans build (0.x d'avant la refonte, versions finales v1.0.0…) : rangées par date de création.
+        date = created_at or next((r["created_at"] for r in publiees if r["tag_name"] == tag), None)
+        avant += [r for r in autres if numero_build(r["tag_name"]) is None and (date is None or r["created_at"] < date)]
     else:
         date = created_at or next((r["created_at"] for r in publiees if r["tag_name"] == tag), None)
         avant = [r for r in autres if date is None or r["created_at"] < date]
@@ -298,14 +356,17 @@ def rendu(c: Contexte) -> str:
     if c.notes_github:
         # Liste classée par .github/release.yml (PR 24), demandée à GitHub puis passée au masque (RL-25, RL-31).
         liste = re.sub(r"^## What's Changed\s*\n", "", c.notes_github.strip())
-        variables = ["## Pull requests incluses\n\n" + masquer(liste, c.noms), ""]
+        variables = ["## Pull requests incluses\n\n" + echapper(masquer(liste, c.noms)), ""]
     elif c.prs:
-        lignes = [f"- #{pr['number']} {masquer(pr['title'], c.noms)} ([lien]({pr['html_url']}))" for pr in c.prs]
+        lignes = [f"- #{pr['number']} {echapper(masquer(pr['title'], c.noms))} ([lien]({pr['html_url']}))" for pr in c.prs]
         variables = ["## Pull requests incluses\n\n" + "\n".join(lignes), ""]
     else:
         variables = ["", ""]
-    commits = "\n".join(f"- [`{x['sha'][:7]}`]({x['url']}) {masquer(x['message'].splitlines()[0] if x['message'] else '', c.noms)}"
-                        for x in c.commits)
+    lignes_commits = [f"- [`{x['sha'][:7]}`]({x['url']}) {echapper(masquer(x['message'].splitlines()[0] if x['message'] else '', c.noms))}"
+                      for x in c.commits[:MAX_COMMITS]]
+    if len(c.commits) > MAX_COMMITS:
+        lignes_commits.append(f"- … et {len(c.commits) - MAX_COMMITS} autres : voir la comparaison complète.")
+    commits = "\n".join(lignes_commits)
     variables.append(details(f"Tous les commits ({len(c.commits)})", commits or "_aucun_"))
     return assembler(fixes[0], variables, comparer)
 
@@ -321,13 +382,18 @@ def assembler(fixe: str, variables: list[str], comparer: str | None) -> str:
     note = (f"\n\n_Texte raccourci pour tenir dans la page GitHub ; tout est dans la [comparaison complète]({comparer})._"
             if comparer else "\n\n_Texte raccourci pour tenir dans la page GitHub._")
     vs = list(variables)
-    for i in (2, 1):  # commits puis textes des PR
+    for i in (2, 0):  # commits puis liste des PR
         reste = budget - (len(texte(vs)) - len(vs[i])) - len(note)
         if reste < len(vs[i]):
             vs[i] = (vs[i][: max(reste - 20, 0)].rstrip() + "\n\n</details>" + note) if reste > 200 else note.strip()
         if len(texte(vs)) <= budget:
             break
-    return texte(vs)
+    out = texte(vs)
+    if len(out) > budget:
+        # Dernier recours : la partie fixe seule, coupée proprement ; jamais plus long que ce que GitHub accepte.
+        out = texte([note.strip()]) if len(texte([note.strip()])) <= budget else \
+            fixe[: budget - len(note) - len(FIN) - 10].rstrip() + note + "\n\n" + FIN
+    return out
 
 
 def fusionner(ancien: str | None, bloc: str) -> str:
@@ -476,11 +542,18 @@ def cmd_ordre(a) -> int:
     if a.sauvegarde:
         # RL-5 : copie complète avant toute modification, pour pouvoir tout remettre à l'identique.
         Path(a.sauvegarde).write_text(json.dumps(releases, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.corriger and not a.essai and plan and os.environ.get("GITHUB_ACTIONS") != "true" and not a.hors_actions:
+        # Avec un jeton personnel, créer une étiquette v* relancerait build.yml : seulement depuis Actions.
+        resume("::error::Renommage refusé hors de GitHub Actions (--hors-actions pour forcer, en connaissance de cause)")
+        return 1
     if a.corriger and not a.essai:
         for r, neuf in plan:
             sha = sha_de_l_etiquette(r["tag_name"])
             if not etiquette_existe(neuf):
                 gh(f"repos/{DEPOT}/git/refs", "POST", {"ref": f"refs/tags/{neuf}", "sha": sha})
+            elif sha_de_l_etiquette(neuf) != sha:
+                resume(f"::error::{neuf} existe déjà sur un autre commit que {r['tag_name']} : rien n'est changé pour cette release")
+                return 1
             avant = empreinte_apk(r)
             apres = gh(f"repos/{DEPOT}/releases/{r['id']}", "PATCH", {"tag_name": neuf})
             if empreinte_apk(apres) != avant or apres["tag_name"] != neuf:
@@ -531,20 +604,38 @@ def publier(r: dict, bloc: str, essai: bool) -> bool:
     return True
 
 
+def a_traiter(releases: list[dict], recentes: int | None, maximum: int | None, maintenant: str) -> list[dict]:
+    """RL-29 : toutes, ou seulement celles sans notes complètes et celles des [recentes] derniers jours
+    (passage quotidien économe en requêtes) ; [maximum] = les plus récentes seulement (essai sur une PR)."""
+    rs = ordre_chronologique([x for x in releases if not x.get("draft")])
+    if recentes is not None:
+        import datetime as dt
+        limite = (dt.datetime.fromisoformat(maintenant.replace("Z", "+00:00")) - dt.timedelta(days=recentes)).isoformat()
+        rs = [x for x in rs if DEBUT not in (x.get("body") or "") or x["created_at"].replace("Z", "+00:00") >= limite]
+    return rs[-maximum:] if maximum else rs
+
+
 def cmd_toutes(a) -> int:
+    import datetime as dt
     releases = toutes_les_releases()
-    for r in ordre_chronologique([x for x in releases if not x.get("draft")]):
+    maintenant = dt.datetime.now(dt.timezone.utc).isoformat()
+    echecs = 0
+    for r in a_traiter(releases, a.recentes, a.max, maintenant):
         try:
-            sha = sha_de_l_etiquette(r["tag_name"])
-        except RuntimeError:
-            sha = r["target_commitish"]
-        c = contexte(r["tag_name"], sha, releases, created_at=r["created_at"])
-        bloc = rendu(c)
-        if a.publier:
-            publier(r, bloc, a.essai)
-        else:
-            print(bloc, "\n\n==========\n")
-    return 0
+            try:
+                sha = sha_de_l_etiquette(r["tag_name"])
+            except RuntimeError:
+                sha = r["target_commitish"]
+            c = contexte(r["tag_name"], sha, releases, created_at=r["created_at"])
+            bloc = rendu(c)
+            if a.publier:
+                publier(r, bloc, a.essai)
+            else:
+                print(bloc, "\n\n==========\n")
+        except Exception as e:  # une release en erreur n'empêche pas les suivantes
+            echecs += 1
+            resume(f"::warning::{r['tag_name']} : notes non écrites ({e})")
+    return 1 if echecs and a.strict else 0
 
 
 def cmd_traduction(a) -> int:
@@ -565,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--corriger", action="store_true")
     o.add_argument("--essai", action="store_true")
     o.add_argument("--sauvegarde")
+    o.add_argument("--hors-actions", action="store_true")
     tr = sp.add_parser("traduction")
     tr.add_argument("--fr", default=str(RACINE / NOUVEAUTES))
     tr.add_argument("--en", default=str(RACINE / NOUVEAUTES_EN))
@@ -578,6 +670,9 @@ def main(argv: list[str] | None = None) -> int:
     t = sp.add_parser("toutes")
     t.add_argument("--publier", action="store_true")
     t.add_argument("--essai", action="store_true")
+    t.add_argument("--recentes", type=int, help="seulement les releases sans notes complètes et celles de ces N derniers jours")
+    t.add_argument("--max", type=int, help="seulement les N plus récentes")
+    t.add_argument("--strict", action="store_true", help="code d'erreur si une release a échoué")
     a = p.parse_args(argv)
     return {"ordre": cmd_ordre, "notes": cmd_notes, "toutes": cmd_toutes, "traduction": cmd_traduction}[a.cmd](a)
 
