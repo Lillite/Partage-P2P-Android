@@ -1234,7 +1234,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * default, searchable, with its alerts. Each network plugs in by a connector. Read from
      * disk at first use, off the main thread (the screen and the RSS loop ask from IO).
      */
-    val flux by lazy {
+    val flux: fr.lillite.partage.core.feed.FeedHub by lazy {
         fr.lillite.partage.core.feed.FeedHub(
             fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
             fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
@@ -1242,7 +1242,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed) { flux.book.settings.liveOrigins },
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }),
             )
         }
     }

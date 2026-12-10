@@ -118,10 +118,15 @@ class FluxWidget : AppWidgetProvider() {
     companion object {
         private val rows = listOf(R.id.element0, R.id.element1, R.id.element2, R.id.element3)
 
-        /** Call off the main thread: the first call reads the Flux from disk. */
-        fun refresh(context: Context) {
+        @Volatile private var last = 0L
+
+        /** Call off the main thread: the first call reads the Flux from disk. At most every 5 s unless [force]. */
+        fun refresh(context: Context, force: Boolean = true) {
             val ids = Widgets.ids(context, FluxWidget::class.java)
             if (ids.isEmpty()) return
+            val now = System.currentTimeMillis()
+            if (!force && now - last < 5_000) return
+            last = now
             val app = context.applicationContext as PartageApp
             val hub = app.engines.flux
             val muted = hub.book.settings.mutedSources

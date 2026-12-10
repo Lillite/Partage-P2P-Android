@@ -294,7 +294,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     }
 
     /** FX-15: the health of [f]; the last reading comes from disk when the app has just started. */
-    fun health(f: RssFeed): Health = healthOf[f.url] ?: Health(lastTry = state.lastRefresh[f.url] ?: 0, lastOk = state.lastRefresh[f.url] ?: 0, items = items[f.url]?.size ?: 0)
+    fun health(f: RssFeed): Health = healthOf[f.url]
+        // after a restart: a private feed's time is written before it is asked, so it says « tried », not « read »
+        ?: Health(lastTry = state.lastRefresh[f.url] ?: 0, lastOk = if (isPrivate(f)) 0 else state.lastRefresh[f.url] ?: 0, items = items[f.url]?.size ?: 0)
 
     /** When [f] was last read (0: never). */
     fun lastRead(f: RssFeed): Long = state.lastRefresh[f.url] ?: 0

@@ -83,7 +83,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
 
     private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         runCatching { f(); reload(force = true) }.onFailure { Journal.w("Flux", it.message ?: "erreur") }
-        runCatching { FluxWidget.refresh(app) } // FX-25: read states and counts on the home screen too
+        runCatching { FluxWidget.refresh(app, force = false) } // FX-25: read states and counts on the home screen too
     }
 
     fun setFilter(f: FeedFilter) { _filter.value = f; work { } }
@@ -146,7 +146,10 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** FX-26: an origin of the live feed (DHT, Kad, sites…) in the Flux or not; none by default. */
-    fun setLive(origin: String, on: Boolean) = updateSettings { s -> s.copy(liveOrigins = if (on) s.liveOrigins + origin else s.liveOrigins - origin) }
+    fun setLive(origin: String, on: Boolean) = updateSettings { s ->
+        if (on) s.copy(liveOrigins = s.liveOrigins + origin, liveSince = s.liveSince + (origin to System.currentTimeMillis()))
+        else s.copy(liveOrigins = s.liveOrigins - origin, liveSince = s.liveSince - origin)
+    }
 
     /** FX-13: what [url] gives, read once, before it is added; the answer comes back on the main thread. */
     fun preview(url: String, account: Boolean, done: (Result<fr.lillite.partage.search.RssAutomation.Preview>) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
@@ -163,7 +166,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         val msg = runCatching {
             val f = app.engines.rss.addFeed(url, name, account = account || fr.lillite.partage.search.RssAutomation.looksPrivate(url))
             if (folder != null) hub.book.update { s -> s.copy(folders = s.folders.map { if (it.name == folder) it.copy(sources = it.sources - f.url + f.url) else it }) }
-            runCatching { app.engines.checkRss() }
+            // A private feed was just read for its preview: it waits for its turn (care floor), never read twice in a row.
+            if (!app.engines.rss.isPrivate(f)) runCatching { app.engines.checkRss() }
             "Flux « ${f.name} » ajouté"
         }.getOrElse { "Ajout impossible : ${it.message}" }
         reload(force = true)

@@ -849,7 +849,7 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
                         busy = false
                         r.onSuccess { p -> preview = p; if (name.isBlank()) name = p.title.orEmpty() }.onFailure { error = it.message ?: "lecture impossible" }
                     }
-                }, enabled = valid && !busy) { Text(if (busy) "Lecture…" else "Aperçu") }
+                }, enabled = valid && !busy && preview == null) { Text(if (busy) "Lecture…" else "Aperçu") }
                 error?.let { Text("Lecture impossible : $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 preview?.let { p ->
                     Text("Type : ${p.kind.label}" + (p.ttlMinutes?.let { " · le site demande une lecture toutes les $it min au plus" } ?: ""), style = MaterialTheme.typography.labelMedium)

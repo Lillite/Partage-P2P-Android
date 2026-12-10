@@ -28,6 +28,8 @@ data class FeedSettings(
     val posters: Boolean = true,
     /** Live-feed origins (DHT, Kad, sites…) also shown in the Flux (FX-26), by name. */
     val liveOrigins: Set<String> = emptySet(),
+    /** When each live origin was turned on: only what is seen after enters the Flux (no burst of old names). */
+    val liveSince: Map<String, Long> = emptyMap(),
     val nextAlertId: Long = 1,
 )
 

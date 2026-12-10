@@ -11,7 +11,12 @@ import fr.lillite.partage.core.NetworkId
  * default: the DHT alone brings thousands of names an hour). Nothing is asked to any site here:
  * the live feed keeps its own rhythms and care rules.
  */
-class LiveFeedConnector(private val live: LiveFeed, private val origins: () -> Set<String>) : FeedConnector {
+class LiveFeedConnector(
+    private val live: LiveFeed,
+    private val origins: () -> Set<String>,
+    /** When each origin was turned on: what the live feed saw before stays out. */
+    private val since: () -> Map<String, Long> = { emptyMap() },
+) : FeedConnector {
     override val network = FeedNetwork.TORRENT
 
     override fun sources(): List<FeedSourceInfo> {
@@ -25,7 +30,8 @@ class LiveFeedConnector(private val live: LiveFeed, private val origins: () -> S
     override fun latest(): List<FeedItem> {
         val on = origins()
         if (on.isEmpty()) return emptyList()
-        return live.items.value.filter { it.origin.name in on }.map { toItem(it) }
+        val from = since()
+        return live.items.value.filter { it.origin.name in on && it.at >= (from[it.origin.name] ?: 0) }.map { toItem(it) }
     }
 
     companion object {
@@ -49,7 +55,7 @@ class LiveFeedConnector(private val live: LiveFeed, private val origins: () -> S
                 torrentUrl = h.link.takeIf { it.startsWith("https://") || it.startsWith("http://") },
                 infoHash = btih,
                 ed2k = h.link.takeIf { it.startsWith("ed2k://") },
-                seeders = h.sources,
+                seeders = h.sources.takeIf { it > 0 } ?: -1,
                 seen = listOf(FeedSeen(sourceId(i.origin), "En direct : ${i.origin.label}", i.at, h.pageUrl)),
             )
         }

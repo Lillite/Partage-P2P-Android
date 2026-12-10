@@ -216,7 +216,7 @@ class FeedEngineTest {
                 id = fr.lillite.partage.core.ContentId.Ed2kHash("0123456789abcdef0123456789abcdef")),
         ), at = now)
         var on = emptySet<String>()
-        val hub = FeedHub(store(), FeedBook(tmp.root.resolve("flux.json"))) { listOf(LiveFeedConnector(live) { on }) }
+        val hub = FeedHub(store(), FeedBook(tmp.root.resolve("flux.json"))) { listOf(LiveFeedConnector(live, { on })) }
         hub.collect()
         assertEquals("rien sans choix de l'utilisateur", 0, hub.store.size)
         on = setOf("DHT")
@@ -230,5 +230,21 @@ class FeedEngineTest {
         assertEquals(2, hub.store.size)
         assertEquals(FeedNetwork.ED2K, hub.store.query(FeedFilter(networks = setOf(FeedNetwork.ED2K)), FeedSort.DATE).single().network)
         assertEquals(2, hub.sources().size)
+        assertEquals("sources inconnues, pas zéro", -1, hub.store.query(FeedFilter(), FeedSort.DATE).first().seeders)
+    }
+
+    @Test fun fx26WhatTheLiveFeedSawBeforeTheSwitchStaysOut() {
+        val live = fr.lillite.partage.core.LiveFeed()
+        live.addAll(fr.lillite.partage.core.FeedOrigin.DHT, listOf(
+            fr.lillite.partage.core.SearchHit("Ancien", 1, "magnet:?xt=urn:btih:" + "1".repeat(40), fr.lillite.partage.core.NetworkId.BITTORRENT, "DHT"),
+        ), at = now - 60_000)
+        live.addAll(fr.lillite.partage.core.FeedOrigin.DHT, listOf(
+            fr.lillite.partage.core.SearchHit("Nouveau", 1, "magnet:?xt=urn:btih:" + "2".repeat(40), fr.lillite.partage.core.NetworkId.BITTORRENT, "DHT"),
+        ), at = now)
+        val hub = FeedHub(store(), FeedBook(tmp.root.resolve("flux.json"))) {
+            listOf(LiveFeedConnector(live, { setOf("DHT") }, { mapOf("DHT" to now - 1_000) }))
+        }
+        hub.collect()
+        assertEquals(listOf("Nouveau"), hub.store.query(FeedFilter(), FeedSort.DATE).map { it.title })
     }
 }
