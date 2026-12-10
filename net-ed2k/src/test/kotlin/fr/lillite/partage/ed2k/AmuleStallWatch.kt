@@ -10,12 +10,17 @@ import java.io.File
  * unsynchronised flags between its Asio threads, its timers and its event queue; pinning
  * amuled to one core did not help, so it is not a mere memory-ordering race.)
  *
- * The signature is exact and cheap to read on Linux: a TCP connection *to our port* whose
+ * The signature is exact and cheap to read on Linux: a TCP connection *to our port* (or from
+ * us to [amulePort]) whose
  * receive queue (on aMule's side) is non-empty and unchanged for [stuckMs]. A healthy reader
  * empties it within milliseconds. Off Linux (no /proc/net/tcp) it never reports anything.
  */
-class AmuleStallWatch(private val ourPort: Int, private val stuckMs: Long = 10_000) {
-    private val seen = HashMap<String, Pair<Long, Long>>() // connection -> (rx bytes, since)
+class AmuleStallWatch(private val ourPort: Int, private val stuckMs: Long = 10_000, private val amulePort: Int = 0) {
+    /** Times [stalled] said yes, for the test reports. */
+    var seen = 0
+        private set
+
+    private val conns = HashMap<String, Pair<Long, Long>>() // connection -> (rx bytes, since)
 
     /** Called about once a second; true when aMule has stopped reading a connection from us. */
     fun stalled(now: Long = System.currentTimeMillis()): Boolean {
@@ -26,21 +31,24 @@ class AmuleStallWatch(private val ourPort: Int, private val stuckMs: Long = 10_0
                 val p = line.trim().split(Regex("\\s+"))
                 if (p.size < 5 || p[3] != "01") continue // ESTABLISHED only
                 val remotePort = p[2].substringAfterLast(':').toIntOrNull(16) ?: continue
-                if (remotePort != ourPort) continue
+                val localPort = p[1].substringAfterLast(':').toIntOrNull(16) ?: continue
+                // aMule's end: it connected to us, or (with [amulePort]) we connected to it.
+                if (remotePort != ourPort && (amulePort == 0 || localPort != amulePort)) continue
                 val rx = p[4].substringAfter(':').toLongOrNull(16) ?: continue
                 if (rx > 0) current[p[1]] = rx
             }
         }
-        seen.keys.retainAll(current.keys)
+        conns.keys.retainAll(current.keys)
         var stuck = false
         for ((k, rx) in current) {
-            val before = seen[k]
-            if (before == null || before.first != rx) seen[k] = rx to now
+            val before = conns[k]
+            if (before == null || before.first != rx) conns[k] = rx to now
             else if (now - before.second >= stuckMs) stuck = true
         }
+        if (stuck) seen++
         return stuck
     }
 
-    fun reset() = seen.clear()
+    fun reset() = conns.clear()
 }
 

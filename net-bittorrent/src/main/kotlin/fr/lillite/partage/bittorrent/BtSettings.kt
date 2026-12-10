@@ -106,7 +106,9 @@ data class BtSettings(
      * Peers contacted at once when a torrent starts, beyond the per-second pace; best equal to
      * [connectionsPerTorrent] (everyone known is tried at once). Measured (StartTest, 200 dead
      * peers and 1 seed, 9 runs): 30 → 3.4 s on average to the first data, 100 → 2.2 s (1 s or
-     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time.
+     * 4-5 s, depending on where the seed falls), 200 → 1.0 s every time, as long as the known
+     * peers fit in [connectionsPerTorrent]. Beyond it, dead attempts can hold every slot and the
+     * seed waits for one [peerConnectTimeout] (StartTest.deadPeersBeyondTheSlots).
      */
     val torrentConnectBoost: Int = 200,
     val peerTimeout: Int = 120,
@@ -622,7 +624,7 @@ data class BtSettings(
         )
 
         fun preset(p: BtProfile): BtSettings = when (p) {
-            // Everything at its useful maximum (Idriss, 9 Dec. 2026: nothing to touch). Values past
+            // Everything at its useful maximum (maintainer's rule, 9 Dec. 2026: nothing to touch). Values past
             // these gain nothing measured or exhaust the router (see BtSettingsCatalog).
             BtProfile.MAX_SPEED -> BtSettings(
                 profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 2000, connectionsPerTorrent = 500,
@@ -638,7 +640,7 @@ data class BtSettings(
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
-            // Mobile data, « à fond » too (Idriss, card of 9 Dec. 2026 11:50): every value of
+            // Mobile data, « à fond » too (maintainer's choice of 9 Dec. 2026): every value of
             // [MAX_SPEED] except the number of connections. That one is a real limit, not caution:
             // behind a carrier's shared address (CGNAT) every peer takes one of the few hundred
             // ports the carrier gives the phone, shared with eMule and every other app; past it,

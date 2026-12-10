@@ -3,12 +3,15 @@
 
 1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
    (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, SE-19, MOD-30, BT-01,
-   RE-10, SB-2, OUT-5) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
+   RE-10, SB-2, OUT-5, CT-1) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
    T-n (trackers publics) et PR-n (fonctions sans cahier) ne sont pas cherchées
    dans le code : « T-4 » ou « PR-3 » y désignent trop souvent autre chose.
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
    natifs, actions GitHub, images Docker) doit être citée dans docs/PROJETS.md.
 3. Les liens de PROJETS.md doivent être chiffrés (https) ou relatifs au dépôt.
+4. Chaque correctif de native/patches/ a sa section « ### <nom> » dans docs/CORRECTIFS.md.
+5. Chaque décision d'architecture de docs/adr/ (NNNN-*.md) a ses quatre rubriques :
+   Contexte, Décision, Conséquences, Options écartées.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -19,7 +22,7 @@ import os, re, sys, urllib.request
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT)-(\d{1,3})(?!\d|\.\d)")
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|CT)-(\d{1,3})(?!\d|\.\d)")
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.
@@ -117,6 +120,96 @@ def liens(projets):
     return cibles
 
 
+def correctifs_manquants(racine):
+    manquants = []
+    dossier = os.path.join(racine, "native", "patches")
+    doc = os.path.join(racine, "docs", "CORRECTIFS.md")
+    texte = ""
+    if os.path.exists(doc):
+        with open(doc, encoding="utf-8") as fh:
+            texte = fh.read()
+    titres = set(re.findall(r"^### (\S+)\s*$", texte, re.M))
+    if os.path.isdir(dossier):
+        for moteur in sorted(os.listdir(dossier)):
+            if not os.path.isdir(os.path.join(dossier, moteur)):
+                continue
+            for f in sorted(os.listdir(os.path.join(dossier, moteur))):
+                if f.endswith(".patch") and f[:-len(".patch")] not in titres:
+                    manquants.append("Correctif native/patches/%s/%s sans section « ### %s » dans docs/CORRECTIFS.md" % (moteur, f, f[:-len(".patch")]))
+    return manquants
+
+
+RUBRIQUES_ADR = ["Contexte", "Décision", "Conséquences", "Options écartées"]
+
+
+def adr_incompletes(racine):
+    erreurs = []
+    dossier = os.path.join(racine, "docs", "adr")
+    if not os.path.isdir(dossier):
+        return erreurs
+    for f in sorted(os.listdir(dossier)):
+        if not re.match(r"\d{4}-.+\.md$", f):
+            continue
+        with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        titres = set(re.findall(r"^## (.+?)\s*$", texte, re.M))
+        for r in RUBRIQUES_ADR:
+            if r not in titres:
+                erreurs.append("Décision docs/adr/%s sans rubrique « ## %s »" % (f, r))
+    return erreurs
+
+
+# Extensions maison du protocole : chaque tag nommé « PP… » (constante TAG_…), le mot-clé Kad de
+# l'annuaire, chaque opcode au-delà des opcodes courants d'eMule (0xA6) qui n'est pas un opcode
+# connu d'un autre client, et chaque octet de tête UDP déclaré dans le code doit avoir sa
+# spécification dans docs/specs/.
+DOSSIERS_PROTOCOLE = ["net-ed2k/src/main", "core/src/main", "net-bittorrent/src/main", "app/src/main"]
+TAG_MAISON = re.compile(r'const val TAG_\w+(?::\s*String)?\s*=\s*"(PP[A-Za-z0-9]{1,8})"')
+SIGNATURE_MAISON = re.compile(r'"(PP[A-Z]{3,8})"\.toByteArray\(')
+MOT_CLE_KAD = re.compile(r'class Directory\b[\s\S]*?const val KEYWORD = "([a-z0-9]+)"')
+OPCODE_PRIVE = re.compile(r"const val (OP_\w+)(?::\s*Byte)?\s*=\s*0x([0-9A-Fa-f]{2})\b")
+TETE_UDP = re.compile(r"const val MAGIC(?::\s*Byte)?\s*=\s*0x([0-9A-Fa-f]{2})\b")
+# Opcodes d'autres clients au-delà de 0xA6 (eMuleAI, Kad d'eMule) : pas des extensions maison.
+OPCODES_ETRANGERS = {"OP_NATT_ENDPOINT_HINT", "OP_FWCHECKUDPREQ", "OP_KAD_FWTCPCHECK_ACK"}
+
+
+def extensions_du_code(racine):
+    trouves = {}
+    for base in DOSSIERS_PROTOCOLE:
+        for dossier, _, fichiers in os.walk(os.path.join(racine, base)):
+            for f in fichiers:
+                if not f.endswith((".kt", ".java")):
+                    continue
+                chemin = os.path.join(dossier, f)
+                with open(chemin, encoding="utf-8", errors="replace") as fh:
+                    texte = fh.read()
+                rel = os.path.relpath(chemin, racine)
+                for rx in (TAG_MAISON, SIGNATURE_MAISON):
+                    for m in rx.finditer(texte):
+                        trouves.setdefault(m.group(1), rel)
+                for m in MOT_CLE_KAD.finditer(texte):
+                    trouves.setdefault(m.group(1), rel)
+                for m in OPCODE_PRIVE.finditer(texte):
+                    if int(m.group(2), 16) > 0xA6 and not m.group(1).endswith("PROT") and m.group(1) not in OPCODES_ETRANGERS:
+                        trouves.setdefault("0x" + m.group(2).upper(), rel)
+                for m in TETE_UDP.finditer(texte):
+                    trouves.setdefault("0x" + m.group(1).upper(), rel)
+    return trouves
+
+
+def specs_manquantes(racine):
+    dossier = os.path.join(racine, "docs", "specs")
+    texte = ""
+    if os.path.isdir(dossier):
+        for f in sorted(os.listdir(dossier)):
+            if f.endswith(".md"):
+                with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                    texte += fh.read() + "\n"
+    return ["Extension de protocole %s (%s) sans spécification dans docs/specs/" % (nom, ou)
+            for nom, ou in sorted(extensions_du_code(racine).items())
+            if not re.search(r"(?<![A-Za-z0-9])" + re.escape(nom) + r"(?![A-Za-z0-9])", texte, re.I if nom.startswith("0x") else 0)]
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -131,6 +224,9 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    erreurs += correctifs_manquants(racine)
+    erreurs += adr_incompletes(racine)
+    erreurs += specs_manquantes(racine)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):

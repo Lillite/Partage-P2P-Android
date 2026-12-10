@@ -15,6 +15,9 @@ import fr.lillite.partage.ed2k.Conversation
 object Shortcuts {
     private const val MAX_CHATS = 3
 
+    /** Opens the « Créer un torrent » window (CT-5). */
+    const val EXTRA_CREATE = "creer-torrent"
+
     private fun tab(context: Context, id: String, label: String, icon: Int) = ShortcutInfoCompat.Builder(context, "onglet-$id")
         .setShortLabel(label)
         .setIcon(IconCompat.createWithResource(context, icon))
@@ -33,6 +36,7 @@ object Shortcuts {
             add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
+            add(tab(context, Tabs.FEED, "Flux", android.R.drawable.ic_menu_agenda)) // FX-25
             chats.forEach { c ->
                 add(
                     ShortcutInfoCompat.Builder(context, "conversation-${c.key.hashCode()}")
@@ -44,6 +48,14 @@ object Shortcuts {
                         .build(),
                 )
             }
+            // CT-5: after the others, so that none of them is pushed out on launchers with few places
+            add(
+                ShortcutInfoCompat.Builder(context, "creer-torrent")
+                    .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
+                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
+                    .build(),
+            )
         }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
             .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }

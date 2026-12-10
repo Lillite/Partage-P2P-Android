@@ -116,7 +116,7 @@ class TorrentEngine(
     private val _status = MutableStateFlow(EngineStatus(false, "BitTorrent arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
     val meta = MetaStore(File(dataDir, "meta.json"))
-    /** Every torrent ever added, kept after removal, with a copy of its .torrent (Idriss, 9 Dec.). */
+    /** Every torrent ever added, kept after removal, with a copy of its .torrent (maintainer's rule, 9 Dec.). */
     val history = TorrentHistory(File(dataDir, "historique-bt.json"), File(dataDir, "historique"))
     private val _torrents = MutableStateFlow<List<BtTorrent>>(emptyList())
     /** Detailed list for the BitTorrent screens. */
@@ -649,7 +649,13 @@ class TorrentEngine(
             val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
-                addTorrentBytesEx(bytes, AddOptions(savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED))
+                addTorrentBytesEx(
+                    bytes,
+                    AddOptions(
+                        savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED,
+                        superSeeding = req.seedSuperSeeding, category = req.seedCategory.trim(), tags = req.seedTags,
+                    ),
+                )
             }
             bytes
         }
@@ -1351,7 +1357,8 @@ class TorrentEngine(
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
-            val s = h.status()
+            // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
+            val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
             val id = idOf(h)
             if (boost) boostIfStarving(id, h, s)
             val m = meta[id]
@@ -1536,7 +1543,7 @@ class TorrentEngine(
         if (present.isNotEmpty()) Journal.i(TAG, "Torrent privé $id : ${present.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
     }
 
-    // ---- Private torrents (Idriss, 9 Dec. 2026) ----
+    // ---- Private torrents (maintainer's rule, 9 Dec. 2026) ----
 
     /** Torrents known to be private (flag or private tracker), by id: it never changes back. */
     private val privateIds = ConcurrentHashMap.newKeySet<String>()

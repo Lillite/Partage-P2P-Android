@@ -46,11 +46,12 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
 | [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) | 90 | 59 | 9 | 21 | 1 |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) | 62 | 57 | 2 | 1 | 2 |
-| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 0 | 0 | 26 | 0 |
-| [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 0 | 7 | 0 | 0 |
+| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 26 | 0 | 0 | 0 |
+| [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
+| [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **762** | **490** | **41** | **186** | **45** |
+| **Total** | | **785** | **546** | **34** | **160** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -841,32 +842,32 @@ Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
-| FX-1 |Liste unifiée et dédoublonnée de tout ce qui arrive | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-2 |Recherche plein texte dans les flux, sans requête aux sites | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-3 |Alerte « Me prévenir quand ça sort » | Inoreader (alertes par mot-clé) | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-4 |Filtres combinables enregistrés en vues | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-5 |Tri (date, taille, sources, nom, provenance) | qBittorrent, Inoreader | — | qBittorrent | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : qBittorrent + Inoreader | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-6 |Lu / non lu, compteurs, tout marquer lu | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-7 |Favoris et « À voir plus tard » | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-8 |Surlignage de mots | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-9 |Fiche d'un élément (attributs Torznab/Newznab, fiche d'œuvre) | Prowlarr, Jackett | — | — | Prowlarr, Jackett | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-10 |Actions : télécharger, enregistrer/partager le .torrent, chercher ailleurs, créer une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-11 |Affichage compact ou détaillé, regroupement | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-12 |Dossiers de flux, pause, masquage | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-13 |Ajout d'un flux avec détection du type et aperçu ; flux privés scellés | Inoreader, Prowlarr, Jackett | — | — | Prowlarr, Jackett, Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett + Inoreader | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-14 |Import / export OPML | Inoreader, Feedly | — | — | Inoreader, Feedly | OPML | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-15 |État de santé de chaque flux | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-16 |Historique gardé pour toujours par défaut | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-17 |Sous-onglet Alertes | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-18 |Règles enrichies, verbes accepter/refuser/exiger | autobrr, NZBGet, SABnzbd | — | — | autobrr, NZBGet, SABnzbd | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet + SABnzbd | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-19 |Profils de qualité, PROPER/REPACK, attente d'une meilleure version | Sonarr, Radarr, Flexget | — | — | Sonarr, Radarr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Sonarr + Radarr + Flexget | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-20 |Quotas par règle et anti-doublon multi-réseaux | autobrr, NZBGet | — | — | autobrr, NZBGet | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-21 |Aperçu en direct d'une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-22 |Actions d'une règle | autobrr | — | — | autobrr | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-23 |Journal des décisions | autobrr, Flexget | — | — | autobrr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + Flexget | Réimplémentation | Prévu, lot 3 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-24 |Liens Recherche ↔ Flux | Conception Partage P2P | — | — | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-25 |Badge de non-lus, widget, raccourci | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
-| FX-26 |Nouveautés en direct (DHT, Kad, sites) comme sources du Flux | Conception Partage P2P (reprend la recherche vivante de la PR 26) | — | — | — | DHT, Kad | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Prévu, lot 2 du Flux (après la PR 26) ; onglet Flux branché sur l'écran RSS dans la PR 36 |
+| FX-1 |Liste unifiée et dédoublonnée de tout ce qui arrive | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-2 |Recherche plein texte dans les flux, sans requête aux sites | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-3 |Alerte « Me prévenir quand ça sort » | Inoreader (alertes par mot-clé) | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-4 |Filtres combinables enregistrés en vues | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-5 |Tri (date, taille, sources, nom, provenance) | qBittorrent, Inoreader | — | qBittorrent | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : qBittorrent + Inoreader | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-6 |Lu / non lu, compteurs, tout marquer lu | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-7 |Favoris et « À voir plus tard » | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-8 |Surlignage de mots | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-9 |Fiche d'un élément (attributs Torznab/Newznab, fiche d'œuvre) | Prowlarr, Jackett | — | — | Prowlarr, Jackett | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-10 |Actions : télécharger, enregistrer/partager le .torrent, chercher ailleurs, créer une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-11 |Affichage compact ou détaillé, regroupement | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-12 |Dossiers de flux, pause, masquage | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-13 |Ajout d'un flux avec détection du type et aperçu ; flux privés scellés | Inoreader, Prowlarr, Jackett | — | — | Prowlarr, Jackett, Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett + Inoreader | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-14 |Import / export OPML | Inoreader, Feedly | — | — | Inoreader, Feedly | OPML | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-15 |État de santé de chaque flux | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-16 |Historique gardé pour toujours par défaut | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-17 |Sous-onglet Alertes | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-18 |Règles enrichies, verbes accepter/refuser/exiger | autobrr, NZBGet, SABnzbd | — | — | autobrr, NZBGet, SABnzbd | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet + SABnzbd | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-19 |Profils de qualité, PROPER/REPACK, attente d'une meilleure version | Sonarr, Radarr, Flexget | — | — | Sonarr, Radarr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Sonarr + Radarr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-20 |Quotas par règle et anti-doublon multi-réseaux | autobrr, NZBGet | — | — | autobrr, NZBGet | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-21 |Aperçu en direct d'une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-22 |Actions d'une règle | autobrr | — | — | autobrr | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-23 |Journal des décisions | autobrr, Flexget | — | — | autobrr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-24 |Liens Recherche ↔ Flux | Conception Partage P2P | — | — | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-25 |Badge de non-lus, widget, raccourci | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-26 |Nouveautés en direct (DHT, Kad, sites) comme sources du Flux | Conception Partage P2P (reprend la recherche vivante de la PR 26) | — | — | — | DHT, Kad | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 
 ## BB
 
@@ -874,13 +875,43 @@ Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026)
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
-| BB-1 |Bouton Plus fixe en 6e position avec badge cumulé | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-2 |Panneau Plus avec toutes les autres pages | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-3 |Personnaliser la barre (5 pages, glisser-déposer) | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-4 |Toujours 5 pages, rétablir la barre par défaut | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-5 |État gardé pour une page ouverte depuis Plus | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-6 |Onglet d'ouverture choisi parmi toutes les pages | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
-| BB-7 |Rail latéral sur tablette et paysage | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | En cours, PR 36 (lot 1) |
+| BB-1 |Bouton Plus fixe en 6e position avec badge cumulé | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-2 |Panneau Plus avec toutes les autres pages | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-3 |Personnaliser la barre (5 pages, glisser-déposer) | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-4 |Toujours 5 pages, rétablir la barre par défaut | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-5 |État gardé pour une page ouverte depuis Plus | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-6 |Onglet d'ouverture choisi parmi toutes les pages | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+| BB-7 |Rail latéral sur tablette et paysage | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
+
+## CT
+
+Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| CT-1 | « Créer un torrent » dans le bouton + de l'onglet Torrents | Demande du mainteneur (10 déc. 2026), comme le + d'eMule | eMule (bouton + des téléchargements) | qBittorrent, Transmission (création depuis la liste) | — | — | app (ui/TorrentsScreen.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-2 | Fenêtre plein écran « Créer un torrent » ouverte de partout | Conception Partage P2P | — | — | — | — | app (ui/ToolsScreens.kt, CreateTorrentWindow.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-3 | Réglages › Outils › Créer un torrent gardé | Écran existant (étape 5 BitTorrent) | — | — | — | — | app (ui/SettingsScreen.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-4 | Bouton « Créer un torrent » sur l'Accueil | Conception Partage P2P | — | — | — | — | app (ui/HomeScreen.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-5 | Raccourci « Créer un torrent » de l'icône de l'appli | Raccourcis d'Android (CF-74) | — | — | Android ShortcutManager | — | app (Shortcuts.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-6 | « Créer un torrent avec ces fichiers » depuis le menu Partager d'Android | Conception Partage P2P | — | — | Android (ACTION_SEND) | — | app (MainViewModel.kt, ui/Messaging.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-7 | Bandeau de création en cours dans l'onglet Torrents | Conception Partage P2P | — | — | — | — | app (ui/ToolsScreens.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-8 | Sélecteurs visuels : explorateur intégré et sélecteur d'Android converti en chemin réel | Règle du mainteneur (jamais de chemin tapé) | — | — | Android SAF | — | app (MainViewModel.kt, CreateTorrentWindow.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-9 | Sélection fichier par fichier d'un dossier | Conception Partage P2P | — | qBittorrent (création), libtorrent | — | — | net-bittorrent (BtTools.kt CreateRules.Filter), app | — | Réimplémentation | Fait, PR 49 |
+| CT-10 | Ignorer les fichiers cachés au choix | libtorrent (filtre de liste) | — | libtorrent | — | — | net-bittorrent (BtTools.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-11 | Résumé avant création : fichiers, taille, pièces | libtorrent (taille de pièce automatique) | — | libtorrent | — | BEP 3, BEP 52 | net-bittorrent (CreateRules.autoPieceSize) | — | Réimplémentation | Fait, PR 49 |
+| CT-12 | Version v1, v2 seul ou hybride | libtorrent create_torrent | — | libtorrent | — | BEP 3, BEP 52 | net-bittorrent (BtTools.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-13 | Taille de pièce manuelle avec nombre de pièces | libtorrent create_torrent | — | libtorrent | — | BEP 3, BEP 52 | net-bittorrent, app | — | Réimplémentation | Fait, PR 49 |
+| CT-14 | Trackers par niveau et web seeds contrôlés | libtorrent add_tracker, add_url_seed | — | libtorrent | — | BEP 12, BEP 19 | net-bittorrent (CreateRules) | — | Réimplémentation | Fait, PR 49 |
+| CT-15 | Source, créateur, date de création | mktorrent, qBittorrent (champ source), libtorrent | — | qBittorrent, libtorrent | mktorrent | BEP 3 | core (TorrentFiles.withInfoSource), net-bittorrent | — | Réimplémentation | Fait, PR 49 |
+| CT-16 | Options avancées : dates, liens symboliques, alignement v1, attributs, nœuds DHT, similaires, collections | libtorrent create_torrent | — | libtorrent | — | BEP 5, BEP 38, BEP 47 | net-bittorrent (BtTools.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-17 | Torrent privé : jamais de tracker public ni de nœud DHT | Règle « torrent privé » du projet | — | libtorrent | — | BEP 27 | net-bittorrent (CreateRules.sanitize, TorrentEngine) | — | Réimplémentation | Fait, PR 49 |
+| CT-18 | Partage immédiat avec super-seeding, catégorie et étiquettes | libtorrent (super_seeding), qBittorrent (catégories) | — | libtorrent, qBittorrent | — | BEP 16 | net-bittorrent (TorrentEngine.createTorrent) | — | Réimplémentation | Fait, PR 49 |
+| CT-19 | Fiche du résultat et actions .torrent communes | Actions .torrent de la PR 37 | — | — | — | BEP 9 | app (ui/ToolsScreens.kt, TorrentFileActions.kt), core (TorrentFiles.layout) | — | Réimplémentation | Fait, PR 49 |
+| CT-20 | Progression, calcul poursuivi fenêtre fermée | Conception Partage P2P | — | — | — | — | app (MainViewModel.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-21 | Derniers choix mémorisés | Conception Partage P2P | — | qBittorrent (création) | — | — | app (CreateTorrentWindow.kt CreateTorrentMemory) | — | Réimplémentation | Fait, PR 49 |
+| CT-22 | Erreurs claires en français | Conception Partage P2P | — | — | — | — | app (MainViewModel.kt) | — | Réimplémentation | Fait, PR 49 |
+| CT-23 | Section datée des nouveautés | Règle du projet | — | — | — | — | app (assets/nouveautes.txt) | — | Réimplémentation | Fait, PR 49 |
 
 ## OUT
 
@@ -972,6 +1003,8 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-20 |Torrent privé : drapeau ou tracker privé connu (liste Prowlarr), fonctions maison coupées, correctif 0005 (pas de holepunch) | BEP 27, Prowlarr | — | — | Prowlarr | BEP 27 | voir la PR 20 | — | Réimplémentation | Fait, PR 20 |
 | PR-21 |Routeur I2P intégré i2pd 3.0.0.1 dans un processus séparé « :i2p » | i2pd | — | — | i2pd | I2P | voir la PR 20 | — | — | Fait, PR 20 |
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
+| PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
+| PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
 
 ## Fonctions écartées
 
