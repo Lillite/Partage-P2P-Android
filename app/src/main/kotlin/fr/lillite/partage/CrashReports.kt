@@ -98,6 +98,10 @@ class CrashReports(private val context: Context) {
         if (Build.VERSION.SDK_INT < 30) return
         val am = context.getSystemService(ActivityManager::class.java)
         val last = prefs.getLong("derniereSortie", 0)
+        // First start after installing or clearing the app's data: the exits Android still lists
+        // belong to the previous life of the app (clearing the data itself stops it). They are
+        // logged, but not shown as « stopped from outside ».
+        val firstStart = !prefs.contains("derniereSortie")
         val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
         // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
         abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
@@ -105,7 +109,7 @@ class CrashReports(private val context: Context) {
         infos.maxByOrNull { it.timestamp }?.let { i ->
             val killed = i.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
                 (i.reason == ApplicationExitInfo.REASON_SIGNALED && i.status == 9) || i.reason == ApplicationExitInfo.REASON_OTHER
-            if (killed) {
+            if (killed && !firstStart) {
                 prefs.edit { putString("arretExterieur", i.description?.takeIf { it.isNotBlank() } ?: "raison ${i.reason}") }
                 fr.lillite.partage.core.Journal.anomaly("arrêt par le téléphone", "appli", "L'appli a été arrêtée de l'extérieur (${i.description ?: i.reason}) : réglages de batterie du téléphone à vérifier")
             }
@@ -124,18 +128,27 @@ class CrashReports(private val context: Context) {
                 ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
                 else -> null
             } ?: continue
-            val trace = runCatching { i.traceInputStream?.use { it.readUpTo(512 * 1024) } }.getOrNull()
+            // A native tombstone of a busy process (threads, mappings, log buffers) can pass 512 KiB.
+            val cap = if (i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) 4 * 1024 * 1024 else 512 * 1024
+            val trace = runCatching { i.traceInputStream?.use { it.readUpTo(cap) } }.getOrNull()
+            // Native crash: the tombstone is a protobuf, decoded into the usual text (DG-2); the
+            // signature is taken on the faulting thread only (DG-3). If it does not decode, the
+            // readable runs of bytes are kept as before.
+            val tomb = if (trace != null && i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) fr.lillite.partage.core.TombstoneText.decode(trace) else null
             val text = when {
                 trace == null -> "(pas de trace fournie par Android)"
+                tomb != null -> tomb.text
                 i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
                 else -> trace.toString(Charsets.UTF_8)
             }
+            val signed = tomb?.crashText ?: text
             val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
             if (kind in setOf("natif", "signal", "blocage")) prefs.edit { putBoolean("aSignaler", true) }
-            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(text)} · ${fr.lillite.partage.core.CrashSignature.title(text)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
-        infos.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("derniereSortie", it).apply() }
+        // Always written (now when Android lists no exit yet): the next start is no longer the first.
+        prefs.edit { putLong("derniereSortie", infos.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())) }
     }
 
     private fun signalName(n: Int): String = when (n) {
@@ -160,4 +173,12 @@ class CrashReports(private val context: Context) {
     private fun versionName(): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull() ?: "?"
+
+    companion object {
+        /** Report kinds written by the app: public words a bug report keeps readable (DG-4). */
+        val KINDS = listOf("natif", "signal", "blocage", "memoire", "ressources", "java", "demarrage-bloque")
+
+        /** The kind in a report's first line (« rapport « natif » »), null when absent. */
+        fun kindOf(report: String): String? = Regex("rapport « ([\\w-]{1,40}) »").find(report.take(300))?.groupValues?.get(1)
+    }
 }

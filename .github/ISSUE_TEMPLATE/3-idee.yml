@@ -1,0 +1,17 @@
+name: Idée ou nouvelle fonction
+description: Proposer une amélioration.
+title: "Idée : "
+labels: [idée]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: L'idée
+      description: Ce que l'appli devrait faire, et pourquoi c'est utile.
+    validations:
+      required: true
+  - type: textarea
+    id: exemple
+    attributes:
+      label: Exemple (facultatif)
+      description: Un autre logiciel qui le fait déjà, une capture…

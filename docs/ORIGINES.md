@@ -54,7 +54,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| **Total** | | **815** | **574** | **26** | **170** | **45** |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
+| **Total** | | **832** | **591** | **26** | **170** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1045,6 +1046,30 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
 | CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
 | CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
+
+## DG
+
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DG-1 |Ping DHT expiré : type de la réponse vérifié avant de la lire (plantage natif SIGSEGV) | Rapport de plantage du 10 déc. ; banc RS (PR 48) | — | libtorrent | — | BEP 5 | net-bittorrent (TorrentEngine.isAnswer) | — | Réimplémentation | Fait, PR 53 |
+| DG-2 |Rapport de plantage natif lisible : tombstone protobuf décodé (signal, cause, fils, cadres, bibliothèques, journal) | Android debuggerd (tombstone.proto, AOSP) | — | — | Android | protobuf | core (TombstoneText) | — | Réimplémentation | Fait, PR 53 |
+| DG-3 |Signature de plantage natif fiable, sur le fil en faute, jamais celle du vide | Conception Partage P2P | — | — | — | — | core (CrashSignature) | — | Réimplémentation | Fait, PR 53 |
+| DG-4 |Rapport nettoyé mais lisible : mots de l'appli et noms de classes Java gardés, BuildId gardés | Conception Partage P2P | — | — | — | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-5 |Clé d'anomalie publique (noms des violations StrictMode lisibles) | Conception Partage P2P | — | — | Android StrictMode | — | core (Journal.anomaly) | — | Réimplémentation | Fait, PR 53 |
+| DG-6 |Vidages hexadécimaux de paquets masqués dans les rapports | Conception Partage P2P | — | — | Android StrictMode | — | core (ReportScrubber) | — | Réimplémentation | Fait, PR 53 |
+| DG-7 |Trafic en clair : pair-à-pair attendu (détail, une ligne par minute), web en clair = anomalie, libellés justes | Android StrictMode (detectCleartextNetwork) | — | — | Android StrictMode | IPv4, IPv6, TCP, UDP | app (AppWatch), core (StrictModeText) | — | Réimplémentation | Fait, PR 53 |
+| DG-8 |Lien IPv6 eMule : socket fermé quand l'écoute échoue (fuite corrigée) | Android StrictMode (LeakedClosableViolation) | — | — | — | — | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-9 |Lien IPv6 eMule servi par l'écoute double pile de jed2k (adresse annoncée, connexions IPv6 permises) | jed2k | — | — | jed2k | IPv6, eD2k | net-ed2k (Ipv6Link) | — | Réimplémentation | Fait, PR 53 |
+| DG-10 |« listen_failed enum_route » noté en information (Android interdit la lecture des routes) | libtorrent | — | libtorrent | — | — | net-bittorrent (AlertJournal) | — | Réimplémentation | Fait, PR 53 |
+| DG-11 |Nœuds d'amorçage DHT introuvables nommés (jamais à côté d'un proxy ou d'I2P) et robot hebdomadaire « Veille nœuds DHT » | Conception Partage P2P | — | libtorrent | GitHub Actions | BEP 5, DNS | net-bittorrent (DhtRoutersCheck), .github (veille-dht-amorcage) | — | Réimplémentation | Fait, PR 53 |
+| DG-12 |« Stockage presque plein » avec l'espace libre réel et l'état signalé au lancement | Android (ACTION_DEVICE_STORAGE_LOW) | — | — | Android | — | app (AppWatch), core (PhoneEvents) | — | Réimplémentation | Fait, PR 53 |
+| DG-13 |Clés Torznab et mots de passe (proxy eMule et BitTorrent, interface web) scellés dans les réglages, migration sans perte | Android Keystore (comme NF-09) | — | — | Android Keystore | AES-256-GCM | core (SealedFields), app (Prefs, KeystoreSealer) | — | Réimplémentation | Fait, PR 53 |
+| DG-14 |Lecture d'un fichier .torrent hors du fil principal | Conception Partage P2P | — | — | — | — | app (MainViewModel.openAddFile) | — | Réimplémentation | Fait, PR 53 |
+| DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
+| DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
+| DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
 
 ## Fonctions écartées
 

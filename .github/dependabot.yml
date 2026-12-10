@@ -13,7 +13,7 @@ updates:
     # Attendre quelques jours après la sortie d'une version : les versions retirées ou
     # corrigées en urgence le lendemain ne nous atteignent pas.
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 7
     open-pull-requests-limit: 10
     groups:
@@ -33,7 +33,7 @@ updates:
       time: "05:00"
       timezone: Europe/Paris
     cooldown:
-      default-days: 3
+      default-days: 7
     groups:
       actions:
         update-types: [minor, patch]

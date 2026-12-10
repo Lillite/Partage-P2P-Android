@@ -1,0 +1,7 @@
+# Réglages de zizmor (securite-ci.yml).
+rules:
+  # La syntaxe « $/… » (GitHub, juillet 2026) n'est pas encore comprise par actionlint 1.7.12,
+  # qui la refuse comme une erreur : on garde « ./.github/actions/… » (action du dépôt lui-même,
+  # jamais clonée par une étape précédente ici). À revoir quand actionlint l'acceptera.
+  self-repository:
+    disable: true

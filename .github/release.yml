@@ -1,0 +1,18 @@
+# Journal des changements écrit automatiquement dans chaque release (gh release create --generate-notes) :
+# les PR fusionnées depuis la version précédente, rangées par étiquette (posées par labeler.yml).
+changelog:
+  categories:
+    - title: BitTorrent
+      labels: [bittorrent]
+    - title: eMule
+      labels: [emule]
+    - title: Recherche
+      labels: [recherche]
+    - title: Interface et réglages
+      labels: [interface]
+    - title: Mises à jour des bibliothèques
+      labels: [dependencies]
+    - title: Robots et outils du projet
+      labels: [ci]
+    - title: Autres changements
+      labels: ['*']
