@@ -15,7 +15,7 @@ import java.nio.file.Files
 import kotlin.random.Random
 
 /**
- * Private torrents (Idriss, 9 Dec. 2026): a torrent with the private flag, or from a known
+ * Private torrents (maintainer's rule, 9 Dec. 2026): a torrent with the private flag, or from a known
  * private tracker even without it, talks to its own tracker only. Each feature of ours that
  * finds peers elsewhere is checked here, with a public torrent as the control.
  */

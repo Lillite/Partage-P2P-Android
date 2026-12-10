@@ -11,13 +11,13 @@ import org.junit.Test
  * fails the build.
  */
 class ReportScrubberTest {
-    private val privateNames = listOf("Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Idriss", "AmiTrèsPrivé", "salon-des-copains", "tracker.prive.example")
+    private val privateNames = listOf("Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Exemple", "AmiTrèsPrivé", "salon-des-copains", "tracker.prive.example")
 
     private val secrets = listOf(
         "s3cr3tPassw0rd", "abcd1234passkey", "deadbeefcafebabe0123456789abcdef", "0123456789abcdef0123456789abcdef01234567",
         "203.0.113.77", "198.51.100.23", "2001:db8:85a3::8a2e:370:7334", "fe80::1ff:fe23:4567:890a%wlan0",
-        "Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Idriss", "AmiTrèsPrivé", "salon-des-copains",
-        "tracker.prive.example", "Salut, on se voit demain à la gare ?", "idriss.test@example.org",
+        "Mon Film De Vacances 2024", "Ubuntu-Secret.iso", "Pseudo_Exemple", "AmiTrèsPrivé", "salon-des-copains",
+        "tracker.prive.example", "Salut, on se voit demain à la gare ?", "utilisateur.test@example.org",
         "/storage/emulated/0/Download/Ma Vie Privée.mkv", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
         "3232235777", "b0f7c2e8a1d34e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b",
         "magnet:?xt=urn:btih:", "ed2k://|file|", "verySecretApiKey99", "monTokenGitHub",
@@ -33,9 +33,9 @@ class ReportScrubberTest {
         12-09 13:00:00.005 W [net] eMule client: pair 203.0.113.77:4662 refusé, puis 198.51.100.23 accepté
         12-09 13:00:00.006 W [net] Réseaux: IPv6 2001:db8:85a3::8a2e:370:7334 et fe80::1ff:fe23:4567:890a%wlan0
         12-09 13:00:00.007 I [ed2k] eMule: partie reçue de Ubuntu-Secret.iso
-        12-09 13:00:00.008 I [ed2k] Messages: message de Pseudo_Idriss à AmiTrèsPrivé dans salon-des-copains : « Salut, on se voit demain à la gare ? »
+        12-09 13:00:00.008 I [ed2k] Messages: message de Pseudo_Exemple à AmiTrèsPrivé dans salon-des-copains : « Salut, on se voit demain à la gare ? »
         12-09 13:00:00.009 I [ed2k] Messages: texte "Salut, on se voit demain à la gare ?"
-        12-09 13:00:00.010 I [app] Appli: compte idriss.test@example.org
+        12-09 13:00:00.010 I [app] Appli: compte utilisateur.test@example.org
         12-09 13:00:00.011 E [io] Disque: impossible d'écrire /storage/emulated/0/Download/Ma Vie Privée.mkv
         12-09 13:00:00.012 I [ed2k] eMule: AICH ABCDEFGHIJKLMNOPQRSTUVWXYZ234567
         12-09 13:00:00.013 I [ed2k] eMule serveur: ID haute 3232235777
