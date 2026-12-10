@@ -263,14 +263,18 @@ class DP12Workflow(unittest.TestCase):
 
     def test_securite(self):
         self.assertIn("pull_request_target:", self.wf)
-        self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.wf)
+        # Aucun fichier de la PR n'est jamais récupéré dans le contexte privilégié.
+        self.assertNotIn("github.event.pull_request.head", self.wf)
+        textes = self.wf[self.wf.index("  textes:"):self.wf.index("  publie:")]
+        self.assertIn("if: github.event_name == 'pull_request_target'", textes)
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", textes)
+        self.assertEqual(1, textes.count("uses: actions/checkout@"))
+        fichiers = self.wf[self.wf.index("  fichiers:"):self.wf.index("  textes:")]
+        self.assertIn("if: github.event_name != 'pull_request_target'", fichiers)
         self.assertEqual(self.wf.count("uses: actions/checkout@"), self.wf.count("persist-credentials: false"))
-        self.assertIn("python3 -I robot/.github/scripts/verifier-donnees-personnelles.py", self.wf)
-        # Aucune exécution du code de la PR : jamais de gradlew, npm, pip, make ni script de « verifie/ ».
-        for interdit in ("gradlew", "npm ", "pip ", "make ", "verifie/.github", "./verifie", "bash verifie", "python3 verifie"):
-            self.assertNotIn(interdit, self.wf)
+        self.assertEqual(self.wf.count("python3 .github"), 0)
         # Le titre et la description ne passent jamais par une expression dans un script (injection).
-        self.assertNotRegex(self.wf, r"\$\{\{\s*github\.event\.pull_request\.(title|body|head\.ref)")
+        self.assertNotRegex(self.wf, r"\$\{\{\s*github\.event\.pull_request\.(title|body|head)")
         # Le secret n'est donné que par env:.
         for ligne in self.wf.splitlines():
             if "secrets.PARTAGE_NOMS_PRIVES" in ligne:
@@ -278,7 +282,7 @@ class DP12Workflow(unittest.TestCase):
         self.assertRegex(self.wf, r"(?m)^permissions:\n  contents: read$")
 
     def test_declencheurs(self):
-        for d in ("opened", "edited", "reopened", "synchronize", "push:", "schedule:", "workflow_dispatch:"):
+        for d in ("pull_request:", "opened", "edited", "reopened", "synchronize", "push:", "schedule:", "workflow_dispatch:"):
             self.assertIn(d, self.wf)
 
 
@@ -327,7 +331,8 @@ class DP15Concurrence(unittest.TestCase):
     def test_concurrence(self):
         with open(WORKFLOW, encoding="utf-8") as f:
             wf = f.read()
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}", wf)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}", wf)
+        self.assertIn("${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}", wf)
         self.assertIn("--commits-pousses", wf)
         self.assertIn("select(.pull_request == null)", wf)
 

@@ -3,12 +3,18 @@
 # contient une donnée personnelle (nom ou mot privé, adresse mail privée ou personnelle, ligne
 # « Requested by »). Les noms viennent du secret PARTAGE_NOMS_PRIVES, jamais du dépôt.
 #
-# pull_request_target : le robot et son script viennent de main (jamais de la PR) ; le code de
-# la PR est seulement LU comme des données (aucune compilation, aucune exécution, aucun jeton
-# conservé), ce qui donne le secret aux PR venues de forks et de Dependabot sans risque.
+# Deux jobs, pour ne JAMAIS récupérer le code d'une PR dans un contexte privilégié :
+#  - fichiers (pull_request, push, schedule) : le contenu de la PR, avec les droits normaux
+#    d'une PR. Une PR venue d'un fork n'a pas le secret : ses fichiers ne sont alors vérifiés
+#    que pour les adresses de messageries grand public (avertissement visible) ; ces PR ne sont
+#    jamais fusionnées sans relecture, et le passage quotidien sur main rattrape le reste ;
+#  - textes (pull_request_target) : titre, description, branche, messages et auteurs des
+#    commits, lus par l'API avec le script de main ; aucun fichier de la PR n'est récupéré.
 name: Données personnelles
 on:
-  pull_request_target:  # zizmor: ignore[dangerous-triggers] le code de la PR est lu comme des données, jamais exécuté ; le script vient de main
+  pull_request:
+    branches: [main]
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré : seuls l'API et l'événement sont lus, avec le script de main
     types: [opened, edited, reopened, synchronize, ready_for_review]
     branches: [main]
   push:
@@ -18,65 +24,68 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# Seule une PR annule sa vérification précédente : une poussée sur main ne porte que ses propres
-# commits, et le passage quotidien doit aller au bout.
+# Seule une PR annule sa vérification précédente (par événement) : une poussée sur main ne
+# porte que ses propres commits, et le passage quotidien doit aller au bout.
 concurrency:
-  group: donnees-personnelles-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+  group: donnees-personnelles-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 jobs:
-  controle:
+  fichiers:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du contrôle
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: python3 -I -m unittest discover -s .github/scripts -p "test_verifier_donnees_personnelles.py" -v
+      - name: Commits poussés sur main
+        if: github.event_name == 'push'
+        # Les fusions faites avec le jeton des robots ne déclenchent pas « push » : le passage
+        # quotidien (ce job et le job publie sur schedule) les couvre.
+        run: jq '.commits // []' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/commits-pousses.json"
+      - name: Aucune donnée personnelle dans les fichiers
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: |
+          set -- --arbre .
+          [ -s "$RUNNER_TEMP/commits-pousses.json" ] && set -- "$@" --commits-pousses "$RUNNER_TEMP/commits-pousses.json"
+          python3 -I .github/scripts/verifier-donnees-personnelles.py "$@"
+  textes:
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - name: Script de contrôle (main)
+      - name: Script de contrôle (main seulement)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: robot
           ref: ${{ github.event.repository.default_branch }}
-      - name: Tests du contrôle
-        env:
-          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
-        run: python3 -I -m unittest discover -s robot/.github/scripts -p "test_verifier_donnees_personnelles.py" -v
-      - name: Fichiers à vérifier (lus comme des données)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          path: verifie
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Commits de la PR
-        if: github.event_name == 'pull_request_target'
+      - name: Commits de la PR (API)
         env:
           GH_TOKEN: ${{ github.token }}
           NUMERO: ${{ github.event.pull_request.number }}
           DEPOT: ${{ github.repository }}
         run: |
-          page=1; echo '[]' > commits.json
+          page=1; echo '[]' > "$RUNNER_TEMP/commits.json"
           while :; do
-            gh api "repos/$DEPOT/pulls/$NUMERO/commits?per_page=100&page=$page" > page.json
-            n=$(jq length page.json)
-            jq -s '.[0] + .[1]' commits.json page.json > tout.json && mv tout.json commits.json
+            gh api "repos/$DEPOT/pulls/$NUMERO/commits?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+            n=$(jq length "$RUNNER_TEMP/page.json")
+            jq -s '.[0] + .[1]' "$RUNNER_TEMP/commits.json" "$RUNNER_TEMP/page.json" > "$RUNNER_TEMP/tout.json"
+            mv "$RUNNER_TEMP/tout.json" "$RUNNER_TEMP/commits.json"
             [ "$n" -lt 100 ] && break
             page=$((page + 1))
           done
-      - name: Commits poussés sur main
-        if: github.event_name == 'push'
-        # Les fusions faites avec le jeton des robots ne déclenchent pas « push » : le passage
-        # quotidien (job publie et ce job sur schedule) les couvre.
-        run: jq '.commits // []' "$GITHUB_EVENT_PATH" > commits-pousses.json
-      - name: Aucune donnée personnelle
+      - name: Aucune donnée personnelle dans le titre, la description, la branche et les commits
         env:
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
-        run: |
-          set -- --arbre verifie
-          [ -s commits.json ] && set -- "$@" --commits commits.json
-          [ -s commits-pousses.json ] && set -- "$@" --commits-pousses commits-pousses.json
-          [ "$GITHUB_EVENT_NAME" = pull_request_target ] && set -- "$@" --evenement "$GITHUB_EVENT_PATH"
-          python3 -I robot/.github/scripts/verifier-donnees-personnelles.py "$@"
+        run: python3 -I .github/scripts/verifier-donnees-personnelles.py --evenement "$GITHUB_EVENT_PATH" --commits "$RUNNER_TEMP/commits.json"
   publie:
     # Chaque jour et à la demande : tout ce qui est déjà publié (titres et descriptions de toutes
     # les PR, commentaires, notes de release). Un oubli ou une modification à la main est signalé.
