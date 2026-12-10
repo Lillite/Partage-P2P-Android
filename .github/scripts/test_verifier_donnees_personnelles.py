@@ -26,18 +26,15 @@ NOM = "Zéphyrin, Tartempion"
 MAIL = "zephyrin.factice42@gmail.com"
 
 
-def motifs(noms=NOM):
-    return vdp.motifs_noms(vdp.noms_prives({"PARTAGE_NOMS_PRIVES": noms}))
+def motifs(noms=NOM + ", " + MAIL):
+    return vdp.Regles(noms)
+
+
+VIDE = vdp.Regles("")
 
 
 class AvecMailFactice(unittest.TestCase):
-    def setUp(self):
-        self.ancien = set(vdp.EMPREINTES)
-        vdp.EMPREINTES |= {vdp.empreinte(MAIL), vdp.empreinte("zephyrin.factice42"), vdp.empreinte("factice42")}
-
-    def tearDown(self):
-        vdp.EMPREINTES.clear()
-        vdp.EMPREINTES |= self.ancien
+    pass
 
 
 class DP1DepotPropre(unittest.TestCase):
@@ -45,8 +42,8 @@ class DP1DepotPropre(unittest.TestCase):
     adresses mail privées par empreinte, adresses de messagerie grand public hors code tiers)."""
 
     def test_depot_sans_donnee_personnelle(self):
-        trouves = vdp.parcourir(RACINE, vdp.motifs_noms(vdp.noms_prives()))
-        self.assertEqual([], trouves)
+        # Seulement le nombre : un échec ne doit jamais afficher un chemin qui contiendrait un nom.
+        self.assertEqual(0, len(vdp.parcourir(RACINE, vdp.regles_du_secret())))
 
 
 class DP3Noms(unittest.TestCase):
@@ -55,13 +52,19 @@ class DP3Noms(unittest.TestCase):
     def test_ecritures(self):
         m = motifs()
         for ligne in ["// règle de Zéphyrin (9 déc.)", "ZEPHYRIN a choisi", "Pseudo_Zephyrin", "valeurZephyrinTest",
-                      "nick=zéphyrin", "M. Tartempion", "zephyrin-tartempion", "Zéphyrin  Tartempion"]:
+                      "nick=zéphyrin", "M. Tartempion", "zephyrin-tartempion", "Zéphyrin  Tartempion",
+                      "zephyrin42", "ZEPHYRINTest", "Tartempion\u2019s rule"]:
             self.assertTrue(vdp.examiner(ligne, "f", m), ligne)
 
     def test_pas_de_faux_positif(self):
         m = motifs()
         for ligne in ["zephyrinesque", "Tartempions", "le mainteneur a choisi", "pseudo=Exemple"]:
             self.assertEqual([], vdp.examiner(ligne, "f", m), ligne)
+
+    def test_majuscule_interne_et_tiret_du_secret(self):
+        m = motifs("MacFactice, Jean-Factice")
+        for ligne in ["macfactice", "MACFACTICE", "MacFactice", "jean factice", "jean_factice", "JeanFactice", "jean-factice"]:
+            self.assertTrue(vdp.examiner(ligne, "f", m), ligne)
 
     def test_expression_de_plusieurs_mots(self):
         m = motifs("Rue des Lilas Factices")
@@ -70,36 +73,40 @@ class DP3Noms(unittest.TestCase):
         self.assertEqual([], vdp.examiner("rue des lilas", "f", m))
 
     def test_separateurs_du_secret(self):
-        self.assertEqual({"zephyrin", "tartempion", "z t"}, vdp.noms_prives({"PARTAGE_NOMS_PRIVES": "Zéphyrin, Tartempion;\nZ T\n x "}))
+        self.assertEqual({"zephyrin", "tartempion", "z t"}, vdp.Regles("Zéphyrin, Tartempion;\nZ T\n x ").phrases)
 
 
 class DP4MailPrive(AvecMailFactice):
-    """DP-4 : une adresse privée est trouvée par empreinte (complète, partie locale, morceau)."""
+    """DP-4 : une adresse privée du secret est trouvée (complète, partie locale, morceau avec chiffre),
+    même dans le code tiers ; aucune adresse ni empreinte n'est écrite dans le script."""
 
     def test_adresse_complete_et_morceaux(self):
+        m = vdp.Regles(MAIL)
         for ligne in ["contact : " + MAIL, "Zephyrin.Factice42@GMAIL.com", "compte zephyrin.factice42", "id factice42",
-                      "zephyrin.factice42@exemple-perso.fr"]:
-            self.assertTrue(vdp.examiner(ligne, "f", [], tiers=True), ligne)
+                      "zephyrin.factice42@exemple-perso.fr", "x.factice42"]:
+            self.assertTrue(vdp.examiner(ligne, "f", m, tiers=True), ligne)
+        self.assertEqual([], vdp.examiner("le mot factice seul", "f", m))
+        self.assertTrue(m.mail("ZEPHYRIN.FACTICE42@gmail.com"))
+        self.assertFalse(m.mail("autre@example.org"))
 
-    def test_empreinte_seulement_dans_le_script(self):
+    def test_rien_dans_le_script(self):
         with open(SCRIPT, encoding="utf-8") as f:
             texte = f.read()
-        self.assertNotIn("@gmail.com\"", texte)
-        for e in vdp.EMPREINTES - {vdp.empreinte(MAIL), vdp.empreinte("zephyrin.factice42"), vdp.empreinte("factice42")}:
-            self.assertRegex(e, r"^[0-9a-f]{24}$")
+        self.assertNotRegex(texte, r"[0-9a-f]{20,}")
+        self.assertNotIn("EMPREINTES", texte)
 
 
 class DP5MailGrandPublic(unittest.TestCase):
     """DP-5 : une adresse de messagerie grand public est bloquée, sauf dans le code tiers."""
 
     def test_bloquee(self):
-        self.assertTrue(vdp.examiner("écrire à quelquun@gmail.com", "app/x.kt", []))
-        self.assertTrue(vdp.examiner("a@outlook.fr", "docs/x.md", []))
+        self.assertTrue(vdp.examiner("écrire à quelquun@gmail.com", "app/x.kt", VIDE))
+        self.assertTrue(vdp.examiner("a@outlook.fr", "docs/x.md", VIDE))
 
     def test_permise(self):
-        self.assertEqual([], vdp.examiner("utilisateur.test@example.org", "f", []))
-        self.assertEqual([], vdp.examiner("49699333+dependabot[bot]@users.noreply.github.com", "f", []))
-        self.assertEqual([], vdp.examiner("auteur@gmail.com", "third-party/jed2k/LICENSE.txt", [], tiers=vdp.est_tiers("third-party/jed2k/LICENSE.txt")))
+        self.assertEqual([], vdp.examiner("utilisateur.test@example.org", "f", VIDE))
+        self.assertEqual([], vdp.examiner("49699333+dependabot[bot]@users.noreply.github.com", "f", VIDE))
+        self.assertEqual([], vdp.examiner("auteur@gmail.com", "third-party/jed2k/LICENSE.txt", VIDE, tiers=vdp.est_tiers("third-party/jed2k/LICENSE.txt")))
         self.assertTrue(vdp.est_tiers("third-party/jed2k/src/A.java"))
         self.assertTrue(vdp.est_tiers("native/i2pd/LICENSE"))
         self.assertFalse(vdp.est_tiers("app/src/main/A.kt"))
@@ -110,10 +117,10 @@ class DP6RequestedBy(unittest.TestCase):
 
     def test_requested_by(self):
         corps = '<!-- claude-projects-attribution: {"github_login":"x"} -->\n_Requested by **Quelquun** · [project thread](https://x)_\n'
-        trouves = vdp.verifier_evenement({"pull_request": {"title": "t", "body": corps}}, [])
+        trouves = vdp.verifier_evenement({"pull_request": {"title": "t", "body": corps}}, VIDE)
         self.assertEqual(1, len(trouves))
         self.assertEqual(2, trouves[0][1])
-        propre = vdp.verifier_evenement({"pull_request": {"title": "t", "body": corps.splitlines()[0]}}, [])
+        propre = vdp.verifier_evenement({"pull_request": {"title": "t", "body": corps.splitlines()[0]}}, VIDE)
         self.assertEqual([], propre)
 
 
@@ -131,6 +138,10 @@ class DP7Commits(AvecMailFactice):
         self.assertIn("adresse mail privée", natures)
         self.assertIn("nom privé", natures)
         self.assertEqual([], vdp.verifier_commits([{"sha": "1", "commit": {"message": "propre", "author": {"name": "Claude", "email": "noreply@anthropic.com"}}}], motifs()))
+        # Poussée sur main (fusion faite sur le site) : avertissement seulement pour les métadonnées.
+        av = []
+        self.assertEqual([], vdp.verifier_commits(push, motifs(), av))
+        self.assertEqual(2, len(av))
 
 
 class DP8TitreBrancheFichier(unittest.TestCase):
@@ -144,13 +155,29 @@ class DP8TitreBrancheFichier(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "ReglagesDeZephyrinTest.kt"), "w") as f:
                 f.write("class A\n")
+            os.makedirs(os.path.join(d, "Tartempion"))
+            with open(os.path.join(d, "Tartempion", "a.md"), "w") as f:
+                f.write("ok\n")
             t = vdp.parcourir(d, motifs())
-            self.assertEqual(1, len(t))
-            self.assertIn("nom de fichier", t[0][2])
+            self.assertEqual(2, len(t))
+            self.assertTrue(all("nom de fichier" in x[2] for x in t))
+            # Le chemin affiché masque le morceau privé.
+            self.assertEqual({"***", "***/a.md"}, {x[0] for x in t})
 
 
 class DP9JamaisEnClair(unittest.TestCase):
-    """DP-9 : la sortie ne cite jamais la donnée trouvée."""
+    """DP-9 : la sortie ne cite jamais la donnée trouvée ; en CI, chaque variante est masquée."""
+
+    def test_masques(self):
+        v = motifs().masques()
+        for x in ("Zéphyrin", "zephyrin", "ZÉPHYRIN", "Tartempion", MAIL):
+            self.assertIn(x, v)
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PARTAGE_NOMS_PRIVES=NOM, GITHUB_ACTIONS="true")
+            r = subprocess.run([sys.executable, "-I", SCRIPT, "--arbre", d], capture_output=True, text=True, env=env)
+            masques = [l for l in r.stdout.splitlines() if l.startswith("::add-mask::")]
+            self.assertTrue(masques)
+            self.assertNotIn("zephyrin", "\n".join(l for l in r.stdout.splitlines() if not l.startswith("::add-mask::")).lower())
 
     def test_sortie(self):
         with tempfile.TemporaryDirectory() as d:
@@ -180,15 +207,38 @@ class DP10SansSecret(unittest.TestCase):
 
 
 class DP11Ignores(unittest.TestCase):
-    """DP-11 : binaires, liens symboliques, dossiers de compilation et .git sont ignorés."""
+    """DP-11 : binaires et .git ignorés ; fichiers suivis vérifiés où qu'ils soient ; cible des liens,
+    UTF-16 et ce script lui-même vérifiés ; gros fichiers signalés."""
+
+    def test_suivis_par_git(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "docs", "build"))
+            with open(os.path.join(d, "docs", "build", "x.md"), "w") as f:
+                f.write("Zephyrin\n")
+            with open(os.path.join(d, "utf16.txt"), "wb") as f:
+                f.write("\ufeffTartempion\n".encode("utf-16-le"))
+            os.symlink("../Tartempion/secret", os.path.join(d, "lien"))
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+            t = vdp.parcourir(d, motifs())
+            self.assertEqual({"docs/build/x.md", "utf16.txt", "lien"}, {x[0] for x in t})
+
+    def test_soi_meme_et_gros_fichier(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".github", "scripts"))
+            with open(os.path.join(d, ".github", "scripts", "verifier-donnees-personnelles.py"), "w") as f:
+                f.write("x = 'Zephyrin'\ny = 'a@gmail.com'\n")
+            with open(os.path.join(d, "gros.txt"), "w") as f:
+                f.write("a" * (vdp.TAILLE_MAX + 1))
+            av = []
+            t = vdp.parcourir(d, motifs(), av)
+            self.assertEqual([(".github/scripts/verifier-donnees-personnelles.py", 1)], [x[:2] for x in t])
+            self.assertEqual(1, len(av))
 
     def test_ignores(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "image.png"), "wb") as f:
                 f.write(b"\x89PNG\0\0Zephyrin")
-            os.makedirs(os.path.join(d, "build"))
-            with open(os.path.join(d, "build", "x.txt"), "w") as f:
-                f.write("Zephyrin\n")
             os.makedirs(os.path.join(d, ".git"))
             with open(os.path.join(d, ".git", "COMMIT_EDITMSG"), "w") as f:
                 f.write("Zephyrin\n")
@@ -196,6 +246,7 @@ class DP11Ignores(unittest.TestCase):
             dehors.write("Zephyrin\n")
             dehors.close()
             try:
+                # Le CONTENU visé par un lien n'est jamais lu (il peut sortir du dépôt) ; seule sa cible l'est.
                 os.symlink(dehors.name, os.path.join(d, "lien.txt"))
                 self.assertEqual([], vdp.parcourir(d, motifs()))
             finally:
@@ -269,14 +320,15 @@ class DP14Normalisation(unittest.TestCase):
         self.assertEqual("eleve", vdp.normaliser("ÉLÈVE"))
 
 
-class DP15Empreinte(unittest.TestCase):
-    """DP-15 : l'option --empreinte calcule l'empreinte à ajouter, sans rien écrire."""
+class DP15Concurrence(unittest.TestCase):
+    """DP-15 : une poussée ou le passage quotidien n'est jamais annulé par le suivant."""
 
-    def test_empreinte(self):
-        with redirect_stdout(io.StringIO()) as sortie:
-            self.assertEqual(0, vdp.main(["--empreinte", "Exemple@Example.org"]))
-        self.assertEqual(vdp.empreinte("exemple@example.org"), sortie.getvalue().strip())
-        self.assertTrue(re.fullmatch(r"[0-9a-f]{24}", sortie.getvalue().strip()))
+    def test_concurrence(self):
+        with open(WORKFLOW, encoding="utf-8") as f:
+            wf = f.read()
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}", wf)
+        self.assertIn("--commits-pousses", wf)
+        self.assertIn("select(.pull_request == null)", wf)
 
 
 if __name__ == "__main__":

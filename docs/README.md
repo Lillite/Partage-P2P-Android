@@ -68,9 +68,12 @@ tests et exemples utilisent des valeurs inventées (`utilisateur`, `Exemple`, `@
 
 Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers,
 titre, description, branche, messages et auteurs des commits), à chaque poussée sur main et
-chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, notes de release). Les
-noms viennent du secret du dépôt `PARTAGE_NOMS_PRIVES`, jamais du dépôt ; ses messages ne citent
-jamais la donnée trouvée.
+chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, avis, notes de release).
+Les noms et adresses mail à protéger viennent du secret du dépôt `PARTAGE_NOMS_PRIVES` (mots
+séparés par des virgules), jamais du dépôt, pas même hachés ; ses messages ne citent jamais la
+donnée trouvée et la masquent dans les journaux. Une fusion faite sur le site avec une adresse
+mail publique n'est signalée qu'en avertissement : activer « Keep my email addresses private »
+dans les réglages GitHub du compte qui fusionne.
 
 ```sh
 PARTAGE_NOMS_PRIVES="Nom1, Nom2" python3 .github/scripts/verifier-donnees-personnelles.py --arbre .

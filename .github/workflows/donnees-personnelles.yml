@@ -18,9 +18,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Seule une PR annule sa vérification précédente : une poussée sur main ne porte que ses propres
+# commits, et le passage quotidien doit aller au bout.
 concurrency:
-  group: donnees-personnelles-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: donnees-personnelles-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 jobs:
   controle:
     runs-on: ubuntu-24.04
@@ -63,13 +65,16 @@ jobs:
           done
       - name: Commits poussés sur main
         if: github.event_name == 'push'
-        run: jq '.commits // []' "$GITHUB_EVENT_PATH" > commits.json
+        # Les fusions faites avec le jeton des robots ne déclenchent pas « push » : le passage
+        # quotidien (job publie et ce job sur schedule) les couvre.
+        run: jq '.commits // []' "$GITHUB_EVENT_PATH" > commits-pousses.json
       - name: Aucune donnée personnelle
         env:
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
         run: |
           set -- --arbre verifie
           [ -s commits.json ] && set -- "$@" --commits commits.json
+          [ -s commits-pousses.json ] && set -- "$@" --commits-pousses commits-pousses.json
           [ "$GITHUB_EVENT_NAME" = pull_request_target ] && set -- "$@" --evenement "$GITHUB_EVENT_PATH"
           python3 -I robot/.github/scripts/verifier-donnees-personnelles.py "$@"
   publie:
@@ -106,7 +111,15 @@ jobs:
           lire "issues/comments?" commentaires-tickets.json
           lire "pulls/comments?" commentaires-revues.json
           lire "releases?" releases.json
-          jq -s 'add' tickets.json commentaires-tickets.json commentaires-revues.json > commentaires.json
+          # Avis de revue de chaque PR (le texte global d'un avis n'est dans aucune autre liste).
+          echo '[]' > avis.json
+          for n in $(jq '.[].number' pulls.json); do
+            lire "pulls/$n/reviews?" avis-pr.json
+            jq -s 'add' avis.json avis-pr.json > tout.json && mv tout.json avis.json
+          done
+          # « issues » renvoie aussi les PR : elles sont déjà dans pulls.json.
+          jq '[.[] | select(.pull_request == null)]' tickets.json > vrais-tickets.json
+          jq -s 'add' vrais-tickets.json commentaires-tickets.json commentaires-revues.json avis.json > commentaires.json
       - name: Aucune donnée personnelle publiée
         env:
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
