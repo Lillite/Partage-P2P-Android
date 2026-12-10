@@ -5,8 +5,10 @@ import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.ExperimentalMetricApi
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MemoryUsageMetric
+import androidx.benchmark.macro.Metric
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
+import androidx.benchmark.macro.TraceSectionMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -14,8 +16,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Mesures de performances de la version optimisée de l'appli :
+ * Mesures de performances de la version optimisée de l'appli (cahier PF-B1, PF-H1, PF-H4) :
  * - démarrage à froid, sans profil puis avec le profil de démarrage (le gain doit se voir) ;
+ * - démarrage tiède (processus vivant, écran recréé) et chaud (écran gardé, ramené devant) ;
+ * - durée de chaque étape du lancement (sections nommées dans PartageApp et MainActivity) ;
  * - fluidité (images trop lentes) et mémoire en passant d'un onglet à l'autre.
  * La CI compare les résultats à ceux de la dernière version de main (performances.yml).
  */
@@ -25,17 +29,31 @@ class Mesures {
     @get:Rule
     val rule = MacrobenchmarkRule()
 
-    @Test
-    fun demarrageSansProfil() = demarrage(CompilationMode.None())
+    private val avecProfil = CompilationMode.Partial(BaselineProfileMode.UseIfAvailable)
 
     @Test
-    fun demarrageAvecProfil() = demarrage(CompilationMode.Partial(BaselineProfileMode.UseIfAvailable))
+    fun demarrageSansProfil() = demarrage(CompilationMode.None(), StartupMode.COLD)
 
-    private fun demarrage(mode: CompilationMode) = rule.measureRepeated(
+    @Test
+    fun demarrageAvecProfil() = demarrage(avecProfil, StartupMode.COLD)
+
+    @Test
+    fun demarrageTiede() = demarrage(avecProfil, StartupMode.WARM)
+
+    @Test
+    fun demarrageChaud() = demarrage(avecProfil, StartupMode.HOT)
+
+    private fun demarrage(mode: CompilationMode, startup: StartupMode) = rule.measureRepeated(
         packageName = PAQUET,
-        metrics = listOf(StartupTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Last)),
+        metrics = buildList<Metric> {
+            add(StartupTimingMetric())
+            add(MemoryUsageMetric(MemoryUsageMetric.Mode.Last))
+            // Les étapes du lancement du processus n'existent qu'au démarrage à froid.
+            if (startup == StartupMode.COLD) SECTIONS_PROCESSUS.forEach { add(TraceSectionMetric(it, TraceSectionMetric.Mode.First)) }
+            add(TraceSectionMetric(SECTION_ACTIVITE, TraceSectionMetric.Mode.First))
+        },
         compilationMode = mode,
-        startupMode = StartupMode.COLD,
+        startupMode = startup,
         iterations = ITERATIONS,
         setupBlock = {
             accorderAutorisations()
@@ -51,7 +69,7 @@ class Mesures {
     fun fluiditeDesOnglets() = rule.measureRepeated(
         packageName = PAQUET,
         metrics = listOf(FrameTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),
-        compilationMode = CompilationMode.Partial(BaselineProfileMode.UseIfAvailable),
+        compilationMode = avecProfil,
         startupMode = StartupMode.WARM,
         iterations = ITERATIONS,
         setupBlock = {
@@ -63,7 +81,12 @@ class Mesures {
         parcourirLesOnglets()
     }
 
-    private companion object {
-        const val ITERATIONS = 5
+    companion object {
+        /** Médiane de 10 passages : l'émulateur de la CI est bruyant (cahier PF-H2). */
+        const val ITERATIONS = 10
+
+        /** Mêmes noms que fr.lillite.partage.diag.Sections dans l'appli (vérifié par SectionsTest). */
+        val SECTIONS_PROCESSUS = listOf("Partage.lancement", "Partage.journal", "Partage.reglages", "Partage.moteurs")
+        const val SECTION_ACTIVITE = "Partage.activite"
     }
 }

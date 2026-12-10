@@ -1,0 +1,186 @@
+"""Tests des scripts du cahier performances et fluidité (lancés par build.yml).
+
+python3 -m unittest discover -s .github/scripts/tests
+"""
+import importlib.util
+import io
+import json
+import pathlib
+import struct
+import tempfile
+import unittest
+import zipfile
+
+ICI = pathlib.Path(__file__).resolve().parent.parent
+
+
+def charger(nom):
+    spec = importlib.util.spec_from_file_location(nom.replace("-", "_"), ICI / f"{nom}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verif = charger("verifier-release")
+comparer = charger("comparer-mesures")
+profil = charger("profil-valide")
+retrait = charger("r8-retrait")
+taille = charger("taille-apk")
+
+
+def elf64(sections):
+    """Petit ELF 64 bits avec les sections nommées (sans contenu utile)."""
+    noms = b"\0" + b"".join(n.encode() + b"\0" for n in sections + [".shstrtab"])
+    shoff = 64 + len(noms)
+    entetes = b"\0" * 64  # section 0 vide
+    pos = 1
+    for n in sections:
+        entetes += struct.pack("<IIQQQQIIQQ", pos, 1, 0, 0, 0, 0, 0, 0, 1, 0)
+        pos += len(n) + 1
+    entetes += struct.pack("<IIQQQQIIQQ", pos, 3, 0, 0, 64, len(noms), 0, 0, 1, 0)
+    total = len(sections) + 2
+    tete = bytearray(64)
+    tete[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<Q", tete, 0x28, shoff)
+    struct.pack_into("<HHH", tete, 0x3A, 64, total, total - 1)
+    return bytes(tete) + noms + entetes
+
+
+def elf32(sections):
+    noms = b"\0" + b"".join(n.encode() + b"\0" for n in sections + [".shstrtab"])
+    shoff = 52 + len(noms)
+    entetes = b"\0" * 40
+    pos = 1
+    for n in sections:
+        entetes += struct.pack("<IIIIIIIIII", pos, 1, 0, 0, 0, 0, 0, 0, 1, 0)
+        pos += len(n) + 1
+    entetes += struct.pack("<IIIIIIIIII", pos, 3, 0, 0, 52, len(noms), 0, 0, 1, 0)
+    total = len(sections) + 2
+    tete = bytearray(52)
+    tete[:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<I", tete, 0x20, shoff)
+    struct.pack_into("<HHH", tete, 0x2E, 40, total, total - 1)
+    return bytes(tete) + noms + entetes
+
+
+class VerifierRelease(unittest.TestCase):
+    """PF-A8, PF-A9, PF-A13, PF-A14, PF-B10."""
+
+    def test_bibliotheque_depouillee(self):
+        self.assertEqual([], verif.sections_debug_elf(elf64([".text", ".dynsym"])))
+        self.assertEqual([], verif.sections_debug_elf(elf32([".text"])))
+
+    def test_symboles_trouves(self):
+        self.assertEqual([".debug_info", ".debug_line"], verif.sections_debug_elf(elf64([".text", ".debug_info", ".debug_line"])))
+        self.assertEqual([".debug_info"], verif.sections_debug_elf(elf32([".debug_info"])))
+
+    def test_pas_un_elf(self):
+        self.assertEqual([], verif.sections_debug_elf(b"pas un ELF"))
+
+    def _apk(self, contenu):
+        f = tempfile.NamedTemporaryFile(suffix=".apk", delete=False)
+        with zipfile.ZipFile(f.name, "w") as z:
+            for nom, (donnees, mode) in contenu.items():
+                z.writestr(zipfile.ZipInfo(nom), donnees, compress_type=mode)
+        return f.name
+
+    def test_rangement(self):
+        bon = self._apk({"classes.dex": (b"dex", zipfile.ZIP_STORED), "lib/arm64-v8a/libx.so": (elf64([".text"]), zipfile.ZIP_STORED),
+                         "assets/dexopt/baseline.prof": (b"p", zipfile.ZIP_STORED)})
+        self.assertEqual([], verif.controle_zip(bon))
+        self.assertTrue(verif.a_profil(bon))
+        mauvais = self._apk({"classes.dex": (b"dex" * 100, zipfile.ZIP_DEFLATED),
+                             "lib/x86_64/liby.so": (elf64([".debug_info"]), zipfile.ZIP_STORED)})
+        problemes = verif.controle_zip(mauvais)
+        self.assertEqual(2, len(problemes))
+        self.assertIn("compressé", problemes[0])
+        self.assertIn(".debug_info", problemes[1])
+        self.assertFalse(verif.a_profil(mauvais))
+
+    def test_badging(self):
+        b = verif.badging("package: name='fr.lillite.partage' versionCode='1234' versionName='1.0.0-alpha1+build.234' platformBuildVersionName='17'\napplication-debuggable\n")
+        self.assertEqual(("fr.lillite.partage", "1234", "1.0.0-alpha1+build.234", True), (b["paquet"], b["versionCode"], b["versionName"], b["debogable"]))
+        self.assertFalse(verif.badging("package: name='a' versionCode='1' versionName='x'\n")["debogable"])
+
+    def test_profileable(self):
+        arbre = ("N: android=http://schemas.android.com/apk/res/android\n  E: application (line=44)\n"
+                 "    E: profileable (line=58)\n      A: http://schemas.android.com/apk/res/android:shell(0x01010594)=true\n"
+                 "    E: activity (line=62)\n")
+        self.assertTrue(verif.profileable_shell(arbre))
+        self.assertFalse(verif.profileable_shell(arbre.replace("=true", "=false")))
+        self.assertFalse(verif.profileable_shell("    E: activity (line=62)\n"))
+
+    def test_certificat(self):
+        self.assertEqual("ab12", verif.certificat("Signer #1 certificate DN: CN=x\nSigner #1 certificate SHA-256 digest: ab12\n"))
+        self.assertIsNone(verif.certificat("DOES NOT VERIFY"))
+
+    def test_nom_des_apk(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("app-arm64-v8a-release.apk", "app-universal-release.apk"):
+                pathlib.Path(d, n).write_bytes(b"")
+            self.assertTrue(verif.apk_de(d, "arm64-v8a").endswith("app-arm64-v8a-release.apk"))
+            self.assertIsNone(verif.apk_de(d, "x86_64"))
+
+
+class ComparerMesures(unittest.TestCase):
+    """PF-H1, PF-H2, PF-H4."""
+
+    def test_seuils_par_genre(self):
+        self.assertEqual(0.20, comparer.seuil("timeToInitialDisplayMs"))
+        self.assertEqual(0.10, comparer.seuil("memoryHeapSizeMaxKb"))
+        self.assertEqual(0.20, comparer.seuil("Partage.moteursFirstMs"))
+
+    def test_etapes_suivies(self):
+        self.assertEqual("Étape : construction des moteurs (ms)", comparer.libelle("Partage.moteursFirstMs"))
+        self.assertIsNone(comparer.libelle("inconnueMs"))
+
+    def test_lecture(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "a.json").write_text(json.dumps({"benchmarks": [
+                {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": {"median": 120.0}, "Partage.activiteFirstMs": {"median": 30.0}}},
+            ]}))
+            v = comparer.lire(d)
+            self.assertEqual(120.0, v[("demarrageTiede", "timeToInitialDisplayMs")])
+            self.assertEqual(30.0, v[("demarrageTiede", "Partage.activiteFirstMs")])
+
+
+class TailleApk(unittest.TestCase):
+    """PF-A11 : la taille est rangée par genre (code, natif, ressources) pour expliquer un écart."""
+
+    def test_categories(self):
+        self.assertEqual("Code natif (lib/)", taille.categorie("lib/arm64-v8a/libtorrent4j.so"))
+        self.assertEqual("Code Kotlin/Java (dex)", taille.categorie("classes2.dex"))
+        self.assertEqual("Ressources (res/)", taille.categorie("resources.arsc"))
+        self.assertEqual("Fichiers intégrés (assets/)", taille.categorie("assets/dexopt/baseline.prof"))
+
+
+class ProfilValide(unittest.TestCase):
+    """PF-B12 : seul un profil intact entre dans l'APK."""
+
+    BON = "HSPLfr/lillite/partage/MainActivity;->onCreate(Landroid/os/Bundle;)V\nLfr/lillite/partage/PartageApp;\nPLkotlin/collections/CollectionsKt;->listOf([Ljava/lang/Object;)Ljava/util/List;\n"
+
+    def test_valide(self):
+        self.assertTrue(profil.valide(self.BON, 3)[0])
+
+    def test_trop_court(self):
+        self.assertFalse(profil.valide(self.BON, 100)[0])
+
+    def test_abime(self):
+        self.assertFalse(profil.valide(self.BON + "<html>erreur</html>\n", 1)[0])
+
+
+class R8Retrait(unittest.TestCase):
+    """PF-A12 : classes de l'appli entièrement retirées par R8, nouvelles par rapport à main."""
+
+    USAGE = "fr.lillite.partage.Vieux\nfr.lillite.partage.Garde:\n    void inutile()\nokhttp3.internal.X\nfr.lillite.partage.ed2k.Mort\n"
+
+    def test_classes_retirees(self):
+        self.assertEqual({"fr.lillite.partage.Vieux", "fr.lillite.partage.ed2k.Mort"}, retrait.classes_retirees(self.USAGE))
+
+    def test_nouvelles(self):
+        avant = "fr.lillite.partage.Vieux\n"
+        self.assertEqual(["fr.lillite.partage.ed2k.Mort"], retrait.nouvelles(self.USAGE, avant))
+
+
+if __name__ == "__main__":
+    unittest.main()

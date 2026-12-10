@@ -79,6 +79,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
+    }
+
+    /** The screen itself, measured as one step of the start (cahier PF-H4). */
+    private fun create(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -229,6 +234,9 @@ private fun Root(vm: MainViewModel) {
     LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
+    // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
+    // screen is drawn and the main thread has gone idle, so the app answers at once.
+    androidx.activity.compose.ReportDrawnWhen { started }
     if (started) pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },

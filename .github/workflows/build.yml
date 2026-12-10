@@ -62,6 +62,8 @@ jobs:
         run: net-bittorrent/interop/i2psnark.sh
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
         run: ./gradlew test
+      - name: Tests des scripts de la version optimisée et des mesures
+        run: python3 -m unittest discover -s .github/scripts/tests -v
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
@@ -117,6 +119,35 @@ jobs:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
         run: ./gradlew :app:assembleDebug :extension-rar:assembleDebug
+      # Profil de démarrage produit par performances.yml sur main (branche donnees-profil), contrôlé
+      # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
+      - name: Profil de démarrage du dernier passage de main
+        run: |
+          d="$RUNNER_TEMP/profil"; mkdir -p "$d"
+          if git fetch -q --depth 1 origin donnees-profil 2>/dev/null \
+            && git show FETCH_HEAD:baseline-prof.txt > "$d/baseline-prof.txt" \
+            && python3 -I .github/scripts/profil-valide.py "$d/baseline-prof.txt"; then
+            mkdir -p app/src/release/generated/baselineProfiles
+            cp "$d/baseline-prof.txt" app/src/release/generated/baselineProfiles/
+            if git show FETCH_HEAD:startup-prof.txt > "$d/startup-prof.txt" && python3 -I .github/scripts/profil-valide.py "$d/startup-prof.txt"; then
+              cp "$d/startup-prof.txt" app/src/release/generated/baselineProfiles/
+            fi
+          else
+            echo "Pas encore de profil publié : version optimisée compilée sans profil."
+          fi
+      # Version optimisée (R8, non débogable), compilée et vérifiée à chaque passage, sans être publiée
+      # tant que la parité avec le débogage n'est pas prouvée (cahier PF-A1 à A15). Mêmes clé,
+      # versionCode et versionName que l'APK de débogage du même passage.
+      - name: Version optimisée (R8)
+        env:
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+        run: ./gradlew :app:assembleRelease
+      - name: Contrôles de la version optimisée (bloquants)
+        run: |
+          python3 -I .github/scripts/verifier-release.py app/build/outputs/apk/debug app/build/outputs/apk/release app/build/outputs \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Relecture d'une pile de plantage de la version optimisée
+        run: .github/scripts/verifier-retrace.sh
       - name: Effacer la clé du disque
         if: always()
         run: rm -f "$RUNNER_TEMP/partage.p12"
@@ -149,6 +180,45 @@ jobs:
             echo "Rangement du code dans $(basename "$apk") :"
             unzip -v "$apk" 'classes*.dex' 2>/dev/null | awk '$NF ~ /\.dex$/ { print "  " $NF, $2, $1 " octets" }' || true
           done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-optimise
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 14
+      # Correspondance R8 et symboles natifs : relire un rapport de plantage de la version optimisée
+      # (scripts/retrace.sh). Gardés 90 jours, le maximum de GitHub (cahier PF-A6, PF-A8).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: r8-correspondance
+          path: |
+            app/build/outputs/mapping/release/
+            app/build/outputs/native-debug-symbols/release/
+          retention-days: 90
+          if-no-files-found: error
+      # Taille et code retiré par R8, comparés au dernier passage de main (information, jamais bloquant).
+      - name: Version optimisée précédente (dernier passage de main)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: optimisee-main
+          key: optimisee-main-${{ github.run_id }}
+          restore-keys: optimisee-main-
+      - name: Taille et code retiré, comparés à main
+        continue-on-error: true
+        run: |
+          new=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)
+          python3 -I .github/scripts/taille-apk.py "$new" "$(ls optimisee-main/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I .github/scripts/r8-retrait.py app/build/outputs/mapping/release/usage.txt optimisee-main/usage.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Garder cette version optimisée comme référence
+        if: github.ref == 'refs/heads/main'
+        run: |
+          rm -rf optimisee-main && mkdir optimisee-main
+          cp "$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)" optimisee-main/
+          cp app/build/outputs/mapping/release/usage.txt optimisee-main/
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: optimisee-main
+          key: optimisee-main-${{ github.run_id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension-rar

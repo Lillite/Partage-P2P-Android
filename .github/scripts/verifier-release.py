@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Vérifie la version optimisée (R8) de l'appli contre la version de débogage du même passage.
+
+Cahier performances et fluidité, PF-A1, A8, A9, A13, A14 et B10. Pour chaque famille de
+processeurs (et l'APK universel) :
+- l'APK optimisé existe ;
+- même paquet, même versionCode, même versionName, même certificat de signature que le débogage ;
+- il n'est pas débogable, mais reste mesurable par adb (profileable shell) ;
+- code (dex) et bibliothèques natives rangés sans compression (lus en place par Android) ;
+- bibliothèques natives dépouillées (aucune section .debug_*), symboles gardés à part ;
+- profil de démarrage intégré (assets/dexopt) quand le dépôt en contient un.
+Usage : verifier-release.py <dossier APK debug> <dossier APK release> [<dossier sorties Gradle de app>]
+Code de sortie 1 si un contrôle échoue (bloquant : la version optimisée ne doit rien changer).
+"""
+import glob
+import os
+import re
+import struct
+import subprocess
+import sys
+import zipfile
+
+ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "universal"]
+
+
+def sections_debug_elf(data: bytes) -> list:
+    """Noms des sections .debug_* d'une bibliothèque ELF (32 ou 64 bits), vide si dépouillée."""
+    if data[:4] != b"\x7fELF":
+        return []
+    bits64 = data[4] == 2
+    fin = "<" if data[5] == 1 else ">"
+    if bits64:
+        e_shoff = struct.unpack_from(fin + "Q", data, 0x28)[0]
+        e_shentsize, e_shnum, e_shstrndx = struct.unpack_from(fin + "HHH", data, 0x3A)
+    else:
+        e_shoff = struct.unpack_from(fin + "I", data, 0x20)[0]
+        e_shentsize, e_shnum, e_shstrndx = struct.unpack_from(fin + "HHH", data, 0x2E)
+    if e_shoff == 0 or e_shnum == 0 or e_shstrndx >= e_shnum:
+        return []
+
+    def entete(i):
+        off = e_shoff + i * e_shentsize
+        if bits64:
+            name, _, _, _, offset, size = struct.unpack_from(fin + "IIQQQQ", data, off)
+        else:
+            name, _, _, _, offset, size = struct.unpack_from(fin + "IIIIII", data, off)
+        return name, offset, size
+
+    _, str_off, str_size = entete(e_shstrndx)
+    table = data[str_off:str_off + str_size]
+    noms = []
+    for i in range(e_shnum):
+        n, _, _ = entete(i)
+        fin_nom = table.find(b"\0", n)
+        nom = table[n:fin_nom if fin_nom >= 0 else None].decode("ascii", "replace")
+        if nom.startswith(".debug_"):
+            noms.append(nom)
+    return noms
+
+
+def controle_zip(apk: str) -> list:
+    """Problèmes de rangement : dex ou .so compressés, .so non dépouillées."""
+    problemes = []
+    with zipfile.ZipFile(apk) as z:
+        for i in z.infolist():
+            if i.filename.endswith(".dex") or (i.filename.startswith("lib/") and i.filename.endswith(".so")):
+                if i.compress_type != zipfile.ZIP_STORED:
+                    problemes.append(f"{i.filename} est compressé (doit être rangé tel quel)")
+            if i.filename.startswith("lib/") and i.filename.endswith(".so"):
+                debug = sections_debug_elf(z.read(i.filename))
+                if debug:
+                    problemes.append(f"{i.filename} contient des symboles de débogage ({', '.join(debug[:3])})")
+    return problemes
+
+
+def a_profil(apk: str) -> bool:
+    with zipfile.ZipFile(apk) as z:
+        return "assets/dexopt/baseline.prof" in z.namelist()
+
+
+def badging(texte: str) -> dict:
+    """Paquet, versionCode, versionName et débogable, d'après « aapt2 dump badging »."""
+    m = re.search(r"package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'", texte)
+    return {
+        "paquet": m.group(1) if m else None,
+        "versionCode": m.group(2) if m else None,
+        "versionName": m.group(3) if m else None,
+        "debogable": "application-debuggable" in texte,
+    }
+
+
+def profileable_shell(xmltree: str) -> bool:
+    """Vrai si le manifeste (aapt2 dump xmltree) déclare <profileable android:shell="true">."""
+    bloc = xmltree.split("E: profileable", 1)
+    return len(bloc) == 2 and re.search(r"A: [^\n]*shell[^\n]*=(true|0xffffffff|\(type 0x12\)0xffffffff)", bloc[1].split("E: ", 1)[0]) is not None
+
+
+def certificat(texte: str) -> str | None:
+    m = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-f]+)", texte)
+    return m.group(1) if m else None
+
+
+def outil(nom: str) -> str:
+    racine = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+    trouves = sorted(glob.glob(os.path.join(racine, "build-tools", "*", nom)))
+    if not trouves:
+        raise SystemExit(f"::error::Outil {nom} introuvable dans {racine}/build-tools")
+    return trouves[-1]
+
+
+def lancer(*args) -> str:
+    return subprocess.run(list(args), capture_output=True, text=True, check=False).stdout
+
+
+def apk_de(dossier: str, abi: str) -> str | None:
+    trouves = [f for f in glob.glob(os.path.join(dossier, "*.apk")) if f"-{abi}-" in os.path.basename(f)]
+    return trouves[0] if trouves else None
+
+
+def main() -> int:
+    debug_dir, release_dir = sys.argv[1], sys.argv[2]
+    sorties = sys.argv[3] if len(sys.argv) > 3 else None
+    aapt2, apksigner = outil("aapt2"), outil("apksigner")
+    profil_attendu = os.path.isfile("app/src/release/generated/baselineProfiles/baseline-prof.txt")
+    erreurs = []
+    print("## Version optimisée (R8) comparée au débogage\n")
+    print("| APK | Taille débogage | Taille optimisée | Écart | Contrôles |")
+    print("|---|---:|---:|---:|---|")
+    for abi in ABIS:
+        d, r = apk_de(debug_dir, abi), apk_de(release_dir, abi)
+        if not r:
+            erreurs.append(f"APK optimisé {abi} absent")
+            continue
+        if not d:
+            erreurs.append(f"APK de débogage {abi} absent")
+            continue
+        bd, br = badging(lancer(aapt2, "dump", "badging", d)), badging(lancer(aapt2, "dump", "badging", r))
+        ici = []
+        for cle in ("paquet", "versionCode", "versionName"):
+            if bd[cle] != br[cle] or br[cle] is None:
+                ici.append(f"{cle} différent ({bd[cle]} / {br[cle]})")
+        if br["debogable"]:
+            ici.append("l'APK optimisé est débogable")
+        if not profileable_shell(lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", r)):
+            ici.append("profileable shell absent")
+        cd = certificat(lancer(apksigner, "verify", "--print-certs", d))
+        cr = certificat(lancer(apksigner, "verify", "--print-certs", r))
+        if cd is None or cd != cr:
+            ici.append(f"certificat différent ou absent ({cd} / {cr})")
+        ici += controle_zip(r)
+        if profil_attendu and not a_profil(r):
+            ici.append("profil de démarrage absent de l'APK")
+        td, tr = os.path.getsize(d), os.path.getsize(r)
+        print(f"| {abi} | {td / 1048576:.1f} Mo | {tr / 1048576:.1f} Mo | {(tr - td) / td:+.0%} | {'ok' if not ici else '; '.join(ici)} |")
+        erreurs += [f"{abi} : {e}" for e in ici]
+    if sorties:
+        mapping = os.path.join(sorties, "mapping", "release", "mapping.txt")
+        if not os.path.isfile(mapping) or os.path.getsize(mapping) == 0:
+            erreurs.append("fichier de correspondance R8 (mapping.txt) absent")
+        symboles = glob.glob(os.path.join(sorties, "native-debug-symbols", "release", "*.zip"))
+        print(f"\nCorrespondance R8 : {'présente' if os.path.isfile(mapping) else 'absente'} ; "
+              f"symboles natifs à part : {'présents' if symboles else 'aucun (bibliothèques déjà sans symboles)'}.")
+    print(f"\nProfil de démarrage dans le dépôt : {'oui' if profil_attendu else 'pas encore (produit par performances.yml)'}.")
+    for e in erreurs:
+        print(f"::error::Version optimisée : {e}", file=sys.stderr)
+    return 1 if erreurs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
