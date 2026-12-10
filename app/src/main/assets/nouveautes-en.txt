@@ -1,4 +1,14 @@
 ## 2026-12-09
+# Search: sorting, wish list and series
+- Sort results by relevance, sources, size, publication date (when the site provides it) or name.
+- "Hide what I already have": hides files that are shared, in progress, finished or deleted since; the latter carry the "Deleted since" mark.
+- Long press on a result to select several, then download them all at once.
+- Filters saved under a name ("French 1080p movies"), applied again in one gesture.
+- Voice search: the microphone in the search field.
+- "Work details" from a result: poster, summary, year, rating and runtime.
+- Wish list: a title searched on its own at regular intervals, downloaded as soon as a file meets your criteria, on eMule and BitTorrent. Never from a private tracker.
+- Series tracking: each new episode is searched as soon as it airs (TVmaze calendar).
+
 # Instant messaging and anti-spam
 - Full-screen messaging: bubbles, send time, pending, sent, received and read states (between two Partage P2P apps).
 - Conversations are saved, and pending messages go out on their own as soon as the other person is back.
@@ -51,3 +61,10 @@
 - A bare magnet link becomes a real .torrent file: the app first asks peers for its information.
 - Before sharing a private torrent, a warning reminds you that your personal key is inside.
 - Direct sending to your seedbox in one tap: qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 and Synology, with folder, category, pause and piece order of your choice. Credentials encrypted on the phone, guide to get them (Settings › Seedbox).
+
+# Bottom bar your way and Feeds tab
+- New Feeds tab: your RSS feeds and automatic downloading, one tap away (still in Settings too).
+- The bottom bar shows 5 pages of your choice, plus a "More" button that opens all the others (Settings, My files, Transfers…).
+- Choose and order the 5 pages by dragging them: "More" › Customize the bar, or Settings.
+- Your order is kept: only Settings gives its place to Feeds and moves into "More" (Settings button also on Home).
+- On a tablet or wide screen, a side rail shows all the pages.

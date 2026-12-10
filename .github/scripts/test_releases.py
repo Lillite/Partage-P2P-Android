@@ -313,8 +313,10 @@ class Automatisation(unittest.TestCase):
         self.assertIn("Pas de nouveauté visible", R.rendu(contexte_exemple()))
 
     def test_RL23_anglais_complet_et_manque_dit_franchement(self):
-        fr = (RACINE / R.NOUVEAUTES).read_text(encoding="utf-8")
-        en = (RACINE / R.NOUVEAUTES_EN).read_text(encoding="utf-8")
+        # Textes d'exemple : un test sur les vrais fichiers bloquerait toute autre PR qui ajoute une
+        # nouveauté sans sa traduction (ce manque n'est qu'un avertissement, RL-24).
+        fr = "## 2026-12-09\n# Accueil\n- Ligne A\n- Ligne B\n\n## 2026-12-10\n# Flux\n- Ligne C\n"
+        en = "## 2026-12-09\n# Home\n- Line A\n- Line B\n\n## 2026-12-10\n# Feeds\n- Line C\n"
         self.assertEqual(R.ecarts_traduction(fr, en), [])
         self.assertEqual([s.date for s in R.lire_sections(fr)], [s.date for s in R.lire_sections(en)])
         manque = R.ecarts_traduction(fr + "\n# Nouveau\n- x\n", en)
