@@ -203,4 +203,32 @@ class FeedEngineTest {
         assertTrue("log de $lines lignes", lines < 1_100)
         assertEquals(1, store().size)
     }
+
+    @Test fun fx26LiveOriginsEnterTheFluxOnlyWhenTurnedOn() {
+        val live = fr.lillite.partage.core.LiveFeed()
+        val hash = "0123456789abcdef0123456789abcdef01234567"
+        live.addAll(fr.lillite.partage.core.FeedOrigin.DHT, listOf(
+            fr.lillite.partage.core.SearchHit("Film 2026 1080p", 5_000, "magnet:?xt=urn:btih:$hash", fr.lillite.partage.core.NetworkId.BITTORRENT, "DHT",
+                id = fr.lillite.partage.core.ContentId.BtInfoHash(hash)),
+        ), at = now)
+        live.addAll(fr.lillite.partage.core.FeedOrigin.KAD, listOf(
+            fr.lillite.partage.core.SearchHit("Album.flac", 9_000, "ed2k://|file|Album.flac|9000|0123456789abcdef0123456789abcdef|/", fr.lillite.partage.core.NetworkId.KAD, "Kad",
+                id = fr.lillite.partage.core.ContentId.Ed2kHash("0123456789abcdef0123456789abcdef")),
+        ), at = now)
+        var on = emptySet<String>()
+        val hub = FeedHub(store(), FeedBook(tmp.root.resolve("flux.json"))) { listOf(LiveFeedConnector(live) { on }) }
+        hub.collect()
+        assertEquals("rien sans choix de l'utilisateur", 0, hub.store.size)
+        on = setOf("DHT")
+        hub.collect()
+        assertEquals(1, hub.store.size)
+        val it = hub.store.query(FeedFilter(), FeedSort.DATE).single()
+        assertEquals("btih:$hash", it.key)
+        assertEquals("direct:DHT", it.seen.single().sourceId)
+        on = setOf("DHT", "KAD")
+        hub.collect()
+        assertEquals(2, hub.store.size)
+        assertEquals(FeedNetwork.ED2K, hub.store.query(FeedFilter(networks = setOf(FeedNetwork.ED2K)), FeedSort.DATE).single().network)
+        assertEquals(2, hub.sources().size)
+    }
 }

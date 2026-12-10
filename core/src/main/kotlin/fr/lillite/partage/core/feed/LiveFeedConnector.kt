@@ -1,0 +1,57 @@
+package fr.lillite.partage.core.feed
+
+import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.FeedOrigin
+import fr.lillite.partage.core.LiveFeed
+import fr.lillite.partage.core.NetworkId
+
+/**
+ * FX-26: the live feed (what our DHT and Kad nodes come across, the sites' latest uploads) in
+ * the Flux, for the origins the user turned on only ([FeedSettings.liveOrigins], none by
+ * default: the DHT alone brings thousands of names an hour). Nothing is asked to any site here:
+ * the live feed keeps its own rhythms and care rules.
+ */
+class LiveFeedConnector(private val live: LiveFeed, private val origins: () -> Set<String>) : FeedConnector {
+    override val network = FeedNetwork.TORRENT
+
+    override fun sources(): List<FeedSourceInfo> {
+        val on = origins()
+        val counts = live.items.value.groupingBy { it.origin }.eachCount()
+        return FeedOrigin.entries.filter { it.name in on }.map { o ->
+            FeedSourceInfo(id = sourceId(o), name = "En direct : ${o.label}", network = networkOf(o), account = o == FeedOrigin.ACCOUNTS, itemCount = counts[o] ?: 0)
+        }
+    }
+
+    override fun latest(): List<FeedItem> {
+        val on = origins()
+        if (on.isEmpty()) return emptyList()
+        return live.items.value.filter { it.origin.name in on }.map { toItem(it) }
+    }
+
+    companion object {
+        fun sourceId(o: FeedOrigin): String = "direct:${o.name}"
+
+        private fun networkOf(o: FeedOrigin): FeedNetwork = if (o == FeedOrigin.KAD) FeedNetwork.ED2K else FeedNetwork.TORRENT
+
+        fun toItem(i: fr.lillite.partage.core.FeedItem): FeedItem {
+            val h = i.hit
+            val btih = (h.id as? ContentId.BtInfoHash)?.hex
+            val ed2k = (h.id as? ContentId.Ed2kHash)?.hex
+            val network = if (h.network == NetworkId.BITTORRENT) FeedNetwork.TORRENT else FeedNetwork.ED2K
+            return FeedItem(
+                key = FeedItem.keyOf(h.title, h.size, infoHash = btih, ed2k = ed2k),
+                network = network,
+                title = h.title,
+                size = h.size,
+                published = h.published ?: i.at,
+                page = h.pageUrl,
+                magnet = h.link.takeIf { it.startsWith("magnet:") },
+                torrentUrl = h.link.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+                infoHash = btih,
+                ed2k = h.link.takeIf { it.startsWith("ed2k://") },
+                seeders = h.sources,
+                seen = listOf(FeedSeen(sourceId(i.origin), "En direct : ${i.origin.label}", i.at, h.pageUrl)),
+            )
+        }
+    }
+}
