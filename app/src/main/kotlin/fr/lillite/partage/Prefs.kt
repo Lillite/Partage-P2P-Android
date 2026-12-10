@@ -36,7 +36,7 @@ data class AddPreset(
 
 @Serializable
 data class EmuleSettings(
-    /** eMule on mobile data (on: everything at full by default, Idriss 9 Dec. 2026; CGNAT often gives a low ID). */
+    /** eMule on mobile data (on: everything at full by default, maintainer's rule of 9 Dec. 2026; CGNAT often gives a low ID). */
     val onMobile: Boolean = true,
     // ---- Connection (step 10) ----
     /** TCP port; 0 until the first start picks one at random (10000–60000). */
@@ -346,9 +346,9 @@ data class EmuleSettings(
     val limitsRev: Int = 0,
 ) {
     /**
-     * Idriss's rule (9 Dec. 2026): no setting may make him miss a file or a source. Settings
+     * The maintainer's rule (9 Dec. 2026): no setting may make the user miss a file or a source. Settings
      * saved before it get no source, search or drop limits, and at least the new connection
-     * values; later choices of his are kept (limitsRev = 1).
+     * values; later choices of the user are kept (limitsRev = 1).
      */
     fun unlimited(): EmuleSettings = (if (limitsRev >= 1) this else copy(
         maxSourcesPerFile = 0, maxSourcesTotal = 0, kadMaxResults = 0,
@@ -357,8 +357,8 @@ data class EmuleSettings(
         maxConnections = maxOf(maxConnections, 2_000), newConnectionsPer5s = maxOf(newConnectionsPer5s, 100), halfOpen = maxOf(halfOpen, 100),
         limitsRev = 1,
     )).let { e ->
-        // limitsRev 2 (Idriss, 9 Dec. 2026: everything at full by default): values still at the
-        // old cautious defaults move to the new ones; a value he chose himself stays.
+        // limitsRev 2 (maintainer's rule, 9 Dec. 2026: everything at full by default): values still at the
+        // old cautious defaults move to the new ones; a value the user chose stays.
         if (e.limitsRev >= 2) e else e.copy(
             onMobile = true, uploadOnMobile = true,
             uploadLimitMobile = if (e.uploadLimitMobile == 50) 0 else e.uploadLimitMobile,
@@ -516,7 +516,7 @@ data class UserSettings(
     val defaultsRev: Int = 0,
 ) {
     /**
-     * Idriss's rule (9 Dec. 2026): every default at its useful maximum, nothing for him to touch.
+     * The maintainer's rule (9 Dec. 2026): every default at its useful maximum, nothing for the user to touch.
      * Settings saved before it move to the new values where they still hold the old defaults.
      */
     fun maxed(): UserSettings {

@@ -36,6 +36,7 @@ object Shortcuts {
             add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
+            add(tab(context, Tabs.FEED, "Flux", android.R.drawable.ic_menu_agenda)) // FX-25
             chats.forEach { c ->
                 add(
                     ShortcutInfoCompat.Builder(context, "conversation-${c.key.hashCode()}")

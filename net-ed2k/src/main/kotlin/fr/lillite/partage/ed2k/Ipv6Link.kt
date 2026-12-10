@@ -22,7 +22,10 @@ class Ipv6Link(
     private val bridge: PeerBridge,
     /** jed2k's listening socket, where incoming connections are handed. */
     private val jed2k: () -> InetSocketAddress,
-    private val addresses: () -> List<Inet6Address> = ::globalAddresses,
+    /** Global IPv6 addresses; any address in tests (the container may have no IPv6). */
+    private val addresses: () -> List<InetAddress> = ::globalAddresses,
+    /** IP filter and bans: checked on both directions, like every other path into jed2k. */
+    private val blocked: (InetAddress) -> Boolean = { false },
 ) {
     private val listeners = ConcurrentHashMap<String, ServerSocket>()
     @Volatile var enabled = false
@@ -54,6 +57,7 @@ class Ipv6Link(
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val c = runCatching { s.accept() }.getOrNull() ?: break
+            if (runCatching { blocked(c.inetAddress) }.getOrDefault(true)) { runCatching { c.close() }; continue }
             accepted++
             bridge.incoming(SocketStream(c, KIND), jed2k(), null)
         }
@@ -63,6 +67,7 @@ class Ipv6Link(
     fun connect(target: String): PeerStream? {
         val (host, p) = parse(target) ?: return null
         if (!enabled || listeners.isEmpty()) return null
+        if (blocked(host)) return null
         val s = Socket()
         return runCatching {
             s.connect(InetSocketAddress(host, p), 5_000)

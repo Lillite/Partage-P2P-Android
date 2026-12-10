@@ -30,7 +30,7 @@ class SeedboxTest {
         MockResponse.Builder().code(200).body(body).apply { headers.forEach { addHeader(it.first, it.second) } }.build()
     private fun code(c: Int, vararg headers: Pair<String, String>) =
         MockResponse.Builder().code(c).apply { headers.forEach { addHeader(it.first, it.second) } }.build()
-    private fun cfg(kind: SeedboxKind, s: MockWebServer, user: String = "idriss", secret: String = "motdepasse") =
+    private fun cfg(kind: SeedboxKind, s: MockWebServer, user: String = "utilisateur", secret: String = "motdepasse") =
         SeedboxConfig("1", "Test", kind, s.url("/").toString(), user, secret)
 
     /** The value of one field of a multipart form. */
@@ -46,7 +46,7 @@ class SeedboxTest {
             assertEquals(SendResult.Added, r)
             val login = s.takeRequest()
             assertEquals("/api/v2/auth/login", login.url.encodedPath)
-            assertEquals("username=idriss&password=motdepasse", login.body!!.utf8())
+            assertEquals("username=utilisateur&password=motdepasse", login.body!!.utf8())
             assertTrue(login.headers["Referer"]!!.startsWith(s.url("/").toString().trimEnd('/')))
             val add = s.takeRequest()
             assertEquals("/api/v2/torrents/add", add.url.encodedPath)
@@ -149,7 +149,7 @@ class SeedboxTest {
             assertEquals(SendResult.Added, r)
             val first = s.takeRequest()
             assertEquals("/transmission/rpc", first.url.encodedPath)
-            assertEquals(okhttp3.Credentials.basic("idriss", "motdepasse"), first.headers["Authorization"])
+            assertEquals(okhttp3.Credentials.basic("utilisateur", "motdepasse"), first.headers["Authorization"])
             val second = s.takeRequest()
             assertEquals("jeton42", second.headers[TransmissionClient.SESSION])
             val json = Json.parseToJsonElement(second.body!!.utf8()).jsonObject
@@ -250,11 +250,11 @@ class SeedboxTest {
 
     @Test fun rtorrentLoadsTheRawTorrentWithFolderAndLabel() = runTest {
         server(xml("<i4>0</i4>")).use { s ->
-            val c = SeedboxConfig("1", "R", SeedboxKind.RTORRENT, s.url("/RPC2").toString(), "idriss", "motdepasse")
+            val c = SeedboxConfig("1", "R", SeedboxKind.RTORRENT, s.url("/RPC2").toString(), "utilisateur", "motdepasse")
             assertEquals(SendResult.Added, Seedboxes.client(c, http).sendTorrent(torrent, "a.torrent", SendOptions(folder = "/home/films", label = "HD")))
             val r = s.takeRequest()
             assertEquals("/RPC2", r.url.encodedPath)
-            assertEquals(okhttp3.Credentials.basic("idriss", "motdepasse", Charsets.UTF_8), r.headers["Authorization"])
+            assertEquals(okhttp3.Credentials.basic("utilisateur", "motdepasse", Charsets.UTF_8), r.headers["Authorization"])
             val body = r.body!!.utf8()
             assertTrue(body.contains("<methodName>load.raw_start</methodName>"))
             assertTrue(body.contains("<param><value><string></string></value></param>"))
@@ -320,14 +320,14 @@ class SeedboxTest {
 
     @Test fun floodAuthenticatesThenAddsUrls() = runTest {
         server(
-            ok("""{"success":true,"username":"idriss","level":10}""", "Set-Cookie" to "jwt=tok; Path=/; HttpOnly"),
+            ok("""{"success":true,"username":"utilisateur","level":10}""", "Set-Cookie" to "jwt=tok; Path=/; HttpOnly"),
             ok("[\"ABCDEF\"]"),
             MockResponse.Builder().code(202).body("[]").build(),
         ).use { s ->
             val c = Seedboxes.client(cfg(SeedboxKind.FLOOD, s), http)
             assertEquals(SendResult.Added, c.sendMagnet("magnet:?xt=urn:btih:00", SendOptions(folder = "/dl", label = "films", paused = true)))
             val auth = Json.parseToJsonElement(s.takeRequest().body!!.utf8()).jsonObject
-            assertEquals("idriss", auth["username"]!!.jsonPrimitive.content)
+            assertEquals("utilisateur", auth["username"]!!.jsonPrimitive.content)
             val add = s.takeRequest()
             assertEquals("/api/torrents/add-urls", add.url.encodedPath)
             assertEquals("jwt=tok", add.headers["Cookie"])
@@ -357,7 +357,7 @@ class SeedboxTest {
             assertEquals("/webapi/entry.cgi", login.url.encodedPath)
             assertEquals(null, login.url.query)
             val form = login.body!!.utf8()
-            assertTrue(form.contains("account=idriss") && form.contains("passwd=motdepasse") && form.contains("session=DownloadStation") && form.contains("format=sid"))
+            assertTrue(form.contains("account=utilisateur") && form.contains("passwd=motdepasse") && form.contains("session=DownloadStation") && form.contains("format=sid"))
             val task = s.takeRequest()
             assertEquals("/webapi/DownloadStation/task.cgi", task.url.encodedPath)
             val body = task.body!!.utf8()

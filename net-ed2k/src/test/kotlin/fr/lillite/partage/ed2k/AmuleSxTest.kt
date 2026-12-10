@@ -258,11 +258,16 @@ class AmuleSxTest {
         kotlinx.coroutines.runBlocking { c.add(Links.parse(link)!!) }
         waitFor("C reçoit des données de B", 60_000, { c.transfers.value.toString() }) { (c.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0 }
 
-        val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
-        Thread.sleep(2_000)
-        amulecmd(ec, "connect $AMULE:${fake.port}")
-        waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() >= 2 }
-        amulecmd(ec, "add $link")
+        var ec = 0
+        fun launchAmule() {
+            val logins = fake.logins.get()
+            ec = startAmule(ServerEntry("faux", AMULE, fake.port)).second
+            Thread.sleep(2_000)
+            amulecmd(ec, "connect $AMULE:${fake.port}")
+            waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > logins }
+            amulecmd(ec, "add $link")
+        }
+        launchAmule()
         // Diagnostics: every change of the TCP connections to B and to the server, timestamped.
         val tcpLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val sampler = Thread {
@@ -282,12 +287,36 @@ class AmuleSxTest {
         }
         bRate = 0
         waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }
+        // The callback itself: aMule connects to B and data flows on that connection.
+        waitFor("aMule rappelle B et reçoit des données", 120_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) {
+            // C took the whole file from B first: anything beyond went to aMule.
+            b.uploadState.value.uploads.any { it.client == "sx" && it.sent > 0 } || b.uploadState.value.sessionSent > data.size
+        }
         val got = File(root, "amule-recus/rappel.bin")
-        waitFor("aMule a le fichier", 180_000, {
+        // aMule 2.3.3 faults, each with its own report. Its Asio bug can freeze its end of the
+        // connection: B would time it out, keep it in its queue and call it back, but aMule only
+        // drops that socket itself about 100 s later; on that exact signature aMule is restarted
+        // instead (same user hash and .part), and connects to B by itself. Its task scheduler
+        // race can leave the finished file "Completing" (see AmuleCompletionNudge).
+        val stall = AmuleStallWatch(bPort)
+        var restarts = 0
+        val nudge = AmuleCompletionNudge(File(root, "amule-recus"), { amulecmd(ec, it) })
+        waitFor("aMule a le fichier", 300_000, {
+            "redémarrages pour le bogue Asio d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges}\n" +
             b.uploadState.value.toString() + "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" +
                 fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it }.takeLast(300).joinToString("\n") +
                 "\n" + amuleFiles() + "\n" + amuleLog()
-        }) { got.isFile && got.length() == data.size.toLong() }
+        }) {
+            if (restarts < 10 && stall.stalled()) {
+                restarts++
+                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                stall.reset()
+                launchAmule()
+            }
+            nudge.check()
+            got.isFile && got.length() == data.size.toLong()
+        }
         sampler.interrupt()
         assertArrayEquals(data, got.readBytes())
     }
@@ -310,13 +339,34 @@ class AmuleSxTest {
 
         val fake = FakeEd2kServer("faux", sources = { emptyList() }, bind = InetAddress.getByName(AMULE))
         fakes += fake
-        val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
-        Thread.sleep(2_000)
-        amulecmd(ec, "connect $AMULE:${fake.port}")
-        waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > 0 }
-        amulecmd(ec, "add ed2k://|file|reprise.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/")
+        fun launchAmule() {
+            val logins = fake.logins.get()
+            val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
+            Thread.sleep(2_000)
+            amulecmd(ec, "connect $AMULE:${fake.port}")
+            waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > logins }
+            // Again after a restart: aMule keeps its .part, and takes the link's source anew.
+            amulecmd(ec, "add ed2k://|file|reprise.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/")
+        }
+        launchAmule()
+        // aMule's Asio bug (see AmuleStallWatch) can freeze its end of the connection to B: on
+        // that exact signature aMule is restarted (its .part is kept) and goes on from B.
+        val stall = AmuleStallWatch(bPort)
+        var restarts = 0
         // a bit more than one part (9.28 MB): one complete part and a partial one
-        waitFor("aMule a reçu plus d'une partie", 120_000, { amuleLog() + "\n--- journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(120).joinToString("\n") }) { b.uploadState.value.sessionSent > 13_000_000 }
+        waitFor("aMule a reçu plus d'une partie", 180_000, {
+            "redémarrages pour le bogue d'aMule : $restarts\n" + amuleLog() + "\n--- journal ---\n" +
+                fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "10.77.0." in it }.takeLast(150).joinToString("\n")
+        }) {
+            if (restarts < 10 && stall.stalled()) {
+                restarts++
+                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                stall.reset()
+                launchAmule()
+            }
+            b.uploadState.value.sessionSent > 13_000_000
+        }
         amule!!.destroy()
         assertTrue("aMule ne s'arrête pas", amule!!.waitFor(30, TimeUnit.SECONDS))
         val tmp = File(root, "amule-tmp")

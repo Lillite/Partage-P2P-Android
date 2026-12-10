@@ -52,7 +52,7 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   `pop_tex_trackers_ex`) : jamais ajoutées au torrent, l'appli les teste avant tout usage.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
-  Proposer un correctif à libtorrent : seulement avec l'accord d'Idriss, un par un.
+  Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
   Correctif `patches/i2pd/0001-sam-subsession-datagram-version.patch` : dans une session MASTER,
@@ -60,7 +60,7 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   il envoie désormais chaque datagramme au format de la sous-session qui l'émet (Datagram2,
   Datagram3), ce qu'exigent les trackers UDP sur I2P. Non testable hors du réseau I2P (pas de
   tunnels sans réseau) : vérifié par relecture du code d'i2pd ; à proposer à i2pd avec l'accord
-  d'Idriss.
+  du mainteneur.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.
