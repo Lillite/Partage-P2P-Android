@@ -54,7 +54,7 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
     }
 
     private fun load(): List<PastSearch> = runCatching {
-        file?.takeIf { it.exists() }?.readLines()?.mapNotNull { line ->
+        file?.takeIf { it.exists() }?.let { fr.lillite.partage.core.security.PrivateStore.readLines(it) }?.mapNotNull { line ->
             val p = line.split('\t')
             if (p.size < 6) return@mapNotNull null
             PastSearch(p[5], runCatching { SearchKind.valueOf(p[1]) }.getOrDefault(SearchKind.FILES), p[2] == "1", p[3] == "1", p[4], p[0].toLongOrNull() ?: 0)
@@ -64,12 +64,9 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
     private fun save() {
         val f = file ?: return
         runCatching {
-            f.parentFile?.mkdirs()
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(_items.value.joinToString("") { s ->
+            fr.lillite.partage.core.security.PrivateStore.writeText(f, _items.value.joinToString("") { s ->
                 listOf(s.at.toString(), s.kind.name, if (s.emule) "1" else "0", if (s.bittorrent) "1" else "0", s.mode, s.text).joinToString("\t") + "\n"
             })
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         }.onFailure { Journal.w("Recherche", "Historique non enregistré : ${it.message}") }
     }
 }

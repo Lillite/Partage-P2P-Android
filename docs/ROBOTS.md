@@ -1,5 +1,7 @@
 # Compiler, tester et les robots du dépôt
 
+*English version: [ROBOTS.en.md](ROBOTS.en.md).*
+
 ## Compiler en local
 
 Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 21,
@@ -67,11 +69,11 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Android Lint | `lint.yml` | push sur `main`, PR vers `main` | permissions, API trop récentes, fuites, accessibilité |
 | Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique |
 | Dependabot auto-fusion | `dependabot-auto.yml` | PR de Dependabot | fusion une fois la CI verte : versions correctives toujours (sauf libtorrent4j), mineures sauf plugin Android, Kotlin et libtorrent4j, majeures jamais (relues) |
-| Fuzzing | `fuzzing.yml` | chaque lundi, PR qui touchent `fuzz/` ou ce robot | Jazzer sur les paquets eD2k et Kad, liens magnet et ed2k, expressions de recherche |
+| Fuzzing | `fuzzing.yml` | chaque lundi, PR qui touchent `fuzz/` ou ce robot | Jazzer sur les paquets eD2k et Kad, liens magnet et ed2k, expressions de recherche, trames de messagerie (`PartageFuzzTest.chatFrames`) et index partagé (`PartageFuzzTest.sharedIndex`) |
 | Interopérabilité eMuleAI | `interop-emuleai.yml` | chaque mardi, PR qui touchent le NAT-T, uTP, le buddy, Kad de jed2k ou ce test | vrai eMuleAI 1.6 sous Wine : buddy Kad, rendez-vous relayé, uTP, téléchargement complet |
 | Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
 | Scorecard | `scorecard.yml` | push sur `main`, chaque lundi | pratiques de sécurité du dépôt (OpenSSF) |
-| Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs et ADR documentés, réglages à jour, rien de privé dans la documentation |
+| Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs, ADR et extensions de protocole documentés, version anglaise de chaque document, liens internes valides, réglages à jour, rien de privé dans la documentation |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
 | Veille moteur natif | `veille-natif.yml` | chaque lundi | ticket si libtorrent, Boost, OpenSSL, SWIG, le NDK, i2pd ou UnRAR ont une nouvelle version |

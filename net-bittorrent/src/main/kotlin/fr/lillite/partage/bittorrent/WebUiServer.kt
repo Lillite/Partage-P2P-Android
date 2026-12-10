@@ -31,6 +31,10 @@ class WebUiServer(
     private val others: List<fr.lillite.partage.core.TransferEngine> = emptyList(),
     /** Guest account (eMule's low-rights web user): sees the list and speeds, changes nothing. */
     private val guestPassword: String? = null,
+    /** CF-84: secret of the authenticator app; when set, a one-time code is asked after the password. */
+    private val totpSecret: String? = null,
+    /** CF-84: every sign-in attempt (address, time, outcome), for the log and the phone's alert. */
+    private val onLogin: ((fr.lillite.partage.core.security.LoginEvent) -> Unit)? = null,
 ) : AutoCloseable {
     init {
         require(password.length >= 8) { "Mot de passe de 8 caractères minimum" }
@@ -44,6 +48,11 @@ class WebUiServer(
     private val failures = ConcurrentHashMap<String, Pair<Int, Long>>()
     private val json = Json { encodeDefaults = true }
     @Volatile private var open = true
+    /** Time step of the last one-time code accepted: a code is never accepted twice. */
+    /** Step of the last one-time code accepted, per account (full, guest): a code never serves twice. */
+    private val lastTotpStep = HashMap<Boolean, Long>()
+    /** Lockouts already written to the log (ip → start of the lockout): one line per lockout, not per request. */
+    private val lockLogged = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     val port: Int get() = server.localPort
 
@@ -99,20 +108,32 @@ class WebUiServer(
         when {
             // A name that resolves to us only by DNS rebinding is refused: the page is reached by IP address.
             !hostOk(headers) -> text(out, 421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
-            method == "GET" && path == "/" -> html(out, if (authed) PAGE else LOGIN)
+            method == "GET" && path == "/" -> html(out, if (authed) PAGE else login(totpSecret != null))
             method == "POST" && path == "/login" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
             method == "POST" && path == "/login" -> {
                 val f = failures[ip]
                 if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < lockMs(f.first)) {
+                    if (lockLogged.put(ip, f.second) != f.second) log(ip, fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED, false)
                     return text(out, 429, "Trop d'essais, réessayez dans ${(lockMs(f.first) / 60_000)} minute(s)")
                 }
                 // Old failures are forgotten, so the table cannot grow without end.
-                if (failures.size > 1_000) failures.entries.removeIf { now - it.value.second > 60L * 60_000 }
+                if (failures.size > 1_000) { failures.entries.removeIf { now - it.value.second > 60L * 60_000 }; lockLogged.keys.retainAll(failures.keys) }
                 val given = form["password"].orEmpty()
                 val full = constantEquals(given, password)
                 val guest = !full && !guestPassword.isNullOrEmpty() && constantEquals(given, guestPassword)
-                if (full || guest) {
-                    failures.remove(ip)
+                // CF-84: the right password is not enough when a one-time code is asked
+                val codeOk = (!full && !guest) || totpSecret == null || synchronized(lastTotpStep) {
+                    fr.lillite.partage.core.security.Totp.verify(totpSecret, form["code"].orEmpty(), now, lastTotpStep[full] ?: Long.MIN_VALUE)
+                        ?.also { lastTotpStep[full] = it } != null
+                }
+                val outcome = when {
+                    !full && !guest -> fr.lillite.partage.core.security.LoginEvent.Outcome.BAD_PASSWORD
+                    !codeOk -> fr.lillite.partage.core.security.LoginEvent.Outcome.BAD_CODE
+                    else -> fr.lillite.partage.core.security.LoginEvent.Outcome.OK
+                }
+                log(ip, outcome, guest)
+                if ((full || guest) && codeOk) {
+                    failures.remove(ip); lockLogged.remove(ip)
                     val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
                     sessions[sid] = System.currentTimeMillis() to full
                     write(out, "HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -193,6 +214,10 @@ class WebUiServer(
         return origin.substringAfter("://") == h["host"]
     }
 
+    private fun log(ip: String, outcome: fr.lillite.partage.core.security.LoginEvent.Outcome, guest: Boolean) {
+        runCatching { onLogin?.invoke(fr.lillite.partage.core.security.LoginEvent(System.currentTimeMillis(), ip, outcome, guest)) }
+    }
+
     /** Lockout after 5 wrong passwords: 1 minute, then doubling up to an hour. */
     private fun lockMs(fails: Int): Long = 60_000L * (1L shl (fails - 5).coerceIn(0, 6)).coerceAtMost(60)
 
@@ -235,9 +260,11 @@ class WebUiServer(
             "input{padding:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee}button{padding:8px 12px;border-radius:6px;border:0;background:#3a6ea5;color:#fff;cursor:pointer}" +
             "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a2a2a;text-align:left;font-size:14px}progress{width:120px}.b{background:#333;margin-right:4px}"
 
-        private val LOGIN = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
-<body><header><b>Partage P2P</b></header><form method="post" action="/login" style="padding:16px;display:flex;gap:8px">
-<input type="password" name="password" placeholder="Mot de passe" autofocus><button>Se connecter</button></form></body></html>"""
+        private fun login(code: Boolean) = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
+<body><header><b>Partage P2P</b></header><form method="post" action="/login" style="padding:16px;display:flex;gap:8px;flex-wrap:wrap">
+<input type="password" name="password" placeholder="Mot de passe" autofocus>""" +
+            (if (code) """<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Code à 6 chiffres">""" else "") +
+            """<button>Se connecter</button></form></body></html>"""
 
         private val PAGE = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
 <body><header><b>Partage P2P</b><span id="rates"></span><span id="ctl"><input id="link" size="50" placeholder="Lien magnet, ed2k:// ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>

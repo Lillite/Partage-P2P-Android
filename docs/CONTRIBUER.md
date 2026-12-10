@@ -1,5 +1,7 @@
 # Guide du contributeur
 
+*English version: [CONTRIBUER.en.md](CONTRIBUER.en.md).*
+
 Ce guide s'adresse aux développeurs qui veulent comprendre et modifier Partage P2P. Il complète
 [ARCHITECTURE.md](ARCHITECTURE.md) (la carte du code) et [ROBOTS.md](ROBOTS.md) (compiler,
 tester, CI). Les contributions interdites et leur sanction sont dans [INTERDITS.md](INTERDITS.md) :
@@ -28,8 +30,11 @@ Détails, prérequis et adversaires d'interopérabilité (aMule, i2psnark, i2pd,
 4. **Documentation à jour dans la même PR** : [ORIGINES.md](ORIGINES.md) pour chaque fonction,
    [PROJETS.md](PROJETS.md) pour chaque dépendance, [CORRECTIFS.md](CORRECTIFS.md) pour chaque
    correctif natif, [REGLAGES.md](REGLAGES.md) régénéré pour chaque réglage, un
-   [ADR](adr/README.md) pour chaque grand choix technique. Les contrôles de `origines.yml`
-   bloquent sinon.
+   [ADR](adr/README.md) pour chaque grand choix technique, une [spécification](specs/README.md)
+   pour chaque extension de protocole (tag `PP…`, opcode privé, paquet UDP maison) avec son
+   exemple hexadécimal vérifié par `SpecExamplesTest`. Les contrôles de `origines.yml` bloquent
+   sinon. Chaque document français a sa version anglaise (`.en.md`), tenue à jour avec
+   lui, sauf les exceptions listées dans [docs/README.md](README.md).
 5. **Rien de privé dans la documentation** : aucun nom, domaine, adresse ni capture de tracker
    privé ou de communauté discrète ; aucune passkey ; exemples avec des adresses de documentation
    (192.0.2.x, 198.51.100.x, 203.0.113.x, 2001:db8::), des pseudos et des empreintes inventés.

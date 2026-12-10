@@ -34,6 +34,10 @@ class DepotFactice(unittest.TestCase):
     def setUp(self):
         # Les sorties sont comparées au format local ; le format des annotations a son propre test.
         self.env_ci = os.environ.pop("GITHUB_ACTIONS", None)
+        # La règle des versions anglaises a ses propres tests (TestVersionsAnglaises) ; les autres
+        # tests écrivent des documents français seuls et ne doivent pas en dépendre.
+        self.vraies_versions = origines.versions_anglaises_manquantes
+        origines.versions_anglaises_manquantes = lambda racine: []
         self.tmp = tempfile.TemporaryDirectory()
         self.r = self.tmp.name
         ecrire(self.r, "docs/ORIGINES.md", "| ID | F |\n|---|---|\n| CF-12 | x |\n| BU-047 | y |\n| P-7 | z |\n| ED-NF-01 | w |\n")
@@ -46,6 +50,7 @@ class DepotFactice(unittest.TestCase):
                "nomcompose.org.invalid\nvenom.invalid\nqzt.invalid\n")
 
     def tearDown(self):
+        origines.versions_anglaises_manquantes = self.vraies_versions
         self.tmp.cleanup()
         if self.env_ci is not None:
             os.environ["GITHUB_ACTIONS"] = self.env_ci
@@ -146,6 +151,147 @@ class TestCorrectifsEtAdr(DepotFactice):
         self.assertIn("Options écartées", sortie)
         ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
         ecrire(self.r, "docs/adr/README.md", "# index sans rubriques\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_extension_de_protocole_sans_specification_bloque(self):
+        ecrire(self.r, "net-ed2k/src/main/kotlin/X.kt",
+               'const val TAG_A = "PPzz"\nconst val OP_NOUVEAU = 0xE9.toByte()\nconst val OP_EDONKEYPROT = 0xE3\n'
+               'const val OP_STANDARD = 0x4E.toByte()\nconst val MAGIC: Byte = 0xB1.toByte()\n'
+               'const val OP_TYPE: Byte = 0xEA.toByte()\nconst val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()\n'
+               'val m = "PPSIG".toByteArray()\nval fichier = "PPTX"\nclass Directory {\n const val KEYWORD = "motcle"\n}\n')
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        for attendu in ("PPzz", "0xE9", "0xEA", "0xB1", "PPSIG", "motcle"):
+            self.assertIn(attendu, sortie)
+        for ignore in ("0xE3", "0x4E", "0xAA", "PPTX"):
+            self.assertNotIn(ignore, sortie)
+        ecrire(self.r, "docs/specs/PP-99.md", "Tag `PPzzz`, opcode `0xE9FE`.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertIn("PPzz", sortie)  # un nom plus long ne couvre pas le tag
+        self.assertIn("0xE9 ", sortie)  # une valeur plus longue ne couvre pas l'opcode
+        ecrire(self.r, "docs/specs/PP-99.md", "Tag `PPzz`, opcodes `0xe9` et `0xEA`, tête `0xB1`, signature `PPSIG`, mot-clé `motcle`.\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+
+class TestVersionsAnglaises(DepotFactice):
+    def setUp(self):
+        super().setUp()
+        origines.versions_anglaises_manquantes = self.vraies_versions
+        lien = lambda nom: "# T\n\n*English version: [%s](%s).*\n" % (nom, nom)
+        for nom in ("ORIGINES", "PROJETS"):
+            chemin = os.path.join(self.r, "docs", nom + ".md")
+            with open(chemin, encoding="utf-8") as f:
+                texte = f.read()
+            ecrire(self.r, "docs/%s.md" % nom, lien(nom + ".en.md") + texte)
+            ecrire(self.r, "docs/%s.en.md" % nom, "# Guide\n\n*Version française : [%s.md](%s.md).*\n" % (nom, nom))
+
+    def test_depot_bilingue_passe(self):
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_document_sans_version_anglaise_bloque(self):
+        ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/adr/0001-choix.md sans version anglaise 0001-choix.en.md", sortie)
+
+    def test_version_anglaise_sans_lien_bloque(self):
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n\n[fr](PP-01.md)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/specs/PP-01.md sans lien vers sa version anglaise", sortie)
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n*English version: [PP-01.en.md](PP-01.en.md#pp-01).*\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_lien_dans_du_code_ne_compte_pas(self):
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n```\n[PP-01.en.md](PP-01.en.md)\n```\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n\n*Version française : [PP-01.md](PP-01.md).*\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/specs/PP-01.md sans lien vers sa version anglaise", sortie)
+
+    def test_version_anglaise_sans_lien_retour_bloque(self):
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP-01\n\n*English version: [PP-01.en.md](PP-01.en.md).*\n")
+        ecrire(self.r, "docs/specs/PP-01.en.md", "# PP-01\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/specs/PP-01.en.md sans lien vers son original français PP-01.md", sortie)
+
+    def test_version_anglaise_orpheline_bloque(self):
+        ecrire(self.r, "docs/ANCIEN.en.md", "# Old\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("docs/ANCIEN.en.md sans document français", sortie)
+
+    def test_documents_bilingues_exemptes(self):
+        ecrire(self.r, "docs/INTERDITS.md", "# Interdits / Forbidden\n\n## Règle\n\n## Rule\n")
+        ecrire(self.r, "docs/serveurs-emule.md", "| a | b |\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_adr_anglaise_a_ses_rubriques_anglaises(self):
+        ecrire(self.r, "docs/adr/0001-choix.md", "# ADR\n\n*English version: [0001-choix.en.md](0001-choix.en.md).*\n\n"
+               "## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
+        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n[fr](0001-choix.md)\n\n## Contexte\n\n## Décision\n\n## Conséquences\n\n## Options écartées\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("0001-choix.en.md sans rubrique « ## Rejected options »", sortie)
+        ecrire(self.r, "docs/adr/0001-choix.en.md", "# ADR\n\n[fr](0001-choix.md)\n\n## Context\n\n## Decision\n\n## Consequences\n\n## Rejected options\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+
+class TestLiensInternes(DepotFactice):
+    def test_lien_relatif_casse_bloque(self):
+        ecrire(self.r, "docs/a.md", "Voir [b](b.md) et [adr](adr/0009-x.en.md#context).\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Lien cassé dans docs/a.md : b.md", sortie)
+        self.assertIn("adr/0009-x.en.md#context", sortie)
+        ecrire(self.r, "docs/a.md", "![capture](captures/absente.png)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("captures/absente.png", sortie)
+
+    def test_formes_de_liens_controlees(self):
+        # Titre, chevrons, référence, image dans un lien, racine du dépôt, encodage % : tous lus.
+        for texte, attendu in (('[t](b.md "titre")', "b.md"), ("[x](<c d.md>)", "c d.md"),
+                               ("[r]: e.md", "e.md"), ("[![i](docs/specs)](f.md)", "f.md"),
+                               ("[g](/docs/g.md)", "/docs/g.md"), ("[h](h%2Emd)", "h%2Emd")):
+            ecrire(self.r, "docs/a.md", texte + "\n")
+            code, sortie = self.lancer(origines.verifier)
+            self.assertEqual(code, 1, texte)
+            self.assertIn("Lien cassé dans docs/a.md : " + attendu, sortie, texte)
+
+    def test_formes_valides_acceptees(self):
+        for nom in ("b.md", "c d.md", "e.md", "foo(1).md", "h.md"):
+            ecrire(self.r, "docs/" + nom, "# B\n")
+        ecrire(self.r, "docs/a.md", '[t](b.md "titre") [x](<c d.md>) [p](foo(1).md) [h](h%2Emd) [g](/docs/b.md)\n\n[r]: e.md\n\n'
+               "~~~\n[faux](absent.md)\n~~~\n\n    [faux](indente.md)\n\n- liste\n    - [imbriquee](b.md)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_ancres_controlees(self):
+        ecrire(self.r, "docs/b.md", "# Titre\n\n## Pièges connus\n\n## Rôle de `Engines.kt` (lien [x](a.md))\n\n## Notes\n\n## Notes\n\n<a id=\"ici\"></a>\n")
+        ecrire(self.r, "docs/a.md", "[a](b.md#pièges-connus) [b](b.md#rôle-de-engineskt-lien-x) [c](b.md#notes-1) [d](b.md#ici) [e](#local)\n\n## Local\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+        ecrire(self.r, "docs/a.md", "[a](b.md#known-pitfalls)\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Ancre absente dans docs/a.md : b.md#known-pitfalls", sortie)
+
+    def test_liens_valides_ancres_et_code_ignores(self):
+        ecrire(self.r, "native/README.md", "# natif\n")
+        ecrire(self.r, "docs/specs/PP-01.md", "# PP\n\n## Exemple\n")
+        ecrire(self.r, "docs/a.md", "[n](../native/README.md) [d](specs/) [p](specs/PP-01.md#exemple) [s](#section) "
+               "[w](https://exemple.invalid/x) [m](mailto:x@exemple.invalid) `[faux](absent.md)`\n"
+               "```\n[faux](absent2.md)\n```\n\n## Section\n")
+        ecrire(self.r, "docs/specs/b.md", "[retour](../a.md) [racine](../../native/README.md)\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
 

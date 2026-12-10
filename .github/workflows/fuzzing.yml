@@ -1,10 +1,11 @@
 # Fuzzing guidé par la couverture (Jazzer) des décodeurs exposés au réseau : paquets eD2k des
-# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche.
+# serveurs et des clients, paquets Kad, liens magnet/ed2k, expressions de recherche, trames propres
+# à Partage P2P (messagerie, index partagé).
 # Pourquoi en plus de CodeQL : CodeQL lit le code, Jazzer l'exécute avec des millions d'entrées
 # fabriquées pour atteindre de nouvelles branches ; il trouve les plantages, débordements de
 # mémoire et boucles infinies qu'un paquet piégé déclencherait. Chaque cible tourne 5 minutes,
 # le lundi et à la demande ; le corpus est gardé d'une semaine sur l'autre. Ne bloque aucune PR.
-# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<cible> ») : la copier
+# Une entrée qui fait planter est jointe à l'exécution (artefact « fuzzing-<Classe.cible> ») : la copier
 # dans fuzz/src/test/resources la rejoue ensuite à chaque `./gradlew test`.
 name: Fuzzing
 on:
@@ -26,7 +27,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [serverPackets, clientPackets, kadPackets, links, searchExpressions]
+        # Classe.cible : DecoderFuzzTest (jed2k, liens, recherche), PartageFuzzTest (trames maison).
+        target:
+          - DecoderFuzzTest.serverPackets
+          - DecoderFuzzTest.clientPackets
+          - DecoderFuzzTest.kadPackets
+          - DecoderFuzzTest.links
+          - DecoderFuzzTest.searchExpressions
+          - PartageFuzzTest.chatFrames
+          - PartageFuzzTest.sharedIndex
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -48,7 +57,7 @@ jobs:
         env:
           JAZZER_FUZZ: '1'
           TARGET: ${{ matrix.target }}
-        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.DecoderFuzzTest.$TARGET"
+        run: ./gradlew :fuzz:test --tests "fr.lillite.partage.fuzz.$TARGET"
       - name: Entrées qui font planter
         if: failure()
         uses: actions/upload-artifact@v7

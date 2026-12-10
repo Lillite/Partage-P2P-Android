@@ -823,6 +823,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engines.searchHistory.suggest(text, if (works) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES)
     fun removePastSearch(s: fr.lillite.partage.core.PastSearch) = background { engines.searchHistory.remove(s) }
     fun clearSearchHistory() = background { engines.searchHistory.clear() }
+
+    // --- Lot P : protection (CF-81, CF-82, CF-84) ---
+
+    /**
+     * CF-81: erases the traces in one go: search history and live feed, conversations, journal
+     * and crash reports, finished downloads and BitTorrent history, web interface connections.
+     * With [files], the finished files also go to the app's trash (restorable for its delay).
+     * Saved searches, wishes, friends and settings are kept.
+     */
+    fun wipeTraces(files: Boolean) {
+        app.io.launch {
+            val done = ArrayList<String>()
+            runCatching { engines.searchHistory.clear(); engines.feed.clear() }.onSuccess { done += "recherches" }
+            runCatching { engines.ed2k.community.conversations.value.map { it.key }.forEach(engines.ed2k.community::forget) }.onSuccess { done += "conversations" }
+            runCatching { engines.downloadLog.clear(); engines.torrent.history.clear() }.onSuccess { done += "historiques" }
+            runCatching { engines.clearWebLogins() }
+            runCatching { app.crashes.clear(); fr.lillite.partage.core.Journal.clear() }.onSuccess { done += "journal" }
+            var moved = 0
+            if (files) {
+                // Finished torrents first, whole (the torrent leaves the list, then its file or folder).
+                engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t ->
+                    if (runCatching { trash(java.io.File(t.savePath, t.name)) }.getOrNull() != null) moved++
+                }
+                val items = runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList())
+                items.forEach { if (runCatching { trash(it.file) }.getOrNull() != null) moved++ }
+                done += "$moved fichier(s) mis à la corbeille"
+            }
+            _message.value = "Traces effacées : " + done.joinToString()
+        }
+    }
+
+    private val _leak = kotlinx.coroutines.flow.MutableStateFlow<fr.lillite.partage.security.LeakTest.Report?>(null)
+    val leakReport: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.security.LeakTest.Report?> = _leak
+    private val _leakRunning = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val leakRunning: kotlinx.coroutines.flow.StateFlow<Boolean> = _leakRunning
+
+    /** CF-82: the real leak test (asks api.ipify.org once, outside the VPN, on request). */
+    fun runLeakTest() {
+        if (_leakRunning.value) return
+        _leakRunning.value = true
+        viewModelScope.launch {
+            try { _leak.value = fr.lillite.partage.security.LeakTest.run(app, engines) } finally { _leakRunning.value = false }
+        }
+    }
+
+    val webLogins get() = engines.webLogins
+    val webLoginCount get() = engines.webLoginCount
+    fun clearWebLogins() = background { engines.clearWebLogins() }
+    fun webUiTotpSecret(): String? = engines.webUiTotpSecret()
+    suspend fun newWebUiTotpSecret(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.newWebUiTotpSecret() }
     fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
 
 
@@ -1342,7 +1392,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val stats get() = bt.stats
 
-    data class Creation(val running: Boolean = false, val piece: Int = 0, val total: Int = 0, val result: ByteArray? = null, val error: String? = null, val name: String = "")
+    data class Creation(
+        val running: Boolean = false,
+        val piece: Int = 0,
+        val total: Int = 0,
+        val result: ByteArray? = null,
+        val error: String? = null,
+        val name: String = "",
+        /** The new torrent was added to the list and is being shared (CT-19 « Voir dans Torrents »). */
+        val seeded: Boolean = false,
+    )
 
     private val _creation = MutableStateFlow(Creation())
     val creation: StateFlow<Creation> = _creation.asStateFlow()
@@ -1356,13 +1415,111 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 bt.createTorrent(req, seed, { cancelCreation }) { p, t -> _creation.value = _creation.value.copy(piece = p, total = t) }
             }.fold(
-                { _creation.value = Creation(result = it, name = req.source.name) },
-                { _creation.value = Creation(error = it.message ?: "erreur", name = req.source.name) },
+                { _creation.value = Creation(result = it, name = req.source.name, seeded = seed) },
+                { _creation.value = Creation(error = creationError(it), name = req.source.name) },
             )
         }
     }
 
     fun cancelCreation() { cancelCreation = true }
+
+    /** libtorrent's English messages, said in French (CT-22). */
+    private fun creationError(t: Throwable): String {
+        val m = t.message.orEmpty()
+        return when {
+            t is fr.lillite.partage.bittorrent.TorrentCreator.CancellationException -> "création annulée"
+            m.contains("content files can't be empty") -> "aucun fichier à mettre dans le torrent (tout est décoché, caché ou vide)"
+            m.contains("Permission denied", ignoreCase = true) || m.contains("EACCES") -> "lecture refusée : autorise l'accès à tous les fichiers"
+            m.isBlank() -> "erreur"
+            else -> m
+        }
+    }
+
+    // ---- « Créer un torrent » window, opened from anywhere (CT-1 to CT-7) ----
+
+    val createWindow = CreateTorrentWindow()
+
+    fun openCreateTorrent(source: String? = null, keep: Set<String>? = null, resume: Boolean = false) {
+        fr.lillite.partage.core.Journal.action("créer un torrent")
+        createWindow.open(source, keep, resume)
+    }
+
+    fun closeCreateTorrent() = createWindow.close()
+
+    private val createPrefs by lazy { app.getSharedPreferences("creer-torrent", android.content.Context.MODE_PRIVATE) }
+
+    /** The last choices of the creation screen (CT-21). */
+    fun createMemory(): CreateTorrentMemory = CreateTorrentMemory.fromJson(createPrefs.getString("choix", null))
+
+    fun saveCreateMemory(m: CreateTorrentMemory) { createPrefs.edit { putString("choix", m.toJson()) } }
+
+    /**
+     * The real path of a file or folder given by Android's pickers or by another app (CT-6, CT-8),
+     * null when it has none on the phone (a cloud provider, an app's private file).
+     */
+    fun pathOf(uri: android.net.Uri): String? = runCatching { rawPathOf(uri) }.getOrNull()?.let { p ->
+        // the real place (« .. » and links resolved), never one of the app's own folders
+        val canonical = runCatching { java.io.File(p).canonicalPath }.getOrNull() ?: return@let null
+        val own = listOfNotNull(app.applicationInfo.dataDir, app.filesDir.parent, app.cacheDir.absolutePath, app.getExternalFilesDir(null)?.parent, app.obbDir?.absolutePath)
+            .mapNotNull { runCatching { java.io.File(it).canonicalPath }.getOrNull() }
+        canonical.takeUnless { SharedPaths.isPrivateToApp(it, own) }
+    }
+
+    /** [pathOf] off the main thread (a media provider is asked through a query), then [done] on it. */
+    fun resolvePath(uri: android.net.Uri, done: (String?) -> Unit) {
+        viewModelScope.launch { done(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pathOf(uri) }) }
+    }
+
+    private fun rawPathOf(uri: android.net.Uri): String? = runCatching {
+        val primary = android.os.Environment.getExternalStorageDirectory().absolutePath
+        when {
+            uri.scheme == "file" -> uri.path
+            uri.authority == SharedPaths.STORAGE_AUTHORITY -> {
+                val id = if (android.provider.DocumentsContract.isTreeUri(uri) && !android.provider.DocumentsContract.isDocumentUri(app, uri))
+                    android.provider.DocumentsContract.getTreeDocumentId(uri)
+                else android.provider.DocumentsContract.getDocumentId(uri)
+                SharedPaths.fromDocumentId(id, primary)
+            }
+            uri.authority == "com.android.providers.downloads.documents" ->
+                android.provider.DocumentsContract.getDocumentId(uri).let { if (it.startsWith("raw:")) SharedPaths.fromDocumentId(it, primary) else null }
+            uri.authority == "media" || uri.authority == "com.android.providers.media.documents" -> mediaPath(uri)
+            else -> null
+        }
+    }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun mediaPath(uri: android.net.Uri): String? {
+        val target = if (uri.authority == "com.android.providers.media.documents") {
+            val (type, id) = android.provider.DocumentsContract.getDocumentId(uri).split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            val base = when (type) {
+                "image" -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                "video" -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                "audio" -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                else -> android.provider.MediaStore.Files.getContentUri("external")
+            }
+            android.content.ContentUris.withAppendedId(base, id.toLongOrNull() ?: return null)
+        } else uri
+        return app.contentResolver.query(target, arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    /** Files shared from another app → the creation window with them (CT-6). Read off the main thread. */
+    fun createFromShared(uris: List<android.net.Uri>) {
+        viewModelScope.launch {
+            val paths = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.map { pathOf(it) } }
+            val found = paths.filterNotNull()
+            when {
+                found.size != uris.size -> say("Ces fichiers n'ont pas de chemin sur le téléphone (stockage en ligne ?) : choisis-les avec « Créer un torrent » › Parcourir")
+                found.size == 1 -> { cancelShare(); openCreateTorrent(found.first()) }
+                else -> {
+                    val folder = fr.lillite.partage.bittorrent.CreateRules.commonFolder(found)
+                    if (folder == null) say("Choisis des fichiers d'un même dossier pour en faire un seul torrent")
+                    else { cancelShare(); openCreateTorrent(folder, found.toSet()) }
+                }
+            }
+        }
+    }
 
     val rss get() = engines.rss
 

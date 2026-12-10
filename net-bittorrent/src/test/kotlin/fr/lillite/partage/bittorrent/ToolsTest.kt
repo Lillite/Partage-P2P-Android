@@ -107,6 +107,95 @@ class ToolsTest {
         assertTrue(File(root, "data/stats.json").isFile)
     }
 
+    /** Cahier CT: everything the creation screen sends reaches the real libtorrent file. */
+    @Test fun createWithEveryOption() = runBlocking {
+        val root = Files.createTempDirectory("btcreate").toFile()
+        val folder = File(root, "share/album").apply { mkdirs() }
+        Random(5).nextBytes(700_000).also { File(folder, "a.flac").writeBytes(it) }
+        Random(6).nextBytes(200_000).also { File(folder, "b.flac").writeBytes(it) }
+        File(folder, "notes").mkdirs()
+        File(folder, "notes/c.txt").writeText("liner notes")
+        File(folder, ".cache").writeText("x")
+
+        // CT-9: unchecked file and folder are left out; CT-10: hidden file kept when asked
+        val picked = TorrentCreator.create(
+            CreateRequest(folder, excluded = setOf(File(folder, "b.flac").absolutePath, File(folder, "notes").absolutePath), skipHidden = false),
+        )
+        val names = engineFreePaths(picked)
+        assertEquals(listOf(".cache", "a.flac"), names)
+
+        // CT-11: the automatic piece size shown before creation is the one libtorrent picks
+        val auto = TorrentCreator.create(CreateRequest(folder))
+        val total = 700_000L + 200_000L + "liner notes".length
+        assertEquals(CreateRules.autoPieceSize(total).toLong(), fr.lillite.partage.core.TorrentFiles.layout(auto).pieceLength)
+        assertEquals(total, fr.lillite.partage.core.TorrentFiles.layout(auto).totalSize)
+        // and on a bigger (sparse) file, where the table moves past 16 KiB
+        val big = File(root, "big.bin").also { java.io.RandomAccessFile(it, "rw").use { f -> f.setLength(45_000_000) } }
+        assertEquals(128L * 1024, CreateRules.autoPieceSize(big.length()).toLong())
+        assertEquals(CreateRules.autoPieceSize(big.length()).toLong(), fr.lillite.partage.core.TorrentFiles.layout(TorrentCreator.create(CreateRequest(big, version = TorrentVersion.V1))).pieceLength)
+        // CT-6: a share's include-list keeps only those files, even in a folder with more
+        val shared = TorrentCreator.create(CreateRequest(folder, included = setOf(File(folder, "notes/c.txt").absolutePath)))
+        assertEquals(listOf("c.txt"), engineFreePaths(shared))
+
+        // CT-15 and CT-16: source, creator, no date, nodes, similar torrents, collections, flags
+        val similar = "0123456789abcdef0123456789abcdef01234567"
+        for (v in TorrentVersion.entries) {
+            val bytes = TorrentCreator.create(
+                CreateRequest(
+                    folder, version = v, sourceTag = "MonSite", creator = "Moi", includeCreationDate = false,
+                    dhtNodes = listOf("router.example:6881"), similar = listOf(similar), collections = listOf("Albums"),
+                    includeModificationTimes = true, symlinks = true, noAttributes = true, canonicalFiles = true,
+                ),
+            )
+            val text = String(bytes, Charsets.ISO_8859_1)
+            assertEquals("MonSite", fr.lillite.partage.core.TorrentFiles.layout(bytes).source)
+            assertTrue(text.contains("10:created by3:Moi"))
+            assertFalse("no creation date", text.contains("13:creation date"))
+            assertTrue(text.contains("5:nodesll14:router.example"))
+            assertTrue(text.contains("7:similar"))
+            assertTrue(text.contains("11:collectionsl6:Albumse"))
+            assertTrue("the file still loads", runCatching { org.libtorrent4j.TorrentInfo(bytes) }.isSuccess)
+        }
+        // CT-17: a private torrent drops the DHT nodes even if they were sent
+        val priv = TorrentCreator.create(CreateRequest(folder, isPrivate = true, dhtNodes = listOf("router.example:6881")))
+        assertFalse(String(priv, Charsets.ISO_8859_1).contains("5:nodes"))
+        assertTrue(fr.lillite.partage.core.TorrentFiles.inspect(priv).privateFlag)
+        // CT-22: nothing left to put in the torrent
+        val empty = runCatching { TorrentCreator.create(CreateRequest(folder, excluded = setOf(folder.absolutePath + "/a.flac", folder.absolutePath + "/b.flac", folder.absolutePath + "/notes"))) }
+        assertTrue(empty.isFailure)
+    }
+
+    /** CT-18: shared at once with its category and tags (and super-seeding). */
+    @Test fun createAndSeedWithCategory() = runBlocking {
+        val root = Files.createTempDirectory("btcreateseed").toFile()
+        val folder = File(root, "share/doc").apply { mkdirs() }
+        Random(7).nextBytes(400_000).also { File(folder, "d.pdf").writeBytes(it) }
+        val settings = BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false)
+        val engine = TorrentEngine(File(root, "data"), File(root, "dl"), settings)
+        try {
+            engine.start()
+            val bytes = engine.createTorrent(
+                CreateRequest(folder, seedSuperSeeding = true, seedCategory = " Créations ", seedTags = setOf("moi", "pdf"), sourceTag = "S"),
+                seed = true,
+            )
+            val id = engine.preview(bytes).id
+            waitFor(60) { engine.torrents.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            val t = engine.torrents.value.first { it.id == id }
+            assertEquals("Créations", t.category)
+            assertEquals(setOf("moi", "pdf"), t.tags)
+            assertEquals(folder.parentFile.absolutePath, t.savePath)
+        } finally {
+            engine.close()
+        }
+    }
+
+    /** The file paths of a created torrent, relative to its folder, pad files left out. */
+    private fun engineFreePaths(bytes: ByteArray): List<String> {
+        val ti = org.libtorrent4j.TorrentInfo(bytes)
+        val fs = ti.files()
+        return (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { File(fs.filePath(it)).name }.sorted()
+    }
+
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) {

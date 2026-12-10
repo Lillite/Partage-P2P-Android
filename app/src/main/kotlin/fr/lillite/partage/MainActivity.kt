@@ -39,7 +39,8 @@ import fr.lillite.partage.ui.SearchScreen
 import fr.lillite.partage.ui.SettingsScreen
 import fr.lillite.partage.ui.TorrentsScreen
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity): the app lock's fingerprint and code window needs it (CF-78).
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private val feedModel: FeedModel by viewModels()
 
@@ -66,6 +67,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.startOnOpen()
+        // CF-78: back after the chosen delay, the lock is asked again
+        vm.settings.value.let { s -> fr.lillite.partage.security.LockState.onStart(fr.lillite.partage.core.security.LockMode.of(s.appLock), s.appLockDelayS) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A rotation is not « away »: the lock is not asked again for it.
+        if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,7 +93,16 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by vm.settings.collectAsState()
-            Theme(prefs.theme, prefs.dynamicColor) { Root(vm) }
+            // CF-79: screenshots and the recent apps' preview, as chosen
+            androidx.compose.runtime.LaunchedEffect(prefs.secureScreen) { fr.lillite.partage.security.applySecureScreen(this@MainActivity, prefs.secureScreen) }
+            val lockMode = fr.lillite.partage.core.security.LockMode.of(prefs.appLock)
+            androidx.compose.runtime.LaunchedEffect(lockMode) { if (lockMode == fr.lillite.partage.core.security.LockMode.OFF) fr.lillite.partage.security.LockState.turnedOff() }
+            Theme(prefs.theme, prefs.dynamicColor) {
+                androidx.compose.runtime.CompositionLocalProvider(fr.lillite.partage.security.LocalLockMode provides lockMode) {
+                    // CF-78: the whole app behind the lock (mode « À l'ouverture »)
+                    fr.lillite.partage.security.LockGate(messages = false) { Root(vm) }
+                }
+            }
         }
     }
 
@@ -123,6 +141,8 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(FeedAlerts.EXTRA_ALERT, 0L)?.takeIf { it != 0L }?.let { feedModel.openAlert(it); vm.goTo(Tabs.FEED); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // « Créer un torrent » from a long press on the app icon (CT-5).
+        if (intent?.getBooleanExtra(Shortcuts.EXTRA_CREATE, false) == true) { vm.goTo(Tabs.TORRENTS); vm.openCreateTorrent(); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
@@ -205,6 +225,8 @@ private fun Root(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     // Saving or sharing a .torrent from any screen: picker, share sheet, private-torrent warning.
     fr.lillite.partage.ui.TorrentFilesHost(vm)
+    // « Créer un torrent », opened from the Torrents tab, the home screen, the icon or the share menu.
+    fr.lillite.partage.ui.CreateTorrentHost(vm)
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
     // Back on another tab returns to the opening tab before leaving the app (CF-57).
     BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
