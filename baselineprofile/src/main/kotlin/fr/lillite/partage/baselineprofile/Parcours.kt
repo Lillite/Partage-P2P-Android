@@ -10,7 +10,11 @@ private const val ATTENTE_ASSISTANT_MS = 2_000L
 
 /** Autorisations accordées d'avance : la fenêtre système ne doit pas cacher l'appli. */
 fun MacrobenchmarkScope.accorderAutorisations() {
-    listOf("android.permission.POST_NOTIFICATIONS", "android.permission.ACCESS_LOCAL_NETWORK").forEach {
+    listOf(
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_LOCAL_NETWORK",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+    ).forEach {
         device.executeShellCommand("pm grant $PAQUET $it")
     }
 }

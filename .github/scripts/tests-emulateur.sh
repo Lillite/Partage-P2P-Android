@@ -84,7 +84,8 @@ fi
 singe() { # graine, nombre de gestes
   local graine=$1 gestes=$2 sortie="emulateur/singe-$1.txt"
   adb shell pm clear "$pkg" >/dev/null 2>&1 || true
-  for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK; do
+  for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK \
+           android.permission.WRITE_EXTERNAL_STORAGE; do
     adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
   done
   adb logcat -b crash -c >/dev/null 2>&1 || true
