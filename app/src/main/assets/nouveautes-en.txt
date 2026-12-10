@@ -1,0 +1,128 @@
+## 2026-12-09
+# Search: sorting, wish list and series
+- Sort results by relevance, sources, size, publication date (when the site provides it) or name.
+- "Hide what I already have": hides files that are shared, in progress, finished or deleted since; the latter carry the "Deleted since" mark.
+- Long press on a result to select several, then download them all at once.
+- Filters saved under a name ("French 1080p movies"), applied again in one gesture.
+- Voice search: the microphone in the search field.
+- "Work details" from a result: poster, summary, year, rating and runtime.
+- Wish list: a title searched on its own at regular intervals, downloaded as soon as a file meets your criteria, on eMule and BitTorrent. Never from a private tracker.
+- Series tracking: each new episode is searched as soon as it airs (TVmaze calendar).
+
+# Instant messaging and anti-spam
+- Full-screen messaging: bubbles, send time, pending, sent, received and read states (between two Partage P2P apps).
+- Conversations are saved, and pending messages go out on their own as soon as the other person is back.
+- Attachments shared with the recipient only, downloaded automatically when they come from a friend.
+- Reply straight from the notification, unread message counter on the eMule tab.
+- Block a sender, « This is spam », a filter that learns, known spammer tricks recognised.
+- Friends online, favourites, groups, QR code of your friend link; directory with profile, interests, sorting and rooms.
+- Files shared with your friends only.
+
+# Home, setup assistant and help
+- New Home tab: speeds, transfers in progress, messages, network status and free space at a glance.
+- A single search finds a setting, a transfer, a friend, a shared file or a conversation.
+- First-launch assistant: networks, folder, permissions explained, port test.
+- Glossary and help buttons to understand every word (Low ID, ratio, DHT, Kad…).
+- A magnet or ed2k link copied elsewhere is offered when you come back to the app.
+- Swipe an eMule row to pause or resume it; named add presets.
+- Opening tab and tab order of your choice, badges on tabs, back gesture everywhere.
+- Real icon (works with themed icons) and splash screen.
+
+# Notifications, widgets and updates
+- One notification per download with its progress, and Pause and Open buttons; live progress on Android 16.
+- Quiet hours: no sound at night, a summary in the morning. Discreet lock screen: no file name or contact name.
+- Widgets in your phone's colours: transfers in progress, unread messages, search bar.
+- Quick settings tiles: reduced speeds, eMule, BitTorrent, add the copied link.
+- Long press on the icon: the tabs and your latest conversations.
+- « Download with Partage P2P » in other apps' Share menu (.torrent, collections, links).
+- « Keep the app running » assistant if the phone stops it in the background, and a warning when it did.
+- Built-in updates: new version checked (file and signature) then installed without going through the browser.
+- Report a bug in one gesture: report cleaned of anything personal, shown before sending.
+- App health: what works badly without crashing, explained, with what to do; fuller, filterable log.
+
+# Finished files
+- « My files » on Home: your finished files by type, search, sorting, previews, open, share, delete.
+- « All transfers »: BitTorrent and eMule in a single list; a tap opens the network's full page.
+- Start a transfer later: at a set time, on Wi-Fi only, or both.
+- Delete with « Undo », and a recycle bin kept 7 days (adjustable).
+- Clean names when a download finishes, with your own rules; automatic sorting of films, series and music.
+- Extraction of zip, 7z (even split into parts or password-protected), tar, gz, bz2 and xz archives.
+- RAR archives, even password-protected or split into parts, with the RAR extension installed from Settings › Finished files.
+- File hashes (eD2k, SHA-1, SHA-256, BitTorrent), comparison and source search.
+- Warning before opening a program or a disguised file; VirusTotal check by hash, with your free key (off by default).
+- Space used: what takes room, unused leftovers to clean.
+
+# One-tap update and history of what's new
+- When a new version comes out, a window opens in the app: « Download and install » is enough, no need to go through the settings. « Later » or « Ignore this version » remain possible.
+- After each update, a window shows what changed; « All versions » goes back over what was new in each previous version (also in Settings › What's new).
+
+# .torrent files and seedbox
+- Wherever you touch a torrent (search, add, details, selection), you can also save the .torrent file on the phone, share it with another app or copy its magnet link.
+- A bare magnet link becomes a real .torrent file: the app first asks peers for its information.
+- Before sharing a private torrent, a warning reminds you that your personal key is inside.
+- Direct sending to your seedbox in one tap: qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2 and Synology, with folder, category, pause and piece order of your choice. Credentials encrypted on the phone, guide to get them (Settings › Seedbox).
+
+# Bottom bar your way and Feeds tab
+- New Feeds tab: your RSS feeds and automatic downloading, one tap away (still in Settings too).
+- The bottom bar shows 5 pages of your choice, plus a "More" button that opens all the others (Settings, My files, Transfers…).
+- Choose and order the 5 pages by dragging them: "More" › Customize the bar, or Settings.
+- Your order is kept: only Settings gives its place to Feeds and moves into "More" (Settings button also on Home).
+- On a tablet or wide screen, a side rail shows all the pages.
+
+## 2026-12-10
+# Backup, new phone and automation
+- Full backup in a single file encrypted with your password: settings, eMule identity, torrents and their progress, friends, conversations, saved searches, wishes, sites and their keys.
+- Automatic backup every day or every week to the folder of your choice, keeping the latest ones.
+- New phone: the old one shows a QR code, the new one gets everything over your home Wi-Fi, transfers in progress included.
+- Sync two devices: friends, saved searches, wish list, series and shared settings.
+- "What I changed": the settings no longer at their original value, to reset one by one, and the history of every change with undo.
+- Profiles by network: one per known Wi-Fi, one for public Wi-Fi (with VPN required if you want), one for mobile data.
+- "If… then…" rules: charger plugged in, battery, download finished, time, Wi-Fi or mobile data, VPN off, and the action of your choice.
+- Stop the app when everything is done, or when the chosen ratio is reached, on both networks.
+- Traffic of both networks by day, week, month and year, on Wi-Fi and mobile data, with charts and a monthly summary.
+- Tasker or Automate commands (pause, resume, add a link, profile, status), protected by a secret code.
+- Control another Partage P2P (tablet, second phone) through its web interface.
+- Everything is in Settings › Tools.
+
+# Protection and privacy
+- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
+- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
+- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
+- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
+- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
+- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
+- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
+- Everything is set in Settings › Tools › Protection.
+
+# Feeds: everything that arrives, in one place
+- The Feeds tab gathers what all your feeds bring, without duplicates, kept forever (adjustable duration).
+- Search what your feeds have already received, without asking the sites anything: words excluded with a dash, wildcards * and ?.
+- "Tell me when it's out": an alert on words sends you a notification as soon as a matching item arrives.
+- Filters by network, site, category, size and date, saved as views; sort by date, size, sources or name.
+- Read or unread, favorites, "Watch later", highlighted words, compact or detailed display, grouped by day or by site.
+- On each item: download, save or share the .torrent, copy the link, search elsewhere, create a rule.
+- Feed folders, muted feeds, OPML import and export (private feeds, which contain your key, are never exported).
+- "Add a feed" reads the address once and shows its type (RSS, Atom, Torznab, Newznab) and its first 10 items before saving it; an address with your key is encrypted on the phone.
+- Health of each feed: last read, next check, last error, pause requested by the site.
+- In Search, "Follow in Feeds" turns your search into an alert on everything your feeds bring.
+- Live new items (DHT, Kad, sites) can enter Feeds, source by source (off by default).
+- New Feeds widget: unread count and latest items, on the home screen.
+
+# Automatic Feeds rules
+- New Rules sub-tab in Feeds: a rule watches everything that arrives and downloads, pauses, notifies you or adds to favorites.
+- Fine conditions: words to accept, require or refuse, size, resolution, source, codec, HDR, language, group, year, age, feed and category.
+- Quality profiles: best version first, upgrade up to a ceiling, PROPER and REPACK, wait a few hours to take the best version that arrived.
+- Quotas per day or per week, and no duplicates: an episode or movie already taken, downloaded or in progress, even on eMule, is not taken again.
+- While you write a rule, the preview shows what it would take or refuse among what has already arrived, and why.
+- Decision log: for each item, which rule took or refused it, and the reason.
+- Private feeds never download on their own without your consent feed by feed, nor do new items seen by the DHT and Kad: you are notified instead.
+
+# Create a torrent in one gesture
+- "Create a torrent" is in the "+" button of the Torrents tab, like eMule's "+". Settings › Tools still offers it.
+- Also on Home, by a long press on the app icon, and from another app's Share menu ("Create a torrent with these files").
+- Files chosen with the visual picker (the app's file explorer or Android's picker), then file by file in a folder.
+- Before creation: number of files, size and number of pieces. Badly written trackers or web seeds are flagged.
+- New fields: source (private trackers), creator, creation date, and advanced options (file dates, symbolic links, DHT nodes, similar torrents, collections).
+- Immediate sharing with super-seeding, category and tags; hashing continues with the window closed and shows at the top of the Torrents tab.
+- Once created: hashes, pieces, save or share the .torrent, copy the magnet, send to your seedbox. Your last choices are kept for next time.
+- A private torrent never gets a public tracker or a DHT node.

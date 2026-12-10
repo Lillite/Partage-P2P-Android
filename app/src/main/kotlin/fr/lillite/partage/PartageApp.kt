@@ -110,6 +110,8 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 // JR-40: a VPN that drops while something downloads.
                 if (lastVpn == true && !vpn && engines.transfers.value.any { it.state == fr.lillite.partage.core.TransferState.DOWNLOADING }) {
@@ -139,7 +141,7 @@ class PartageApp : Application() {
             override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
                 val addresses = "$network " + lp.linkAddresses.map { it.address.hostAddress }.sorted().joinToString(",")
                 if (lastAddresses != null && lastAddresses != addresses) {
-                    Journal.i("Connexion", "Adresses changées : BitTorrent rouvre ses connexions")
+                    Journal.i("Connexion", "Adresses changées : BitTorrent et eMule reprennent sur le nouveau réseau")
                     engines.onNetworkChanged()
                 }
                 lastAddresses = addresses
