@@ -1,0 +1,203 @@
+package fr.lillite.partage
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.feed.FeedFilter
+import fr.lillite.partage.core.feed.FeedFolder
+import fr.lillite.partage.core.feed.FeedItem
+import fr.lillite.partage.core.feed.FeedSettings
+import fr.lillite.partage.core.feed.FeedSort
+import fr.lillite.partage.core.feed.FeedSourceInfo
+import fr.lillite.partage.core.feed.FeedView
+import fr.lillite.partage.core.feed.Opml
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The Flux screen's state (cahier FX): the items the filter keeps, the sources, the alerts and
+ * the user's arrangement. Every read of the store runs off the main thread.
+ */
+class FeedModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as PartageApp
+    private val hub get() = app.engines.feed
+
+    private val _filter = MutableStateFlow(FeedFilter())
+    val filter: StateFlow<FeedFilter> = _filter.asStateFlow()
+    private val _sort = MutableStateFlow(FeedSort.DATE)
+    val sort: StateFlow<FeedSort> = _sort.asStateFlow()
+    /** null while the history is read from disk the first time. */
+    private val _items = MutableStateFlow<List<FeedItem>?>(null)
+    val items: StateFlow<List<FeedItem>?> = _items.asStateFlow()
+    private val _settings = MutableStateFlow(FeedSettings())
+    val settings: StateFlow<FeedSettings> = _settings.asStateFlow()
+    private val _sources = MutableStateFlow<List<FeedSourceInfo>>(emptyList())
+    val sources: StateFlow<List<FeedSourceInfo>> = _sources.asStateFlow()
+    private val _unread = MutableStateFlow(0)
+    val unread: StateFlow<Int> = _unread.asStateFlow()
+    private val _unreadBySource = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val unreadBySource: StateFlow<Map<String, Int>> = _unreadBySource.asStateFlow()
+    private val _categories = MutableStateFlow<List<String>>(emptyList())
+    val categories: StateFlow<List<String>> = _categories.asStateFlow()
+    private val _stats = MutableStateFlow(0 to 0L)
+    /** Items kept and bytes on disk (FX-16). */
+    val stats: StateFlow<Pair<Int, Long>> = _stats.asStateFlow()
+
+    private var shownVersion = -1L
+    private var shownQuery: Pair<FeedFilter, FeedSort>? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            // the store changes when a feed is read (every minute at most): a cheap look every 3 s
+            while (true) {
+                runCatching { reload() }.onFailure { Journal.w("Flux", "Lecture du Flux : ${it.message}") }
+                delay(3_000)
+            }
+        }
+    }
+
+    @Synchronized private fun reload(force: Boolean = false) {
+        val store = hub.store
+        val query = _filter.value to _sort.value
+        _settings.value = hub.book.settings
+        if (!force && store.version == shownVersion && query == shownQuery) return
+        shownVersion = store.version
+        shownQuery = query
+        val muted = _settings.value.mutedSources
+        _items.value = store.query(query.first, query.second).let { l ->
+            if (muted.isEmpty() || query.first.sources.isNotEmpty()) l else l.filter { i -> i.sourceIds.any { it !in muted } }
+        }
+        _sources.value = hub.sources()
+        _unread.value = store.unread()
+        _unreadBySource.value = store.unreadBySource()
+        _categories.value = store.categories()
+        _stats.value = store.size to store.diskBytes
+    }
+
+    private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { f(); reload(force = true) }.onFailure { Journal.w("Flux", it.message ?: "erreur") }
+    }
+
+    fun setFilter(f: FeedFilter) { _filter.value = f; work { } }
+    fun setSort(s: FeedSort) { _sort.value = s; work { } }
+    fun search(text: String) = setFilter(_filter.value.copy(text = text))
+
+    fun markRead(keys: Collection<String>, read: Boolean = true) = work { hub.store.markRead(keys, read) }
+    fun markAllRead(olderThanDays: Int = 0) = work {
+        hub.store.markAllRead(_filter.value, if (olderThanDays > 0) System.currentTimeMillis() - olderThanDays * 86_400_000L else 0)
+    }
+    fun setFavorite(keys: Collection<String>, on: Boolean) = work { hub.store.change(keys) { it.copy(favorite = on) } }
+    fun setLater(keys: Collection<String>, on: Boolean) = work { hub.store.change(keys) { it.copy(later = on) } }
+    fun setHidden(keys: Collection<String>, on: Boolean) = work { hub.store.setHidden(keys, on) }
+
+    fun updateSettings(f: (FeedSettings) -> FeedSettings) = work { hub.book.update(f) }
+
+    /** « Me prévenir quand ça sort » (FX-3). */
+    fun addAlert(text: String, name: String = text) = work { hub.book.addAlert(text, name, _filter.value) }
+    fun removeAlert(id: Long) = work { hub.book.removeAlert(id) }
+    fun setAlert(id: Long, on: Boolean) = work { hub.book.setAlert(id, on) }
+
+    /** Opens an alert: its search in the list, its « new » marks forgotten. */
+    fun openAlert(id: Long) {
+        val a = hub.book.settings.alerts.firstOrNull { it.id == id } ?: return
+        _filter.value = a.filter()
+        work { hub.book.alertOpened(id) }
+    }
+
+    fun saveView(name: String) = updateSettings { s -> s.copy(views = s.views.filterNot { it.name == name } + FeedView(name, _filter.value, _sort.value.name)) }
+    fun openView(v: FeedView) {
+        _filter.value = v.filter
+        _sort.value = runCatching { FeedSort.valueOf(v.sort) }.getOrDefault(FeedSort.DATE)
+        work { }
+    }
+    fun removeView(name: String) = updateSettings { s -> s.copy(views = s.views.filterNot { it.name == name }) }
+
+    fun mute(source: String, on: Boolean) = updateSettings { s -> s.copy(mutedSources = if (on) s.mutedSources + source else s.mutedSources - source) }
+    fun addFolder(name: String) = updateSettings { s -> if (name.isBlank() || s.folders.any { it.name == name }) s else s.copy(folders = s.folders + FeedFolder(name.trim())) }
+    fun removeFolder(name: String) = updateSettings { s -> s.copy(folders = s.folders.filterNot { it.name == name }) }
+    fun moveFolder(name: String, by: Int) = updateSettings { s ->
+        val i = s.folders.indexOfFirst { it.name == name }
+        val to = i + by
+        if (i < 0 || to !in s.folders.indices) s else s.copy(folders = s.folders.toMutableList().apply { add(to, removeAt(i)) })
+    }
+    /** Puts [source] in [folder] (null: out of every folder). */
+    fun setFolder(source: String, folder: String?) = updateSettings { s ->
+        s.copy(folders = s.folders.map { f -> if (f.name == folder) f.copy(sources = (f.sources - source) + source) else f.copy(sources = f.sources - source) })
+    }
+
+    fun clearHistory() = work { hub.store.clear() }
+
+    /** Reads the feeds now (their anti-overload rules still apply) and takes the new items in. */
+    fun refresh() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { app.engines.checkRss(force = true) }
+        reload(force = true)
+    }
+
+    /** FX-14: the feeds of an OPML file chosen with the system picker; folders kept. Returns how many were added. */
+    fun importOpml(uri: Uri, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = runCatching {
+            val text = app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+            val feeds = Opml.parse(text).filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
+            val rss = app.engines.rss
+            val known = rss.feeds.map { it.url }.toSet()
+            val added = feeds.filter { it.url !in known }
+            rss.setFeeds(rss.feeds + added.map { fr.lillite.partage.search.RssFeed(it.url, it.title) })
+            hub.book.update { s ->
+                var folders = s.folders
+                added.filter { it.folder != null }.groupBy { it.folder!! }.forEach { (name, list) ->
+                    folders = if (folders.any { it.name == name }) folders.map { f -> if (f.name == name) f.copy(sources = f.sources + list.map { it.url }) else f }
+                    else folders + FeedFolder(name, list.map { it.url })
+                }
+                s.copy(folders = folders)
+            }
+            "${added.size} flux importé(s)" + if (feeds.size > added.size) ", ${feeds.size - added.size} déjà présent(s)" else ""
+        }.getOrElse { "Fichier OPML illisible : ${it.message}" }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
+    /**
+     * FX-14: the feeds written to an OPML file chosen with the system picker. Personal feeds of
+     * private trackers (sealed address) and connected sites are never written out.
+     */
+    fun exportOpml(uri: Uri, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = runCatching {
+            val folders = hub.book.settings.folders
+            val feeds = app.engines.rss.feeds.filter { it.url.startsWith("https://") || it.url.startsWith("http://") }.map { f ->
+                Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name)
+            }
+            app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
+            "${feeds.size} flux exporté(s)"
+        }.getOrElse { "Export impossible : ${it.message}" }
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
+    /**
+     * « Créer une règle à partir de ce titre » (FX-10): the title without its episode, year and
+     * quality, as the words a rule must contain. Returns the rule's name.
+     */
+    fun ruleFrom(item: FeedItem): String {
+        val base = baseTitle(item.title)
+        val rss = app.engines.rss
+        val name = base.take(60).ifBlank { item.title.take(60) }
+        if (rss.rules.none { it.name == name }) {
+            rss.setRules(rss.rules + fr.lillite.partage.search.RssRule(name = name, mustContain = base, feeds = item.sourceIds))
+        }
+        return name
+    }
+
+    companion object {
+        /** « The.Show.S02E05.1080p.WEB » → « The Show ». */
+        fun baseTitle(title: String): String {
+            val t = title.replace(Regex("[._]"), " ")
+            val cut = Regex("(?i)\\b(S\\d{1,2}E\\d{1,3}|S\\d{1,2}\\b|\\d{1,2}x\\d{2,3}|19\\d{2}|20\\d{2}|2160p|1080[pi]|720p|480p|complete|integrale|saison|season)\\b").find(t)?.range?.first
+            return (if (cut != null && cut > 0) t.substring(0, cut) else t).replace(Regex("[\\[\\](){}-]+"), " ").replace(Regex("\\s+"), " ").trim()
+        }
+    }
+}

@@ -271,10 +271,14 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
     }
     // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
+    val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val feedUnread by feedModel.unread.collectAsState()
+    val feedSettings by feedModel.settings.collectAsState()
     val badge: (String) -> Int = { id ->
         when (id) {
             Tabs.EMULE -> unread + ed2kErrors
             Tabs.TORRENTS -> btErrors
+            Tabs.FEED -> if (feedSettings.badge) feedUnread else 0 // FX-25
             else -> 0
         }
     }
@@ -307,7 +311,7 @@ private fun Root(vm: MainViewModel) {
                     Tabs.SEARCH -> SearchScreen(vm, m)
                     Tabs.TORRENTS -> TorrentsScreen(vm, m)
                     Tabs.EMULE -> EmuleScreen(vm, m)
-                    Tabs.FEED -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.RssScreen(vm) }
+                    Tabs.FEED -> fr.lillite.partage.ui.FeedScreen(vm, m)
                     Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }
                     Tabs.TRANSFERS -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.AllTransfersScreen(vm) }
                     else -> SettingsScreen(vm, m)

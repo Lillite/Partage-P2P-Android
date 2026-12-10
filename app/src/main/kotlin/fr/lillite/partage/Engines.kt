@@ -1063,6 +1063,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RSS feeds and automatic download rules. */
     val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
 
+    /**
+     * The Flux (cahier FX): every item the feeds of every network brought, kept forever by
+     * default, searchable, with its alerts. Each network plugs in by a connector. Read from
+     * disk at first use, off the main thread (the screen and the RSS loop ask from IO).
+     */
+    val feed by lazy {
+        fr.lillite.partage.core.feed.FeedHub(
+            fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
+            fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
+        ) { listOf(fr.lillite.partage.search.RssFeedConnector(rss)) }
+    }
+
+    /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */
+    fun collectFeed() {
+        runCatching { FeedAlerts.notify(context, feed.collect()) }.onFailure { Journal.w("Flux", "Relevé du Flux : ${it.message}") }
+    }
+
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
@@ -1070,6 +1087,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force).also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+                .also { collectFeed() }
         }
         for (m in matches) {
             val link = m.link ?: continue

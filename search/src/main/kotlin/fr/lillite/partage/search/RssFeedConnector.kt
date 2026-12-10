@@ -1,0 +1,63 @@
+package fr.lillite.partage.search
+
+import fr.lillite.partage.core.feed.FeedConnector
+import fr.lillite.partage.core.feed.FeedItem
+import fr.lillite.partage.core.feed.FeedNetwork
+import fr.lillite.partage.core.feed.FeedSeen
+import fr.lillite.partage.core.feed.FeedSourceInfo
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * The torrent feeds of [RssAutomation] plugged into the Flux (FX-1): its items, read at each
+ * feed's own pace with its anti-overload rules, become [FeedItem]s. Nothing is fetched here:
+ * the Flux only takes what the feeds already brought.
+ */
+class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Long = System::currentTimeMillis) : FeedConnector {
+    override val network = FeedNetwork.TORRENT
+
+    override fun sources(): List<FeedSourceInfo> = rss.feeds.map { f ->
+        FeedSourceInfo(
+            id = f.url, name = f.name, network = network, enabled = f.enabled,
+            itemCount = rss.items[f.url]?.size ?: 0,
+        )
+    }
+
+    override fun latest(): List<FeedItem> {
+        val at = now()
+        return rss.feeds.flatMap { f -> rss.items[f.url].orEmpty().map { toItem(f.url, f.name, it, at) } }
+    }
+
+    companion object {
+        fun toItem(sourceId: String, sourceName: String, i: RssItem, at: Long): FeedItem {
+            val hash = i.infoHash?.lowercase()?.takeIf { it.isNotBlank() }
+                ?: i.magnet?.let { m -> Regex("(?i)xt=urn:btih:([0-9a-f]{40}|[a-z2-7]{32})").find(m)?.groupValues?.get(1)?.lowercase() }
+            val published = parseDate(i.published) ?: at
+            return FeedItem(
+                key = FeedItem.keyOf(i.title, i.size, infoHash = hash),
+                network = FeedNetwork.TORRENT,
+                title = i.title,
+                size = i.size,
+                published = published,
+                page = i.page,
+                magnet = i.magnet,
+                torrentUrl = i.torrentUrl,
+                infoHash = hash,
+                seeders = i.seeders,
+                peers = i.leechers,
+                seen = listOf(FeedSeen(sourceId, sourceName, at, i.page)),
+            )
+        }
+
+        /** RSS dates (RFC 1123) and Atom ones (ISO 8601); null when unreadable. */
+        fun parseDate(s: String?): Long? {
+            val t = s?.trim().orEmpty()
+            if (t.isEmpty()) return null
+            return runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+                // a wrong day name (« Tue » for a Thursday) is common: the date without it
+                ?: runCatching { ZonedDateTime.parse(t.replace(Regex("^\\p{L}+,\\s*"), ""), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+                ?: runCatching { ZonedDateTime.parse(t, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+                ?: runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrNull()
+        }
+    }
+}
