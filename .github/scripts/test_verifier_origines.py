@@ -32,6 +32,8 @@ def ecrire(racine, chemin, texte):
 
 class DepotFactice(unittest.TestCase):
     def setUp(self):
+        # Les sorties sont comparées au format local ; le format des annotations a son propre test.
+        self.env_ci = os.environ.pop("GITHUB_ACTIONS", None)
         self.tmp = tempfile.TemporaryDirectory()
         self.r = self.tmp.name
         ecrire(self.r, "docs/ORIGINES.md", "| ID | F |\n|---|---|\n| CF-12 | x |\n| BU-047 | y |\n| P-7 | z |\n| ED-NF-01 | w |\n")
@@ -45,6 +47,8 @@ class DepotFactice(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+        if self.env_ci is not None:
+            os.environ["GITHUB_ACTIONS"] = self.env_ci
 
     def lancer(self, fonction):
         sortie = io.StringIO()
@@ -132,6 +136,17 @@ class TestConfidentialite(DepotFactice):
         self.assertEqual(code, 1)
         self.assertIn("docs/a.md:2", sortie)
         self.assertNotIn("siteprive", sortie)  # le journal public de la CI ne doit pas le répéter
+
+    def test_annotation_github(self):
+        ecrire(self.r, "docs/a.md", "ligne 1\nVoir siteprive-exemple.invalid\n")
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            code, sortie = self.lancer(confid.verifier)
+        finally:
+            del os.environ["GITHUB_ACTIONS"]
+        self.assertEqual(code, 1)
+        self.assertIn("::error file=docs/a.md,line=2::domaine de tracker privé", sortie)
+        self.assertNotIn("siteprive", sortie)
 
     def test_sous_domaine_prive_bloque(self):
         ecrire(self.r, "README.md", "tracker : tr.annonces.autreprive.invalid\n")
