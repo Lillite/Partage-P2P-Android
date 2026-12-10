@@ -2,7 +2,7 @@ package fr.lillite.partage.core.origins
 
 import java.text.Normalizer
 
-/**
+/*
  * « Origines, projets et licences » (DOC-16): reads docs/ORIGINES.md and docs/PROJETS.md, copied
  * into the app at build time, so the app shows exactly what the repository documents, offline.
  * Pure Kotlin: the tables are Markdown pipe tables, read row by row; nothing is typed twice.
@@ -129,28 +129,32 @@ class Origins(
             val notFound = linkedMapOf<String, List<String>>()
             for ((heading, rows) in sections(markdown)) {
                 when {
-                    heading == "Résumé" -> rows.forEach { r ->
-                        val code = SUMMARY_CODE.find(r.getOrElse(0) { "" })?.groupValues?.get(1) ?: return@forEach
-                        families += Family(code, r.getOrElse(1) { "" }, r.getOrElse(2) { "" }.toIntOrNull() ?: 0)
+                    heading == "Résumé" -> families += rows.mapNotNull(::family)
+
+                    heading == "Fonctions écartées" -> dropped += rows.filter { it.size >= 3 }.map { Dropped(it[0], it[1], it[2], it.getOrElse(3) { "" }) }
+
+                    heading.startsWith("Origine non retrouvée") -> rows.filter { it.size >= 2 }.forEach { r ->
+                        notFound[r[0]] = r[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     }
-                    heading == "Fonctions écartées" -> rows.forEach { r ->
-                        if (r.size >= 3) dropped += Dropped(r[0], r[1], r[2], r.getOrElse(3) { "" })
-                    }
-                    heading.startsWith("Origine non retrouvée") -> rows.forEach { r ->
-                        if (r.size >= 2) notFound[r[0]] = r[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                    }
-                    FAMILY.matches(heading) -> rows.forEach { r ->
-                        if (r.size >= 11 && ID.matches(r[0])) {
-                            features += Feature(r[0], heading, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10])
-                        }
-                    }
+
+                    FAMILY.matches(heading) -> features += rows.mapNotNull { feature(heading, it) }
                 }
             }
             return Origins(families, features, dropped, notFound)
         }
 
+        /** A line of the summary table: « | [ED](#ed) | source | 89 | … ». */
+        private fun family(r: List<String>): Family? {
+            val code = SUMMARY_CODE.find(r.getOrElse(0) { "" })?.groupValues?.get(1) ?: return null
+            return Family(code, r.getOrElse(1) { "" }, r.getOrElse(2) { "" }.toIntOrNull() ?: 0)
+        }
+
+        /** A row of a family table, with its 11 columns, or null for anything else. */
+        private fun feature(family: String, r: List<String>): Feature? =
+            if (r.size >= 11 && ID.matches(r[0])) Feature(r[0], family, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10]) else null
+
         private val FAMILY = Regex("[A-Z]{1,4}")
-        private val SUMMARY_CODE = Regex("^\\[(\\w+)]")
+        private val SUMMARY_CODE = Regex("""^\[(\w+)]""")
         private val ID = Regex("[A-Z]{1,4}-[0-9A-Z]+(?:-[0-9A-Z]+)*")
     }
 }
@@ -212,16 +216,23 @@ class Projects(val projects: List<Project>) {
             var header: List<String>? = null
             for (line in markdown.lines()) {
                 when {
-                    line.startsWith("## ") -> { section = line.removePrefix("## ").trim(); subsection = ""; header = null }
-                    line.startsWith("### ") -> { subsection = line.removePrefix("### ").trim(); header = null }
+                    line.startsWith("## ") -> {
+                        section = line.removePrefix("## ").trim()
+                        subsection = ""
+                        header = null
+                    }
+
+                    line.startsWith("### ") -> {
+                        subsection = line.removePrefix("### ").trim()
+                        header = null
+                    }
+
                     line.startsWith("|") -> {
                         val cells = cells(line)
-                        when {
-                            header == null -> header = cells
-                            cells.all { it.matches(SEPARATOR) } -> Unit
-                            else -> out += project(section, subsection, header!!, cells)
-                        }
+                        val h = header
+                        if (h == null) header = cells else if (!cells.all { it.matches(SEPARATOR) }) out += project(section, subsection, h, cells)
                     }
+
                     else -> header = null
                 }
             }
@@ -233,10 +244,12 @@ class Projects(val projects: List<Project>) {
                 val i = header.indexOfFirst { h -> names.any { h.startsWith(it) } }
                 return if (i >= 0) cells.getOrElse(i) { "" } else ""
             }
+
             // Every matching column, joined (section 8 has both « Données » and « Utilisée par »).
             fun cols(vararg names: String): String =
                 header.indices.filter { i -> names.any { header[i].startsWith(it) } }
                     .map { cells.getOrElse(it) { "" } }.filter { filled(it) }.joinToString(" ; ")
+
             val linkCell = col("Lien")
             val link = LINK.find(linkCell)
             return Project(
@@ -259,10 +272,10 @@ class Projects(val projects: List<Project>) {
 fun fold(s: String): String =
     Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "").replace(BOLD_CODE, "")
 
-private val MARKS = Regex("\\p{M}+")
+private val MARKS = Regex("""\p{M}+""")
 private val BOLD_CODE = Regex("[*`]")
-private val LINK = Regex("\\[([^\\]]*)]\\(([^)\\s]+)\\)")
-private val BR = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val LINK = Regex("""\[([^\]]*)]\(([^)\s]+)\)""")
+private val BR = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 private val SEPARATOR = Regex(":?-+:?")
 
 /**
@@ -305,16 +318,14 @@ private fun sections(markdown: String): List<Pair<String, List<List<String>>>> {
     val out = mutableListOf<Pair<String, MutableList<List<String>>>>()
     var inTable = false
     for (line in markdown.lines()) {
-        if (line.startsWith("## ")) { out += line.removePrefix("## ").trim() to mutableListOf(); inTable = false; continue }
-        if (out.isEmpty()) continue
-        if (line.startsWith("|")) {
-            val c = cells(line)
-            if (!inTable) { inTable = true; continue } // header row
-            if (c.all { it.matches(SEPARATOR) }) continue
-            out.last().second += c
-        } else {
-            inTable = false
+        val table = line.startsWith("|")
+        when {
+            line.startsWith("## ") -> out += line.removePrefix("## ").trim() to mutableListOf()
+
+            // The first line of a table is its header; separator rows carry nothing.
+            table && inTable && out.isNotEmpty() -> cells(line).takeUnless { c -> c.all { it.matches(SEPARATOR) } }?.let { out.last().second += it }
         }
+        inTable = table
     }
     return out
 }

@@ -142,15 +142,15 @@ class OriginsTest {
 
     @Test fun everyRuntimeLibraryIsListed() { // DOC-16.12: no library reaches the APK without its licence on the page
         val catalog = listOf(File("../gradle/libs.versions.toml"), File("gradle/libs.versions.toml")).first { it.isFile }.readText()
-        val modules = Regex("module\\s*=\\s*\"([^\"]+)\"").findAll(catalog).map { it.groupValues[1] }.toList()
-        val aliases = Regex("^([a-z0-9-]+)\\s*=\\s*\\{[^}]*module\\s*=\\s*\"([^\"]+)\"", RegexOption.MULTILINE)
+        val modules = Regex("""module\s*=\s*"([^"]+)["]""").findAll(catalog).map { it.groupValues[1] }.toList()
+        val aliases = Regex("""^([a-z0-9-]+)\s*=\s*\{[^}]*module\s*=\s*"([^"]+)["]""", RegexOption.MULTILINE)
             .findAll(catalog).associate { it.groupValues[1].replace('-', '.') to it.groupValues[2] }
         assertTrue(modules.isNotEmpty())
         val builds = listOf("app", "core", "search", "net-ed2k", "net-bittorrent", "net-i2p").map { m ->
             listOf(File("../$m/build.gradle.kts"), File("$m/build.gradle.kts")).first { it.isFile }.readText()
         }
         val runtime = builds.flatMap { b ->
-            Regex("(?m)^\\s*(?:implementation|api)\\(libs\\.([a-zA-Z0-9.]+)\\)").findAll(b).map { it.groupValues[1] }.toList()
+            Regex("""(?m)^\s*(?:implementation|api)\(libs\.([a-zA-Z0-9.]+)\)""").findAll(b).map { it.groupValues[1] }.toList()
         }.mapNotNull { aliases[it] }.toSet()
         assertTrue(runtime.isNotEmpty())
         val listed = projects.projects.filter { it.shipped }.joinToString(" ") { it.coordinates + " " + it.name }

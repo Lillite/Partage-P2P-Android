@@ -112,7 +112,9 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
         val d = docs
         when {
             failed != null -> Text("Les documents n'ont pas pu être lus : $failed", Modifier.padding(16.dp))
+
             d == null -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+
             else -> saved.SaveableStateProvider(tab) {
                 when (tab) {
                     0 -> FeaturesTab(d.origins)
@@ -165,6 +167,7 @@ private fun FeaturesTab(o: Origins) {
     var familyMenu by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Feature?>(null) }
     var extra by remember { mutableStateOf(false) }
+    val filtered = query.isNotEmpty() || kinds.isNotEmpty() || origins.isNotEmpty() || family != null
     val shown = remember(o, query, kinds, origins, family) {
         o.filter(query, family?.let { setOf(it) } ?: emptySet(), kinds, origins)
     }
@@ -192,7 +195,7 @@ private fun FeaturesTab(o: Origins) {
                         DropdownMenuItem({ Text("${f.code} · ${plain(f.source)} (${f.count})") }, { family = f.code; familyMenu = false })
                     }
                 }
-                if (query.isNotEmpty() || kinds.isNotEmpty() || origins.isNotEmpty() || family != null) {
+                if (filtered) {
                     TextButton({ query = ""; kindNames = emptyList(); originNames = emptyList(); family = null }) { Text("Tout afficher") }
                 }
             }
