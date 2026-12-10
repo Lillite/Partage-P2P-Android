@@ -38,7 +38,7 @@ Kad entry tags (Kad form: type, name length `u16` LE, name, value; UTF-8 strings
 | `PPda` | string | `a.b.c.d:port`: public IPv4 address and eD2k TCP port | always |
 | `PPdn` | integer | number of shared files | if the member shows it (yes by default) |
 | `PPdc` | string | country, two capital letters (ISO 3166-1 alpha-2) | if the member shows it (no by default) |
-| `PPdl` | integer | `1`: file list open to every member | if the member opens it |
+| `PPdl` | integer | `1`: list of files open to every member | if the member opens it |
 | `PPdf` | integer | `1`: behind a firewall (low ID) | when that is the case |
 | `PPdi` | integer | number of entries of the shared DHT index ([PP-04](PP-04-echange-index.en.md)) | if the index is shared |
 | `PPdb` | string | introduction, 200 characters at most | if filled in |
@@ -85,5 +85,6 @@ integer); then `PPdv` = 1, `PPda` = "192.0.2.10:4662", `PPdn` = 42.
 - The app never writes to an eMule client that did not sign up: only entries with `PPdv` are
   members.
 - A profile can lie (a third party's address). A client SHOULD check recognition (PP-01) after
-  the Hello before sending an extension packet; the implementation does not do it yet for room
-  messages, the "read" receipt and the file list request (open problem).
+  the Hello before sending an extension packet; the implementation does not do it yet for
+  messages posted in rooms, the "read" receipt and requests for a member's list of files (open
+  problem).
