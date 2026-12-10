@@ -195,7 +195,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     companion object {
         /** « The.Show.S02E05.1080p.WEB » → « The Show ». */
         fun baseTitle(title: String): String {
-            val t = title.replace(Regex("[._]"), " ")
+            // dots as spaces, a leading [team] tag of fansubs gone
+            val t = title.replace(Regex("[._]"), " ").replace(Regex("^\\s*\\[[^\\]]*\\]\\s*"), "")
             val cut = Regex("(?i)\\b(S\\d{1,2}E\\d{1,3}|S\\d{1,2}\\b|\\d{1,2}x\\d{2,3}|19\\d{2}|20\\d{2}|2160p|1080[pi]|720p|480p|complete|integrale|saison|season)\\b").find(t)?.range?.first
             return (if (cut != null && cut > 0) t.substring(0, cut) else t).replace(Regex("[\\[\\](){}-]+"), " ").replace(Regex("\\s+"), " ").trim()
         }

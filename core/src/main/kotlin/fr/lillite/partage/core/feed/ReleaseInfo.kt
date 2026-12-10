@@ -73,7 +73,7 @@ data class ReleaseInfo(
         private val EPISODE = Regex("(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,3})\\b|\\b(\\d{1,2})x(\\d{2,3})\\b")
         private val SEASON = Regex("(?i)\\bS(\\d{1,2})\\b(?![ ._-]?E\\d)")
         private val YEAR = Regex("\\b(19[2-9]\\d|20\\d{2})\\b")
-        private val GROUP = Regex("-([A-Za-z0-9][A-Za-z0-9_.]{1,30})(?:\\.(?:mkv|mp4|avi|torrent|nzb))?\\s*(?:\\[[^]]*])?\\s*$")
+        private val GROUP = Regex("-([A-Za-z0-9][A-Za-z0-9_.]{1,30})(?:\\.(?:mkv|mp4|avi|torrent|nzb))?\\s*(?:\\[[^\\]]*\\])?\\s*$")
 
         fun parse(title: String): ReleaseInfo {
             // the scene uses dots and underscores as spaces
