@@ -60,8 +60,10 @@ jobs:
       # compilé ici depuis ses sources officielles, sans être gardé dans le dépôt.
       - name: i2psnark pour le test d'interopérabilité de la DHT I2P
         run: net-bittorrent/interop/i2psnark.sh
+      # Normalement ~45 min ; passé 60 min, les piles Java et natives des tests sont écrites
+      # dans le journal (test figé), sans rien arrêter.
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
-        run: ./gradlew test
+        run: .github/scripts/veille-tests.sh 60 ./gradlew test
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
