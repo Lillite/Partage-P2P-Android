@@ -112,3 +112,10 @@
 - Partage immédiat avec super-seeding, catégorie et étiquettes ; le calcul continue fenêtre fermée et s'affiche en haut de l'onglet Torrents.
 - Une fois créé : empreintes, pièces, enregistrer ou partager le .torrent, copier le magnet, envoyer à ta seedbox. Tes derniers choix sont gardés pour la fois suivante.
 - Un torrent privé ne reçoit jamais de tracker public ni de nœud DHT.
+
+# Origines, projets et licences
+- Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
+- Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.
+- Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
+- Le texte complet de la licence GPL de l'appli, lisible hors connexion.
+- « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.

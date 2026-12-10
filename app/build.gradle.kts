@@ -30,6 +30,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+        // Fichiers écrits par les tests (captures d'écran, DOC-16.17) : rapatriés par Gradle dans
+        // build/outputs/connected_android_test_additional_output/, puis joints à l'artefact de la CI.
+        testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
         versionName = "1.0.0-alpha1"
@@ -214,4 +217,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestUtil(libs.androidx.test.orchestrator)
+    androidTestUtil(libs.androidx.test.services)
+    androidTestImplementation(libs.androidx.test.storage)
 }

@@ -14,6 +14,7 @@ The external projects (GitHub repositories and others), with their link, version
 - An origin that none of these sources gives is never made up: the feature is listed under "Origine non retrouvée ou non citée" (origin not found or not cited).
 - "Vu chez" (seen in) or "inspiré de" (inspired by) does not mean "code copied". Unless the Licence column says otherwise, the feature is **reimplemented** in our code (GPL-3.0) from the documentation, the protocol or the observed behaviour.
 - The automatic check `verifier-origines` verifies on every pull request that every identifier cited in the code (CF-, BU-, ED-, JR-, OPT-, P-…) appears in ORIGINES.md, and that every declared dependency appears in PROJETS.md.
+- The app shows ORIGINES.md and PROJETS.md as they are, offline, under Settings › Application › « Origines, projets et licences »: they are copied at every build. A malformed table therefore also shows in the app; the `OriginsTest` test (module `core`) checks that every row is read and that the summary is right.
 
 ## Columns
 

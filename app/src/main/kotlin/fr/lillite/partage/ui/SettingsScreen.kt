@@ -114,6 +114,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
+            "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
@@ -152,6 +153,7 @@ private fun pageTitle(p: String) = when (p) {
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
@@ -214,6 +216,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }

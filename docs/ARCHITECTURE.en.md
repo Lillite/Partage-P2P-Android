@@ -168,5 +168,6 @@ stream; this document will link to them once online.
 | a setting | the settings class concerned (see [REGLAGES.md](REGLAGES.md)), the screen, then `reglages.py --ecrire` |
 | a network | a `net-<network>` module depending on `core` only, wired into `Engines.kt` |
 | a screen | `app/…/ui/` |
+| a function or a dependency | its row in [ORIGINES.md](ORIGINES.md) and [PROJETS.md](PROJETS.md): the Gradle task `docsOrigines` copies them into the app, read by `core/…/origins/Origins.kt` (« Origines, projets et licences » page) |
 
 The full contributor guide is [CONTRIBUER.en.md](CONTRIBUER.en.md).

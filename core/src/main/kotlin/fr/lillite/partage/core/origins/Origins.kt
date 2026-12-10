@@ -236,6 +236,21 @@ class Projects(val projects: List<Project>) {
 fun fold(s: String): String =
     Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[*`]"), "")
 
+/**
+ * A Markdown cell as plain text for the screen (DOC-16.7): links keep their text, code and bold
+ * marks go, « <br> » becomes a line break. The link targets stay available through [links].
+ */
+fun plain(cell: String): String =
+    cell.replace(Regex("\\[([^\\]]*)]\\([^)\\s]+\\)"), "$1")
+        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        .replace("**", "").replace("`", "").replace("\\|", "|").trim()
+
+/** Every https link of a cell, as (text, address); other schemes are never offered (DOC-16.14). */
+fun links(cell: String): List<Pair<String, String>> =
+    Regex("\\[([^\\]]*)]\\(([^)\\s]+)\\)").findAll(cell)
+        .map { it.groupValues[1].replace("`", "") to it.groupValues[2] }
+        .filter { it.second.startsWith("https://") }.toList()
+
 private fun filled(cell: String) = cell.isNotBlank() && cell.trim() != "—" && cell.trim() != "-"
 
 private fun Feature.isEmpty() = !filled(emule) && !filled(bittorrent) && !filled(tools) && !filled(protocols)

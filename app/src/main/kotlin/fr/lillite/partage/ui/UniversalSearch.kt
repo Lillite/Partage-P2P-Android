@@ -55,6 +55,7 @@ private val PAGES = listOf(
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
     "Statistiques" to "stats", "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
     "Journal et diagnostic" to "journal", "Éditeur brut libtorrent" to "raw", "Sauvegarde" to "backup", "Aide et glossaire" to "help",
+    "Origines, projets et licences" to "origins",
 )
 
 /**

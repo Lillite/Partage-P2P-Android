@@ -14,6 +14,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 - Une origine qu'aucune de ces sources ne donne n'est jamais inventée : la fonction est listée dans [Origine non retrouvée ou non citée](#origine-non-retrouvée-ou-non-citée).
 - « Vu chez » ou « inspiré de » ne veut pas dire « code copié ». Sauf mention contraire dans la colonne Licence, la fonction est **réimplémentée** dans notre code (GPL-3.0) d'après la documentation, le protocole ou le comportement observé.
 - Le contrôle automatique `verifier-origines` vérifie à chaque pull request que tout identifiant cité dans le code (CF-, BU-, ED-, JR-, OPT-, P-…) figure ici, et que toute dépendance déclarée figure dans PROJETS.md.
+- L'appli affiche ce document et PROJETS.md tels quels, hors connexion, dans Réglages › Application › « Origines, projets et licences » : ils y sont copiés à chaque compilation. Un tableau mal formé se voit donc aussi dans l'appli ; le test `OriginsTest` (module `core`) vérifie que chaque ligne est lue et que le résumé ci-dessous est juste.
 
 ## Colonnes
 
@@ -52,9 +53,9 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 24 | 0 |
-| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 24 | 24 | 0 | 0 | 0 |
+| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **804** | **581** | **31** | **184** | **8** |
+| **Total** | | **805** | **582** | **31** | **184** | **8** |
 
 Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
@@ -1010,6 +1011,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
+| PR-25 |Page « Origines, projets et licences » dans l'appli (Réglages › Application) : chaque fonction avec son origine et son état, chaque projet avec lien, version et licence, licences de ce que l'APK contient, texte de la GPL hors connexion ; lue depuis ORIGINES.md et PROJETS.md copiés à la compilation (cahier DOC-16.1 à 16.20) | Cahier de la documentation (DOC-16) | — | — | AndroidX Test (TestStorage) | — | Origins.kt, OriginsScreen.kt | — | Réimplémentation | Fait, lot 4 de la documentation |
 
 ## DG
 

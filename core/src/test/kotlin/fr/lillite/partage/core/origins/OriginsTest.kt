@@ -165,4 +165,11 @@ class OriginsTest {
     @Test fun cellsKeepEscapedBars() {
         assertEquals(listOf("a", "b|c", ""), cells("| a | b\\|c | |"))
     }
+
+    @Test fun plainTextAndLinks() { // DOC-16.7, DOC-16.14
+        val cell = "**[jed2k](https://github.com/a/b)** `Kad` <br> fin [x](http://non) [y](#ancre)"
+        assertEquals("jed2k Kad \n fin x y", plain(cell))
+        assertEquals(listOf("jed2k" to "https://github.com/a/b"), links(cell))
+        assertTrue(origins.features.all { f -> f.columns.all { (_, v) -> "**" !in plain(v) && "](" !in plain(v) } })
+    }
 }
