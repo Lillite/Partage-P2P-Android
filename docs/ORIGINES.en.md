@@ -2,7 +2,7 @@
 
 *Version française : [ORIGINES.md](ORIGINES.md).*
 
-[ORIGINES.md](ORIGINES.md) states, for every feature of Partage P2P, where it comes from: which eMule mod or client, which BitTorrent client, which tool or service, which protocol, which engine and which library, and what was combined. It is the single source of truth for origins, and every pull request updates it (the `verifier-origines` check enforces this). It is kept in **one language only, French**: its 762 rows change with almost every pull request, and a second copy would drift. This page lets an English-speaking reader use it.
+[ORIGINES.md](ORIGINES.md) states, for every feature of Partage P2P, where it comes from: which eMule mod or client, which BitTorrent client, which tool or service, which protocol, which engine and which library, and what was combined. It is the single source of truth for origins, and every pull request updates it (the `verifier-origines` check enforces this). It is kept in **one language only, French**: its rows (several hundred) change with almost every pull request, and a second copy would drift. This page lets an English-speaking reader use it.
 
 > Is a mod, a client, a feature or an origin missing? Open a **"Fonction, mod ou client manquant"** issue (missing feature, mod or client): https://github.com/Lillite/Partage-P2P-Android/issues/new?template=4-origine-manquante.yml
 

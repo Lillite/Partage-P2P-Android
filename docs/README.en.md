@@ -8,7 +8,7 @@ Index of the repository's documentation. It is written first for advanced develo
 
 | Document | Content |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) | Every feature of the app (762 rows, one per requirements-document identifier: ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, OUT, PR) with its origin: eMule client or mod, BitTorrent client, engine, library, protocol, what was combined, licence and status. Rejected features with their reason, origins not found. |
+| [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md)) | Every feature of the app (one row per requirements-document identifier: ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, OUT, PR; current total in its summary) with its origin: eMule client or mod, BitTorrent client, engine, library, protocol, what was combined, licence and status. Rejected features with their reason, origins not found. |
 | [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)) | Every project used, vendored, compiled, tested against or studied: link, version or commit, licence, role. |
 | [INTERDITS.md](INTERDITS.md) | Forbidden contributions (cheating, impersonation, harm to networks and communities) and the sanction: permanent block. French and English in one file. |
 | [ARCHITECTURE.en.md](ARCHITECTURE.en.md) | Modules and their dependencies, processes, threads, data flows (search, download), persistence, native engines, security boundaries, where to add what. |
