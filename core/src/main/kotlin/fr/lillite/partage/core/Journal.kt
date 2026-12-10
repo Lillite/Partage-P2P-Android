@@ -428,9 +428,15 @@ object Journal {
         }
         if (fresh) {
             count("anomalies", now)
-            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, (if (keyPrivate) "!cle" else "cle") to key))
+            // DG-17: the app's own generic keys (« appli », « bittorrent »…) are never private: hidden,
+            // they were masked in every word of the report (« L'appli » became « L'privé-2 »).
+            val hidden = keyPrivate && key !in PUBLIC_KEYS
+            log(Level.WARN, "Santé", "Anomalie « $kind » : $detail", null, mapOf("anomalie" to kind, (if (hidden) "!cle" else "cle") to key))
         }
     }
+
+    /** Anomaly keys that are words of the app, not something of the user's (DG-17). */
+    val PUBLIC_KEYS = setOf("appli", "bittorrent", "emule", "kad", "libtorrent", "session", "service", "stockage", "thermique", "vpn", "i2p", "inconnu")
 
     fun clearAnomalies() { synchronized(_anomalies) { _anomalies.value = emptyList() } }
 

@@ -22,4 +22,14 @@ class JournalAnomalyKeyTest {
         assertTrue(text, text.contains("« LeakedClosableViolation »"))
         assertFalse(text, text.contains("Torrent Très Privé DG5"))
     }
+
+    /** DG-17 : « appli » n'est plus masqué partout (« L'appli » devenait « L'privé-2 »). */
+    @Test fun genericKeysAreNotPrivate() {
+        Journal.anomaly("démarrage lent", "appli", "L'appli a mis 6 s à afficher son premier écran")
+        val e = Journal.ring().last { it.tag == "Santé" && it.fields["anomalie"] == "démarrage lent" }
+        assertEquals("appli", e.fields["cle"])
+        val text = ReportScrubber(publicWords = listOf("démarrage lent")).scrub(e)
+        assertTrue(text, text.contains("L'appli a mis 6 s"))
+        assertTrue(text, text.contains("« démarrage lent »"))
+    }
 }

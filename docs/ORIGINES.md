@@ -50,8 +50,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 0 | 7 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-14 (accepté d'avance le 10 déc. 2026) | 14 | 14 | 0 | 0 | 0 |
-| **Total** | | **776** | **504** | **41** | **186** | **45** |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
+| **Total** | | **779** | **507** | **41** | **186** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -976,7 +976,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 
 ## DG
 
-Cahier du rapport de diagnostic du 10 déc. 2026 (rapport de plantage de la build 514), DG-1 à DG-14 (accepté d'avance le 10 déc. 2026).
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -994,6 +994,9 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapport de plantage de la buil
 | DG-12 |« Stockage presque plein » avec l'espace libre réel et l'état signalé au lancement | Android (ACTION_DEVICE_STORAGE_LOW) | — | — | Android | — | app (AppWatch), core (PhoneEvents) | — | Réimplémentation | Fait, PR 53 |
 | DG-13 |Clés Torznab et mots de passe (proxy eMule et BitTorrent, interface web) scellés dans les réglages, migration sans perte | Android Keystore (comme NF-09) | — | — | Android Keystore | AES-256-GCM | core (SealedFields), app (Prefs, KeystoreSealer) | — | Réimplémentation | Fait, PR 53 |
 | DG-14 |Lecture d'un fichier .torrent hors du fil principal | Conception Partage P2P | — | — | — | — | app (MainViewModel.openAddFile) | — | Réimplémentation | Fait, PR 53 |
+| DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
+| DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
+| DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
 
 ## Fonctions écartées
 
