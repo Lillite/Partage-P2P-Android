@@ -55,7 +55,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **832** | **591** | **26** | **170** | **45** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
+| **Total** | | **854** | **591** | **32** | **186** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1070,6 +1071,35 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
 | DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
 | DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
+
+## RS
+
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | En cours, PR 48 |
+| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-10 |Scrape DHT côté client (correctif natif 0008) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + libtorrent 2.1.3 (correctifs native/patches) | — | Correctif à libtorrent (BSD-3-Clause) | Prévu, lot 2 |
+| RS-11 |Priorité de l'index aux torrents populaires | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 2 |
+| RS-12 |Plafond d'envoi DHT réglable (64 Kio/s Wi-Fi, 8 en données mobiles) | libtorrent dht_upload_rate_limit | — | libtorrent | — | BEP 5 | net-bittorrent + app | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest, EverySettingActsTest) |
+| RS-13 |Rythme du robot BEP 51 plus rapide sur secteur | Cahier RS | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-15 |Fusion des résultats eMule et BitTorrent sur preuve d'empreinte | Idée acceptée du téléchargement croisé | eMule | — | — | Magnet xt multiples, AICH | core | — | Réimplémentation | Prévu, lot 5 |
+| RS-16 |Indice « peut-être aussi sur l'autre réseau » (taille exacte) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 5 |
+| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
+| RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
 
 ## Fonctions écartées
 

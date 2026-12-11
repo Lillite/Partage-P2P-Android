@@ -65,13 +65,13 @@ dependencies {
     testImplementation(libs.i2p.core)
 }
 
-// Les tests d'interopérabilité (aMule, vrais sockets, VPN) dépendent du temps : sur une CI chargée,
-// l'un d'eux échoue parfois sans bogue. Un test en échec est relancé jusqu'à 2 fois ; il reste
-// signalé comme instable dans le rapport, et un vrai bogue (échec à chaque essai) fait toujours échouer.
+// Un test en échec est relancé jusqu'à 2 fois, seulement pour le diagnostic : le rapport dit s'il
+// échoue à chaque fois ou par intermittence. Dans les deux cas la compilation reste en échec
+// (failOnPassedAfterRetry) : un échec intermittent est un vrai problème à corriger, jamais caché.
 tasks.withType<Test>().configureEach {
     retry {
         maxRetries.set(2)
         maxFailures.set(5)
-        failOnPassedAfterRetry.set(false)
+        failOnPassedAfterRetry.set(true)
     }
 }

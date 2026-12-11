@@ -26,7 +26,9 @@ jobs:
     needs: moteur
     name: Android ${{ matrix.nom }} (API ${{ matrix.api }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    # Compilation (~15 min), démarrage, deux passes de tests possibles (20 min max chacune) et
+    # le singe : 90 min laissent de la marge sans jamais couper un vrai travail.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
