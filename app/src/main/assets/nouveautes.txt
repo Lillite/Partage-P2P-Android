@@ -112,3 +112,10 @@
 - Coupure générale : si le VPN tombe, BitTorrent, eMule et la recherche sur les sites s'arrêtent ensemble, avec une alerte, puis reprennent à son retour.
 - Interface web : code à usage unique d'une appli d'authentification en plus du mot de passe, journal des connexions et alerte sur le téléphone.
 - Tout se règle dans Réglages › Outils › Protection.
+
+# Origines, projets et licences
+- Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
+- Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.
+- Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
+- Le texte complet de la licence GPL de l'appli, lisible hors connexion.
+- « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.

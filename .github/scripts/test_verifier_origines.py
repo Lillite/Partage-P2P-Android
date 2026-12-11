@@ -175,6 +175,39 @@ class TestCorrectifsEtAdr(DepotFactice):
         self.assertEqual(code, 0, sortie)
 
 
+class TestResume(DepotFactice):
+    RESUME = ("## Résumé\n\n| Famille | Source | Fonctions | Faites | En cours | Prévues | Autres |\n|---|---|---|---|---|---|---|\n"
+              "| [AB](#ab) | cahier | %s |\n| **Total** | | %s |\n\n## AB\n\n| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+              "| AB-1 | x | | | | | | | | | Fait, PR 1 |\n| AB-2 | x | | | | | | | | | À faire (AB-9) |\n| AB-3 | x | | | | | | | | | Écarté |\n"
+              "| AB-4 | x | | | | | | | | | Partiel |\n| AB-5 | x | | | | | | | | | Validé le 9 déc., prévu |\n")
+
+    def test_resume_juste_passe(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME % ("5 | 1 | 1 | 2 | 1", "**5** | **1** | **1** | **2** | **1**"))
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_resume_faux_bloque(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME % ("5 | 2 | 1 | 1 | 1", "**6** | **1** | **1** | **2** | **1**"))
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Résumé d'ORIGINES.md faux pour AB", sortie)
+        self.assertIn("Total du résumé d'ORIGINES.md faux", sortie)
+
+    def test_famille_absente_du_resume_bloque(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME % ("5 | 1 | 1 | 2 | 1", "**5** | **1** | **1** | **2** | **1**")
+               + "\n## CD\n\n| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n| CD-1 | x | | | | | | | | | Fait |\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Famille CD d'ORIGINES.md absente du résumé", sortie)
+
+    def test_categories(self):
+        for statut, attendu in (("Fait, PR 9", 0), ("Mesuré, PR 20", 0), ("Couvert par LSD", 0), ("En cours, PR 24", 1),
+                                ("Partiel (BU-67)", 1), ("Dans le moteur ; à vérifier", 1), ("Compilé, à activer", 1),
+                                ("Caché après l'ajout", 1), ("À afficher (BU-50)", 1), ("Prévu, lot 3", 2), ("À faire, priorité basse", 2),
+                                ("Validé le 9 déc., prévu", 2), ("Proposé (plus tard)", 2), ("Écarté", 3), ("Reporté", 3), ("Non fait dans la PR 29", 3)):
+            self.assertEqual(origines.categorie(statut), attendu, statut)
+
+
 class TestVersionsAnglaises(DepotFactice):
     def setUp(self):
         super().setUp()

@@ -14,6 +14,7 @@ The external projects (GitHub repositories and others), with their link, version
 - An origin that none of these sources gives is never made up: the feature is listed under "Origine non retrouvée ou non citée" (origin not found or not cited).
 - "Vu chez" (seen in) or "inspiré de" (inspired by) does not mean "code copied". Unless the Licence column says otherwise, the feature is **reimplemented** in our code (GPL-3.0) from the documentation, the protocol or the observed behaviour.
 - The automatic check `verifier-origines` verifies on every pull request that every identifier cited in the code (CF-, BU-, ED-, JR-, OPT-, P-…) appears in ORIGINES.md, and that every declared dependency appears in PROJETS.md.
+- The app shows ORIGINES.md and PROJETS.md as they are, offline, under Settings › Application › « Origines, projets et licences »: they are copied at every build. A malformed table therefore also shows in the app; the `OriginsTest` test (module `core`) checks that every row is read and that the summary is right.
 
 ## Columns
 
@@ -78,7 +79,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
-The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
+The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md). The `verifier-origines` check recounts them from the rows with the same categories as the app's "Origines" page: done = a status starting with Fait, Mesuré or Couvert; in progress = En cours, Partiel, Dans le moteur, Compilé, Caché or À afficher; planned = Prévu, À faire, Validé or Proposé; other = rejected, postponed, not done.
 
 ## Sections of ORIGINES.md
 

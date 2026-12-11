@@ -74,8 +74,9 @@ IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un t
 d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
 optimisation de la batterie), Garder l'appli active, Journal et diagnostic, Santé de l'appli,
-Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Revoir
-l'assistant de démarrage.
+Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Origines,
+projets et licences (lue depuis [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) copiés dans
+l'appli à la compilation), Revoir l'assistant de démarrage.
 
 ## Fonctions transversales
 
