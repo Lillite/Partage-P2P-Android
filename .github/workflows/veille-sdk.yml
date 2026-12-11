@@ -35,7 +35,7 @@ jobs:
             echo "À jour."; exit 0
           fi
           title="SDK Android $latest disponible (compileSdk actuel : $ours)"
-          if gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+          if gh issue list --state all --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
             echo "Ticket déjà ouvert."; exit 0
           fi
           gh issue create --title "$title" --body "La plateforme Android **$latest** est publiée. L'appli compile avec **$ours** et cible **$target**.
@@ -52,7 +52,7 @@ jobs:
           sdkm="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           liste=$("$sdkm" --list 2>/dev/null || true)
           ticket() { # titre, corps
-            n=$(gh issue list --state open --search "\"$1\" in:title" --json number --jq 'length')
+            n=$(gh issue list --state all --search "\"$1\" in:title" --json number --jq 'length')
             [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; return; }
             gh issue create --title "$1" --body "$2
 
