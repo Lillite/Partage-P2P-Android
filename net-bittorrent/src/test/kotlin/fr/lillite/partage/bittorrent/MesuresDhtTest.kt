@@ -122,17 +122,27 @@ class MesuresDhtTest {
         val rows = ArrayList<Row2>()
         val order = "BCD"
         repeat(rounds) { r -> order.indices.forEach { i -> rows += run2(order[(i + r) % order.length], minutes) } }
+        writeLot2(rows)
+        val table = lot2Table(rows, minutes, rounds)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun writeLot2(rows: List<Row2>) {
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-lot2.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
             val sc = r.scrapes.joinToString(",") { "[${it.first},${it.second}]" }
             """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"essais":${r.tried},"metadonnees":${r.fetched},""" +
                 """"echantillons":${r.sampled},"premierPairMs":[${r.firstPeerMs.joinToString(",") { it?.toString() ?: "null" }}],"scrapes":[$sc]}"""
         })
+    }
+
+    private fun lot2Table(rows: List<Row2>, minutes: Int, rounds: Int): String {
         fun rate(r: Row2) = if (r.tried > 0) r.fetched * 100 / r.tried else 0
         fun med(v: String, f: (Row2) -> Long) = rows.filter { it.variant == v }.map(f).sorted().let { if (it.isEmpty()) 0L else it[it.size / 2] }
         val pairs = rows.flatMap { it.scrapes }.filter { it.second > 0 }
         val ratios = pairs.map { it.first.toDouble() / it.second }.sorted()
-        val table = buildString {
+        return buildString {
             appendLine("### Banc RS lot 2 (DHT réelle, $minutes min par variante, $rounds tours)")
             appendLine()
             appendLine("| Variante | Indexés | Essais de métadonnées | Réussis | Taux | Échantillons | 1er pair (ms) |")
@@ -150,8 +160,6 @@ class MesuresDhtTest {
                     "(médiane sur ${ratios.size}) = ${if (ratios.isEmpty()) "n.c." else "%.2f".format(ratios[ratios.size / 2])}.",
             )
         }
-        println(table)
-        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
     }
 
     private companion object {

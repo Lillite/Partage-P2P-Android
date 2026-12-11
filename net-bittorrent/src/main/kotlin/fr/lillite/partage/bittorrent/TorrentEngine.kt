@@ -893,15 +893,16 @@ class TorrentEngine(
      * the torrent is alive right now, so its metadata is worth fetching for the index.
      */
     internal fun onPassiveHash(hex: String): Boolean {
-        if (!settings.dhtIndexer || !settings.dhtPassiveHarvest || !settings.dht) return false
         val h = hex.lowercase()
-        if (h.length != 40) return false
-        // Asked about again while waiting: one more sign it is alive (RS-11).
-        if (metaQueue.bump(h)) return false
-        if (h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)) return false
+        val wanted = settings.dhtIndexer && settings.dhtPassiveHarvest && settings.dht && h.length == 40
+        // Asked about again while waiting: one more sign it is alive (RS-11); otherwise queued if new.
+        if (!wanted || metaQueue.bump(h) || isKnownOrQueuedFull(h)) return false
         passiveHeard.incrementAndGet() // distinct new torrents only
         return true
     }
+
+    /** Already indexed or tried, or the queue refuses it; queued otherwise. */
+    private fun isKnownOrQueuedFull(h: String) = h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
     private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
         var fresh = 0

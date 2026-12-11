@@ -180,6 +180,7 @@ class DhtIndexSource(
     companion object {
         const val NAME = "Index DHT local"
         private const val PAGE = 500
+
         /** The first results of each page get their swarm read (one scrape every 2 s). */
         private const val SCRAPED_PER_PAGE = 30
     }

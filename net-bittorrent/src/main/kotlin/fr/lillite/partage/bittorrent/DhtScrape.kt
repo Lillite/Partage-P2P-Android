@@ -82,6 +82,7 @@ class ScrapeLookup(
     private class Answer(val node: DhtNode, val seeds: ByteArray?, val peers: ByteArray?)
 
     private val known = LinkedHashMap<String, DhtNode>()
+
     /** Distance of each known node, computed once. */
     private val distances = HashMap<String, String>()
     private val asked = HashSet<String>()
