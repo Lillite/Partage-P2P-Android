@@ -56,7 +56,8 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     val asked by vm.homePage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) { asked?.let { page = it; vm.homePageShown() } }
     val space by produceState(0L to 0L) {
-        while (true) { value = vm.freeSpace() to vm.totalSpace(); delay(10_000) }
+        // DG-24: Android's storage questions can take seconds (frozen screen seen in a report): off the main thread
+        while (true) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.freeSpace() to vm.totalSpace() }; delay(10_000) }
     }
     val vpn by produceState(false) {
         while (true) { value = runCatching { vm.vpnUp() }.getOrDefault(false); delay(5_000) }
