@@ -180,6 +180,10 @@ dependencies {
     implementation(libs.profileinstaller)
     baselineProfile(project(":baselineprofile"))
 
+    // Installe le profil de démarrage au premier lancement, même hors Play Store (APK installé à la main).
+    implementation(libs.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
+
     testImplementation(libs.junit)
 
     // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuite de l'écran principal.

@@ -1,0 +1,63 @@
+# Reproducible builds
+
+*Version française : [REPRODUCTIBLE.md](REPRODUCTIBLE.md).*
+
+Anyone can rebuild a published Partage P2P APK and get **the same bytes**, signature aside. It proves that the APK really comes from the public code, with nothing added.
+
+## Check it yourself (one command)
+
+You need Linux (or WSL2, or macOS with Docker), Docker, git, curl, python3 and unzip, about 25 GB of disk and 1 to 3 hours (the native engine is rebuilt for the three processor families).
+
+```sh
+git clone https://github.com/Lillite/Partage-P2P-Android
+cd Partage-P2P-Android
+scripts/verifier-reproductible.sh v1.0.0-alpha1-build.00500   # the tag of a release
+```
+
+The script downloads the release and its **reproduction kit** (`PartageP2P-<tag>-reproduction.zip`), checks out the exact code of the commit, rebuilds everything in that commit's pinned environment, then compares each APK in two ways:
+
+1. `.github/scripts/comparer-apk.py`: entry by entry (order, names, compression, dates, alignment, content), signature excluded, every difference named;
+2. [`apksigcopier compare`](https://github.com/obfusk/apksigcopier): the published signature is copied onto the rebuilt APK, then `apksigner` verifies the result. If it passes, both APKs are identical bit for bit apart from the signature.
+
+It prints `REPRODUCTIBLE` (exit code 0) or the differences (exit code 1). If they differ, `diffoscope` gives the details.
+
+## What is pinned
+
+| Item | How |
+|---|---|
+| JDK | Temurin version 21.0.13.1+2, Docker image pinned by digest (`reproductible/Dockerfile`) |
+| Ubuntu packages | frozen at a date through snapshot.ubuntu.com (each file retried up to 10 times) |
+| Android command-line tools | fixed version, checked by sha256 |
+| Gradle | wrapper version, distribution checked by its sha256 |
+| Java/Kotlin libraries | exact versions from `gradle/libs.versions.toml` |
+| Android tools | NDK, CMake: the project's exact versions, installed in the environment; platform and build-tools fixed by AGP |
+| Native engine (libtorrent, Boost, OpenSSL, i2pd) | sources checked by sha256 or commit (`native/versions.properties`), NDK r30 checked by sha256, paths erased (`-ffile-prefix-map`), fixed date (`source_date_epoch`), UTC time zone, C locale |
+| Repository path | always mounted on `/src` in the environment: the machine's folder does not matter |
+
+The CI publishes its APKs from this same environment (`reproductible/compiler.sh`, called by `build.yml` and `moteur-natif.yml`).
+
+## What comes from the kit
+
+A few inputs change from one build to the next and are therefore published with every release, in the kit: the build number (versionCode), the bug-report relay address, the day's public tracker catalogue, the day's `server.met` and `nodes.dat`. The kit manifest also gives the sha256 of the APKs, of the native libraries and of every input.
+
+## Automatic checks
+
+`.github/workflows/reproductibilite.yml`:
+
+- after every release, it rebuilds it with `scripts/verifier-reproductible.sh` and compares it (result in the [public dashboard](https://lillite.github.io/Partage-P2P-Android/reproductible/) and the README badge, issue if it is not reproducible);
+- every week and on PRs that touch the build, it builds everything twice (Ubuntu 24.04 then 26.04, another folder, another user, another permission mask, 2 cores instead of all) and compares every file;
+- it checks the Gradle distribution's sha256.
+
+## Known limits
+
+- Releases published before this was set up (without a reproduction kit) cannot be verified.
+- The Android platform and build-tools are chosen by AGP at their exact version; Google does not republish a revision already published, but this is not checked by a sum.
+- The current debug APKs are the ones published during development; the final version will be verified the same way.
+
+## F-Droid
+
+This work is the basis for publishing on F-Droid with **our** signature (F-Droid's « reproducible builds »): F-Droid rebuilds, compares with our signed APK and publishes ours if it is identical. Metadata to provide:
+
+- `Binaries: https://github.com/Lillite/Partage-P2P-Android/releases/download/v%v/PartageP2P-v%v-universal.apk`
+- `AllowedAPKSigningKeys: 5012b4b564f33967b6c95bf48a1a2330c26532cdedd60b42667714d6d2eb2cc1` (SHA-256 fingerprint of our certificate)
+- the kit's inputs (build number, catalogue, eMule lists) to pin in the F-Droid recipe; the built-in updater is switched off with `-PsansMiseAJour`.

@@ -131,6 +131,13 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | eMuleAI | [image Docker emuleai/emuleai](https://hub.docker.com/r/emuleai/emuleai) | 1.6.0 (`.github/workflows/interop-emuleai.yml`), lancé sous Wine | GPL-2.0 (dérivé d'eMule) | traversée NAT eMuleAI (ID basse vers ID basse), uTP, Kad |
 | i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
 | i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
+| qBittorrent (qbittorrent-nox, libtorrent-rasterbar) | [image Docker qbittorrentofficial/qbittorrent-nox](https://hub.docker.com/r/qbittorrentofficial/qbittorrent-nox) ; [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | dernière publiée, relevée chaque nuit (`.github/workflows/interop.yml`) | GPL-2.0 ou ultérieure | tableau d'interopérabilité BitTorrent : .torrent v1, v2, hybride, magnet, MSE/PE obligatoire, uTP seul, plusieurs fichiers, dans les deux sens (`ClientsExternesInteropTest`) |
+| Transmission (libtransmission) | [image Docker linuxserver/transmission](https://hub.docker.com/r/linuxserver/transmission) ; [github.com/transmission/transmission](https://github.com/transmission/transmission) | dernière publiée, relevée chaque nuit | GPL-2.0 ou GPL-3.0 | mêmes scénarios, piloté par son RPC |
+| rTorrent (libtorrent de rakshasa) | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | paquet de Debian testing (`net-bittorrent/interop/clients/rtorrent.Dockerfile`) | GPL-2.0 ou ultérieure | mêmes scénarios (TCP), dossier surveillé |
+| aria2 | [github.com/aria2/aria2](https://github.com/aria2/aria2) | paquet de Debian testing (`net-bittorrent/interop/clients/aria2.Dockerfile`) | GPL-2.0 ou ultérieure | mêmes scénarios (TCP), chiffrement exigé |
+| WebTorrent (webtorrent-cli) | [github.com/webtorrent/webtorrent-cli](https://github.com/webtorrent/webtorrent-cli) | dernière publiée sur npm, image node:lts-slim (`net-bittorrent/interop/clients/webtorrent.Dockerfile`) | MIT | moteur JavaScript : .torrent et magnet |
+| BiglyBT | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | dernier installateur officiel, image eclipse-temurin:21-jre (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL-2.0 ou ultérieure | moteur Java (Vuze), console sans fenêtre, à l'essai |
+| BiglyBT uTP Support (azutp) | [plugins.biglybt.com](https://plugins.biglybt.com/) | dernière version publiée (0.7.8 par défaut), posée dans l'image BiglyBT (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL (paquet officiel du projet BiglyBT) | uTP de BiglyBT pour la case « uTP seul » (S5) |
 
 ## 7. Robots et vérifications
 
@@ -147,6 +154,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | github/codeql-action (init, analyze, upload-sarif) | [github.com/github/codeql-action](https://github.com/github/codeql-action) | v4 | MIT | analyse CodeQL, envoi des rapports SARIF |
 | ossf/scorecard-action | [github.com/ossf/scorecard-action](https://github.com/ossf/scorecard-action) | v2.4.4, épinglée par SHA | Apache-2.0 | note OpenSSF Scorecard |
 | dependabot/fetch-metadata | [github.com/dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) | v2.5.0, épinglée par SHA | MIT | tri des PR Dependabot |
+| actions/upload-pages-artifact, actions/deploy-pages | [github.com/actions/upload-pages-artifact](https://github.com/actions/upload-pages-artifact), [github.com/actions/deploy-pages](https://github.com/actions/deploy-pages) | v5, v5 (épinglées par SHA) | MIT | publication des tableaux publics sur GitHub Pages (`.github/workflows/publier-tableaux.yml`) |
 | ReactiveCircus/android-emulator-runner | [github.com/ReactiveCircus/android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner) | v2.38.0, épinglée par SHA | Apache-2.0 | émulateurs Android 9 et 17 (`tests-android.yml`), mesures (`performances.yml`) |
 | zizmorcore/zizmor-action | [github.com/zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action) | v0.9.2, épinglée par SHA | MIT | audit de sécurité des workflows (`securite-ci.yml`) |
 | actions/labeler | [github.com/actions/labeler](https://github.com/actions/labeler) | v7.0.0, épinglée par SHA | MIT | étiquettes des PR, qui classent les notes de version (`.github/release.yml`) |
@@ -160,6 +168,9 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
 | OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
 | Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
+| Environnement de compilation figé | image Docker eclipse-temurin (Temurin version 21.0.13.1+2, Ubuntu 24.04, épinglée par empreinte) ; [snapshot.ubuntu.com](https://snapshot.ubuntu.com) | GPL-2.0 avec exception Classpath (JDK) | compilations reproductibles de l'APK et du natif (`reproductible/Dockerfile`, `docs/REPRODUCTIBLE.md`) |
+| apksigcopier | [github.com/obfusk/apksigcopier](https://github.com/obfusk/apksigcopier) | GPL-3.0 ou ultérieure | APK recompilé comparé au publié, signature mise à part (`scripts/verifier-reproductible.sh`) |
+| diffoscope | [diffoscope.org](https://diffoscope.org) | GPL-3.0 ou ultérieure | rapport détaillé si deux compilations diffèrent (`.github/workflows/reproductibilite.yml`) |
 | MobSF (image Docker) | [github.com/MobSF/Mobile-Security-Framework-MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) ; image opensecurity/mobile-security-framework-mobsf | GPL-3.0 | audit statique de l'APK (`.github/workflows/audit-apk.yml`) |
 
 Outils de qualité ajoutés par la PR 24 (en plus des greffons Gradle de la section 5) :
