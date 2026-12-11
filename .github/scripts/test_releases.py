@@ -588,8 +588,22 @@ class JetonExpire(unittest.TestCase):
             self.assertEqual(R.gh("repos/x/y"), {})
             self.assertEqual(R.gh("repos/x/z"), {})
         self.assertEqual(appels, ["expire", "actions", "actions"])
+        # Un vrai refus (403, 404) n'est jamais masqué par une bascule.
+        appels.clear()
+
+        def refus(cmd, input=None, capture_output=True, text=True):
+            appels.append(os.environ["GH_TOKEN"])
+            return subprocess.CompletedProcess(cmd, 1, "", "gh: Resource not accessible by integration (HTTP 403)")
+        with mock.patch.dict("os.environ", {"GH_TOKEN": "jeton", "GH_TOKEN_SECOURS": "actions"}), \
+                mock.patch.object(R.subprocess, "run", refus), redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                R.gh("repos/x/y")
+            self.assertEqual(R.fichier_a("main", "a.txt"), "")
+        self.assertEqual(appels, ["jeton", "jeton"])
+        # Chaque étape qui lit JETON_RELEASES reçoit aussi le jeton de secours, juste en dessous.
         flux = (RACINE / ".github/workflows/releases.yml").read_text(encoding="utf-8")
-        self.assertEqual(flux.count("GH_TOKEN_SECOURS: ${{ github.token }}"), flux.count("secrets.JETON_RELEASES ||"))
+        self.assertEqual(len(re.findall(r"GH_TOKEN: \$\{\{ secrets\.JETON_RELEASES \|\| github\.token \}\}\n"
+                                        r"(?: *#[^\n]*\n)* *GH_TOKEN_SECOURS: \$\{\{ github\.token \}\}", flux)), 2)
 
 
 if __name__ == "__main__":
