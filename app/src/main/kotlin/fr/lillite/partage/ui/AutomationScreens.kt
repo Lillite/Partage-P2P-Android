@@ -801,24 +801,24 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
         }
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { c ->
-                android.webkit.WebView(c).also { w ->
-                    // The other device's web interface is a script page: it needs JavaScript. Only local
-                    // addresses are loaded (checked again on every navigation), no file access.
-                    // Explicit setter calls (CodeQL does not follow Kotlin property syntax on WebSettings).
-                    w.getSettings().setAllowContentAccess(false)
-                    w.getSettings().setAllowFileAccess(false)
-                    w.getSettings().setJavaScriptEnabled(true)
-                    w.settings.domStorageEnabled = true
-                    w.webViewClient = object : android.webkit.WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
-                            !remoteOk(request.url.toString())
+                val w = android.webkit.WebView(c)
+                // The other device's web interface is a script page: it needs JavaScript. Only local
+                // addresses are loaded (checked again on every navigation), no file access.
+                // Explicit setter calls (CodeQL does not follow Kotlin property syntax on WebSettings).
+                w.getSettings().setAllowContentAccess(false)
+                w.getSettings().setAllowFileAccess(false)
+                w.getSettings().setJavaScriptEnabled(true)
+                w.getSettings().setDomStorageEnabled(true)
+                w.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean =
+                        !remoteOk(request.url.toString())
 
-                        // Scripts, images and requests too: nothing leaves the local network.
-                        override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
-                            if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Refusé", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-                    }
-                    if (remoteOk(d.url)) w.loadUrl(d.url)
+                    // Scripts, images and requests too: nothing leaves the local network.
+                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
+                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Refusé", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                 }
+                if (remoteOk(d.url)) w.loadUrl(d.url)
+                w
             },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.destroy() },
