@@ -2,7 +2,10 @@ package fr.lillite.partage.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,10 +62,40 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
     if (serverList) ServerListDialog(vm) { serverList = false }
 
+    // EM-34, EM-35: long press on a line shows its help and recommended value; marks in expert mode
+    val recommended = remember(e) { vm.emuleRecommended() }
+    val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
+    CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // EM-15: « État d'eMule » first, in simple and expert mode
+        var health by remember { mutableStateOf(false) }
+        Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
+        if (health) EmuleHealthScreen(vm) { health = false }
+        // EM-23: the eMule step of the first-start assistant, alone
+        var wizard by remember { mutableStateOf(false) }
+        Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
+        if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
-        Clickable("Profil : ${profile.label}", profile.help + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion") { editing = "profile" }
+        // EM-1, EM-5: the automatic profile says which profile it chose and why
+        val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
+        Clickable(
+            when {
+                auto != null -> "Profil : Automatique (${profile.label})"
+                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> "Profil : ${profile.label}"
+                else -> "Profil : ${profile.label}, personnalisé"
+            },
+            (auto?.reason ?: profile.help) + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion",
+        ) { editing = "profile" }
+        // EM-30: the technical values back to the recommended ones, personal ones kept
+        Clickable(
+            "Réglages recommandés",
+            "Remet les réglages techniques d'eMule dans l'état conseillé pour ce téléphone et ce réseau. Garde tout ce qui est à toi : dossiers, ports, pseudo, amis, listes, filtres, VPN, forfait, messagerie",
+        ) { editing = "recommended" }
+        Text(
+            "Appui long sur un réglage : à quoi il sert et sa valeur conseillée." + if (e.expert) " Un point marque les réglages différents de la valeur conseillée." else "",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
             TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
@@ -576,6 +610,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         }
         Spacer(Modifier.height(24.dp))
     }
+    }
 
     when (editing) {
         "urls" -> ListEditor(
@@ -681,14 +716,23 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             vm.updateEmule { it.copy(vpnGateway = v.trim()) }
         }
         "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "recommended" -> RecommendedDialog(vm) { editing = null }
         "profile" -> androidx.compose.material3.AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Profil eMule") },
             text = {
                 Column {
+                    Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleAuto(); editing = null }.padding(vertical = 8.dp)) {
+                        Text("Automatique (conseillé)" + if (e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "L'appli choisit pour ce téléphone et ce réseau, toujours au maximum de ce qu'il supporte. Aujourd'hui : " +
+                                vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.label + if (p.name == e.profile && !e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
                             Text(p.help, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -871,14 +915,16 @@ private fun Heading(text: String) {
     Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Switch2(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val help = settingHelp(title)
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            TitleWithMark(title, help.marked)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HelpButton("$title $summary")
@@ -886,23 +932,27 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val help = settingHelp(title)
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = help.open).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            TitleWithMark(title, help.marked)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HelpButton(title)
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Count(title: String, summary: String, value: Int, max: Int = 10, unit: String = "", onChange: (Int) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    val help = settingHelp(title)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.combinedClickable(onClick = {}, onLongClick = help.open), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { TitleWithMark(title, help.marked) }
             HelpButton("$title $summary")
             Text("${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }

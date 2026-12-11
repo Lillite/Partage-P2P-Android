@@ -1,30 +1,26 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.FilterChip
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,11 +33,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +54,7 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Reachability
+import kotlinx.coroutines.launch
 
 private val SUB_TABS = listOf("Transferts", "Partagés", "Envois", "Serveurs", "Kad", "Clients", "Statistiques")
 
@@ -70,8 +70,16 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         val mobileOff = settings.ed2k && !settings.emule.runsOnMobile() && link == fr.lillite.partage.Link.MOBILE
         val status by vm.ed2kStatus.collectAsState()
+        // EM-12, EM-17: the banner says the health check's sentence and opens « État d'eMule »
+        val portTest by vm.portTest.collectAsState()
+        // read off the main thread: the check looks at the download folder and the IP filter
+        val health by produceState<fr.lillite.partage.ed2k.HealthSummary?>(null, state, settings, link, status, portTest) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { fr.lillite.partage.ed2k.EmuleHealth.summary(vm.emuleHealthInput()) }.getOrNull()
+            }
+        }
         StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
-            allowMobile = { vm.allowEmuleOnMobile() }) { diagnostic = true }
+            allowMobile = { vm.allowEmuleOnMobile() }, health = health) { diagnostic = true }
         val tabs = if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS
         if (tab >= tabs.size) tab = 0
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
@@ -94,12 +102,17 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         }
     }
 
-    if (diagnostic) ConnectionDiagnostic(state) { diagnostic = false }
+    if (diagnostic) EmuleHealthScreen(vm) { diagnostic = false }
 }
 
 @Composable
-private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean, paused: String?, allowMobile: () -> Unit, onClick: () -> Unit) {
+private fun StatusBanner(
+    state: Ed2kState, enabled: Boolean, mobileOff: Boolean, paused: String?, allowMobile: () -> Unit,
+    health: fr.lillite.partage.ed2k.HealthSummary? = null, onClick: () -> Unit,
+) {
     val (bg, title) = when {
+        // EM-17: the health check's sentence once eMule runs (the cases above it keep their own words)
+        health != null && enabled && state.running -> healthColor(health.level) to health.text + " · Voir l'état"
         !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Réseaux et sources)"
         mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : il est coupé en données mobiles pour ménager ton forfait"
         paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : $paused"
@@ -130,38 +143,34 @@ private fun StatusBanner(state: Ed2kState, enabled: Boolean, mobileOff: Boolean,
     }
 }
 
-/** Why the client is (or is not) reachable, and what fixes a low ID. */
+/**
+ * Why the client is (or is not) reachable, and what fixes a low ID.
+ * EM-15: the former « Connexion eMule » window, word for word, now « Détails techniques » of « État d'eMule ».
+ */
 @Composable
-private fun ConnectionDiagnostic(state: Ed2kState, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Connexion eMule") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(state.serverLine())
-                Text(state.kadLine())
-                Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""))
-                state.portMapping?.let { Text(it) }
-                state.externalAddress?.let { Text("Adresse publique vue par la box : $it") }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("ID haute ou basse ?", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Avec une ID haute, les autres clients peuvent te joindre directement : plus de sources et un meilleur rang dans les files. " +
-                        "Avec une ID basse, seuls les clients que tu contactes toi-même peuvent t'envoyer, et deux ID basses ne peuvent pas échanger.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text("Solutions", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                Text(
-                    "• En Wi-Fi à la maison : laisser l'appli ouvrir les ports (UPnP, NAT-PMP ou PCP activé sur la box), ou rediriger à la main les ports ci-dessus vers ce téléphone.\n" +
-                        "• En 4G/5G : les opérateurs partagent une même adresse entre des milliers de clients (CGNAT), aucun port ne peut s'ouvrir. " +
-                        "Seul un VPN avec redirection de port (Proton VPN par NAT-PMP, AirVPN par port fixe) donne une ID haute.\n" +
-                        "• Kad reste utilisable avec une ID basse grâce à un « buddy » (onglet Kad).",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
-        confirmButton = { TextButton(onClose) { Text("Fermer") } },
-    )
+fun ConnectionDetails(state: Ed2kState) {
+    Column {
+        Text(state.serverLine())
+        Text(state.kadLine())
+        Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""))
+        state.portMapping?.let { Text(it) }
+        state.externalAddress?.let { Text("Adresse publique vue par la box : $it") }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("ID haute ou basse ?", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Avec une ID haute, les autres clients peuvent te joindre directement : plus de sources et un meilleur rang dans les files. " +
+                "Avec une ID basse, seuls les clients que tu contactes toi-même peuvent t'envoyer, et deux ID basses ne peuvent pas échanger.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("Solutions", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            "• En Wi-Fi à la maison : laisser l'appli ouvrir les ports (UPnP, NAT-PMP ou PCP activé sur la box), ou rediriger à la main les ports ci-dessus vers ce téléphone.\n" +
+                "• En 4G/5G : les opérateurs partagent une même adresse entre des milliers de clients (CGNAT), aucun port ne peut s'ouvrir. " +
+                "Seul un VPN avec redirection de port (Proton VPN par NAT-PMP, AirVPN par port fixe) donne une ID haute.\n" +
+                "• Kad reste utilisable avec une ID basse grâce à un « buddy » (onglet Kad).",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 private enum class Period(val label: String) { HOUR("1 h"), DAY("24 h"), MONTH("30 j") }

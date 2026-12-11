@@ -87,6 +87,10 @@ class PartageApp : Application() {
                 .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
                 .launchIn(scope)
         }
+        // EM-1: the eMule profile follows this phone and the network until the user picks one
+        EmuleAutoProfile.install(this)
+        // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
+        EmuleHealthWatch.install(this)
         watchNetwork()
     }
 

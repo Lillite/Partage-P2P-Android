@@ -239,7 +239,16 @@ private fun Root(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
-        message?.let { snackbar.showSnackbar(it); vm.messageShown() }
+        message?.let { text ->
+            // EM-32: a message with « Annuler » stays 30 s
+            val undo = vm.undo.value?.takeIf { it.first == text }?.second
+            val undone = if (undo == null) { snackbar.showSnackbar(text); false } else kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                snackbar.showSnackbar(text, actionLabel = "Annuler", duration = androidx.compose.material3.SnackbarDuration.Indefinite) ==
+                    androidx.compose.material3.SnackbarResult.ActionPerformed
+            } == true
+            vm.messageShown()
+            if (undone) undo?.invoke()
+        }
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
