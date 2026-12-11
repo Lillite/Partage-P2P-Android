@@ -165,7 +165,8 @@ class MesuresDhtTest {
     data class Row11(val variant: String, val minutes: Int, val indexed: Int, val sampled: Long, val funnel: IndexFunnel.Snapshot, val workers: Int, val rate: Int)
 
     /**
-     * Lot 11. E is lot 2 as it was (libtorrent fetches, 8 workers, 10 requests per second); F is the whole
+     * Lot 11. E is lot 2's pace (libtorrent fetches, 8 workers, 10 requests per second; it shares lot 11's larger
+     * queue and its re-ask interval, so F/E measures the reader and the adaptive pace); F is the whole
      * lot 11 at full power (our BEP 9 reader, adaptive workers and pace, RS-53); G is F without our reader
      * (RS-50 off), to tell the reader's gain from the pace's.
      */

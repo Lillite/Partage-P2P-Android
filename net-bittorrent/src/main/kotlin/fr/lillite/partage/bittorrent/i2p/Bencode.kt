@@ -73,7 +73,7 @@ object Bencode {
                 in '0'..'9' -> {
                     val colon = find(':')
                     val n = String(b, pos, colon - pos).toIntOrNull() ?: throw Malformed("longueur")
-                    if (n < 0 || colon + 1 + n > b.size) throw Malformed("chaîne trop longue")
+                    if (n < 0 || colon + 1L + n > b.size) throw Malformed("chaîne trop longue")
                     pos = colon + 1 + n
                     b.copyOfRange(colon + 1, colon + 1 + n)
                 }

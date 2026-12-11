@@ -180,4 +180,61 @@ class IndexFullPowerTest {
         assertEquals(mapOf("CONNECT" to 2L, "TIMEOUT" to 1L), s.failures)
         assertNull(s.failures["BAD_HASH"])
     }
+
+    @Test fun rs50APeerNeverHoldsAThreadPastTheTotalTime() {
+        // Handshake then one byte every 300 ms: each read is quick, the whole is not.
+        val hash = Random.nextBytes(20)
+        val server = ServerSocket(0)
+        Thread {
+            server.use { srv ->
+                srv.accept().use { s ->
+                    DataInputStream(s.getInputStream()).readFully(ByteArray(68))
+                    s.getOutputStream().write(Bep9Fetcher.handshake(hash, Random.nextBytes(20)))
+                    runCatching { repeat(100) { s.getOutputStream().write(0); Thread.sleep(300) } }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val t0 = System.nanoTime()
+        val r = Bep9Fetcher(readTimeoutMs = 5_000, totalTimeoutMs = 1_500).fetch(hash, "127.0.0.1", server.localPort)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue(r is Bep9Fetcher.Result.Failed)
+        assertTrue("tenu $ms ms", ms < 4_000)
+    }
+
+    @Test fun rs50AbsurdLengthsAreFailuresNotCrashes() {
+        // A bencoded string claiming 2^31-1 bytes: refused as malformed, never an exception of another kind.
+        val bad = "d1:m2147483647:x".toByteArray()
+        assertTrue(runCatching { Bencode.decodePrefix(bad) }.exceptionOrNull() is Bencode.Malformed)
+        // An extended message larger than a piece needs.
+        val hash = Random.nextBytes(20)
+        val server = ServerSocket(0)
+        Thread {
+            server.use { srv ->
+                srv.accept().use { s ->
+                    DataInputStream(s.getInputStream()).readFully(ByteArray(68))
+                    val out = DataOutputStream(s.getOutputStream())
+                    out.write(Bep9Fetcher.handshake(hash, Random.nextBytes(20)))
+                    out.writeInt(200_000); out.writeByte(20); out.flush()
+                    runCatching { s.getInputStream().read() }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val r = Bep9Fetcher().fetch(hash, "127.0.0.1", server.localPort)
+        assertEquals(Bep9Fetcher.Failure.PROTOCOL, (r as Bep9Fetcher.Result.Failed).why)
+    }
+
+    @Test fun rs50OnlyPublicAddressesAreAsked() {
+        listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.9", "169.254.1.1", "224.0.0.1", "::1", "fe80::1", "fd00::5", "0.0.0.0")
+            .forEach { assertFalse(it, Bep9Fetcher.isPublic(it)) }
+        listOf("93.184.216.34", "2001:4860:4860::8888", "100.64.1.1").forEach { assertTrue(it, Bep9Fetcher.isPublic(it)) }
+    }
+
+    @Test fun rs53AHashParkedAgainGoesToTheEnd() {
+        val parked = ParkedHashes(delayMs = 1000)
+        parked.park("a", now = 0)
+        parked.park("b", now = 100)
+        parked.park("a", now = 200) // heard of again before its turn
+        assertEquals(listOf("b"), parked.due(10, now = 1150))
+        assertEquals(listOf("a"), parked.due(10, now = 1250))
+    }
 }

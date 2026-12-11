@@ -119,6 +119,8 @@ class ParkedHashes(private val delayMs: Long = 3_600_000L, private val max: Int 
             retried -= hash
             return false
         }
+        // Removed first, so a hash parked again goes to the end (insertion order = due order).
+        waiting.remove(hash)
         if (waiting.size >= max) return false
         waiting[hash] = now + delayMs
         return true
