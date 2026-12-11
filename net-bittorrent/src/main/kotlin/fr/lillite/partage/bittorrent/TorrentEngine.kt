@@ -969,7 +969,7 @@ class TorrentEngine(
             // RS-8: info-hashes other nodes look up or announce through us, for the index.
             is org.libtorrent4j.alerts.DhtGetPeersAlert -> runCatching { onPassiveHash(alert.infoHash().toHex()) }
             is org.libtorrent4j.alerts.DhtAnnounceAlert -> runCatching { onAnnounce(alert) }
-            // RS-49: what libtorrent lost (DHT messages over the rate limit, alerts past the queue).
+            // RS-49: DHT traffic and what libtorrent ignored or lost (incoming DHT messages, alerts).
             is org.libtorrent4j.alerts.SessionStatsAlert -> runCatching { onSessionStats(alert) }
             is org.libtorrent4j.alerts.AlertsDroppedAlert -> funnel.alertsDropped.incrementAndGet()
             // The crawler starts from our own routing table (see bootstrapCrawl).
@@ -982,18 +982,41 @@ class TorrentEngine(
 
     /** RS-50: the announcing peer has the torrent: it is the first one asked for its metadata. */
     private fun onAnnounce(a: org.libtorrent4j.alerts.DhtAnnounceAlert) {
-        val h = a.infoHash().toHex()
-        if (onPassiveHash(h)) announcers.put(h, a.ip().toString(), a.port())
+        val h = a.infoHash().toHex().lowercase()
+        // Written before the hash is queued, so the worker that takes it finds the hint. The address
+        // is not verified by libtorrent at this point: it only costs one connection to a public peer.
+        announcers.put(h, a.ip().toString(), a.port())
+        if (!onPassiveHash(h)) announcers.take(h)
     }
 
-    private val dhtDroppedIdx by lazy { runCatching { libtorrent.find_metric_idx_ex("dht.dht_messages_out_dropped") }.getOrDefault(-1) }
+    private val dhtMetrics by lazy {
+        listOf("dht.dht_messages_out", "dht.dht_messages_in", "dht.dht_messages_in_dropped")
+            .map { runCatching { libtorrent.find_metric_idx_ex(it) }.getOrDefault(-1) }
+    }
 
     private fun onSessionStats(a: org.libtorrent4j.alerts.SessionStatsAlert) {
-        if (dhtDroppedIdx >= 0) funnel.dhtSendDropped.set(a.value(dhtDroppedIdx))
+        val (out, inc, dropped) = dhtMetrics
+        if (out >= 0) funnel.dhtOut.set(a.value(out))
+        if (inc >= 0) funnel.dhtIn.set(a.value(inc))
+        if (dropped >= 0) funnel.dhtInDropped.set(a.value(dropped))
     }
 
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
     private fun isKnownOrQueuedFull(h: String) = h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
+
+    /** One sampled torrent: queued if new (seen again while waiting is one more point, RS-11). */
+    private fun queueSampled(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
+        if (metaQueue.bump(h) || h in dhtIndex) return false
+        // RS-50: that node keeps the torrent's peers: asked first, with one question. Written before
+        // the hash is queued, so the worker that takes it finds the hint.
+        from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
+        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h)) {
+            sampleSources.take(h)
+            return false
+        }
+        funnel.queued.incrementAndGet()
+        return true
+    }
 
     private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
         var fresh = 0
@@ -1003,13 +1026,7 @@ class TorrentEngine(
             val h = s.toHex()
             sampled.incrementAndGet()
             // Seen again while waiting: one more point (RS-11); otherwise queued if new.
-            val isNew = !metaQueue.bump(h) && h !in dhtIndex
-            if (isNew && !triedHashes.testAndAdd(h) && metaQueue.offer(h)) {
-                fresh++
-                funnel.queued.incrementAndGet()
-                // RS-50: that node keeps the torrent's peers: asked first, with one question.
-                from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
-            }
+            if (queueSampled(h, from)) fresh++
         }
         if (fresh > 0) runCatching {
             val ep = a.endpoint()
@@ -2740,7 +2757,8 @@ private const val FULL_SEARCHES_MAX = 12
 private fun isNoisyAlert(a: Alert<*>): Boolean =
     a is org.libtorrent4j.alerts.DhtSampleInfohashesAlert || a is org.libtorrent4j.alerts.DhtGetPeersAlert ||
         a is org.libtorrent4j.alerts.DhtAnnounceAlert || a is org.libtorrent4j.alerts.DhtLiveNodesAlert ||
-        a is org.libtorrent4j.alerts.CacheFlushedAlert || a is org.libtorrent4j.alerts.DhtDirectResponseAlert
+        a is org.libtorrent4j.alerts.CacheFlushedAlert || a is org.libtorrent4j.alerts.DhtDirectResponseAlert ||
+        a is org.libtorrent4j.alerts.SessionStatsAlert || a is org.libtorrent4j.alerts.AlertsDroppedAlert
 
 /** What a get_peers answer with scrape=1 holds: closer nodes and the BEP 33 filters (null if absent). */
 internal class ScrapeAnswer(

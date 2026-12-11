@@ -87,8 +87,15 @@ class IndexFunnel {
     /** RS-50: full get_peers searches (only when neither shortcut gave peers). */
     val fullSearches = AtomicLong()
 
-    /** Bench and diagnostics: DHT messages libtorrent could not send (rate limit) and alerts lost. */
-    val dhtSendDropped = AtomicLong()
+    /**
+     * Bench and diagnostics, from libtorrent's session counters: DHT messages sent and received, and
+     * incoming ones it ignored (over dht_upload_rate_limit, blocked or unreadable).
+     */
+    val dhtOut = AtomicLong()
+    val dhtIn = AtomicLong()
+    val dhtInDropped = AtomicLong()
+
+    /** Times libtorrent reported lost alerts (each report may stand for many). */
     val alertsDropped = AtomicLong()
     private val failures = ConcurrentHashMap<Bep9Fetcher.Failure, AtomicLong>()
 
@@ -111,7 +118,9 @@ class IndexFunnel {
         val fromSource: Long = 0,
         val fromAnnouncer: Long = 0,
         val fullSearches: Long = 0,
-        val dhtSendDropped: Long = 0,
+        val dhtOut: Long = 0,
+        val dhtIn: Long = 0,
+        val dhtInDropped: Long = 0,
         val alertsDropped: Long = 0,
     )
 
@@ -119,7 +128,7 @@ class IndexFunnel {
         queued.get(), tried.get(), peerSearches.get(), withPeers.get(), noPeers.get(), fastOk.get(),
         slowTried.get(), slowOk.get(), parked.get(), retried.get(),
         failures.entries.associate { it.key.name to it.value.get() },
-        fromSource.get(), fromAnnouncer.get(), fullSearches.get(), dhtSendDropped.get(), alertsDropped.get(),
+        fromSource.get(), fromAnnouncer.get(), fullSearches.get(), dhtOut.get(), dhtIn.get(), dhtInDropped.get(), alertsDropped.get(),
     )
 }
 
