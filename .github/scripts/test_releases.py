@@ -44,6 +44,7 @@ class FauxGitHub:
         self.releases = {r["id"]: json.loads(json.dumps(r)) for r in releases}
         self.refs = {r["tag_name"]: "sha-" + r["tag_name"] for r in releases}
         self.appels: list[tuple[str, str, dict | None]] = []
+        self.refuse_commits: set[str] = set()
 
     def __call__(self, chemin, methode="GET", champs=None):
         self.appels.append((methode, chemin, champs))
@@ -55,11 +56,16 @@ class FauxGitHub:
                 raise RuntimeError("404")
             return {"object": {"type": "commit", "sha": self.refs[m.group(1)]}}
         if chemin.endswith("/git/refs") and methode == "POST":
+            if champs["sha"] in self.refuse_commits:
+                # Comme le jeton d'Actions sur un ancien commit aux workflows différents (vu le 10 déc.).
+                raise RuntimeError("gh: Resource not accessible by integration (HTTP 403)")
             self.refs[champs["ref"].removeprefix("refs/tags/")] = champs["sha"]
             return {}
         m = re.search(r"/releases/(\d+)$", chemin)
         if m and methode == "PATCH":
             r = self.releases[int(m.group(1))]
+            if "tag_name" in champs and champs["tag_name"] not in self.refs:
+                raise AssertionError("renommage vers une étiquette pas encore posée")
             r.update(champs)
             return r
         raise AssertionError(f"appel inattendu {methode} {chemin}")
@@ -117,10 +123,45 @@ class Ordre(unittest.TestCase):
         self.assertEqual(len(faux.liste()), len(AFFICHAGE_10_DEC))
         # L'étiquette neuve est posée sur le commit exact AVANT le renommage.
         poses = [c for c in faux.appels if c[0] == "POST"]
-        self.assertTrue(all(c[2]["sha"] == "sha-" + c[2]["ref"].removeprefix("refs/tags/").replace(".000", ".").replace(".00", ".")
-                            for c in poses))
+        self.assertTrue(poses)
+        for _, _, champs in poses:
+            neuf = champs["ref"].removeprefix("refs/tags/")
+            ancien = next(r["tag_name"] for r in AFFICHAGE_10_DEC if R.etiquette_triable(r["tag_name"]) == neuf)
+            self.assertEqual(champs["sha"], "sha-" + ancien)
         premier_patch = next(i for i, c in enumerate(faux.appels) if c[0] == "PATCH")
         self.assertLess(next(i for i, c in enumerate(faux.appels) if c[0] == "POST"), premier_patch)
+
+    def test_RL03_une_release_qui_resiste_n_arrete_pas_les_autres(self):
+        faux = FauxGitHub(AFFICHAGE_10_DEC)
+        faux.refuse_commits = {"sha-v1.0.0-alpha1-build.94"}
+        code, out = self.lancer(faux, "--corriger")
+        self.assertEqual(code, 1)
+        self.assertIn("impossible à créer", out)
+        self.assertIn("JETON_RELEASES", out)  # ce qu'il faut faire est dit clairement
+        tags = {r["tag_name"] for r in faux.liste()}
+        self.assertIn("v1.0.0-alpha1-build.94", tags)
+        self.assertIn("v1.0.0-alpha1-build.00452", tags)
+        flux = (RACINE / ".github/workflows/releases.yml").read_text(encoding="utf-8")
+        notes = flux[flux.index("name: Notes complètes des releases"):]
+        self.assertIn("if: ${{ !cancelled() && steps.tests.outcome == 'success' }}", notes[:300])
+        self.assertIn("secrets.JETON_RELEASES || github.token", flux)
+        build = (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("tags: ['v*', '!v*-build.*']", build)
+
+    def test_RL03_etiquette_deja_posee_sur_le_meme_commit(self):
+        faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
+        faux.refs["v1.0.0-alpha1-build.00094"] = "sha-v1.0.0-alpha1-build.94"
+        code, _ = self.lancer(faux, "--corriger")
+        self.assertEqual(code, 0)
+        self.assertFalse([c for c in faux.appels if c[0] == "POST"])
+        self.assertEqual(faux.liste()[0]["tag_name"], "v1.0.0-alpha1-build.00094")
+
+    def test_RL03_erreur_autre_que_404_jamais_prise_pour_absence(self):
+        def panne(chemin, methode="GET", champs=None):
+            raise RuntimeError("gh: Server Error (HTTP 502)")
+        with mock.patch.object(R, "gh", panne):
+            with self.assertRaises(RuntimeError):
+                R.etiquette_existe("v1.0.0-alpha1-build.00094")
 
     def test_RL03_etiquette_deja_prise_par_un_autre_commit(self):
         faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
@@ -463,6 +504,22 @@ class Discretion(unittest.TestCase):
         self.assertIn(DEPOT_URL + "/pull/5", perso)
         self.assertEqual(R.nettoyer_origine("sur un téléphone récent (OnePlus 15 compris), prendre"),
                          "sur un téléphone récent, prendre")
+        # Texte d'origine des anciennes releases (vu le 11 déc. sur v0.2.0, v0.3.3 et build.00758).
+        origine = ("La validation sur OnePlus physique reste à faire.\n"
+                   "Sur `dchub://hub.exemple.cz:4111`, le moteur a reçu la liste.\n"
+                   "* Robots de qualité by @un-robot in " + DEPOT_URL + "/pull/24\n"
+                   "## New Contributors\n* @un-robot made their first contribution\n"
+                   "Choix de Prenomfictif, joignable à quelqu.un@exemple.fr. Fichier `-sbom.cdx.json`.")
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Prenomfictif"}):
+            net = R.nettoyer_origine(origine)
+        for interdit in ("OnePlus", "hub.exemple", "@un-robot", "New Contributors", "Prenomfictif", "@exemple.fr"):
+            self.assertNotIn(interdit, net)
+        self.assertIn("sur téléphone physique", net)
+        self.assertIn("`[adresse]`", net)
+        self.assertIn("Robots de qualité : " + DEPOT_URL + "/pull/24", net)
+        self.assertIn("Choix de le mainteneur", net)
+        self.assertIn("`-sbom.cdx.json`", net)  # le reste du texte d'origine n'est pas touché
+
         self.assertNotIn("OnePlus", (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8"))
         for f in NotesAnciennes.TEXTES:
             texte = f.read_text(encoding="utf-8")
@@ -483,6 +540,38 @@ class Discretion(unittest.TestCase):
         t = R.rendu(c)
         self.assertNotIn("HDBits", t)
         self.assertNotIn("Redacted", t)
+
+
+    def test_RL31_paquets_gardes_adresses_masquees(self):
+        m = R.masquer("Bump org.bouncycastle:bcutil from 1.85 by @dependabot[bot] in " + DEPOT_URL + "/pull/39, "
+                      "com.squareup.wire:wire-runtime, androidx.compose.ui ; app.exemple.com, org.exemple.org, "
+                      "net.tracker.ru, android.dev, jakarta.ee, io.tracker.app, org.prive.gg, com.exemple.com.br")
+        self.assertIn("org.bouncycastle:bcutil from 1.85 : " + DEPOT_URL + "/pull/39", m)
+        self.assertIn("com.squareup.wire:wire-runtime", m)
+        self.assertIn("androidx.compose.ui", m)
+        for adresse in ("app.exemple.com", "org.exemple.org", "net.tracker.ru", "android.dev", "jakarta.ee",
+                        "io.tracker.app", "org.prive.gg", "com.exemple.com.br", "dependabot"):
+            self.assertNotIn(adresse, m)
+
+    def test_RL31_origine_sans_adresse_ni_auteur_ni_appareil(self):
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Jean Dupont\nAlice"}):
+            net = R.nettoyer_origine("x.prive.cc 1.2.3.4 @quelquun ; jean.dupont et Jean  Dupont et ALICE ; "
+                                     "One Plus 13, OnePlus15 ; fichiers `-sbom.cdx.json` et Partage-P2P-0.1.0-arm64.apk ; "
+                                     + DEPOT_URL + "/releases")
+        for interdit in ("prive.cc", "1.2.3.4", "@quelquun", "dupont", "Dupont", "ALICE", "Plus"):
+            self.assertNotIn(interdit, net)
+        self.assertIn("`-sbom.cdx.json`", net)
+        self.assertIn("Partage-P2P-0.1.0-arm64.apk", net)
+        self.assertIn(DEPOT_URL + "/releases", net)
+        self.assertNotIn("OnePlus", R.masquer("OnePlus 15 here"))
+
+    def test_RL31_masque_rapide_sur_textes_hostiles(self):
+        import time
+        for hostile in ("[" + ":" * 200000, "org." + "a." * 100000, "a" * 200000 + "@", "1." * 100000):
+            debut = time.monotonic()
+            R.masquer(hostile, ["X"])
+            R.nettoyer_origine(hostile)
+            self.assertLess(time.monotonic() - debut, 5, hostile[:20])
 
 
 if __name__ == "__main__":

@@ -256,7 +256,7 @@ dans [ORIGINES.md](ORIGINES.md).
 | FlexGet | [github.com/Flexget/Flexget](https://github.com/Flexget/Flexget) | MIT | règles de flux |
 | bitmagnet | [github.com/bitmagnet-io/bitmagnet](https://github.com/bitmagnet-io/bitmagnet) | MIT | index DHT, source personnelle |
 | magnetico | [github.com/boramalper/magnetico](https://github.com/boramalper/magnetico) | AGPL-3.0 | index DHT local |
-| PeerTube | [github.com/Chocobozzz/PeerTube](https://github.com/Chocobozzz/PeerTube) | AGPL-3.0 | recherche de vidéos (Sepia Search) |
+| PeerTube | [github.com/Chocobozzz/PeerTube](https://github.com/Chocobozzz/PeerTube) | AGPL-3.0 | recherche de vidéos (Sepia Search) ; dernières vidéos de Framatube dans le Flux sans serveur ajouté (DG-32) |
 | Jellyfin, Kodi, Plex | [github.com/jellyfin/jellyfin](https://github.com/jellyfin/jellyfin), [github.com/xbmc/xbmc](https://github.com/xbmc/xbmc), Plex (fermé) | GPL-2.0, GPL-2.0, propriétaire | rangement des médias, envoi vers un lecteur |
 | SABnzbd, NZBGet | [github.com/sabnzbd/sabnzbd](https://github.com/sabnzbd/sabnzbd), [github.com/nzbgetcom/nzbget](https://github.com/nzbgetcom/nzbget) | GPL-2.0 | Usenet (prévu plus tard) |
 | Inoreader, Feedly, Synology Download Station, Telegram | services fermés | propriétaires | ergonomie des flux, téléchargement à distance, notifications |

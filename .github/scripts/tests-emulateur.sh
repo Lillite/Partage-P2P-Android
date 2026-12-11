@@ -131,14 +131,12 @@ singe() { # graine, nombre de gestes
     echo "--- Pile complète (journal des plantages d'Android) ---"
     adb logcat -b crash -d | tail -150 || true
     if grep -q '// NOT RESPONDING' "$sortie"; then
-      # Gel (ANR) : la pile du fil principal dit ce qui l'attendait (verrou, disque…). Android
-      # l'écrit dans /data/anr, lisible seulement en root (images d'émulateur sans Play Store).
-      echo "--- Piles au moment du gel (/data/anr) ---"
-      adb root >/dev/null 2>&1 && adb wait-for-device >/dev/null 2>&1 || true
-      adb shell 'f=$(ls -t /data/anr/anr_* /data/anr/traces.txt 2>/dev/null | head -1); [ -n "$f" ] && cat "$f"' \
-        > "emulateur/anr-${graine}.txt" 2>/dev/null || true
-      awk '/^"main"/{p=1} p{print} p&&/^$/{exit}' "emulateur/anr-${graine}.txt" | head -80
-      grep -E '^"|waiting to lock|held by|- locked' "emulateur/anr-${graine}.txt" | head -60 || true
+      # Appli gelée (ANR) : la pile du fil principal dit ce qui le bloque. Android la range
+      # dans la « dropbox » (lisible sans root), en plus de /data/anr.
+      echo "--- Piles au moment du gel (dropbox data_app_anr) ---"
+      adb shell dumpsys dropbox --print data_app_anr 2>/dev/null \
+        | grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' | head -400 || true
+      adb shell dumpsys dropbox --print data_app_anr > "emulateur/anr-${graine}.txt" 2>/dev/null || true
     fi
     status=1
   elif grep -q 'System appears to have crashed' "$sortie"; then
