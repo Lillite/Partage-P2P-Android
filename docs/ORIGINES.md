@@ -43,6 +43,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-174 (validé le 9 déc. 2026) | 174 | 38 | 2 | 133 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
+| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026) | 88 | 0 | 22 | 66 | 0 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) | 7 | 3 | 0 | 4 | 0 |
@@ -56,7 +57,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **870** | **607** | **32** | **186** | **45** |
+| **Total** | | **958** | **607** | **54** | **252** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -611,6 +612,101 @@ Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n cr
 | OPT-9 |Redémarrage à chaud : état de session enregistré toutes les 10 min | Transmission (dht.dat), rqbit | — | Transmission, rqbit | — | dht | net-bittorrent + libtorrent 2.1.3 | Combine : Transmission + rqbit | Réimplémentation | Fait, PR 20 (RestartTest) |
 | OPT-10 |Reprise sans revérification après arrêt brutal | rqbit (fastresume), Transmission | — | Transmission, rqbit | — | — | net-bittorrent + libtorrent 2.1.3 | Combine : Transmission + rqbit | Réimplémentation | Fait, PR 20 (RestartTest) |
 | OPT-11 |Web seeds en parallèle par morceaux | aria2 | — | aria2 | — | — | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Mesuré, PR 20 : réglage existant (3) déjà au maximum utile |
+
+## PF
+
+Cahier performances et fluidité, PF-A1 à PF-I10 (accepté d'avance le 10 déc. 2026). Règle : rien retiré, gain mesuré.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PF-A1 | Version optimisée R8 compilée et vérifiée à chaque passage | Cahier PF (pratiques Android recommandées) | — | — | R8 / AGP | — | build.yml (job optimisee) | — | Réimplémentation | En cours, PR 51 |
+| PF-A2 | Règles R8 complètes (JNI, réflexion, ServiceLoader, noms des classes gardés) | Cahier PF (pratiques Android recommandées) | — | — | R8 | — | app/proguard-rules.pro | — | Réimplémentation | En cours, PR 51 |
+| PF-A3 | Parcours de parité de la version optimisée sur Android 9 et 17 (onglets, réseaux, liens, singe) | Cahier PF (pratiques Android recommandées) | — | — | UiAutomator, monkey | — | parite-optimisee.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-A4 | Tests Android sur une variante R8 | Cahier PF (pratiques Android recommandées) | — | — | AndroidX Test | — | app | — | Réimplémentation | Prévu, lot 5 |
+| PF-A5 | Inventaire « rien retiré » calculé aussi sur la version optimisée | Cahier PF (pratiques Android recommandées) | — | — | — | — | CI | — | Réimplémentation | Prévu, lot 5 |
+| PF-A6 | Correspondance R8 gardée, relecture des piles (scripts/retrace.sh) | Cahier PF (pratiques Android recommandées) | — | — | R8 retrace | — | build.yml, scripts/retrace.sh | — | Réimplémentation | En cours, PR 51 |
+| PF-A7 | Genre de version et build de la correspondance dans les rapports | Cahier PF (pratiques Android recommandées) | — | — | — | — | app (ReportContext) | — | Réimplémentation | En cours, PR 51 |
+| PF-A8 | Bibliothèques natives dépouillées, symboles gardés à part | Cahier PF (pratiques Android recommandées) | — | — | AGP (debugSymbolLevel) | — | app, verifier-release.py | — | Réimplémentation | En cours, PR 51 |
+| PF-A9 | Dex et .so rangés sans compression | Cahier PF (pratiques Android recommandées) | — | — | AGP | — | verifier-release.py | — | Réimplémentation | En cours, PR 51 |
+| PF-A10 | Réduction des ressources optimisée | Cahier PF (pratiques Android recommandées) | — | — | AGP 9 (actif par défaut) | — | app | — | Réimplémentation | En cours, PR 51 |
+| PF-A11 | Rapport de taille comparé à main | Cahier PF (pratiques Android recommandées) | — | — | apkanalyzer | — | build.yml, taille-apk.py | — | Réimplémentation | En cours, PR 51 |
+| PF-A12 | Classes retirées par R8 comparées à main | Cahier PF (pratiques Android recommandées) | — | — | R8 (-printusage) | — | r8-retrait.py | — | Réimplémentation | En cours, PR 51 |
+| PF-A13 | Version optimisée non débogable mais mesurable (profileable) | Cahier PF (pratiques Android recommandées) | — | — | Android | — | AndroidManifest.xml | — | Réimplémentation | En cours, PR 51 |
+| PF-A14 | Même clé, versionCode et versionName que le débogage | Cahier PF (pratiques Android recommandées) | — | — | apksigner, aapt2 | — | verifier-release.py | — | Réimplémentation | En cours, PR 51 |
+| PF-A15 | Bascule de l'APK publié après 5 passages verts, débogage gardé en plus | Cahier PF (pratiques Android recommandées) | — | — | — | — | build.yml | — | Réimplémentation | Prévu, lot 5 |
+| PF-B1 | Mesures froid, tiède, chaud | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | baselineprofile | — | Réimplémentation | En cours, PR 51 |
+| PF-B2 | Affichage complet signalé (ReportDrawnWhen) | Cahier PF (pratiques Android recommandées) | — | — | activity-compose | — | app (MainActivity) | — | Réimplémentation | En cours, PR 51 |
+| PF-B3 | Moteurs construits sur un fil dédié dès le lancement | Cahier PF (pratiques Android recommandées) | — | — | kotlinx.coroutines | — | app (PartageApp, Engines) | — | Réimplémentation | Prévu, lot 2 |
+| PF-B4 | Premier écran sans attendre les moteurs | Cahier PF (pratiques Android recommandées) | — | — | Compose | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B5 | libtorrent chargée hors fil principal | Cahier PF (pratiques Android recommandées) | — | — | libtorrent4j | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B6 | Sonde d'écriture des dossiers hors fil principal | Cahier PF (pratiques Android recommandées) | — | — | — | — | app (Engines) | — | Réimplémentation | Prévu, lot 2 |
+| PF-B7 | Fichiers du lancement lus hors fil principal, en parallèle | Cahier PF (pratiques Android recommandées) | — | — | — | — | app (Engines) | — | Réimplémentation | Prévu, lot 2 |
+| PF-B8 | Services, tuiles et widgets attendent les moteurs sans bloquer | Cahier PF (pratiques Android recommandées) | — | — | — | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B9 | Fenêtre de démarrage aux couleurs de l'appli | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B10 | Profil de démarrage et dex réorganisé dans la version optimisée | Cahier PF (pratiques Android recommandées) | — | — | Baseline Profile Gradle plugin | — | app | — | Réimplémentation | En cours, PR 51 |
+| PF-B11 | Parcours du profil étendu (défilement de chaque onglet) | Cahier PF (pratiques Android recommandées) | — | — | UiAutomator | — | baselineprofile | — | Réimplémentation | En cours, PR 51 |
+| PF-B12 | Profil régénéré et publié par la CI (branche donnees-profil) | Cahier PF (pratiques Android recommandées) | — | — | — | — | performances.yml, build.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-B13 | État de compilation du profil dans le diagnostic | Cahier PF (pratiques Android recommandées) | — | — | ProfileInstaller (ProfileVerifier) | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B14 | Temps de démarrage réels du téléphone (ApplicationStartInfo) | Cahier PF (pratiques Android recommandées) | — | — | Android 15+ | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B15 | Démarrage des réseaux à l'ouverture inchangé | Cahier PF (pratiques Android recommandées) | — | — | — | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-B16 | Tiède et chaud sans rien recréer inutilement | Cahier PF (pratiques Android recommandées) | — | — | — | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C1 | Rapports de stabilité du compilateur Compose comparés à main | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C2 | Fichier de stabilité pour les classes des moteurs | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C3 | Clé stable et contentType sur toutes les listes | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C4 | Valeurs qui changent à chaque tour lues au plus près | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C5 | Listes publiées seulement si le contenu change | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C6 | JankStats dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C7 | Mesure du défilement | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C8 | Formateurs réutilisés dans les listes | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C9 | Images matricielles en WebP sans perte quand c'est plus léger | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C10 | Animations et effets gardés tels quels | Cahier PF (pratiques Android recommandées) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-C11 | Onglet touché sélectionné dès l'image suivante, page composée après, lectures disque hors du fil principal | Retour du mainteneur (10 déc. 2026) | — | — | Compose, AndroidX | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C12 | Mesure du changement d'onglet (section Partage.onglet, images en retard) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C13 | Recherche sans à-coups : traitement des résultats hors du fil principal, lots, clés de liste | Retour du mainteneur (10 déc. 2026) | — | — | Compose, coroutines | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C14 | Mesure de la recherche (saisie, rafale de résultats factices, défilement) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-C15 | Audit de latence de toute l'appli, chaque point corrigé et mesuré | Demande du mainteneur (10 déc. 2026) | — | — | Compose, StrictMode, Macrobenchmark | — | app | — | Réimplémentation | Prévu, lots 2 et 3 |
+| PF-D1 | StrictMode en débogage, et en version optimisée avec le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-D2 | Ni runBlocking ni Thread.sleep sur le fil principal | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-D3 | Pools adaptés sans parallélisme abaissé | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-D4 | Json partagé, gros fichiers décodés en flux | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-D5 | Écritures regroupées et atomiques | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-D6 | Réglages écrits hors fil principal | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-D7 | Journal écrit sur un fil à part | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 2 |
+| PF-D8 | Tampons de hachage réutilisés | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Prévu, lot 3 |
+| PF-D9 | Sections de trace des étapes du lancement | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | En cours, PR 51 |
+| PF-E1 | Mémoire mesurée au démarrage, au parcours et au défilement | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-E2 | onTrimMemory : caches d'affichage vidés, transferts intacts | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-E3 | Caches bornés (LRU) | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-E4 | Test de fuite étendu à chaque écran | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-E5 | Grand tas seulement si une mesure le justifie | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-F1 | Cache disque OkHttp pour les métadonnées publiques | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F2 | Jamais de cache pour recherches, RSS, trackers privés, requêtes à clé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F3 | Répartiteur 64 requêtes, 5 par site | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F4 | HTTP/2 et Brotli (okhttp-brotli) | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F5 | Minutage par requête dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F6 | Connexions réutilisées dans une recherche paginée | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-G1 | Widgets non redessinés écran éteint | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G2 | Notification republiée seulement si elle change | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G3 | Verrous CPU et Wi-Fi : temps tenu dans le diagnostic | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G4 | Veille profonde : le service survit | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G5 | Cadence des moteurs inchangée | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G6 | Script de mesure de consommation sur téléphone | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-H1 | Toutes les mesures comparées à main | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-H2 | Seuils par mesure, 10 passages | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-H3 | Robots bloquants : R8, parité | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-H4 | Mesure par étape du lancement | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | En cours, PR 51 |
+| PF-H5 | Tableau public de performances | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
+| PF-H6 | Ticket du lundi étendu aux nouvelles mesures | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
+| PF-I1 | Réglage « Limite du processeur » : désactivé, automatique (thermique, par défaut), taux cible | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I2 | Automatique : aucun bridage à froid, paliers selon l'état thermique d'Android | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I3 | Mesure de la charge réelle de l'appli (/proc/self/stat) | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I4 | Régulateur vers le taux cible, sans oscillation | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I5 | Paliers du plus doux au plus fort (écran, recherches, hachage, connexions par seconde, débit en dernier) | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I6 | Paliers par-dessus les réglages, jamais écrits dedans | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I7 | Jamais d'arrêt des transferts, moteurs ou réseau | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I8 | Indication « Processeur limité » sur l'Accueil et la notification | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I9 | Diagnostic thermique et de charge | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
+| PF-I10 | Essai sur émulateur avec chauffe simulée | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Prévu, lot 4 |
 
 ## T
 

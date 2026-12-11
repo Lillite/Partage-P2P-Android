@@ -21,12 +21,24 @@ import kotlinx.serialization.json.JsonPrimitive
  * (with the value when it is a number or a switch), never a text the user typed.
  */
 object ReportContext {
+    /**
+     * Which kind of APK made the report (cahier PF-A7). For the optimized one, the R8 mapping file
+     * of the same build number (CI artefact « r8-correspondance ») turns its stack traces back into
+     * the source's names; the app's own class names are kept as they are anyway (proguard-rules.pro).
+     */
+    fun buildKind(debuggable: Boolean, optimized: Boolean, versionCode: Long): String = when {
+        debuggable -> "débogage"
+        optimized -> "publiée, optimisée R8 (correspondance : build $versionCode)"
+        else -> "publiée"
+    }
+
     fun build(app: PartageApp): String = buildString {
         fun line(k: String, v: Any?) { append(k).append(" : ").append(v).append('\n') }
         runCatching {
             val pi = app.packageManager.getPackageInfo(app.packageName, 0)
-            line("Version", "${pi.versionName} (${if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else 0})" +
-                if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) " · débogage" else " · publiée")
+            val code = pi.longVersionCode
+            line("Version", "${pi.versionName} ($code) · " +
+                buildKind(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0, fr.lillite.partage.BuildConfig.OPTIMISEE, code))
         }
         line("Appareil", "${Build.MANUFACTURER} ${Build.MODEL}")
         line("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")

@@ -2,6 +2,7 @@ package fr.lillite.partage.baselineprofile
 
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
 
 const val PAQUET = "fr.lillite.partage"
@@ -30,12 +31,26 @@ fun MacrobenchmarkScope.passerLAssistant() {
 
 /**
  * Parcours habituel : chaque page de la barre du bas, les Réglages par le bouton « Plus »,
- * puis retour à la recherche.
+ * en faisant défiler chaque page vers le bas puis vers le haut,
+ * puis retour à la recherche (cahier PF-B11).
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
     listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
+        device.waitForIdle()
+        faireDefiler()
+    }
+}
+
+/** Fait défiler la plus grande zone défilante de la page, s'il y en a une, aller et retour. */
+fun MacrobenchmarkScope.faireDefiler() {
+    val zone = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
+    runCatching {
+        zone.setGestureMargin(device.displayWidth / 10)
+        zone.fling(Direction.DOWN)
+        device.waitForIdle()
+        zone.fling(Direction.UP)
         device.waitForIdle()
     }
 }

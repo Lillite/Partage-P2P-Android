@@ -27,7 +27,8 @@ jobs:
   mesures:
     needs: moteur
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # 10 passages par mesure et 5 mesures de démarrage (cahier PF-H2) : ~3 fois la durée d'avant.
+    timeout-minutes: 180
     permissions:
       contents: read
       issues: write   # ticket si le passage du lundi trouve un problème
@@ -108,3 +109,52 @@ jobs:
             baselineprofile/build/outputs/
           retention-days: 30
           if-no-files-found: ignore
+
+  # Le profil de démarrage produit sur main est publié sur la branche donnees-profil (un seul commit,
+  # remplacé à chaque fois) ; build.yml l'intègre à la version optimisée (cahier PF-B12).
+  publier-profil:
+    needs: mesures
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # pousse la branche donnees-profil, jamais main
+    steps:
+      # Identifiants gardés : le robot pousse le profil sur la branche donnees-profil.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: performances
+          path: ${{ runner.temp }}/performances
+      - name: Publier sur la branche donnees-profil
+        run: |
+          set -euo pipefail
+          src=$(find "$RUNNER_TEMP/performances" -path '*baselineProfiles*' -name baseline-prof.txt | head -1)
+          if [ -z "$src" ] || ! python3 -I .github/scripts/profil-valide.py "$src"; then
+            echo "::warning::Pas de profil de démarrage valide à publier."
+            exit 0
+          fi
+          dossier=$(dirname "$src")
+          dir="$RUNNER_TEMP/publication"
+          git worktree add --detach "$dir"
+          cd "$dir"
+          git checkout --orphan donnees-profil-neuf
+          git rm -rfq . >/dev/null
+          cp "$dossier/baseline-prof.txt" .
+          if [ -f "$dossier/startup-prof.txt" ] && python3 -I "$GITHUB_WORKSPACE/.github/scripts/profil-valide.py" "$dossier/startup-prof.txt"; then
+            cp "$dossier/startup-prof.txt" .
+          fi
+          cat > README.md <<'EOF'
+          # Profil de démarrage de Partage P2P
+
+          Produit sur l'émulateur par le robot `.github/workflows/performances.yml` à chaque passage de la
+          branche principale, puis intégré à la version optimisée par `build.yml`. Ne pas modifier à la
+          main : la branche est remplacée à chaque exécution.
+
+          - `baseline-prof.txt` : code compilé à l'avance à l'installation (Baseline Profile).
+          - `startup-prof.txt` : code du lancement, rangé en tête du dex (startup profile).
+          EOF
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Profil de démarrage du $(date -u +%Y-%m-%d) ($GITHUB_SHA)"
+          git push -f origin HEAD:refs/heads/donnees-profil

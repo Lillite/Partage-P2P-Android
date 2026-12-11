@@ -9,7 +9,12 @@ import json
 import pathlib
 import sys
 
-SEUIL = 0.25  # 25 % : l'émulateur de la CI est bruyant, en dessous ce n'est pas significatif.
+SEUIL = 0.25  # 25 % : seuil par défaut, l'émulateur de la CI est bruyant.
+
+# Seuils par genre de mesure (cahier PF-H2) : les temps varient beaucoup sur un émulateur, la
+# mémoire moins. Médianes de 10 passages (Mesures.kt). Information seulement, jamais bloquant.
+SEUIL_TEMPS = 0.20
+SEUIL_MEMOIRE = 0.10
 
 # Mesures où plus petit = mieux (temps, mémoire, images lentes). Les autres sont ignorées.
 SUIVIES = {
@@ -23,6 +28,33 @@ SUIVIES = {
     "memoryRssAnonLastKb": "Mémoire totale (Ko)",
 }
 
+# Étapes nommées du lancement (TraceSectionMetric, cahier PF-H4) : « Partage.moteursFirstMs »…
+ETAPES = {
+    "Partage.lancement": "Étape : lancement du processus (ms)",
+    "Partage.journal": "Étape : journal et rapports (ms)",
+    "Partage.reglages": "Étape : réglages (ms)",
+    "Partage.moteurs": "Étape : construction des moteurs (ms)",
+    "Partage.activite": "Étape : écran principal (ms)",
+}
+
+
+def libelle(metrique: str) -> str | None:
+    """Libellé d'une mesure suivie, ou None si elle ne l'est pas."""
+    if metrique in SUIVIES:
+        return SUIVIES[metrique]
+    for nom, texte in ETAPES.items():
+        if metrique.startswith(nom) and metrique.endswith("Ms"):
+            return texte
+    return None
+
+
+def seuil(metrique: str) -> float:
+    if metrique.startswith("memory"):
+        return SEUIL_MEMOIRE
+    if metrique.endswith("Ms"):
+        return SEUIL_TEMPS
+    return SEUIL
+
 
 def lire(dossier: str) -> dict:
     valeurs = {}
@@ -34,10 +66,10 @@ def lire(dossier: str) -> dict:
         for b in data.get("benchmarks", []):
             nom = b.get("name", "?")
             for metrique, v in b.get("metrics", {}).items():
-                if metrique in SUIVIES and "median" in v:
+                if libelle(metrique) and "median" in v:
                     valeurs[(nom, metrique)] = float(v["median"])
             for metrique, v in b.get("sampledMetrics", {}).items():
-                if metrique in SUIVIES and "P50" in v:
+                if libelle(metrique) and "P50" in v:
                     valeurs[(nom, metrique)] = float(v["P50"])
     return valeurs
 
@@ -56,12 +88,12 @@ def main() -> None:
         if ref:
             r = (v - ref) / ref
             ecart = f"{r:+.0%}"
-            if r > SEUIL:
+            if r > seuil(metrique):
                 ecart += " (dégradé)"
-                print(f"::warning::{SUIVIES[metrique]} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%})", file=sys.stderr)
-            elif r < -SEUIL:
+                print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%})", file=sys.stderr)
+            elif r < -seuil(metrique):
                 ecart += " (mieux)"
-        print(f"| {SUIVIES[metrique]} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {ecart} |")
+        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {ecart} |")
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:

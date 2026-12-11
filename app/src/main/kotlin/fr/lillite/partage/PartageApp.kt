@@ -38,11 +38,19 @@ class PartageApp : Application() {
         super.onCreate()
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
-        // UsableSpace: the log only needs the space really free now, not clearable caches.
-        @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
-        Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
-        crashes = CrashReports(this).also { it.install() }
-        prefs = Prefs(this)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
+    }
+
+    /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
+    private fun start() {
+        val sections = fr.lillite.partage.diag.Sections
+        sections.trace(sections.JOURNAL) {
+            // UsableSpace: the log only needs the space really free now, not clearable caches.
+            @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
+            Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
+            crashes = CrashReports(this).also { it.install() }
+        }
+        prefs = sections.trace(sections.REGLAGES) { Prefs(this) }
         // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
         runCatching {
             val k = KeystoreSealer("partage-donnees-privees")
@@ -62,7 +70,7 @@ class PartageApp : Application() {
                 Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
             }.launchIn(scope)
         }
-        engines = Engines(this, prefs)
+        engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
