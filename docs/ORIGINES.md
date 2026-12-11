@@ -55,9 +55,9 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
-| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
+| [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **942** | **591** | **54** | **252** | **45** |
+| **Total** | | **958** | **607** | **54** | **252** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1146,7 +1146,7 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 
 ## DG
 
-Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-33 (accepté d'avance le 10 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1167,6 +1167,22 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
 | DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
 | DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
+| DG-18 |Catalogue « Flux prêts à l'emploi » : dernières mises en ligne de chaque site public déjà interrogé par la Recherche (flux « site:id ») et d'Internet Archive, classées par thème ; jamais de site à compte ni bloqué | Journaux du 10 déc. (build 758) | — | — | — | RSS | search (FluxRecommandes), app (FluxDefaults, Engines.siteRecent) | — | Réimplémentation | Fait, PR 74 |
+| DG-19 |Flux prêt sans réglage : une seule fois, si aucun flux n'existe, flux de contenu libre ajoutés puis lus aussitôt ; jamais réajoutés s'ils sont retirés | Journaux du 10 déc. (build 758) | — | — | — | — | search (FluxRecommandes.firstRun), core (FeedSettings.recommendedRev), app (Engines.checkRssNow) | — | Réimplémentation | Fait, PR 74 |
+| DG-20 |Écran vide du Flux qui explique et propose les flux recommandés d'un geste ; textes corrigés | Journaux du 10 déc. (build 758) | — | — | — | — | app (FeedScreen.EmptyFlux) | — | Réimplémentation | Fait, PR 74 |
+| DG-21 |Section « Flux prêts à l'emploi » du sous-onglet Flux : par thème, Ajouter / Ajouté / Tout ajouter | Journaux du 10 déc. (build 758) | — | — | — | — | app (FeedScreen.RecommendedFeeds, FeedModel) | — | Réimplémentation | Fait, PR 74 |
+| DG-22 |Journal d'un passage sur les flux et section « Flux » du diagnostic, en nombres seulement | Journaux du 10 déc. (build 758) | — | — | — | — | search (RssAutomation.passSummary), app (Diagnostic) | — | Réimplémentation | Fait, PR 74 |
+| DG-23 |Recherche Kad du même mot-clé déjà en cours : attente de la fin de la précédente puis relance ; erreur jed2k nommée par son code | Journaux du 10 déc. (build 758) | jed2k | — | — | Kad | net-ed2k (KadAsk, Ed2kEngine.kadAsk) | — | Réimplémentation | Fait, PR 74 |
+| DG-24 |Espace libre et total de l'Accueil lus hors du fil principal (écran figé vu dans le journal) | Journaux du 10 déc. (build 396) | — | — | Android (StorageManager) | — | app (HomeScreen) | — | Réimplémentation | Fait, PR 74 |
+| DG-25 |Violations StrictMode venues du seul code du fabricant : notées une fois en entier puis résumées toutes les 10 min par composant | Journaux du 10 déc. (build 758) | — | — | Android (StrictMode) | — | core (StrictModeText.vendorOrigin, VendorTally), app (AppWatch) | — | Réimplémentation | Fait, PR 74 |
+| DG-26 |Élément de flux sans titre gardé, nommé par son magnet (dn), son fichier ou son GUID | Journaux du 10 déc. (« les flux ne fonctionnent pas ») | — | — | — | RSS, Atom | search (RssParser.fallbackTitle) | — | Réimplémentation | Fait, PR 74 |
+| DG-27 |Réponse qui n'est pas un flux (page web, vérification anti-robots) : erreur visible, jamais « 0 élément » en silence | Journaux du 10 déc. | — | — | — | RSS, Atom | search (RssParser.notAFeed, RssAutomation.read) | — | Réimplémentation | Fait, PR 74 |
+| DG-28 |Deux mises en ligne de même nom et même taille, sans empreinte, gardées toutes les deux (clé du premier inchangée) | Journaux du 10 déc. | — | — | — | RSS | search (RssFeedConnector.distinct) | — | Réimplémentation | Fait, PR 74 |
+| DG-29 |Flux « site: » d'un site public lu page après page jusqu'à un élément déjà vu (3 pages au plus, une seule à la première lecture) | Journaux du 10 déc. | — | — | — | HTTP | search (SiteCatchUp), app (Engines.siteRecent) | — | Réimplémentation | Fait, PR 74 |
+| DG-30 |Flux public sans élément commun avec la lecture précédente : lu deux fois plus souvent (jamais sous 5 min ni sous son ttl), noté au journal | Journaux du 10 déc. | — | — | — | RSS | search (RssAutomation.noteGap, intervalMinutes) | — | Réimplémentation | Fait, PR 74 |
+| DG-31 |Sources « En direct » du Flux (sites publics, PeerTube, Internet Archive, sites à compte) lues aussi écran fermé : réglage continu (défaut) / écran ouvert / coupé, rythme réglable (15 min à 4 h, jamais sous celui du site), rythme partagé avec l'écran, recul doublé à chaque erreur, pause d'une heure sur 429/503, en pause hors ligne et quand les transferts sont en pause, ×3 en données mobiles | Demande du mainteneur (10 déc. 2026) | — | — | — | HTTP | core (FeedPace, FeedBackground, LiveFeed.poll), app (Engines, MainViewModel, FeedScreen, Prefs) | — | Réimplémentation | Fait, PR 74 |
+| DG-32 |PeerTube dans le Flux sans serveur ajouté : dernières vidéos de Framatube (Sepia Search n'a pas de liste des nouveautés) | Journaux du 10 déc. | — | — | PeerTube | HTTP | search (FluxRecommandes.PEERTUBE_URL), app (Engines.feedSources) | — | Réimplémentation | Fait, PR 74 |
+| DG-33 |Ligne d'état sous chaque source « En direct » : reçus, index DHT (noms aperçus, torrents indexés), Kad derrière pare-feu, rythme et mode des sites | Journaux du 10 déc. | — | DHT (BEP 51) | — | — | core (FeedBackground.status), app (FeedScreen) | — | Réimplémentation | Fait, PR 74 |
 
 ## RS
 
