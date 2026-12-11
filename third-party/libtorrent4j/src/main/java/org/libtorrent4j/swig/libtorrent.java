@@ -529,4 +529,8 @@ public class libtorrent {
     return new string_vector(libtorrent_jni.pop_tex_trackers_ex(), true);
   }
 
+  public static byte_vector bdecode_string_bytes_ex(bdecode_node n) {
+    return new byte_vector(libtorrent_jni.bdecode_string_bytes_ex(bdecode_node.getCPtr(n), n), true);
+  }
+
 }

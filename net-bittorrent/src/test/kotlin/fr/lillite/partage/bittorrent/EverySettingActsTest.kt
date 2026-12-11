@@ -26,6 +26,7 @@ class EverySettingActsTest {
         "dhtIndexerOnMobile" to "Engines.torrentSettings",
         "dhtPassiveHarvest" to "TorrentEngine.onPassiveHash : alertes dht_get_peers / dht_announce",
         "dhtCrawlBoost" to "TorrentEngine.crawlBoosted : rythme du robot et récupérations parallèles",
+        "dhtScrape" to "TorrentEngine.scrapeSoon / dhtScrape : scrape BEP 33 de l'index",
         "dhtReadOnlyOnMobile" to "Engines.torrentSettings",
         "pex" to "TorrentEngine.addParamsRaw : drapeau disable_pex par torrent",
         "addFallbackTrackers" to "TorrentEngine.addPublicTrackers",
