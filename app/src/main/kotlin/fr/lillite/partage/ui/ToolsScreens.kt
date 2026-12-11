@@ -543,6 +543,8 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
         Stat("Torrents indexés", crawl.indexed.toString())
         Stat("Empreintes vues", crawl.sampled.toString())
+        Stat("Nouveaux torrents entendus (demandes des autres)", crawl.passive.toString())
+        Stat("Rythme", if (crawl.boosted) "rapide (sur secteur)" else "normal")
         Stat("Métadonnées reçues", crawl.fetched.toString())
         Stat("Nœuds en attente", crawl.nodes.toString())
     }
