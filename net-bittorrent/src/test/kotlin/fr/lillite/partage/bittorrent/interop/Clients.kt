@@ -338,7 +338,10 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
         ?: docker("run", "--rm", "--entrypoint", "cat", image, "/opt/biglybt/version.txt", delaiS = 60).second.trim()
 
     override fun ajouter(torrent: File) {
-        commande("add -o /w/dl /w/t/${copierTorrent(torrent).name}")
+        // The console splits its arguments on spaces (« No files found. Searched for 'Été' »): the .torrent file
+        // gets a plain name; the names inside the torrent (accents, spaces) are left untouched.
+        val copie = File(torrents, torrent.name.replace(Regex("[^A-Za-z0-9._-]"), "_")).also { torrent.copyTo(it, true) }
+        commande("add -o /w/dl /w/t/${copie.name}")
         // Seeding side: start it at once, whatever the queue rules say. The console acts only on the list
         // it showed last (« No torrents in list (Maybe you forgot to 'show torrents' first) »).
         Thread.sleep(2000)

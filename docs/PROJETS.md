@@ -137,6 +137,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | aria2 | [github.com/aria2/aria2](https://github.com/aria2/aria2) | paquet de Debian testing (`net-bittorrent/interop/clients/aria2.Dockerfile`) | GPL-2.0 ou ultérieure | mêmes scénarios (TCP), chiffrement exigé |
 | WebTorrent (webtorrent-cli) | [github.com/webtorrent/webtorrent-cli](https://github.com/webtorrent/webtorrent-cli) | dernière publiée sur npm, image node:lts-slim (`net-bittorrent/interop/clients/webtorrent.Dockerfile`) | MIT | moteur JavaScript : .torrent et magnet |
 | BiglyBT | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | dernier installateur officiel, image eclipse-temurin:21-jre (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL-2.0 ou ultérieure | moteur Java (Vuze), console sans fenêtre, à l'essai |
+| BiglyBT uTP Support (azutp) | [plugins.biglybt.com](https://plugins.biglybt.com/) | dernière version publiée (0.7.8 par défaut), posée dans l'image BiglyBT (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL (paquet officiel du projet BiglyBT) | uTP de BiglyBT pour la case « uTP seul » (S5) |
 
 ## 7. Robots et vérifications
 
