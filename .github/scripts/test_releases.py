@@ -504,6 +504,22 @@ class Discretion(unittest.TestCase):
         self.assertIn(DEPOT_URL + "/pull/5", perso)
         self.assertEqual(R.nettoyer_origine("sur un téléphone récent (OnePlus 15 compris), prendre"),
                          "sur un téléphone récent, prendre")
+        # Texte d'origine des anciennes releases (vu le 11 déc. sur v0.2.0, v0.3.3 et build.00758).
+        origine = ("La validation sur OnePlus physique reste à faire.\n"
+                   "Sur `dchub://hub.exemple.cz:4111`, le moteur a reçu la liste.\n"
+                   "* Robots de qualité by @un-robot in " + DEPOT_URL + "/pull/24\n"
+                   "## New Contributors\n* @un-robot made their first contribution\n"
+                   "Choix de Prenomfictif, joignable à quelqu.un@exemple.fr. Fichier `-sbom.cdx.json`.")
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Prenomfictif"}):
+            net = R.nettoyer_origine(origine)
+        for interdit in ("OnePlus", "hub.exemple", "@un-robot", "New Contributors", "Prenomfictif", "@exemple.fr"):
+            self.assertNotIn(interdit, net)
+        self.assertIn("sur téléphone physique", net)
+        self.assertIn("`[adresse]`", net)
+        self.assertIn("Robots de qualité : " + DEPOT_URL + "/pull/24", net)
+        self.assertIn("Choix de le mainteneur", net)
+        self.assertIn("`-sbom.cdx.json`", net)  # le reste du texte d'origine n'est pas touché
+
         self.assertNotIn("OnePlus", (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8"))
         for f in NotesAnciennes.TEXTES:
             texte = f.read_text(encoding="utf-8")
@@ -524,6 +540,38 @@ class Discretion(unittest.TestCase):
         t = R.rendu(c)
         self.assertNotIn("HDBits", t)
         self.assertNotIn("Redacted", t)
+
+
+    def test_RL31_paquets_gardes_adresses_masquees(self):
+        m = R.masquer("Bump org.bouncycastle:bcutil from 1.85 by @dependabot[bot] in " + DEPOT_URL + "/pull/39, "
+                      "com.squareup.wire:wire-runtime, androidx.compose.ui ; app.exemple.com, org.exemple.org, "
+                      "net.tracker.ru, android.dev, jakarta.ee, io.tracker.app, org.prive.gg, com.exemple.com.br")
+        self.assertIn("org.bouncycastle:bcutil from 1.85 : " + DEPOT_URL + "/pull/39", m)
+        self.assertIn("com.squareup.wire:wire-runtime", m)
+        self.assertIn("androidx.compose.ui", m)
+        for adresse in ("app.exemple.com", "org.exemple.org", "net.tracker.ru", "android.dev", "jakarta.ee",
+                        "io.tracker.app", "org.prive.gg", "com.exemple.com.br", "dependabot"):
+            self.assertNotIn(adresse, m)
+
+    def test_RL31_origine_sans_adresse_ni_auteur_ni_appareil(self):
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Jean Dupont\nAlice"}):
+            net = R.nettoyer_origine("x.prive.cc 1.2.3.4 @quelquun ; jean.dupont et Jean  Dupont et ALICE ; "
+                                     "One Plus 13, OnePlus15 ; fichiers `-sbom.cdx.json` et Partage-P2P-0.1.0-arm64.apk ; "
+                                     + DEPOT_URL + "/releases")
+        for interdit in ("prive.cc", "1.2.3.4", "@quelquun", "dupont", "Dupont", "ALICE", "Plus"):
+            self.assertNotIn(interdit, net)
+        self.assertIn("`-sbom.cdx.json`", net)
+        self.assertIn("Partage-P2P-0.1.0-arm64.apk", net)
+        self.assertIn(DEPOT_URL + "/releases", net)
+        self.assertNotIn("OnePlus", R.masquer("OnePlus 15 here"))
+
+    def test_RL31_masque_rapide_sur_textes_hostiles(self):
+        import time
+        for hostile in ("[" + ":" * 200000, "org." + "a." * 100000, "a" * 200000 + "@", "1." * 100000):
+            debut = time.monotonic()
+            R.masquer(hostile, ["X"])
+            R.nettoyer_origine(hostile)
+            self.assertLess(time.monotonic() - debut, 5, hostile[:20])
 
 
 if __name__ == "__main__":
