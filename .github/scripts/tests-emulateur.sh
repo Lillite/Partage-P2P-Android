@@ -130,6 +130,14 @@ singe() { # graine, nombre de gestes
     grep -iA150 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | head -220
     echo "--- Pile complète (journal des plantages d'Android) ---"
     adb logcat -b crash -d | tail -150 || true
+    if grep -q '// NOT RESPONDING' "$sortie"; then
+      # Appli gelée (ANR) : la pile du fil principal dit ce qui le bloque. Android la range
+      # dans la « dropbox » (lisible sans root), en plus de /data/anr.
+      echo "--- Piles au moment du gel (dropbox data_app_anr) ---"
+      adb shell dumpsys dropbox --print data_app_anr 2>/dev/null \
+        | grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' | head -400 || true
+      adb shell dumpsys dropbox --print data_app_anr > "emulateur/anr-${graine}.txt" 2>/dev/null || true
+    fi
     status=1
   elif grep -q 'System appears to have crashed' "$sortie"; then
     # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.

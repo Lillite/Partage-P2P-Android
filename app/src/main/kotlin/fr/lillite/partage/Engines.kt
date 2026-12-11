@@ -100,6 +100,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         t.freeSpaceOf = { path ->
             runCatching { storage.getAllocatableBytes(storage.getUuidForPath(File(path))) }.getOrElse { File(path).usableSpace }
         }
+        // RS-9/RS-13: the DHT index runs faster only on Wi-Fi with the charger plugged in.
+        t.onCharger = { link == Link.WIFI && charging() }
     }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
@@ -191,6 +193,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         latencyProbe = ::pingLatency,
         reserve = ::reserveSpace,
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
+        networkKey = ::networkKey,
+        liveAddresses = ::defaultNetworkAddresses,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -542,6 +546,27 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * /proc/net/route). Through a VPN this is the VPN's gateway, which is where
      * providers with port forwarding (NAT-PMP) answer.
      */
+    /**
+     * Tells this network from another one behind a router with the same address (CX-9): interface,
+     * DHCP server (Android 11+) and search domains. Never the Wi-Fi name, which needs the location permission.
+     */
+    private fun networkKey(): String? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        val dhcp = if (android.os.Build.VERSION.SDK_INT >= 30) lp.dhcpServerAddress?.hostAddress.orEmpty() else ""
+        listOf(lp.interfaceName.orEmpty(), dhcp, lp.domains.orEmpty()).joinToString("|")
+    }.getOrNull()
+
+    /**
+     * Addresses of Android's default network (a VPN's when one is up), not of every interface:
+     * mobile data stays up for a while after Wi-Fi comes back, and eMule must leave it (CX-1).
+     * Empty when unknown: eMule then cuts nothing.
+     */
+    private fun defaultNetworkAddresses(): Set<java.net.InetAddress> = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
+    }.getOrDefault(emptySet())
+
     private fun gateway(): java.net.InetAddress? = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
@@ -599,7 +624,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             applyServerRules()
             if (ed2kAllowed()) {
-                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                 updateServerList()
                 updateIpFilterIfDue()
                 updateGeoIpIfDue()
@@ -679,7 +704,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         val failed = startErrors.value.keys
         if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-        if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+        if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
@@ -789,6 +814,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
         torrent.apply(torrentSettings(l))
+        // port mapping follows the link at once (no box on mobile data), without a restart
+        ed2k.reconfigure(ed2kOptions())
         applyEd2kLink()
         applyLanCast()
         applyIrc()
@@ -812,18 +839,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.setLanCast(on)
     }
 
-    private var networkJob: kotlinx.coroutines.Job? = null
+    /**
+     * One recovery per network change (CX-4, CX-6): 2 s after the change at the latest, at once when
+     * Android validates the new network; a burst of callbacks gives a single recovery.
+     */
+    private val networkDebouncer = fr.lillite.partage.core.net.NetworkChangeDebouncer(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+        if (!started) return@NetworkChangeDebouncer
+        if (torrent.status.value.running) runCatching { torrent.networkChanged() }
+        // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
+        if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+    }
 
     /**
      * The default network or its addresses changed. Several callbacks come in a burst during a
-     * switch: wait until it settles (2 s), then BitTorrent reopens its sockets and announces again.
+     * switch: BitTorrent reopens its sockets and announces again, eMule logs in again on the new
+     * network and reopens its ports, once, when it settles.
      */
-    fun onNetworkChanged() {
-        networkJob?.cancel()
-        networkJob = scope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(2_000)
-            if (started && torrent.status.value.running) runCatching { torrent.networkChanged() }
-        }
+    fun onNetworkChanged() = networkDebouncer.onAddressesChanged()
+
+    /** Android validated the default network: a pending recovery runs now (CX-4). */
+    fun onNetworkValidated() = networkDebouncer.onValidated()
+
+    /**
+     * Starts eMule with options that match the current link: built while the link was still
+     * unknown (Wi-Fi by default), they would open ports on mobile data and be changed 2 s later.
+     */
+    private fun startEd2k() {
+        ed2k.reconfigure(ed2kOptions())
+        ed2k.start()
     }
 
     /** Starts or stops eMule when the phone moves between Wi-Fi and mobile data. */
@@ -839,7 +882,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     if (!started) return@synchronized
                     Journal.i("Réseaux", "eMule redémarré sur la nouvelle adresse du VPN")
                     runCatching { ed2k.stop() }
-                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                     Unit
                 }
             }
@@ -851,7 +894,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 if (!started) return@synchronized
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
-                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { ed2k.start() }
+                    startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
                 } else {
                     val why = ed2kPauseReason
                     Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
@@ -1652,7 +1695,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // the user allows mobile data too; never on a poor link nor without any network.
         val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
-        return chosen.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
+        // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
+        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
+        return capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {
