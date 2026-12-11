@@ -33,6 +33,11 @@ data class I2pConfig(
         if (ipv6) "--ipv6" else null,
         "--reseed.verify=true",
         if (!reseed) "--reseed.threshold=0" else null,
+        // i2pd also reseeds at start when it knows too few floodfills, whatever the threshold, and
+        // does so on the calling thread: without any server it gives up at once instead of
+        // waiting on the network (the CI test hung an hour on a reseed server that never answered).
+        if (!reseed) "--reseed.urls=" else null,
+        if (!reseed) "--reseed.yggurls=" else null,
     ).toTypedArray()
 }
 
