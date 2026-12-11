@@ -195,6 +195,13 @@ class MesuresDhtTest {
         val rows = ArrayList<Row11>()
         val order = "EFG"
         repeat(rounds) { r -> order.indices.forEach { i -> rows += run11(order[(i + r) % order.length], minutes) } }
+        writeLot11(rows)
+        val table = lot11Table(rows, minutes, rounds)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun writeLot11(rows: List<Row11>) {
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-lot11.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
             val f = r.funnel
@@ -202,8 +209,11 @@ class MesuresDhtTest {
                 """"essais":${f.tried},"avecPairs":${f.withPeers},"sansPairs":${f.noPeers},"lusAppli":${f.fastOk},"lusLibtorrent":${f.slowOk},""" +
                 """"ouvriers":${r.workers},"rythme":${r.rate},"echecs":{${f.failures.entries.joinToString(",") { "\"${it.key}\":${it.value}" }}}}"""
         })
+    }
+
+    private fun lot11Table(rows: List<Row11>, minutes: Int, rounds: Int): String {
         fun med(v: String) = rows.filter { it.variant == v }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
-        val table = buildString {
+        return buildString {
             appendLine("### Banc RS lot 11 (DHT réelle, $minutes min par variante, $rounds tours)")
             appendLine()
             appendLine("| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Sans pairs | Lus appli | Lus libtorrent | Ouvriers | Requêtes/s | Échecs |")
@@ -215,13 +225,13 @@ class MesuresDhtTest {
                         "${f.fastOk} | ${f.slowOk} | ${r.workers} | ${r.rate} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
                 )
             }
-            val e = med("E"); val f = med("F"); val g = med("G")
+            val e = med("E")
+            val f = med("F")
+            val g = med("G")
             appendLine()
             appendLine("Médiane des indexés : E (lot 2) = $e, F (lot 11) = $f, G (lot 11 sans lecteur maison) = $g.")
             appendLine("Gain F/E = ${if (e > 0) "${(f - e) * 100 / e} %" else "n.c."} ; part du lecteur maison F/G = ${if (g > 0) "${(f - g) * 100 / g} %" else "n.c."} (seuil de garde : 10 %).")
         }
-        println(table)
-        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
     }
 
     /** Minutes each bench may take: 135 alone, 90 when the three run (« tout »), so they fit in the job's 300. */
