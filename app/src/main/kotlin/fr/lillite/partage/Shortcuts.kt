@@ -24,6 +24,13 @@ object Shortcuts {
         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, id))
         .build()
 
+    private fun btAction(context: Context, id: String, label: String, action: String, icon: Int) = ShortcutInfoCompat.Builder(context, id)
+        .setShortLabel(label)
+        .setLongLabel("$label (BitTorrent)")
+        .setIcon(IconCompat.createWithResource(context, icon))
+        .setIntent(Intent(context, BtShortcutActivity::class.java).setAction(action))
+        .build()
+
     @Volatile private var last: List<String> = emptyList()
 
     fun update(context: Context, conversations: List<Conversation>, discreet: Boolean) {
@@ -56,6 +63,10 @@ object Shortcuts {
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
                     .build(),
             )
+            // LA-20: last, so that they never push out the ones above
+            add(btAction(context, "bt-magnet", "Ajouter un magnet", BtShortcutActivity.ACTION_MAGNET, android.R.drawable.ic_menu_add))
+            add(btAction(context, "bt-pause", "Tout mettre en pause", BtShortcutActivity.ACTION_PAUSE, android.R.drawable.ic_media_pause))
+            add(btAction(context, "bt-reprendre", "Tout reprendre", BtShortcutActivity.ACTION_RESUME, android.R.drawable.ic_media_play))
         }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
             .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }

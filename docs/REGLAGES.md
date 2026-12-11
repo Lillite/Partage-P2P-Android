@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 69 réglages)
+## Réglages généraux (`UserSettings`, 70 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -109,6 +109,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `preReleases` | `Boolean` | `true` | Offer test versions (pre-releases) too: every published version is one until v1.0.0. |
 | `autoDownloadUpdate` | `Boolean` | `true` | Download a new version as soon as it is found (installation still asks, unless Android allows it silently). |
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
+| `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
 ## eMule (eD2k et Kad) (`EmuleSettings`, 189 réglages)
@@ -509,6 +510,31 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |
 | `virusTotalAuto` | `Boolean` | `true` | Check every finished program or archive automatically (otherwise: on demand). |
 
+## Onglet BitTorrent (affichage, notifications, graphiques) (`BtTabSettings`, 18 réglages)
+
+Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `density` | `String` | `"COMFORTABLE"` | LA-14: « COMFORTABLE » (the historical rows), « COMPACT » (two lines) or « DETAILED » (piece bar, folder, trackers). |
+| `showRates` | `Boolean` | `true` | LA-14: what the rows show. |
+| `showPeers` | `Boolean` | `true` | — |
+| `showRatio` | `Boolean` | `true` | — |
+| `showEta` | `Boolean` | `true` | — |
+| `showLabels` | `Boolean` | `true` | — |
+| `showQueue` | `Boolean` | `true` | — |
+| `showSize` | `Boolean` | `true` | — |
+| `stateColors` | `Boolean` | `true` | LA-16: progress bars and states coloured by state. |
+| `networkBadge` | `Boolean` | `true` | LA-17: the Public / I2P / I2P + public badge on rows and results. |
+| `swipeToPause` | `Boolean` | `true` | LA-18: swipe a row sideways to pause or resume. |
+| `sizeUnits` | `String` | `"CLASSIC"` | LA-21: « CLASSIC » (Ko, Mo by 1 024, as before), « IEC » (Kio, Mio) or « SI » (ko, Mo by 1 000). |
+| `bitRates` | `Boolean` | `false` | LA-21: rates in bits per second (kbit/s, Mbit/s). |
+| `refreshSeconds` | `Int` | `1` | LA-21: refresh of the list and of the tab's screens, in seconds (1 to 10). |
+| `notifyFinished` | `Boolean` | `true` | LA-4: a notification when a torrent finishes. |
+| `notifyError` | `Boolean` | `true` | LA-4: a notification when a torrent stops on an error (disk, file, tracker refusal). |
+| `notifyDiskFull` | `Boolean` | `true` | LA-4: a notification when downloads stop because the storage is full. |
+| `keepGraphs` | `Boolean` | `true` | LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. |
+
 ## Préréglages d'ajout de liens ed2k (`AddPreset`, 5 réglages)
 
 Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
@@ -610,4 +636,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 449 réglages documentés.
+Total : 468 réglages documentés.

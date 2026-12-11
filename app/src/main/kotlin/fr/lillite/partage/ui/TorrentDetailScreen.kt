@@ -98,6 +98,11 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                     Text(t?.name ?: "Torrent", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    // LA-17: on which network this torrent finds its peers, when I2P is on
+                    val badgeOn = btBadgeShown(vm.settings.collectAsState().value)
+                    if (t != null && badgeOn) {
+                        Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                    }
                     if (t != null) {
                         if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
                             IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }

@@ -1,0 +1,58 @@
+package fr.lillite.partage
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+/** Requests sent to the torrent list from outside it (an icon shortcut, LA-20). */
+object BtRequests {
+    /** Open the « Ajouter des liens » window once the list is shown. */
+    val paste = MutableStateFlow(false)
+}
+
+/**
+ * Target of the BitTorrent shortcuts of the app icon (LA-20): « Ajouter un magnet » opens the
+ * torrent list with the paste window; « Tout mettre en pause » and « Tout reprendre » act on the
+ * BitTorrent engine without opening the app. Not exported: only the app's own shortcuts start it.
+ */
+class BtShortcutActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as PartageApp
+        when (intent?.action) {
+            ACTION_MAGNET -> {
+                BtRequests.paste.value = true
+                startActivity(openList(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
+            ACTION_PAUSE, ACTION_RESUME -> {
+                val pause = intent.action == ACTION_PAUSE
+                val e = app.engines
+                val message = when {
+                    // nothing runs: nothing to pause, and pausing must never start the engines
+                    pause && !e.started -> "BitTorrent n'est pas démarré : rien à mettre en pause"
+
+                    // resuming a stopped app starts it; its torrents start as usual
+                    !pause && !e.started -> { TransferService.start(this); "Démarrage de BitTorrent" }
+
+                    else -> { app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }; if (pause) "BitTorrent mis en pause" else "BitTorrent repris" }
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        finish()
+    }
+
+    companion object {
+        const val ACTION_MAGNET = "fr.lillite.partage.bt.MAGNET"
+        const val ACTION_PAUSE = "fr.lillite.partage.bt.PAUSE"
+        const val ACTION_RESUME = "fr.lillite.partage.bt.RESUME"
+
+        /** Opens the app on the BitTorrent tab, where the list shows the paste window asked for. */
+        fun openList(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS)
+    }
+}

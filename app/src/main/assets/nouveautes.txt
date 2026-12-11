@@ -103,6 +103,16 @@
 - Une fois créé : empreintes, pièces, enregistrer ou partager le .torrent, copier le magnet, envoyer à ta seedbox. Tes derniers choix sont gardés pour la fois suivante.
 - Un torrent privé ne reçoit jamais de tracker public ni de nœud DHT.
 
+# L'onglet BitTorrent, complet comme celui d'eMule
+- Un bandeau toujours visible : débits, pairs, DHT, port, espace libre, mode tortue, et si les autres peuvent te joindre. Touche-le pour la fenêtre Connexion : ports, box, test du port, conseils.
+- Six sous-onglets : Torrents (la liste habituelle), Pairs et envois, Statistiques, Journal, DHT et Outils.
+- Pairs et envois : tous les pairs de tous tes torrents, avec pays et client, filtres et tri ; appui long pour bannir.
+- Statistiques : graphiques sur 1 heure, 24 heures et 30 jours, volumes par jour et par mois (Wi-Fi et données mobiles à part), par tracker et par catégorie, compteurs du moteur expliqués.
+- Notifications : téléchargement terminé, torrent en erreur, disque presque plein.
+- La liste à ton goût : Confortable, Compacte ou Détaillée (barre des morceaux), informations au choix, couleurs selon l'état, glisser pour mettre en pause, « Retirer les terminés de la liste ».
+- Badge Public, I2P ou I2P + public sur les torrents et les résultats de recherche (quand I2P est activé).
+- Unités au choix (Ko, Kio, ko ; Mbit/s) et raccourcis de l'icône « Ajouter un magnet », « Tout mettre en pause », « Tout reprendre ».
+
 # Protection et vie privée
 - Verrou de l'appli par empreinte, visage ou code du téléphone, à l'ouverture ou seulement pour les messages, avec un délai au choix (coupé tant que tu ne l'actives pas).
 - Écran protégé : aperçu masqué dans les applis récentes, et captures d'écran bloquées si tu le veux.

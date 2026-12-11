@@ -28,6 +28,7 @@ CLASSES = [
     ("EmuleSettings", PREFS, "eMule (eD2k et Kad)", "Réglages › eMule ; champ `emule` de UserSettings"),
     ("BtSettings", BT, "BitTorrent (moteur libtorrent)", "Réglages › BitTorrent ; champ `bt` de UserSettings"),
     ("FilesSettings", PREFS, "Fichiers terminés", "Réglages › Fichiers ; champ `files` de UserSettings"),
+    ("BtTabSettings", PREFS, "Onglet BitTorrent (affichage, notifications, graphiques)", "Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings"),
     ("AddPreset", PREFS, "Préréglages d'ajout de liens ed2k", "Réglages › eMule › Préréglages d'ajout"),
     ("NameRule", PREFS, "Règles de nettoyage des noms", "Réglages › Fichiers › Noms"),
     ("Indexer", PREFS, "Indexeurs Torznab ou flux de recherche ajoutés", "Réglages › Recherche › Indexeurs"),
