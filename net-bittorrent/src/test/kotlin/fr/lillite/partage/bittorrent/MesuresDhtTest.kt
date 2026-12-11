@@ -207,6 +207,7 @@ class MesuresDhtTest {
             val f = r.funnel
             """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},"enFile":${f.queued},""" +
                 """"essais":${f.tried},"avecPairs":${f.withPeers},"sansPairs":${f.noPeers},"lusAppli":${f.fastOk},"lusLibtorrent":${f.slowOk},""" +
+                """"parSource":${f.fromSource},"parAnnonceur":${f.fromAnnouncer},"recherchesCompletes":${f.fullSearches},"dhtPerdus":${f.dhtSendDropped},"alertesPerdues":${f.alertsDropped},""" +
                 """"ouvriers":${r.workers},"rythme":${r.rate},"echecs":{${f.failures.entries.joinToString(",") { "\"${it.key}\":${it.value}" }}}}"""
         })
     }
@@ -216,13 +217,13 @@ class MesuresDhtTest {
         return buildString {
             appendLine("### Banc RS lot 11 (DHT réelle, $minutes min par variante, $rounds tours)")
             appendLine()
-            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Sans pairs | Lus appli | Lus libtorrent | Ouvriers | Requêtes/s | Échecs |")
-            appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Sans pairs | Lus appli | Lus libtorrent | Par la source | Par l'annonceur | Recherches complètes | DHT perdus | Alertes perdues | Ouvriers | Requêtes/s | Échecs |")
+            appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
             rows.forEach { r ->
                 val f = r.funnel
                 appendLine(
                     "| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${f.queued} | ${f.tried} | ${f.withPeers} | ${f.noPeers} | " +
-                        "${f.fastOk} | ${f.slowOk} | ${r.workers} | ${r.rate} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
+                        "${f.fastOk} | ${f.slowOk} | ${f.fromSource} | ${f.fromAnnouncer} | ${f.fullSearches} | ${f.dhtSendDropped} | ${f.alertsDropped} | ${r.workers} | ${r.rate} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
                 )
             }
             val e = med("E")

@@ -252,16 +252,33 @@ class DhtScraper(
         return synchronized(lookup) { PeerSearch(lookup.peersFound(), lookup.name, lookup.result() != null) }
     }
 
-    private suspend fun run(lookup: ScrapeLookup, target: ByteArray, deadlineMs: Long, how: (DhtNode, ByteArray, Long) -> Boolean) {
+    /**
+     * RS-50: one get_peers question to [node] only (the node whose BEP 51 sample named the torrent:
+     * it keeps its peers). One DHT message instead of a whole search.
+     */
+    suspend fun askNode(hex: String, node: DhtNode, deadlineMs: Long = 4_000): PeerSearch? {
+        val target = hexBytes(hex.lowercase()) ?: return null
+        val lookup = ScrapeLookup(target, maxQueries = 1)
+        run(lookup, target, deadlineMs, sendGetPeers, start = listOf(node))
+        return synchronized(lookup) { PeerSearch(lookup.peersFound(), lookup.name, lookup.result() != null) }
+    }
+
+    private suspend fun run(
+        lookup: ScrapeLookup,
+        target: ByteArray,
+        deadlineMs: Long,
+        how: (DhtNode, ByteArray, Long) -> Boolean,
+        start: List<DhtNode>? = null,
+    ) {
         val wake = Channel<Unit>(Channel.UNLIMITED)
         val end = now() + deadlineMs
         // Right after start our routing table may not be known yet: wait for it a little.
-        var start = startNodes(target)
-        while (start.isEmpty() && now() < end - deadlineMs / 2) {
+        var from = start ?: startNodes(target)
+        while (start == null && from.isEmpty() && now() < end - deadlineMs / 2) {
             delay(250)
-            start = startNodes(target)
+            from = startNodes(target)
         }
-        synchronized(lookup) { lookup.add(start) }
+        synchronized(lookup) { lookup.add(from) }
         try {
             while (now() < end && !step(lookup, target, wake, how)) withTimeoutOrNull(250) { wake.receive() }
         } finally {

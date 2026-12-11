@@ -169,6 +169,8 @@ class TorrentEngine(
             AlertType.DHT_DIRECT_RESPONSE.swig(),
             AlertType.TRACKER_REPLY.swig(),
             AlertType.TRACKER_ERROR.swig(),
+            AlertType.SESSION_STATS.swig(),
+            AlertType.ALERTS_DROPPED.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
@@ -182,13 +184,7 @@ class TorrentEngine(
                 id?.let { awaitingResume -= it }
                 return
             }
-            if (alert is org.libtorrent4j.alerts.DhtSampleInfohashesAlert) { onSamples(alert); return }
-            // RS-8: info-hashes other nodes look up or announce through us, for the index.
-            if (alert is org.libtorrent4j.alerts.DhtGetPeersAlert) { runCatching { onPassiveHash(alert.infoHash().toHex()) }; return }
-            if (alert is org.libtorrent4j.alerts.DhtAnnounceAlert) { runCatching { onPassiveHash(alert.infoHash().toHex()) }; return }
-            // The crawler starts from our own routing table (see bootstrapCrawl).
-            if (alert is org.libtorrent4j.alerts.DhtStatsAlert) { runCatching { onDhtStats(alert) }; return }
-            if (alert is org.libtorrent4j.alerts.DhtLiveNodesAlert) { runCatching { onLiveNodes(alert) }; return }
+            if (onIndexAlert(alert)) return
             if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
@@ -966,11 +962,42 @@ class TorrentEngine(
         return true
     }
 
+    /** The DHT index's alerts (crawler, passive harvest, counters); true when [alert] was one of them. */
+    private fun onIndexAlert(alert: Alert<*>): Boolean {
+        when (alert) {
+            is org.libtorrent4j.alerts.DhtSampleInfohashesAlert -> onSamples(alert)
+            // RS-8: info-hashes other nodes look up or announce through us, for the index.
+            is org.libtorrent4j.alerts.DhtGetPeersAlert -> runCatching { onPassiveHash(alert.infoHash().toHex()) }
+            is org.libtorrent4j.alerts.DhtAnnounceAlert -> runCatching { onAnnounce(alert) }
+            // RS-49: what libtorrent lost (DHT messages over the rate limit, alerts past the queue).
+            is org.libtorrent4j.alerts.SessionStatsAlert -> runCatching { onSessionStats(alert) }
+            is org.libtorrent4j.alerts.AlertsDroppedAlert -> funnel.alertsDropped.incrementAndGet()
+            // The crawler starts from our own routing table (see bootstrapCrawl).
+            is org.libtorrent4j.alerts.DhtStatsAlert -> runCatching { onDhtStats(alert) }
+            is org.libtorrent4j.alerts.DhtLiveNodesAlert -> runCatching { onLiveNodes(alert) }
+            else -> return false
+        }
+        return true
+    }
+
+    /** RS-50: the announcing peer has the torrent: it is the first one asked for its metadata. */
+    private fun onAnnounce(a: org.libtorrent4j.alerts.DhtAnnounceAlert) {
+        val h = a.infoHash().toHex()
+        if (onPassiveHash(h)) announcers.put(h, a.ip().toString(), a.port())
+    }
+
+    private val dhtDroppedIdx by lazy { runCatching { libtorrent.find_metric_idx_ex("dht.dht_messages_out_dropped") }.getOrDefault(-1) }
+
+    private fun onSessionStats(a: org.libtorrent4j.alerts.SessionStatsAlert) {
+        if (dhtDroppedIdx >= 0) funnel.dhtSendDropped.set(a.value(dhtDroppedIdx))
+    }
+
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
     private fun isKnownOrQueuedFull(h: String) = h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
     private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
         var fresh = 0
+        val from = runCatching { a.endpoint() }.getOrNull()
         if (runCatching { a.endpoint().address().isV6 }.getOrDefault(false)) sampledV6.addAndGet(a.numSamples().toLong())
         a.samples().forEach { s ->
             val h = s.toHex()
@@ -980,6 +1007,8 @@ class TorrentEngine(
             if (isNew && !triedHashes.testAndAdd(h) && metaQueue.offer(h)) {
                 fresh++
                 funnel.queued.incrementAndGet()
+                // RS-50: that node keeps the torrent's peers: asked first, with one question.
+                from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
             }
         }
         if (fresh > 0) runCatching {
@@ -1134,23 +1163,57 @@ class TorrentEngine(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val bep9Io = Dispatchers.IO.limitedParallelism(META_WORKERS_MAX * FAST_PARALLEL)
 
+    /** RS-50: where each queued torrent's peers are asked first (see [PeerHints]). */
+    private val sampleSources = PeerHints()
+    private val announcers = PeerHints()
+
+    /** RS-50: full DHT searches at once; the shortcuts above need none (the crawler keeps its share). */
+    private val fullSearches = kotlinx.coroutines.sync.Semaphore(FULL_SEARCHES_MAX)
+
     /**
-     * RS-50: a DHT peer search (stops at 16 peers), then our BEP 9 reader on up to 9 public peers,
-     * 3 at once; the first verified info dictionary wins. Blocked addresses are never asked.
+     * RS-50: the peer that announced the torrent, then one get_peers to the node that sampled it,
+     * and only then a full DHT search (stops at 16 peers); our BEP 9 reader then asks up to 9
+     * public peers, 3 at once; the first verified info dictionary wins. Blocked addresses are never asked.
      */
     private suspend fun fetchFast(h: String): FastFetch {
         val hash = hexBytes(h) ?: return FastFetch.NotTried
+        fromAnnouncer(h, hash)?.let { return it }
         funnel.peerSearches.incrementAndGet()
-        val search = runCatching { scraper.findPeers(h) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+        val search = findPeersOf(h)
         return when {
             search == null || (search.peers.isEmpty() && !search.answered) -> FastFetch.NotTried
             search.peers.isEmpty() -> FastFetch.NoPeers.also { funnel.noPeers.incrementAndGet() }
             else -> {
                 funnel.withPeers.incrementAndGet()
-                tryPeers(hash, search.peers.filter { Bep9Fetcher.isPublic(it.first) && !isBlocked(it.first) }.take(FAST_PEERS_TRIED))
+                tryPeers(hash, usable(search.peers).take(FAST_PEERS_TRIED))
             }
         }
     }
+
+    /** RS-50: the torrent read from the peer that announced it, or null (none, or it did not answer). */
+    private suspend fun fromAnnouncer(h: String, hash: ByteArray): FastFetch.Got? {
+        val peer = announcers.take(h) ?: return null
+        val got = tryPeers(hash, usable(listOf(peer))) as? FastFetch.Got ?: return null
+        funnel.fromAnnouncer.incrementAndGet()
+        return got
+    }
+
+    private fun usable(peers: List<Pair<String, Int>>) = peers.filter { Bep9Fetcher.isPublic(it.first) && !isBlocked(it.first) }
+
+    /** RS-50: one question to the sampling node when it is known; a full search otherwise or if it gave nobody. */
+    private suspend fun findPeersOf(h: String): DhtScraper.PeerSearch? = runCatching {
+        val source = sampleSources.take(h)?.let { DhtNode(null, it.first.substringBefore('%'), it.second) }
+        val quick = source?.let { scraper.askNode(h, it) }
+        if (quick != null && quick.peers.isNotEmpty()) {
+            funnel.fromSource.incrementAndGet()
+            quick
+        } else {
+            fullSearches.withPermit {
+                funnel.fullSearches.incrementAndGet()
+                scraper.findPeers(h)
+            }
+        }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
 
     /** RS-50: asks [peers] 3 at a time; once one answers, the others' sockets are closed at once. */
     private suspend fun tryPeers(hash: ByteArray, peers: List<Pair<String, Int>>): FastFetch {
@@ -2669,6 +2732,9 @@ internal const val CRAWL_RATE_MAX = 50
 /** RS-50: peers asked at once for one torrent's metadata, and at most per torrent. */
 private const val FAST_PARALLEL = 3
 private const val FAST_PEERS_TRIED = 9
+
+/** RS-50: full DHT peer searches at once (about 20 questions each), so the crawler keeps its DHT share. */
+private const val FULL_SEARCHES_MAX = 12
 
 /** Alerts too frequent for the debug log (DHT traffic of other nodes, cache flushes). */
 private fun isNoisyAlert(a: Alert<*>): Boolean =

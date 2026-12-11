@@ -561,7 +561,10 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Lectures essayées", f.tried.toString())
         Stat("Recherches de pairs (avec / sans pairs)", "${f.peerSearches} (${f.withPeers} / ${f.noPeers})")
         Stat("Lus par l'appli / par libtorrent", "${f.fastOk} / ${f.slowOk} sur ${f.slowTried}")
+        Stat("Pairs trouvés par le nœud source / lus chez l'annonceur", "${f.fromSource} / ${f.fromAnnouncer}")
+        Stat("Recherches complètes dans la DHT", f.fullSearches.toString())
         Stat("Sans pairs, remis à plus tard / revenus", "${f.parked} / ${f.retried}")
+        if (f.dhtSendDropped > 0 || f.alertsDropped > 0) Stat("Messages DHT non envoyés / alertes perdues", "${f.dhtSendDropped} / ${f.alertsDropped}")
         if (f.failures.isNotEmpty()) Stat("Échecs de lecture", f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
     }
 }

@@ -77,6 +77,19 @@ class IndexFunnel {
     val slowOk = AtomicLong()
     val parked = AtomicLong()
     val retried = AtomicLong()
+
+    /** RS-50: peers found by one question to the node that sampled the torrent (BEP 51 source). */
+    val fromSource = AtomicLong()
+
+    /** RS-50: torrents read from the peer that announced them to us (no DHT question at all). */
+    val fromAnnouncer = AtomicLong()
+
+    /** RS-50: full get_peers searches (only when neither shortcut gave peers). */
+    val fullSearches = AtomicLong()
+
+    /** Bench and diagnostics: DHT messages libtorrent could not send (rate limit) and alerts lost. */
+    val dhtSendDropped = AtomicLong()
+    val alertsDropped = AtomicLong()
     private val failures = ConcurrentHashMap<Bep9Fetcher.Failure, AtomicLong>()
 
     fun fail(why: Bep9Fetcher.Failure) {
@@ -95,13 +108,39 @@ class IndexFunnel {
         val parked: Long = 0,
         val retried: Long = 0,
         val failures: Map<String, Long> = emptyMap(),
+        val fromSource: Long = 0,
+        val fromAnnouncer: Long = 0,
+        val fullSearches: Long = 0,
+        val dhtSendDropped: Long = 0,
+        val alertsDropped: Long = 0,
     )
 
     fun snapshot() = Snapshot(
         queued.get(), tried.get(), peerSearches.get(), withPeers.get(), noPeers.get(), fastOk.get(),
         slowTried.get(), slowOk.get(), parked.get(), retried.get(),
         failures.entries.associate { it.key.name to it.value.get() },
+        fromSource.get(), fromAnnouncer.get(), fullSearches.get(), dhtSendDropped.get(), alertsDropped.get(),
     )
+}
+
+/**
+ * RS-50: where to look first for the peers of a queued torrent, by info-hash: the DHT node that
+ * sampled it (BEP 51 samples are torrents that node keeps peers for, so one get_peers to it is
+ * enough) or the peer that announced it to us. Bounded; the oldest are forgotten first; each hint
+ * is used once.
+ */
+class PeerHints(private val max: Int = 20_000) {
+    private val map = object : java.util.LinkedHashMap<String, Pair<String, Int>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, Int>>?) = size > max
+    }
+
+    @Synchronized fun put(hash: String, host: String, port: Int) {
+        if (port in 1..65535 && host.isNotBlank()) map[hash.lowercase()] = host to port
+    }
+
+    @Synchronized fun take(hash: String): Pair<String, Int>? = map.remove(hash.lowercase())
+
+    @get:Synchronized val size get() = map.size
 }
 
 /**

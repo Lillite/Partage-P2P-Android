@@ -127,6 +127,56 @@ class IndexFullPowerTest {
         assertTrue("arrêtée tôt : $asked questions", asked < 32)
     }
 
+    @Test fun rs50TheSamplingNodeIsAskedOnceAndAlone() = runBlocking {
+        val hex = Random.nextBytes(20).joinToString("") { "%02x".format(it) }
+        val source = DhtNode(null, "198.51.100.9", 6881)
+        val askedHosts = ArrayList<String>()
+        lateinit var scraper: DhtScraper
+        scraper = DhtScraper(
+            send = { _, _, _ -> false },
+            // The routing table is never used for a question to the source.
+            startNodes = { List(8) { DhtNode(Random(it).nextBytes(20), "10.3.0.$it", 6881) } },
+            sendGetPeers = { n, _, seq ->
+                synchronized(askedHosts) { askedHosts += n.host }
+                val closer = List(8) { DhtNode(Random(100 + it).nextBytes(20), "10.4.0.$it", 6881) }
+                Thread { scraper.onAnswer(seq, closer, null, null, listOf("192.0.2.50" to 51413), null) }.start()
+                true
+            },
+        )
+        val found = scraper.askNode(hex, source)!!
+        assertEquals(listOf("198.51.100.9"), askedHosts)
+        assertEquals(listOf("192.0.2.50" to 51413), found.peers)
+        assertTrue(found.answered)
+    }
+
+    @Test fun rs50ASilentSourceEndsTheQuestionWithoutPeers() = runBlocking {
+        val hex = Random.nextBytes(20).joinToString("") { "%02x".format(it) }
+        var asked = 0
+        val scraper = DhtScraper(
+            send = { _, _, _ -> false },
+            startNodes = { emptyList() },
+            questionTimeoutMs = 200,
+            sendGetPeers = { _, _, _ -> asked++; true },
+        )
+        val found = scraper.askNode(hex, DhtNode(null, "198.51.100.10", 6881), deadlineMs = 2_000)!!
+        assertEquals(1, asked)
+        assertTrue(found.peers.isEmpty())
+        assertFalse(found.answered)
+    }
+
+    @Test fun rs50HintsAreUsedOnceAndTheOldestForgotten() {
+        val hints = PeerHints(max = 2)
+        hints.put("AA".repeat(20), "198.51.100.1", 6881)
+        hints.put("bb".repeat(20), "198.51.100.2", 6881)
+        hints.put("cc".repeat(20), "198.51.100.3", 6881)
+        hints.put("dd".repeat(20), "198.51.100.4", 0) // no port: not a usable hint
+        assertEquals(2, hints.size)
+        assertNull(hints.take("aa".repeat(20)))
+        assertEquals("198.51.100.2" to 6881, hints.take("BB".repeat(20)))
+        assertNull(hints.take("bb".repeat(20)))
+        assertEquals("198.51.100.3" to 6881, hints.take("cc".repeat(20)))
+    }
+
     @Test fun rs50PeersOfAGetPeersAnswerAreRead() {
         val v4 = byteArrayOf(192.toByte(), 0, 2, 7, 0x1a, 0xe1.toByte())
         val v6 = ByteArray(16).also { it[0] = 0x20; it[1] = 0x01; it[15] = 1 } + byteArrayOf(0x1a, 0xe1.toByte())
