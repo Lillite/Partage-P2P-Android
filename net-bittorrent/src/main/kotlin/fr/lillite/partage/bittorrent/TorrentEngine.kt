@@ -853,6 +853,10 @@ class TorrentEngine(
         val waiting: Int = 0,
         /** RS-49: the funnel, step by step. */
         val funnel: IndexFunnel.Snapshot = IndexFunnel.Snapshot(),
+        /** RS-64/RS-70: where the index is kept, its size on disk and how many torrents it may hold. */
+        val store: String = "",
+        val storeBytes: Long = 0,
+        val capacity: Int = 0,
     )
     private val _crawl = MutableStateFlow(CrawlStatus())
     val crawl: StateFlow<CrawlStatus> = _crawl.asStateFlow()
@@ -1076,6 +1080,7 @@ class TorrentEngine(
                     passiveHeard.get(), on && crawlBoosted(), sampledV6.get(),
                     fullPower = full, workers = if (on) indexWorkers() else 0, rate = if (on) crawlRate() else 0,
                     waiting = metaQueue.size, funnel = funnel.snapshot(),
+                    store = dhtIndex.engine, storeBytes = dhtIndex.diskBytes, capacity = dhtIndex.capacity,
                 )
                 delay(1000)
             }

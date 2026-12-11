@@ -55,8 +55,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 5 | 10 | 56 | 2 |
-| **Total** | | **905** | **596** | **36** | **226** | **47** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 5 | 16 | 50 | 2 |
+| **Total** | | **905** | **596** | **42** | **220** | **47** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1142,13 +1142,13 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accept
 | RS-61 |Détection des faux dans l'index (marqués, jamais cachés sans raison) | bitmagnet (classeur) | — | — | bitmagnet | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
 | RS-62 |Dédoublonnage de l'index (même contenu, v1 et v2) | Cahier RS | — | — | — | BEP 52 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
 | RS-63 |Torrents morts signalés et gardés | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
-| RS-64 |Moteur plein texte de l'index (SQLite FTS5, Android et PC), migration des lignes JSON | SQLite FTS5 ; magnetico | — | — | magnetico | — | net-bittorrent | — | Réimplémentation | Prévu, lot 12 |
-| RS-65 |Recherche tolérante (trigrammes, fautes de frappe, langues sans espaces) | SQLite FTS5 trigram | — | — | — | — | net-bittorrent | — | Réimplémentation | Prévu, lot 12 |
-| RS-66 |Équivalences de recherche (S01E02 = 1x02, & = et…) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 12 |
-| RS-67 |Classement BM25 + titre exact + sources + fraîcheur + popularité | SQLite FTS5 bm25 | — | — | — | — | net-bittorrent | — | Réimplémentation | Prévu, lot 12 |
-| RS-68 |Filtres et tris de l'index (type, taille, date, sources, extension, langue) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Prévu, lot 12 |
+| RS-64 |Moteur plein texte de l'index (SQLite FTS5, Android et PC), migration des lignes JSON | SQLite FTS5 ; magnetico | — | — | magnetico | — | net-bittorrent | — | Réimplémentation | En cours, lot 12 (SqliteTorrentStoreTest, DhtIndexStoreTest) |
+| RS-65 |Recherche tolérante (trigrammes, fautes de frappe, langues sans espaces) | SQLite FTS5 trigram | — | — | — | — | net-bittorrent | — | Réimplémentation | En cours, lot 12 (SqliteTorrentStoreTest.rs65 : trigrammes, fautes, écriture sans espaces) |
+| RS-66 |Équivalences de recherche (S01E02 = 1x02, & = et…) | Cahier RS | — | — | — | — | core | — | Réimplémentation | En cours, lot 12 (IndexTextTest.rs66, SqliteTorrentStoreTest.rs66) |
+| RS-67 |Classement BM25 + titre exact + sources + fraîcheur + popularité | SQLite FTS5 bm25 | — | — | — | — | net-bittorrent | — | Réimplémentation | En cours, lot 12 (IndexTextTest.rs67 ; popularité = sources) |
+| RS-68 |Filtres et tris de l'index (type, taille, date, sources, extension, langue) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | En cours, lot 12 (IndexTextTest.rs68, SqliteTorrentStoreTest.rs68 ; langue par les mots VF, MULTI… des équivalences) |
 | RS-69 |Fraîcheur : rescrape des entrées recherchées et tournée lente, dates vues | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
-| RS-70 |Capacité de l'index par espace disque (plusieurs millions par défaut) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Prévu, lot 12 |
+| RS-70 |Capacité de l'index par espace disque (plusieurs millions par défaut) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | En cours, lot 12 (IndexTextTest.rs70, DhtIndexStoreTest.rs70) |
 | RS-71 |Sauvegarde, export et import du fichier d'index | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
 | RS-72 |Écran Index : statistiques, entonnoir, nouveautés, parcours par catégorie | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
 
