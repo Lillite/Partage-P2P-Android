@@ -504,6 +504,21 @@ class Discretion(unittest.TestCase):
         self.assertIn(DEPOT_URL + "/pull/5", perso)
         self.assertEqual(R.nettoyer_origine("sur un téléphone récent (OnePlus 15 compris), prendre"),
                          "sur un téléphone récent, prendre")
+        # Texte d'origine des anciennes releases (vu le 11 déc. sur v0.2.0, v0.3.3 et build.00758).
+        origine = ("La validation sur OnePlus physique reste à faire.\n"
+                   "Sur `dchub://hub.exemple.cz:4111`, le moteur a reçu la liste.\n"
+                   "* Robots de qualité by @un-robot in " + DEPOT_URL + "/pull/24\n"
+                   "## New Contributors\n* @un-robot made their first contribution\n"
+                   "Choix de Prenomfictif, joignable à quelqu.un@exemple.fr. Fichier `-sbom.cdx.json`.")
+        with mock.patch.dict("os.environ", {"PARTAGE_NOMS_PRIVES": "Prenomfictif"}):
+            net = R.nettoyer_origine(origine)
+        for interdit in ("OnePlus", "hub.exemple", "@un-robot", "New Contributors", "Prenomfictif", "@exemple.fr"):
+            self.assertNotIn(interdit, net)
+        self.assertIn("sur téléphone physique", net)
+        self.assertIn("`[adresse]`", net)
+        self.assertIn("Robots de qualité : " + DEPOT_URL + "/pull/24", net)
+        self.assertIn("Choix de le mainteneur", net)
+        self.assertIn("`-sbom.cdx.json`", net)  # le reste du texte d'origine n'est pas touché
         self.assertNotIn("OnePlus", (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8"))
         for f in NotesAnciennes.TEXTES:
             texte = f.read_text(encoding="utf-8")

@@ -632,16 +632,31 @@ def cmd_notes(a) -> int:
     return 0
 
 
-_ORIGINE_PERSONNEL = [(re.compile(r" ?\(OnePlus 15 compris\)"), "")]
+_ORIGINE_PERSONNEL = [
+    (re.compile(r" ?\(OnePlus 15 compris\)"), ""),
+    # Appareil du mainteneur : jamais nommé, quelle que soit la tournure (« sur OnePlus physique »…).
+    (re.compile(r"\bOnePlus(?: \d+\w*)?", re.I), "téléphone"),
+    # Listes brutes de GitHub (--generate-notes d'avant le cahier RL) : jamais l'auteur ni les nouveaux venus.
+    (re.compile(r" by @[A-Za-z0-9-]+ in "), " : "),
+    (re.compile(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*"), ""),
+    # Adresses de hubs Direct Connect des anciens essais (ancienne appli) : jamais publiées.
+    (re.compile(r"\b(?:dchub|nmdcs?|adcs?)://[^\s`<>()\]]+", re.I), "[adresse]"),
+]
 
 
 def nettoyer_origine(corps: str | None) -> str | None:
     """Règle du mainteneur (10 déc.) : le texte d'origine des releases est gardé, sauf ce qui décrit
-    son propre appareil ; le reste n'est pas touché."""
+    son propre appareil, ce qui le nomme (secret PARTAGE_NOMS_PRIVES), les auteurs et adresses de hubs ;
+    le reste n'est pas touché."""
     if corps is None:
         return None
     for motif, par in _ORIGINE_PERSONNEL:
         corps = motif.sub(par, corps)
+    corps = _EMAIL.sub("[e-mail]", corps)
+    for nom in sorted(os.environ.get("PARTAGE_NOMS_PRIVES", "").split(","), key=len, reverse=True):
+        nom = nom.strip()
+        if len(nom) >= 2:
+            corps = re.sub(r"(?<!\w)" + re.escape(nom) + r"(?!\w)", "le mainteneur", corps, flags=re.I)
     return corps
 
 
