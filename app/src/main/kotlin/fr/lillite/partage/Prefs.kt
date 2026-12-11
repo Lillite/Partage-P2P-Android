@@ -501,6 +501,11 @@ data class UserSettings(
      * « démarrage en cours… » until the user did something.
      */
     val startOnOpen: Boolean = true,
+    /**
+     * BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by
+     * default; off brings back the old order, kept as a fallback.
+     */
+    val parallelStart: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
@@ -721,6 +726,8 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
+    // one change at a time: BitTorrent and eMule start on two threads and both may save settings (CX-15)
+    @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)

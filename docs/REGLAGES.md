@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 69 réglages)
+## Réglages généraux (`UserSettings`, 70 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -92,6 +92,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `wishHours` | `Int` | `6` | Wishes and followed series are searched this often, in hours (CF-43, CF-44). |
 | `savedFilters` | `List<fr.lillite.partage.wishes.SavedFilter>` | `emptyList()` | Search filters saved under a name (CF-40). |
 | `startOnOpen` | `Boolean` | `true` | Start the networks as soon as the app is opened (screen shown), not only at the first search or download. On by default: without it the Home screen stayed on « démarrage en cours… » until the user did something. |
+| `parallelStart` | `Boolean` | `true` | BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by default; off brings back the old order, kept as a fallback. |
 | **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
 | `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |
@@ -610,4 +611,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 449 réglages documentés.
+Total : 450 réglages documentés.
