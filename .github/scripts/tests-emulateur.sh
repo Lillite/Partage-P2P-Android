@@ -131,12 +131,15 @@ singe() { # graine, nombre de gestes
     echo "--- Pile complète (journal des plantages d'Android) ---"
     adb logcat -b crash -d | tail -150 || true
     if grep -q '// NOT RESPONDING' "$sortie"; then
-      # Appli gelée (ANR) : la pile du fil principal dit ce qui le bloque. Android la range
-      # dans la « dropbox » (lisible sans root), en plus de /data/anr.
-      echo "--- Piles au moment du gel (dropbox data_app_anr) ---"
-      adb shell dumpsys dropbox --print data_app_anr 2>/dev/null \
-        | grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' | head -400 || true
-      adb shell dumpsys dropbox --print data_app_anr > "emulateur/anr-${graine}.txt" 2>/dev/null || true
+      # Appli gelée (ANR) : la pile du fil principal dit ce qui le bloque. Android la range dans
+      # la « dropbox » (lisible sans root) quelques secondes après l'avoir relevée : on attend,
+      # puis on ne garde que la DERNIÈRE entrée (la dropbox garde aussi les gels précédents).
+      sleep 10
+      timeout 60 adb shell dumpsys dropbox --print data_app_anr < /dev/null > "emulateur/anr-${graine}-tout.txt" 2>/dev/null || true
+      awk -v pkg="$pkg" '/^====================/{if (bloc ~ ("Process: " pkg)) garde=bloc; bloc=""} {bloc=bloc $0 "\n"} END{if (bloc ~ ("Process: " pkg)) garde=bloc; printf "%s", garde}' "emulateur/anr-${graine}-tout.txt" > "emulateur/anr-${graine}.txt" || true
+      [ -s "emulateur/anr-${graine}.txt" ] || echo "::warning::Aucune pile de gel de $pkg dans la dropbox (voir anr-${graine}-tout.txt)."
+      echo "--- Piles au moment du gel (dropbox data_app_anr, dernière entrée de l'appli) ---"
+      grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' "emulateur/anr-${graine}.txt" | head -400 || true
     fi
     status=1
   elif grep -q 'System appears to have crashed' "$sortie"; then
@@ -150,10 +153,12 @@ singe() { # graine, nombre de gestes
 }
 
 ./gradlew :app:installDebug || status=$?
-while read -r graine gestes _; do
+# Lecture par le descripteur 3 : les « adb shell » du singe lisent l'entrée standard et
+# avaleraient sinon les lignes suivantes du fichier (graines sautées sans message).
+while read -r graine gestes _ <&3; do
   case "$graine" in ''|'#'*) continue ;; esac
   singe "$graine" "${gestes:-3000}"
-done < .github/scripts/graines-singe.txt
+done 3< .github/scripts/graines-singe.txt
 singe "$SEED" 3000
 
 kill "$logcat" 2>/dev/null || true

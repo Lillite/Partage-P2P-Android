@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "fr.lillite.partage.bittorrent"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 28 }
     // native/out/jniLibs/<abi>/libtorrent4j.so, from native/build-native.sh android-*
     sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("native/out/jniLibs"))

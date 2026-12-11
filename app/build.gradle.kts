@@ -19,7 +19,7 @@ val keystorePath: String? = providers.environmentVariable("PARTAGE_KEYSTORE").or
 
 android {
     namespace = "fr.lillite.partage"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "fr.lillite.partage"

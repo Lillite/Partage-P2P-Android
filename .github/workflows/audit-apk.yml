@@ -29,7 +29,7 @@ jobs:
     needs: moteur
     name: MobSF
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75   # analyse normale ~8 min ; limites par appel ci-dessous, sous ce plafond
     permissions:
       contents: read
       issues: write   # ticket si le passage du lundi trouve un problème
@@ -52,8 +52,8 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0
         with:
           cache-read-only: true
       - name: NDK de l'extension RAR (plusieurs essais)
@@ -64,18 +64,33 @@ jobs:
       - name: Analyse MobSF
         env:
           KEY: audit-ci-partage
+          CONTENEUR: ${{ job.services.mobsf.id }}
         run: |
           set -euo pipefail
+          # MobSF s'est figé 3 fois sur une centaine (aucune réponse pendant 40 min, analyse normale :
+          # 8 min). Chaque appel a donc une limite (au moins 3 fois la durée normale) et, si elle
+          # est atteinte, le journal du serveur MobSF est affiché pour trouver la cause.
+          journal_mobsf() {
+            echo "::error::MobSF ne répond plus ($1). Journal du serveur MobSF :"
+            docker logs --tail 200 "$CONTENEUR" 2>&1 || true
+            docker stats --no-stream "$CONTENEUR" 2>&1 || true
+            exit 1
+          }
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"
-          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
-          up=$(curl -sf -H "Authorization: $KEY" -F "file=@$apk" http://127.0.0.1:8000/api/v1/upload)
+          for _ in $(seq 1 60); do curl -sf --max-time 10 -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
+          up=$(curl -sf --max-time 600 -H "Authorization: $KEY" -F "file=@$apk" http://127.0.0.1:8000/api/v1/upload) || journal_mobsf "envoi de l'APK"
+          echo "Envoi : $up"
           hash=$(echo "$up" | jq -r .hash)
           mkdir -p audit
-          curl -sf --max-time 1800 -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scan > audit/rapport.json
-          curl -sf -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scorecard > audit/synthese.json
-          curl -sf -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/download_pdf -o audit/rapport.pdf || true
+          debut=$(date +%s)
+          curl -sf --max-time 1500 -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scan > audit/rapport.json \
+            || journal_mobsf "analyse, après $(( $(date +%s) - debut )) s"
+          echo "Analyse terminée en $(( $(date +%s) - debut )) s"
+          curl -sf --max-time 300 -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scorecard > audit/synthese.json \
+            || journal_mobsf "synthèse"
+          curl -sf -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/download_pdf --max-time 300 -o audit/rapport.pdf || true
           {
             echo "## Audit MobSF de l'APK"
             echo

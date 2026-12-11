@@ -4,7 +4,7 @@
 
 ## Building locally
 
-Requirements: Linux x86-64 (native and interoperability tests only run there), JDK 21, Android
+Requirements: Linux x86-64 (native and interoperability tests only run there), JDK 25 (the one used by the CI; 21 also works), Android
 SDK (platform given by `compileSdk` in the `build.gradle.kts` files), `git`, `curl`, `perl`,
 `make`, a C++ compiler and Python 3. The NDK, Boost, OpenSSL and the libtorrent and i2pd sources
 are downloaded and checked by the native script.

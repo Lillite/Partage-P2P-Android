@@ -112,7 +112,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 
 | Outil | Identifiant | Lien | Version | Licence | Rôle |
 |---|---|---|---|---|---|
-| Gradle | wrapper | [github.com/gradle/gradle](https://github.com/gradle/gradle) | 9.9.3 (`gradle/wrapper/gradle-wrapper.properties`) | Apache-2.0 | compilation |
+| Gradle | wrapper | [github.com/gradle/gradle](https://github.com/gradle/gradle) | 9.9.4 (`gradle/wrapper/gradle-wrapper.properties`) | Apache-2.0 | compilation |
 | Android Gradle Plugin | com.android.application, com.android.library | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | compilation Android |
 | Kotlin | org.jetbrains.kotlin.jvm, org.jetbrains.kotlin.plugin.compose, org.jetbrains.kotlin.plugin.serialization | [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin) | 2.5.0 | Apache-2.0 | compilateur et greffons |
 | Wrangler (Cloudflare) | npx wrangler | [github.com/cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk) | 4.172.1 (`.github/workflows/relais.yml`) | MIT ou Apache-2.0 | déploiement du relais de rapports de bug (`relais/`) |
@@ -143,7 +143,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | actions/cache | [github.com/actions/cache](https://github.com/actions/cache) | v6.1.0, épinglée par SHA | MIT | caches (moteur natif, mesures) |
 | actions/upload-artifact, actions/download-artifact | [github.com/actions/upload-artifact](https://github.com/actions/upload-artifact), [github.com/actions/download-artifact](https://github.com/actions/download-artifact) | v7, v8 | MIT | APK, rapports, bibliothèques natives |
 | actions/dependency-review-action | [github.com/actions/dependency-review-action](https://github.com/actions/dependency-review-action) | v4 | MIT | dépendances ajoutées par une PR |
-| gradle/actions (setup-gradle, dependency-submission) | [github.com/gradle/actions](https://github.com/gradle/actions) | v6.4.1, épinglée par SHA | MIT | Gradle en CI, graphe de dépendances pour Dependabot |
+| gradle/actions (setup-gradle, dependency-submission) | [github.com/gradle/actions](https://github.com/gradle/actions) | v6.5.0, épinglée par SHA | MIT | Gradle en CI, graphe de dépendances pour Dependabot |
 | github/codeql-action (init, analyze, upload-sarif) | [github.com/github/codeql-action](https://github.com/github/codeql-action) | v4 | MIT | analyse CodeQL, envoi des rapports SARIF |
 | ossf/scorecard-action | [github.com/ossf/scorecard-action](https://github.com/ossf/scorecard-action) | v2.4.4, épinglée par SHA | Apache-2.0 | note OpenSSF Scorecard |
 | dependabot/fetch-metadata | [github.com/dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) | v2.5.0, épinglée par SHA | MIT | tri des PR Dependabot |
@@ -151,7 +151,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | zizmorcore/zizmor-action | [github.com/zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action) | v0.9.2, épinglée par SHA | MIT | audit de sécurité des workflows (`securite-ci.yml`) |
 | actions/labeler | [github.com/actions/labeler](https://github.com/actions/labeler) | v7.0.0, épinglée par SHA | MIT | étiquettes des PR, qui classent les notes de version (`.github/release.yml`) |
 | actions/attest-build-provenance, actions/attest-sbom | [github.com/actions/attest-build-provenance](https://github.com/actions/attest-build-provenance), [github.com/actions/attest-sbom](https://github.com/actions/attest-sbom) | v4.2.2, v4.1.0, épinglées par SHA | MIT | attestations d'origine des APK et de leur SBOM |
-| Action locale `.github/actions/ndk` | ce dépôt | — | GPL-3.0 | NDK 28.2 préinstallé, trois essais |
+| Action locale `.github/actions/ndk` | ce dépôt | — | GPL-3.0 | NDK r30 (30.0.16248370, préinstallé sur les machines de la CI), trois essais si absent |
 
 ### Autres outils de vérification
 

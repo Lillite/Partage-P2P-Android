@@ -37,9 +37,9 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       # Cache Gradle : jamais pour une version (étiquette v*), compilée entièrement à neuf.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 # zizmor: ignore[cache-poisoning]
+      - uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0 # zizmor: ignore[cache-poisoning]
         with:
           cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
       - name: NDK de l'extension RAR (plusieurs essais)
@@ -183,9 +183,9 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       # Publication : sans cache, pour qu'aucun fichier en cache ne puisse influencer ce qui est publié.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0
         with:
           cache-disabled: true
       # SBOM : la liste complète des bibliothèques dans l'APK (nom, version, licence, empreinte),

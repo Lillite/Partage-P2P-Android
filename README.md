@@ -57,7 +57,7 @@ docs/            Relevé des serveurs eMule
 
 ## Compiler
 
-Prérequis : JDK 17 ou plus récent, et le SDK Android (plateforme 36).
+Prérequis : JDK 17 ou plus récent, et le SDK Android (plateforme 37.2).
 
 ```sh
 ./gradlew test               # tests, dont un vrai transfert BitTorrent entre deux sessions locales

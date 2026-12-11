@@ -1,13 +1,16 @@
-# Veille du moteur natif : libtorrent, Boost, OpenSSL, SWIG et le NDK sont compilés par nos soins
-# (versions dans native/versions.properties) ; Dependabot ne les voit pas. Chaque lundi, ce robot
+# Veille du moteur natif : libtorrent, Boost, OpenSSL, SWIG, i2pd et le NDK sont compilés par nos soins
+# (versions dans native/versions.properties) ; Dependabot ne les voit pas, ni les liaisons libtorrent4j,
+# ni les images Docker des robots et des tests (MobSF, eMuleAI…). Chaque jour (le mainteneur veut
+# tout à jour au plus vite), ce robot
 # compare avec les dernières versions stables publiées et ouvre un ticket par composant en retard.
 # Pour mettre à jour : une PR qui ne change que native/versions.properties suffit, la CI
 # (moteur-natif.yml) recompile tout. Une montée de libtorrent peut exiger de régénérer SWIG.
+# Un ticket par version (titre avec la version) ; fermé = version écartée, jamais rouvert.
 # Ticket plutôt que PR automatique : une PR ouverte par le jeton de la CI ne déclenche pas la CI.
 name: Veille moteur natif
 on:
   schedule:
-    - cron: '41 4 * * 1'
+    - cron: '41 4 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,7 +40,7 @@ jobs:
             echo "$key : nous $ours, dernière $latest"
             [ "$(printf '%s\n%s\n' "$ours" "$latest" | sort -V | tail -1)" = "$ours" ] && continue
             title="Moteur natif : $key $latest disponible (actuel : $ours)"
-            n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
+            n=$(gh issue list --state all --search "\"$title\" in:title" --json number --jq 'length')
             [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; continue; }
             gh issue create --title "$title" --body "Nouvelle version stable de **$key** : **$latest** (https://github.com/$repo). Nous compilons **$ours**.
 
@@ -50,6 +53,7 @@ jobs:
           openssl|openssl/openssl|^openssl-[0-9]+\.[0-9]+\.[0-9]+$|openssl-
           swig|swig/swig|^v[0-9]+\.[0-9]+\.[0-9]+$|v
           ndk|android/ndk|^r[0-9]+[a-z]?$|
+          i2pd|PurpleI2P/i2pd|^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$|
           LIST
       # UnRAR (extension RAR) : RARLAB ne publie pas sur GitHub. On lit sa page de téléchargement, et on
       # vérifie aussi que l'archive de notre version a toujours une empreinte connue (RARLAB a déjà
@@ -65,7 +69,7 @@ jobs:
           [ -n "$latest" ] || { echo "::warning::UnRAR : version publiée illisible sur rarlab.com"; exit 0; }
           echo "UnRAR : nous $ours, dernière $latest"
           ticket() {
-            n=$(gh issue list --state open --search "\"$1\" in:title" --json number --jq 'length')
+            n=$(gh issue list --state all --search "\"$1\" in:title" --json number --jq 'length')
             [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; return; }
             gh issue create --title "$1" --body "$2
 
@@ -81,3 +85,57 @@ jobs:
           if ! grep -q "\"$sum\"" "$f"; then
             ticket "Extension RAR : l'archive UnRAR $ours a changé d'empreinte" "L'archive officielle \`unrarsrc-$ours.tar.gz\` a maintenant l'empreinte SHA-256 \`$sum\`, absente de \`$f\` : la compilation de l'extension va s'arrêter. RARLAB republie parfois une version sous le même nom ; recouper cette empreinte avec une source indépendante avant de l'ajouter."
           fi
+      # Liaisons Java de libtorrent (third-party/libtorrent4j, régénérées par SWIG) : on suit le commit
+      # de leur dépôt d'origine, qui n'a pas de versions régulières.
+      - name: libtorrent4j (liaisons)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ours=$(sed -n 's/^libtorrent4j=\(.*\)$/\1/p' native/versions.properties | tr -d '[:space:]')
+          latest=$(git ls-remote https://github.com/aldenml/libtorrent4j HEAD | cut -f1)
+          [ -n "$ours" ] && [ -n "$latest" ] || { echo "::warning::libtorrent4j : lecture impossible"; exit 0; }
+          echo "libtorrent4j : nous $ours, dépôt $latest"
+          [ "$ours" = "$latest" ] && exit 0
+          title="Moteur natif : nouveaux commits de libtorrent4j (${latest:0:7})"
+          n=$(gh issue list --state open --search "\"Moteur natif : nouveaux commits de libtorrent4j\" in:title" --json number --jq 'length')
+          [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
+          gh issue create --title "$title" --body "Le dépôt libtorrent4j (https://github.com/aldenml/libtorrent4j) a avancé : https://github.com/aldenml/libtorrent4j/compare/$ours...$latest
+
+          Lire les changements ; reprendre ce qui est utile dans \`third-party/libtorrent4j\` (nos correctifs y restent), puis changer \`libtorrent4j=\` dans \`native/versions.properties\`.
+
+          _Ouvert par le robot « Veille moteur natif »._"
+      # Images Docker épinglées dans les workflows (outils de la CI, adversaires de test). Dependabot
+      # ne lit pas les images de « services: » ni les « docker pull » des scripts.
+      - name: Images Docker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          derniere() { # dépôt Docker Hub -> dernière étiquette x.y.z (avec « v » éventuel)
+            curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/$1/tags?page_size=100&ordering=last_updated" \
+              | jq -r '.results[].name' | grep -E '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$' | sort -V | tail -1
+          }
+          derniere_ghcr() { # dépôt GitHub -> dernière étiquette vX.Y.Z
+            git ls-remote --tags --refs "https://github.com/$1" | sed 's#.*refs/tags/##' \
+              | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1
+          }
+          verifier() { # nom, actuelle, dernière, fichier
+            [ -n "$2" ] && [ -n "$3" ] || { echo "::warning::$1 : lecture impossible"; return; }
+            echo "$1 : nous $2, dernière $3"
+            [ "$(printf '%s\n%s\n' "${2#v}" "${3#v}" | sort -V | tail -1)" = "${2#v}" ] && return
+            title="Image Docker : $1 $3 disponible (actuel : $2)"
+            n=$(gh issue list --state all --search "\"$title\" in:title" --json number --jq 'length')
+            [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; return; }
+            gh issue create --title "$title" --body "Nouvelle version de **$1** : **$3**. Le dépôt utilise **$2** dans \`$4\`.
+
+          Pour mettre à jour : lire les notes de version, changer l'étiquette (et l'empreinte sha256 si elle est épinglée), puis laisser la CI tout vérifier.
+
+          _Ouvert par le robot « Veille moteur natif »._"
+          }
+          mobsf=$(sed -n 's#.*mobile-security-framework-mobsf:\(v[0-9.]*\).*#\1#p' .github/workflows/audit-apk.yml | head -1)
+          verifier MobSF "$mobsf" "$(derniere opensecurity/mobile-security-framework-mobsf)" .github/workflows/audit-apk.yml
+          emuleai=$(sed -n 's#.*emuleai/emuleai:\([0-9.]*\).*#\1#p' .github/workflows/interop-emuleai.yml | head -1)
+          verifier eMuleAI "$emuleai" "$(derniere emuleai/emuleai)" .github/workflows/interop-emuleai.yml
+          actionlint=$(sed -n 's#.*docker://rhysd/actionlint:\([0-9.]*\).*#\1#p' .github/workflows/securite-ci.yml | head -1)
+          verifier actionlint "$actionlint" "$(derniere_ghcr rhysd/actionlint)" .github/workflows/securite-ci.yml
+          gitleaks=$(sed -n 's#.*gitleaks/gitleaks:\(v[0-9.]*\).*#\1#p' .github/workflows/securite-ci.yml | head -1)
+          verifier Gitleaks "$gitleaks" "$(derniere_ghcr gitleaks/gitleaks)" .github/workflows/securite-ci.yml
