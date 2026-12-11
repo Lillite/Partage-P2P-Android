@@ -17,11 +17,11 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         val match = IndexText.ftsQuery(q.expr)
         val found = LinkedHashMap<String, Pair<IndexedTorrent, Double>>()
         if (match == null) {
-            // Nothing FTS5 can say (only excluded words): the newest, filtered here.
-            newest(q, cap).forEach { found[it.hash] = it to 0.0 }
+            // Nothing FTS5 can say (only excluded words): the newest, each checked against the expression.
+            newest(q, cap).filter { terms.exprOk(it, always = true) }.forEach { found[it.hash] = it to 0.0 }
         } else {
             fts(match, q, cap).forEach { found.putIfAbsent(it.first.hash, it) }
-            if (found.size < wanted) partial(q, terms, cap - found.size).forEach { found.putIfAbsent(it.first.hash, it) }
+            if (found.size < FEW) partial(q, terms, cap - found.size).forEach { found.putIfAbsent(it.first.hash, it) }
             // RS-65: corrected spelling only when nothing at all was found (« did you mean »).
             if (found.isEmpty()) corrected(terms.positive)?.let { fixed -> fts(fixed, q, cap).forEach { found[it.first.hash] = it.first to it.second + CORRECTED_PENALTY } }
         }
@@ -29,7 +29,7 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
             .drop(offset).take(limit)
     }
 
-    /** RS-65: part of a word in the name (trigrams), then part of a word in the files. */
+    /** RS-65, when the words found few torrents: part of a word in the name (trigrams), then in the name and the files. */
     private fun partial(q: IndexQuery, terms: SearchTerms, room: Int): List<Pair<IndexedTorrent, Double>> {
         if (room <= 0 || terms.positive.isEmpty()) return emptyList()
         val out = ArrayList<Pair<IndexedTorrent, Double>>()
@@ -58,28 +58,33 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         if (st.step()) st.getLong(0) else 0L
     }
 
-    /** Known words of about the same length starting with the same letter (a range FTS5 reads fast). */
+    /**
+     * Known words of about the same length that start with the same two letters, or with those two
+     * swapped (« dbeian »): narrow ranges FTS5 reads fast. A mistake in the first two letters other
+     * than a swap is not corrected.
+     */
     private fun vocabularyNear(word: String): Sequence<Pair<String, Long>> {
+        val starts = listOf(word.take(2), word.take(2).reversed()).distinct()
         val out = ArrayList<Pair<String, Long>>()
-        db.prepare(
-            "SELECT term, doc FROM vocab WHERE term >= ? AND term < ? AND length(term) BETWEEN ? AND ? ORDER BY doc DESC LIMIT $VOCABULARY_SCAN",
-        ).use { st ->
-            st.bindText(1, word.take(1))
-            st.bindText(2, word.take(1) + "￿")
-            st.bindLong(3, (word.length - 2).toLong())
-            st.bindLong(4, (word.length + 2).toLong())
-            while (st.step()) out += st.getText(0) to st.getLong(1)
+        starts.forEach { start ->
+            db.prepare("SELECT term, doc FROM vocab WHERE term >= ? AND term < ? AND length(term) BETWEEN ? AND ? LIMIT $VOCABULARY_SCAN").use { st ->
+                st.bindText(1, start)
+                st.bindText(2, start + "\uFFFF")
+                st.bindLong(3, (word.length - 2).toLong())
+                st.bindLong(4, (word.length + 2).toLong())
+                while (st.step()) out += st.getText(0) to st.getLong(1)
+            }
         }
         return out.asSequence()
     }
 
     /**
-     * Old behaviour kept: part of a word anywhere, in a file path (« matrix » in « TheMatrix.mkv »)
-     * or a word too short for trigrams (two characters of a language written without spaces), on
-     * the newest torrents.
+     * Old behaviour kept: part of a word anywhere in the normalised name and paths (« matrix » in
+     * « TheMatrix.mkv », two characters of a language written without spaces), on the newest
+     * torrents (as many as the old index held).
      */
     private fun inText(words: List<String>, q: IndexQuery, room: Int): List<IndexedTorrent> {
-        val where = words.joinToString(" AND ") { "lower(name || ' ' || paths) LIKE ?" }
+        val where = words.joinToString(" AND ") { "ntext LIKE ?" }
         return db.prepare(
             "SELECT ${SqlRows.COLUMNS} FROM (SELECT * FROM torrents ORDER BY seen DESC LIMIT $PATH_SCAN) WHERE $where ${SqlRows.filters(q)} LIMIT ?",
         ).use { st ->
@@ -91,14 +96,22 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         }
     }
 
+    /**
+     * The best [cap] matches by bm25, ranked inside FTS5 before the join (only those rows are read);
+     * with filters, more are ranked so that the filtered page still fills.
+     */
     private fun fts(match: String, q: IndexQuery, cap: Int, table: String = "fts", weights: String = "$NAME_WEIGHT, 1.0"): List<Pair<IndexedTorrent, Double>> =
         runCatching {
+            val filters = SqlRows.filters(q, "t.")
+            val inner = if (filters.isEmpty()) cap else cap * FILTERED_FACTOR
             db.prepare(
-                "SELECT ${SqlRows.COLUMNS.split(", ").joinToString(", ") { "t.$it" }}, bm25($table, $weights) AS r FROM $table " +
-                    "JOIN torrents t ON t.id = $table.rowid WHERE $table MATCH ? ${SqlRows.filters(q, "t.")} ORDER BY r LIMIT ?",
+                "SELECT ${SqlRows.COLUMNS.split(", ").joinToString(", ") { "t.$it" }}, m.r FROM " +
+                    "(SELECT rowid AS id, bm25($table, $weights) AS r FROM $table WHERE $table MATCH ? ORDER BY r LIMIT ?) m " +
+                    "JOIN torrents t ON t.id = m.id WHERE 1 = 1 $filters ORDER BY m.r LIMIT ?",
             ).use { st ->
                 st.bindText(1, match)
-                val i = SqlRows.bindFilters(st, q, 2)
+                st.bindLong(2, inner.toLong())
+                val i = SqlRows.bindFilters(st, q, 3)
                 st.bindLong(i, cap.toLong())
                 val out = ArrayList<Pair<IndexedTorrent, Double>>()
                 while (st.step()) out += SqlRows.row(st) to st.getDouble(SqlRows.COLUMN_COUNT)
@@ -119,7 +132,11 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         const val MIN_CANDIDATES = 2_000
         const val MAX_CANDIDATES = 20_000
         const val VOCABULARY_SCAN = 5_000
-        const val PATH_SCAN = 300_000
+        const val PATH_SCAN = 200_000
+        const val FILTERED_FACTOR = 4
+
+        /** Under this many results, parts of words are looked for too. */
+        const val FEW = 50
 
         /** Found by part of a word, by a corrected word, or inside a path: after the exact matches of equal relevance. */
         const val PARTIAL_PENALTY = 2.0
@@ -134,7 +151,7 @@ internal class SearchTerms(val positive: List<String>, private val expr: fr.lill
      * With operators (NOT, OR, quotes) the expression is checked on the text, so an excluded word
      * never slips in through an equivalent, a correction or part of a word.
      */
-    fun exprOk(t: IndexedTorrent): Boolean = !advanced || expr.matches(IndexText.textOf(t))
+    fun exprOk(t: IndexedTorrent, always: Boolean = false): Boolean = !(advanced || always) || expr.matches(IndexText.textOf(t))
 
     companion object {
         fun of(q: IndexQuery) = SearchTerms(

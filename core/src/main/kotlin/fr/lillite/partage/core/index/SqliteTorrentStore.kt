@@ -50,12 +50,18 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         transaction { SqlRows.insert(db, t) }.also { if (it) count++ }
     }
 
-    override fun putAll(ts: Sequence<IndexedTorrent>): Int = synchronized(lock) {
+    override fun putAll(ts: Sequence<IndexedTorrent>): Int {
         var added = 0
-        // Imports by thousands: one transaction each, so a crash loses little and memory stays low.
-        ts.chunked(IMPORT_CHUNK).forEach { chunk -> added += transaction { chunk.count { SqlRows.insert(db, it) } } }
-        count += added
-        added
+        // Imports by thousands: one transaction and one hold of the lock each, so searches and
+        // the crawler go on between them, a crash loses little and memory stays low.
+        ts.chunked(IMPORT_CHUNK).forEach { chunk ->
+            synchronized(lock) {
+                val n = transaction { chunk.count { SqlRows.insert(db, it) } }
+                count += n
+                added += n
+            }
+        }
+        return added
     }
 
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(lock) {
@@ -71,10 +77,11 @@ class SqliteTorrentStore private constructor(private val file: File, private val
 
     override fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent> = synchronized(lock) { searcher.search(q, limit, offset) }
 
+    /** The oldest go, at most [TRIM_BATCH] per call (a sudden lack of space never freezes the index). */
     override fun trimTo(max: Int) = synchronized(lock) {
-        val extra = count - max
+        val extra = (count - max).coerceAtMost(TRIM_BATCH)
         if (extra <= 0) return@synchronized
-        transaction {
+        val gone = transaction {
             db.execSQL("CREATE TEMP TABLE IF NOT EXISTS gone(id INTEGER PRIMARY KEY)")
             db.execSQL("DELETE FROM gone")
             db.prepare("INSERT INTO gone SELECT id FROM torrents ORDER BY seen LIMIT ?").use { st ->
@@ -84,8 +91,9 @@ class SqliteTorrentStore private constructor(private val file: File, private val
             db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM torrents WHERE id IN (SELECT id FROM gone)")
+            SqlRows.long(db, "SELECT changes()").toInt()
         }
-        count = SqlRows.long(db, "SELECT count(*) FROM torrents").toInt()
+        count -= gone
     }
 
     override fun clear() = synchronized(lock) {
@@ -99,13 +107,14 @@ class SqliteTorrentStore private constructor(private val file: File, private val
 
     override fun close() = synchronized(lock) { db.close() }
 
-    /** All or nothing; after a failure the count is read again (some rows were rolled back). */
+    /**
+     * All or nothing. A failure, of the block or of the COMMIT itself (disk full), rolls back, so
+     * the connection is never left inside a transaction; the count is then read again.
+     */
     private fun <T> transaction(block: () -> T): T {
         db.execSQL("BEGIN IMMEDIATE")
-        val ok = runCatching(block)
-        if (ok.isSuccess) {
-            db.execSQL("COMMIT")
-        } else {
+        val ok = runCatching { block().also { db.execSQL("COMMIT") } }
+        if (ok.isFailure) {
             runCatching { db.execSQL("ROLLBACK") }
             count = SqlRows.long(db, "SELECT count(*) FROM torrents").toInt()
         }
@@ -114,6 +123,7 @@ class SqliteTorrentStore private constructor(private val file: File, private val
 
     companion object {
         private const val IMPORT_CHUNK = 2_000
+        private const val TRIM_BATCH = 50_000
 
         /**
          * Opens (or creates) the index at [file]; null when the bundled SQLite cannot load here
@@ -121,7 +131,9 @@ class SqliteTorrentStore private constructor(private val file: File, private val
          */
         fun open(file: File): SqliteTorrentStore? = runCatching {
             file.parentFile?.mkdirs()
-            SqliteTorrentStore(file, BundledSQLiteDriver().open(file.path))
+            val db = BundledSQLiteDriver().open(file.path)
+            // A schema that cannot be made (damaged file): the connection is closed, not leaked.
+            runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
         }.getOrNull()
 
         private fun schema(db: SQLiteConnection) {
@@ -131,11 +143,11 @@ class SqliteTorrentStore private constructor(private val file: File, private val
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS torrents(id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, " +
                     "size INTEGER NOT NULL, files INTEGER NOT NULL, paths TEXT NOT NULL, seen INTEGER NOT NULL, kind TEXT, " +
-                    "seeds INTEGER, peers INTEGER, scraped INTEGER)",
+                    "seeds INTEGER, peers INTEGER, scraped INTEGER, ntext TEXT NOT NULL DEFAULT '')",
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_seen ON torrents(seen)")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
-            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1)")
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(fts, 'row')")
         }

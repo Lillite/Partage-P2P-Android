@@ -12,8 +12,8 @@ internal object SqlRows {
     /** Adds a torrent with its words (in the caller's transaction); false if it was already there. */
     fun insert(db: SQLiteConnection, t: IndexedTorrent): Boolean {
         val id = db.prepare(
-            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped) " +
-                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped, ntext) " +
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         ).use { st ->
             st.bindText(1, t.hash.lowercase())
             st.bindText(2, t.name)
@@ -25,6 +25,8 @@ internal object SqlRows {
             bindOrNull(st, 8, t.seeds?.toLong())
             bindOrNull(st, 9, t.peers?.toLong())
             bindOrNull(st, 10, t.scraped)
+            // What the old index searched with « contains »: normalised name and paths (last resort of the search).
+            st.bindText(11, IndexText.textOf(t))
             if (st.step()) st.getLong(0) else null
         } ?: return false
         db.prepare("INSERT INTO fts(rowid, name, paths) VALUES(?, ?, ?)").use { st ->

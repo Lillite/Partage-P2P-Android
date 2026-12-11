@@ -7,6 +7,7 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.index.IndexQuery
 import fr.lillite.partage.core.index.IndexRanking
+import fr.lillite.partage.core.index.IndexText
 import fr.lillite.partage.core.index.IndexedTorrent
 import fr.lillite.partage.core.index.SqliteTorrentStore
 import fr.lillite.partage.core.index.TorrentStore
@@ -15,8 +16,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.text.Normalizer
-import java.util.concurrent.ConcurrentHashMap
 
 /** The entry as a search result (magnet with its name). */
 fun DhtEntry.toHit(origin: String): SearchHit? {
@@ -65,29 +64,33 @@ data class DhtEntry(
 class DhtIndex(
     private val file: File,
     private val maxEntries: Int = 200_000,
-    private val disk: TorrentStore? = SqliteTorrentStore.open(File(file.parentFile, file.nameWithoutExtension + ".db")),
+    disk: TorrentStore? = SqliteTorrentStore.open(File(file.parentFile, file.nameWithoutExtension + ".db")),
     /** Free space where the index lives (RS-70: its capacity follows it). */
     private val freeBytes: () -> Long = { file.parentFile?.usableSpace ?: 0L },
 ) {
+    private val onDisk = disk != null
+    private val store: TorrentStore = disk ?: MemoryTorrentStore(file, maxEntries)
     private val json = Json { ignoreUnknownKeys = true }
-    private val entries = ConcurrentHashMap<String, Pair<DhtEntry, String>>() // hash -> entry, normalised text
+
+    /** Torrents added since the capacity was last checked (RS-70: checked every [CAPACITY_EVERY]). */
+    private val sinceCheck = java.util.concurrent.atomic.AtomicInteger()
 
     init {
-        if (disk == null) load() else importOld(disk)
+        if (onDisk) importOld()
     }
 
-    val size: Int get() = disk?.size ?: entries.size
+    val size: Int get() = store.size
 
     /** RS-64: « SQLite FTS5 », or « mémoire » where SQLite could not load. */
-    val engine: String get() = disk?.engine ?: "mémoire"
+    val engine: String get() = store.engine
 
     /** Bytes on disk (the database, or the JSON lines). */
-    val diskBytes: Long get() = disk?.diskBytes ?: (if (file.isFile) file.length() else 0L)
+    val diskBytes: Long get() = store.diskBytes
 
     /** RS-70: torrents the index may keep now. */
-    val capacity: Int get() = if (disk == null) maxEntries else IndexRanking.capacity(runCatching(freeBytes).getOrDefault(0L), floor = maxEntries)
+    val capacity: Int get() = if (!onDisk) maxEntries else IndexRanking.capacity(runCatching(freeBytes).getOrDefault(0L), floor = maxEntries)
 
-    operator fun contains(hash: String) = disk?.let { d -> runCatching { hash in d }.getOrDefault(false) } ?: entries.containsKey(hash.lowercase())
+    operator fun contains(hash: String) = runCatching { hash in store }.getOrDefault(false)
 
     fun add(e: DhtEntry): Boolean {
         val h = e.hash.lowercase()
@@ -95,22 +98,16 @@ class DhtIndex(
         // Names of child abuse material are never kept (bitmagnet's banned words).
         if (fr.lillite.partage.core.Classifier.classify(e.name).banned || e.paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }) return false
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
-        if (disk != null) return addToDisk(disk, entry)
-        entries[h] = entry to norm(entry.name + " " + entry.paths.joinToString(" "))
-        synchronized(this) {
-            file.parentFile?.mkdirs()
-            file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
-            if (entries.size > maxEntries) compact()
-        }
-        return true
+        val added = runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
+        if (added && onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
+        return added
     }
 
-    private fun addToDisk(d: TorrentStore, entry: DhtEntry): Boolean {
-        val added = runCatching { d.put(entry.toIndexed()) }.getOrDefault(false)
-        // RS-70: past the capacity, the 10 % seen longest ago go.
+    /** RS-70: past the capacity, the torrents seen longest ago go (10 % below it), by bounded steps. */
+    fun keepWithinCapacity() {
+        sinceCheck.set(0)
         val cap = capacity
-        if (added && d.size > cap) runCatching { d.trimTo(cap * 9 / 10) }
-        return added
+        if (store.size > cap) runCatching { store.trimTo(cap * 9 / 10) }
     }
 
     /**
@@ -126,103 +123,44 @@ class DhtIndex(
      * word, then corrected spelling; the filters are applied by the index. In memory: as before
      * (every term as part of the text), with the same filters and ranking.
      */
-    fun search(q: IndexQuery, limit: Int = 500, offset: Int = 0): List<DhtEntry> {
-        if (norm(q.text).isEmpty()) return emptyList()
-        disk?.let { d -> return runCatching { d.search(q, limit, offset).map(DhtEntry::of) }.getOrDefault(emptyList()) }
-        val terms = norm(q.text).split(' ').filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
-        val found = entries.values.asSequence()
-            .filter { (_, t) -> terms.all { t.contains(it) } }
-            .map { it.first.toIndexed() }
-            .filter { q.accepts(it) }
-            .map { it to 0.0 }
-            .toList()
-        return IndexRanking.rank(found, terms).drop(offset).take(limit).map(DhtEntry::of)
-    }
+    fun search(q: IndexQuery, limit: Int = 500, offset: Int = 0): List<DhtEntry> =
+        if (IndexText.norm(q.text).isEmpty()) emptyList() else runCatching { store.search(q, limit, offset).map(DhtEntry::of) }.getOrDefault(emptyList())
 
     /** The same search, as answered to another user of the app who asks ([fr.lillite.partage.core.SharedIndex]). */
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
         search(text, limit, offset).map { fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3)) }
 
-    fun get(hash: String): DhtEntry? =
-        disk?.let { d -> runCatching { d.get(hash)?.let(DhtEntry::of) }.getOrNull() } ?: entries[hash.lowercase()]?.first
+    fun get(hash: String): DhtEntry? = runCatching { store.get(hash)?.let(DhtEntry::of) }.getOrNull()
 
-    /** Lines written since the file was last rewritten (each swarm update appends one). */
-    private var updates = 0
+    /** RS-10: records the swarm of an entry. */
+    fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean =
+        runCatching { store.setSwarm(hash.lowercase(), seeds, peers, at) }.getOrDefault(false)
 
-    /** RS-10: records the swarm of an entry (the newest line wins when the file is read again). */
-    fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean {
-        val h = hash.lowercase()
-        disk?.let { d -> return runCatching { d.setSwarm(h, seeds, peers, at) }.getOrDefault(false) }
-        synchronized(this) {
-            val (old, text) = entries[h] ?: return false
-            val entry = old.copy(seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at)
-            entries[h] = entry to text
-            file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
-            // The file never grows past twice the index: rewritten once updates outnumber entries.
-            if (++updates > entries.size) rewrite(entries.values.map { it.first })
-        }
-        return true
-    }
-
-    fun clear() = synchronized(this) {
-        disk?.let { runCatching { it.clear() } }
-        entries.clear()
-        file.delete()
+    fun clear() {
+        runCatching { store.clear() }
+        if (onDisk) file.delete()
     }
 
     /**
      * The JSON lines of an earlier version, imported once into the database (the last line of a
-     * torrent wins, as when they were read), then renamed « .importe » and kept. In the background:
-     * the app starts at once, and the index fills while it runs.
+     * torrent wins, as when they were read), then renamed « .importe » and kept. In the background,
+     * by chunks: the app starts at once, and searches go on while the index fills.
      */
-    private fun importOld(d: TorrentStore) {
+    private fun importOld() {
         if (!file.isFile) return
         Thread({
             runCatching {
                 val last = LinkedHashMap<String, DhtEntry>()
                 file.forEachLine { l -> runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { last[it.hash.lowercase()] = it } }
-                d.putAll(last.values.asSequence().map { it.copy(hash = it.hash.lowercase()).toIndexed() })
+                store.putAll(last.values.asSequence().map { it.copy(hash = it.hash.lowercase()).toIndexed() })
                 file.renameTo(File(file.path + ".importe"))
             }
         }, "index-dht-import").apply { isDaemon = true }.start()
     }
 
-    private fun load() {
-        if (!file.isFile) return
-        var lines = 0
-        file.forEachLine { l ->
-            lines++
-            runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { e ->
-                entries[e.hash] = e to norm(e.name + " " + e.paths.joinToString(" "))
-            }
-        }
-        // Lines left by swarm updates of earlier runs count too, so the file stays bounded across restarts.
-        updates = lines - entries.size
-        if (entries.size > maxEntries) {
-            synchronized(this) { compact() }
-        } else if (updates > entries.size) {
-            synchronized(this) { rewrite(entries.values.map { it.first }) }
-        }
+    private companion object {
+        const val CAPACITY_EVERY = 256
     }
-
-    /** Keeps the newest 90 % and rewrites the file. */
-    private fun compact() {
-        val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(maxEntries * 9 / 10)
-        val keys = keep.map { it.hash }.toSet()
-        entries.keys.retainAll(keys)
-        rewrite(keep)
-    }
-
-    private fun rewrite(keep: List<DhtEntry>) {
-        updates = 0
-        val tmp = File(file.path + ".tmp")
-        tmp.bufferedWriter().use { w -> keep.forEach { w.write(json.encodeToString(DhtEntry.serializer(), it)); w.write("\n") } }
-        tmp.renameTo(file)
-    }
-
-    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
 /** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */

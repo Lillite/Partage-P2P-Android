@@ -80,6 +80,8 @@ class DhtIndexStoreTest {
         val idx = DhtIndex(File(dir(), "i.jsonl"), maxEntries = 20, disk = store, freeBytes = { 100_000L })
         assertEquals(20, idx.capacity)
         for (i in 1..21) idx.add(DhtEntry(h(i), "torrent $i", 1, 1, seen = i.toLong()))
+        assertEquals(21, store.size) // checked every 256 additions, not at each one
+        idx.keepWithinCapacity()
         assertEquals(18, idx.size) // 90 % kept once past the capacity
         assertFalse(h(1) in idx)
         assertTrue(h(21) in idx)

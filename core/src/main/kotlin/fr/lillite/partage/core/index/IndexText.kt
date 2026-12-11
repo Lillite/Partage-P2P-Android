@@ -67,21 +67,32 @@ object IndexText {
     // ---- RS-64: FTS5 query from the search expression ----
 
     /**
-     * The FTS5 MATCH text of [e]: every word as a prefix (« matrix » finds « matrix » and
-     * « matrixx »), with its equivalents; null when FTS5 cannot say it (a search that only
-     * excludes, or no word at all): the store then reads the newest torrents and filters them.
+     * The FTS5 MATCH text of [e]: every typed word of 2 characters or more as a prefix
+     * (« matrix » finds « matrix » and « matrixx »), its equivalents as whole words; words that
+     * are only punctuation (« & », « - ») are left out. Null when FTS5 cannot say it (a search
+     * that only excludes, or no word at all): the store then reads the newest torrents and checks
+     * the expression on each.
      */
     fun ftsQuery(e: SearchExpr, withEquivalents: Boolean = true): String? = when (e) {
         is SearchExpr.Term -> termQuery(e.text, withEquivalents)
-        is SearchExpr.And -> e.items.mapNotNull { ftsQuery(it, withEquivalents) }.takeIf { it.size == e.items.size && it.isNotEmpty() }
-            ?.joinToString(" AND ") { "($it)" }
-        is SearchExpr.Or -> e.items.mapNotNull { ftsQuery(it, withEquivalents) }.takeIf { it.size == e.items.size && it.isNotEmpty() }
-            ?.joinToString(" OR ") { "($it)" }
+        is SearchExpr.And -> group(e.items, " AND ", withEquivalents)
+        is SearchExpr.Or -> group(e.items, " OR ", withEquivalents)
         is SearchExpr.Not -> {
             val base = e.base?.let { ftsQuery(it, withEquivalents) }
             val ex = ftsQuery(e.excluded, withEquivalents = false)
-            if (base == null || ex == null) null else "($base) NOT ($ex)"
+            when {
+                base == null -> null
+                ex == null -> base // « linux NOT - »: nothing to exclude
+                else -> "($base) NOT ($ex)"
+            }
         }
+    }
+
+    /** The items that hold a word, joined; null if one of them cannot be said (or none holds a word). */
+    private fun group(items: List<SearchExpr>, op: String, withEquivalents: Boolean): String? {
+        val worded = items.filterNot { it is SearchExpr.Term && norm(it.text).isEmpty() }
+        val parts = worded.map { ftsQuery(it, withEquivalents) ?: return null }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(op) { "($it)" }
     }
 
     private fun termQuery(text: String, withEquivalents: Boolean): String? {
@@ -92,8 +103,9 @@ object IndexText {
             words.size > 1 -> "\"" + words.joinToString(" ") + "\"*"
             else -> {
                 val w = words[0]
-                val all = listOf(w) + if (withEquivalents) equivalents(w) else emptyList()
-                all.joinToString(" OR ") { "\"$it\"*" }
+                // One letter as a prefix would read most of the index: whole word then.
+                val typed = if (w.length >= 2) "\"$w\"*" else "\"$w\""
+                (listOf(typed) + if (withEquivalents) equivalents(w).map { "\"$it\"" } else emptyList()).joinToString(" OR ")
             }
         }
     }
@@ -147,7 +159,6 @@ object IndexSpelling {
             .sortedWith(compareBy<Pair<String, Long>> { distance(word, it.first, allowed) }.thenByDescending { it.second })
             .take(max).map { it.first }.toList()
     }
-
 }
 
 /** RS-67 and RS-70: the order of the results, and how many torrents the index keeps. */

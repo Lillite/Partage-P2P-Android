@@ -82,6 +82,9 @@ class SqliteTorrentStoreTest {
         assertEquals(listOf(h(2)), hashes("sintek")) // one mistake, and nothing found without it
         assertEquals(emptyList<String>(), hashes("1x04")) // numbers are never « corrected »
         assertEquals(listOf(h(3)), hashes("elephants")) // inside a file path
+        // Glued words with accents inside a path, as the old index found them.
+        store.put(t(5, "Film", listOf("LeFabuleuxDestinDAmélie.mkv")))
+        assertEquals(listOf(h(5)), hashes("destindamelie"))
         // A language written without spaces: two characters inside the name.
         store.put(t(4, "進撃の巨人 第1話"))
         assertEquals(listOf(h(4)), hashes("巨人"))
@@ -126,8 +129,14 @@ class SqliteTorrentStoreTest {
 
     @Test fun rs64OddWordsNeverBreakTheSearch() {
         store.put(t(1, "AND OR NOT NEAR"))
+        store.put(t(2, "Tom and Jerry Collection"))
         assertEquals(listOf(h(1)), hashes("near"))
+        // Punctuation between words never turns a search into « everything ».
+        assertEquals(listOf(h(2)), hashes("tom & jerry"))
+        assertEquals(emptyList<String>(), hashes("zzz !!"))
+        assertEquals(listOf(h(1)), hashes("near -"))
         assertEquals(emptyList<String>(), hashes("\"\"\"((("))
-        assertEquals(emptyList<String>(), hashes("NOT near"))
+        // Only an exclusion: the newest torrents without that word (eMule's meaning of a leading NOT).
+        assertEquals(listOf(h(2)), hashes("NOT near"))
     }
 }
