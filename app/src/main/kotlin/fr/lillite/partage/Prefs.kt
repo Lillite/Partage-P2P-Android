@@ -730,6 +730,12 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
+    /**
+     * Reads, changes and writes the settings as one step: two threads updating at once (the app
+     * on its IO threads, the screen on the main one) each keep the other's change instead of
+     * writing back a copy read before it.
+     */
+    @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
