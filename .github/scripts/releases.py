@@ -446,6 +446,13 @@ def gh(chemin: str, methode: str = "GET", champs: dict | None = None):
         cmd += ["--input", "-"]
         entree = json.dumps(champs)
     r = subprocess.run(cmd, input=entree, capture_output=True, text=True)
+    secours = os.environ.get("GH_TOKEN_SECOURS")
+    if r.returncode != 0 and secours and secours != os.environ.get("GH_TOKEN") and \
+            re.search(r"Bad credentials|HTTP 401", r.stderr + r.stdout):
+        # Jeton JETON_RELEASES expiré ou révoqué : on continue avec le jeton d'Actions (suffit hors renommage).
+        os.environ["GH_TOKEN"] = secours
+        resume("::warning::Jeton JETON_RELEASES refusé (expiré ?) : suite avec le jeton d'Actions.")
+        r = subprocess.run(cmd, input=entree, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"gh api {methode} {chemin} : {r.stderr.strip() or r.stdout.strip()}")
     return json.loads(r.stdout) if r.stdout.strip() else None

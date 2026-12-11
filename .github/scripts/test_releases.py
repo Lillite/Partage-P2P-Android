@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -572,6 +573,23 @@ class Discretion(unittest.TestCase):
             R.masquer(hostile, ["X"])
             R.nettoyer_origine(hostile)
             self.assertLess(time.monotonic() - debut, 5, hostile[:20])
+
+
+class JetonExpire(unittest.TestCase):
+    def test_RL03_jeton_expire_repli_sur_le_jeton_d_actions(self):
+        appels = []
+
+        def faux_run(cmd, input=None, capture_output=True, text=True):
+            appels.append(os.environ["GH_TOKEN"])
+            ok = os.environ["GH_TOKEN"] == "actions"
+            return subprocess.CompletedProcess(cmd, 0 if ok else 1, "{}" if ok else "", "" if ok else "gh: Bad credentials (HTTP 401)")
+        with mock.patch.dict("os.environ", {"GH_TOKEN": "expire", "GH_TOKEN_SECOURS": "actions"}), \
+                mock.patch.object(R.subprocess, "run", faux_run), redirect_stdout(io.StringIO()):
+            self.assertEqual(R.gh("repos/x/y"), {})
+            self.assertEqual(R.gh("repos/x/z"), {})
+        self.assertEqual(appels, ["expire", "actions", "actions"])
+        flux = (RACINE / ".github/workflows/releases.yml").read_text(encoding="utf-8")
+        self.assertEqual(flux.count("GH_TOKEN_SECOURS: ${{ github.token }}"), flux.count("secrets.JETON_RELEASES ||"))
 
 
 if __name__ == "__main__":
