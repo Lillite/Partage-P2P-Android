@@ -105,6 +105,14 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "news" -> NewsHistoryScreen(vm.newsFresh)
             "wishes" -> WishlistScreen(vm)
             "protection" -> ProtectionScreen(vm)
+            "changes" -> ChangedSettingsScreen(vm)
+            "fullbackup" -> FullBackupScreen(vm)
+            "passage" -> HandoverScreen(vm)
+            "netprofiles" -> NetworkProfilesScreen(vm)
+            "rules" -> AutoRulesScreen(vm)
+            "traffic" -> TrafficScreen(vm)
+            "commands" -> ExternalCommandScreen(vm)
+            "remote" -> RemoteDevicesScreen(vm)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)
@@ -134,6 +142,14 @@ private fun pageTitle(p: String) = when (p) {
     "news" -> "Nouveautés"
     "wishes" -> "Liste de souhaits et séries"
     "protection" -> "Protection"
+    "changes" -> "Ce que j'ai changé"
+    "fullbackup" -> "Sauvegarde complète"
+    "passage" -> "Nouveau téléphone et synchronisation"
+    "netprofiles" -> "Profils et règles réseau"
+    "rules" -> "Règles automatiques"
+    "traffic" -> "Trafic des deux réseaux"
+    "commands" -> "Commande externe"
+    "remote" -> "Piloter un autre Partage P2P"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -192,6 +208,14 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
             Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
+            Entry("Trafic des deux réseaux", "Reçu et envoyé par jour, semaine, mois, année, en Wi-Fi et en données mobiles, avec graphiques et bilan du mois") { open("traffic") }
+            Entry("Ce que j'ai changé", "Les réglages qui ne sont plus à leur valeur d'origine, et l'historique de chaque modification, avec retour en arrière") { open("changes") }
+            Entry("Sauvegarde complète", "Tout en un fichier chiffré par mot de passe, à la main ou automatiquement chaque jour ou chaque semaine") { open("fullbackup") }
+            Entry("Nouveau téléphone et synchronisation", "Tout passer à un nouveau téléphone par le Wi-Fi avec un code QR, ou synchroniser deux appareils") { open("passage") }
+            Entry("Profils et règles réseau", "Un profil par Wi-Fi connu, un pour les Wi-Fi publics (VPN exigé), un pour les données mobiles") { open("netprofiles") }
+            Entry("Règles automatiques", "Si… alors… (chargeur, batterie, téléchargement fini, heure…), et arrêter l'appli quand tout est fini") { open("rules") }
+            Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
+            Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
             Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
             Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
             Entry("Tous les transferts", "BitTorrent et eMule ensemble, démarrage programmé à une heure ou en Wi-Fi") { open("transfers") }
@@ -484,6 +508,7 @@ private fun AppSettings(vm: MainViewModel) {
                     },
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
+                if (err == null && s.webUiPassword.length >= 8) PilotQr(vm.engines.webUiAddresses())
                 Text(
                     "Code à usage unique, alerte et journal des connexions : Réglages › Outils › Protection.",
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

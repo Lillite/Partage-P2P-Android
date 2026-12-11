@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- CF-66 : le nom du Wi-Fi (profil par réseau) ; demandée seulement en ajoutant une règle Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Android 17+: needed for anything on the home network (router port mapping by UPnP and
          NAT-PMP, local peer discovery, peers on the same Wi-Fi, the web interface). -->
@@ -74,6 +77,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="magnet" />
                 <data android:scheme="ed2k" />
+            </intent-filter>
+            <!-- Lot A : le code QR d'un autre appareil lu par l'appareil photo (passage à un nouveau
+                 téléphone, synchronisation CF-65/CF-90, pilotage CF-89). Rien ne se fait sans confirmation. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="partagep2p" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -176,6 +187,17 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- CF-87 : commandes de Tasker, Automate… Désactivé tant que la commande externe est coupée
+             dans l'appli ; chaque commande doit aussi porter le code secret affiché dans l'appli. -->
+        <receiver
+            android:name=".automation.ExternalCommands"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="fr.lillite.partage.COMMANDE" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".SpeedWidget"

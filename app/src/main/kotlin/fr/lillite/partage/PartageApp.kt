@@ -88,6 +88,8 @@ class PartageApp : Application() {
                 .launchIn(scope)
         }
         watchNetwork()
+        // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
+        io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
 
     private fun processName(): String =
@@ -116,6 +118,16 @@ class PartageApp : Application() {
                     Journal.anomaly("VPN coupé", "vpn", "Le VPN s'est coupé pendant un téléchargement : le trafic passe maintenant sans lui")
                 }
                 lastVpn = vpn
+                // CF-66: the profile of this network (known Wi-Fi, public Wi-Fi, mobile data).
+                val kind = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> fr.lillite.partage.core.automation.NetContext.Kind.WIFI
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> fr.lillite.partage.core.automation.NetContext.Kind.MOBILE
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> fr.lillite.partage.core.automation.NetContext.Kind.ETHERNET
+                    vpn -> engines.automation.netContext.kind
+                    else -> fr.lillite.partage.core.automation.NetContext.Kind.NONE
+                }
+                val ssid = if (kind == fr.lillite.partage.core.automation.NetContext.Kind.WIFI) engines.automation.currentSsid(caps) else null
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(kind, ssid, vpn)) }
                 if (_link.value != l) {
                     Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l
@@ -138,6 +150,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })
     }

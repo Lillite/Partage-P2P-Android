@@ -24,6 +24,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
     val settings get() = app.prefs.settings
+    /** The settings store itself (lot A: backups, handover). */
+    val settingsStore get() = app.prefs
     val link get() = app.link
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
     val torrentStatus get() = app.engines.torrentStatus

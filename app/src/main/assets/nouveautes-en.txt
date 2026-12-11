@@ -70,6 +70,20 @@
 - On a tablet or wide screen, a side rail shows all the pages.
 
 ## 2026-12-10
+# Backup, new phone and automation
+- Full backup in a single file encrypted with your password: settings, eMule identity, torrents and their progress, friends, conversations, saved searches, wishes, sites and their keys.
+- Automatic backup every day or every week to the folder of your choice, keeping the latest ones.
+- New phone: the old one shows a QR code, the new one gets everything over your home Wi-Fi, transfers in progress included.
+- Sync two devices: friends, saved searches, wish list, series and shared settings.
+- "What I changed": the settings no longer at their original value, to reset one by one, and the history of every change with undo.
+- Profiles by network: one per known Wi-Fi, one for public Wi-Fi (with VPN required if you want), one for mobile data.
+- "If… then…" rules: charger plugged in, battery, download finished, time, Wi-Fi or mobile data, VPN off, and the action of your choice.
+- Stop the app when everything is done, or when the chosen ratio is reached, on both networks.
+- Traffic of both networks by day, week, month and year, on Wi-Fi and mobile data, with charts and a monthly summary.
+- Tasker or Automate commands (pause, resume, add a link, profile, status), protected by a secret code.
+- Control another Partage P2P (tablet, second phone) through its web interface.
+- Everything is in Settings › Tools.
+
 # Protection and privacy
 - App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
 - Protected screen: preview hidden in recent apps, and screenshots blocked if you want.

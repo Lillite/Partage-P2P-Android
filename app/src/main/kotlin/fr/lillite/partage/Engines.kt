@@ -207,6 +207,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         },
     )
 
+    /** Lot A: settings history, backups, network profiles, rules, stop when done, statistics. */
+    val automation by lazy { fr.lillite.partage.automation.AutomationCenter(context, this, prefs) }
+
     /** Transfers started later, at a time or on Wi-Fi (CF-48). */
     val schedules by lazy { fr.lillite.partage.files.StartSchedules(context, { engines }, { link == Link.WIFI }) }
 
@@ -462,8 +465,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
     // ---- CF-83: one kill switch for the whole app ----
 
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
-    fun killSwitchReason(): String? =
-        if (prefs.settings.value.vpnKillSwitch && !vpnUp()) "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour" else null
+    fun killSwitchReason(): String? = when {
+        prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
+        // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
+        automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"
+        else -> null
+    }
+
+    /** Set by the network rules (CF-66); read here without touching the lazy automation center. */
+    @Volatile var automationHold = false
 
     init {
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
@@ -512,7 +522,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // An alert of safety: never silenced by the quiet hours.
         nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Coupure générale : VPN coupé")
+            .setContentTitle(if (text.startsWith("Wi-Fi public")) "Wi-Fi public : en attente d'un VPN" else "Coupure générale : VPN coupé")
             .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi).setOngoing(true).build())
     }

@@ -1,0 +1,271 @@
+package fr.lillite.partage.automation
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
+import fr.lillite.partage.Engines
+import fr.lillite.partage.KeystoreSealer
+import fr.lillite.partage.Prefs
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.backup.BackupArchive
+import fr.lillite.partage.core.backup.BackupRotation
+import fr.lillite.partage.core.security.PrivateStore
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
+
+/**
+ * The complete backup (CF-63), the scheduled one (CF-64), and what moving to a new phone
+ * (CF-65) carries: settings with their secrets, eMule (identity, friends, credits, known files,
+ * servers), torrents and their resume data, conversations, notes, histories, saved searches,
+ * wishes, feeds, sites and their keys, seedboxes. Downloaded files are not in it (they stay in
+ * the phone's storage); moving to a new phone adds the transfers in progress.
+ *
+ * Parts: « reglages.json »; « fichiers/<chemin> » as on disk; « prives/<chemin> » files sealed
+ * by the app's data key (stored opened); « scelles/<chemin> » files sealed by their own
+ * Keystore key (stored opened); « emule-identite.txt »; « secrets/… » kept by their own store.
+ */
+object Backups {
+    private const val TAG = "Sauvegarde"
+
+    /** Files sealed as a whole with their own Keystore key (path under filesDir → key alias). */
+    private val SEALED = mapOf(
+        "cardigann/cles.bin" to "partage-cles-sites",
+        "acces-sites.bin" to "partage-acces-sites",
+        "medias/cles-medias.bin" to "partage-cles-medias",
+        "rss-cles.bin" to "partage-flux-prives",
+        "webui-totp.bin" to "partage-webui-totp",
+        "commande-code.bin" to "partage-commande",
+    )
+
+    /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */
+    private val SKIP_DIRS = setOf("telechargements", "journal", "plantages", "i2pd", "passage", "cache")
+    private val SKIP_FILES = setOf("ed2k/cryptkey.dat", "ed2k/cryptkey.sealed", "seedbox.json", "webui-totp.bin.tmp", "sauvegarde-mdp.bin")
+
+    /** In these folders, only the top-level files (definitions and databases are downloaded again). */
+    private val TOP_ONLY = setOf("cardigann", "medias")
+    private const val MAX_FILE = 16L * 1024 * 1024
+
+    fun collect(context: Context, engines: Engines, prefs: Prefs): Map<String, ByteArray> {
+        val out = LinkedHashMap<String, ByteArray>()
+        out["reglages.json"] = prefs.toJson(prefs.settings.value).toString().toByteArray()
+        val root = context.filesDir
+        fun walk(dir: File, rel: String, depth: Int) {
+            val list = dir.listFiles() ?: return
+            for (f in list) {
+                val path = if (rel.isEmpty()) f.name else "$rel/${f.name}"
+                if (f.isDirectory) {
+                    if (depth == 0 && f.name in SKIP_DIRS) continue
+                    if (rel.isNotEmpty() && rel.substringBefore('/') in TOP_ONLY) continue
+                    if (depth < 8) walk(f, path, depth + 1)
+                    continue
+                }
+                if (path in SKIP_FILES || f.length() > MAX_FILE) continue
+                if (f.name.endsWith(".tmp") || f.name.contains(".illisible") || f.name.endsWith(".passage")) continue
+                runCatching {
+                    val alias = SEALED[path]
+                    when {
+                        alias != null -> out["scelles/$path"] = KeystoreSealer(alias).open(f.readBytes())
+                        PrivateStore.isSealed(f) -> PrivateStore.readBytes(f)?.let { out["prives/$path"] = it }
+                        else -> out["fichiers/$path"] = f.readBytes()
+                    }
+                }.onFailure { Journal.w(TAG, "Fichier non sauvegardé : $path (${it.javaClass.simpleName})") }
+            }
+        }
+        walk(root, "", 0)
+        runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
+        runCatching {
+            val arr = org.json.JSONArray()
+            fr.lillite.partage.SeedboxStore(context).list.value.forEach { b ->
+                arr.put(org.json.JSONObject().put("id", b.id).put("name", b.name).put("kind", b.kind.name).put("url", b.url)
+                    .put("username", b.username).put("secret", b.secret).put("folder", b.defaults.folder).put("label", b.defaults.label)
+                    .put("paused", b.defaults.paused).put("sequential", b.defaults.sequential))
+            }
+            if (arr.length() > 0) out["secrets/seedbox.json"] = arr.toString().toByteArray()
+        }
+        runCatching { engines.fileKeys.virusTotal?.let { out["secrets/virustotal.txt"] = it.toByteArray() } }
+        return out
+    }
+
+    /** What a backup holds, for the screen before restoring. */
+    fun summary(parts: Map<String, ByteArray>): String {
+        val n = parts.keys.count { it.startsWith("fichiers/") || it.startsWith("prives/") || it.startsWith("scelles/") }
+        val t = parts.keys.count { it.startsWith("transferts/") }
+        return "Réglages, eMule, torrents, amis, conversations et clés : $n fichier(s)" + if (t > 0) ", et $t fichier(s) de transferts en cours" else ""
+    }
+
+    /**
+     * Puts a backup back. The networks are stopped first; the app must restart afterwards (the
+     * caller does it), since every store reads its file at start.
+     */
+    fun restore(context: Context, engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>): Int {
+        runCatching { engines.stop() }
+        // Nothing of this run may write over the restored files before the restart: the history,
+        // the traffic and the settings are frozen, and the settings are written at once (commit).
+        runCatching { engines.automation.freeze() }
+        prefs.commitWrites = true
+        val root = context.filesDir.canonicalFile
+        var n = 0
+        fun target(rel: String): File {
+            val f = File(root, rel).canonicalFile
+            require(f.path.startsWith(root.path + File.separator)) { "chemin refusé : $rel" }
+            return f
+        }
+        for ((name, bytes) in parts) {
+            runCatching {
+                when {
+                    name.startsWith("fichiers/") -> target(name.removePrefix("fichiers/")).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+
+                    name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
+
+                    name.startsWith("scelles/") -> {
+                        val rel = name.removePrefix("scelles/")
+                        val alias = SEALED[rel] ?: return@runCatching
+                        target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, KeystoreSealer(alias).seal(bytes)) }
+                    }
+
+                    name == "emule-identite.txt" -> engines.ed2k.importIdentity(String(bytes))
+
+                    name == "secrets/virustotal.txt" -> engines.fileKeys.virusTotal = String(bytes)
+
+                    name == "secrets/seedbox.json" -> {
+                        val store = fr.lillite.partage.SeedboxStore(context)
+                        val arr = org.json.JSONArray(String(bytes))
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val kind = runCatching { fr.lillite.partage.search.seedbox.SeedboxKind.valueOf(o.getString("kind")) }.getOrNull() ?: continue
+                            store.save(fr.lillite.partage.search.seedbox.SeedboxConfig(
+                                o.getString("id"), o.getString("name"), kind, o.getString("url"), o.optString("username"), o.optString("secret"),
+                                fr.lillite.partage.search.seedbox.SendOptions(o.optString("folder"), o.optString("label"), o.optBoolean("paused"), o.optBoolean("sequential")),
+                            ))
+                        }
+                    }
+
+                    name == "reglages.json" -> restoreSettings(context, prefs, Json.parseToJsonElement(String(bytes)) as JsonObject)
+
+                    name.startsWith("transferts/") -> Handovers.placeTransfer(context, engines, name, bytes)
+
+                    else -> return@runCatching
+                }
+                n++
+            }.onFailure { Journal.w(TAG, "Élément non restauré : $name (${it.message})") }
+        }
+        Journal.i(TAG, "Sauvegarde restaurée : $n élément(s)")
+        return n
+    }
+
+    /**
+     * The settings of the backup, except the folders: a folder chosen on another phone (an
+     * address « content:// ») means nothing here, so this phone's own choice is kept.
+     */
+    private fun restoreSettings(context: Context, prefs: Prefs, saved: JsonObject) {
+        val granted = runCatching { context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet() }.getOrDefault(emptySet())
+        fun fix(saved: JsonElement, mine: JsonElement?): JsonElement = when {
+            saved is JsonObject -> JsonObject(saved.mapValues { (k, v) -> fix(v, (mine as? JsonObject)?.get(k)) })
+
+            saved is JsonPrimitive && saved.isString && saved.content.startsWith("content://") && saved.content !in granted -> mine ?: JsonPrimitive("")
+
+            saved is JsonArray && saved.any { it is JsonPrimitive && it.isString && it.content.startsWith("content://") } ->
+                JsonArray(saved.filter { !(it is JsonPrimitive && it.isString && it.content.startsWith("content://")) || (it as JsonPrimitive).content in granted })
+
+            else -> saved
+        }
+        prefs.update { cur -> runCatching { prefs.fromJson(fix(saved, prefs.toJson(cur))) }.getOrDefault(cur) }
+    }
+
+    private fun atomic(f: File, bytes: ByteArray) {
+        val tmp = File(f.path + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+    }
+
+    /**
+     * Starts the app again after a restore (CF-63, CF-65): every engine and store reads its
+     * files once, at launch. The launcher activity is asked for first, then this process ends.
+     */
+    fun restart(context: Context) {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        context.startActivity(Intent.makeRestartActivityTask(launch.component))
+        // Lets the last asynchronous writes of other stores (SharedPreferences apply) reach the disk.
+        Thread.sleep(1_500)
+        Runtime.getRuntime().exit(0)
+    }
+
+    // ---- CF-63: one file, by hand ----
+
+    fun exportTo(context: Context, engines: Engines, prefs: Prefs, uri: Uri, password: CharArray) {
+        val bytes = BackupArchive.write(collect(context, engines, prefs), password)
+        context.contentResolver.openOutputStream(uri, "w")!!.use { it.write(bytes) }
+        Journal.i(TAG, "Sauvegarde complète écrite (${bytes.size / 1024} Kio)")
+    }
+
+    fun readFrom(context: Context, uri: Uri, password: CharArray): Map<String, ByteArray> {
+        val bytes = context.contentResolver.openInputStream(uri)!!.use { s ->
+            val bo = java.io.ByteArrayOutputStream(); val buf = ByteArray(65536); var total = 0L
+            while (true) { val r = s.read(buf); if (r < 0) break; total += r; require(total <= BackupArchive.MAX_BYTES) { "Fichier trop grand" }; bo.write(buf, 0, r) }
+            bo.toByteArray()
+        }
+        return BackupArchive.read(bytes, password)
+    }
+
+    // ---- CF-64: scheduled, into a chosen folder, keeping the newest ----
+
+    private val passwordFile get() = "sauvegarde-mdp.bin"
+
+    /** The password of the scheduled backups, sealed by the Keystore (never in the settings). */
+    fun schedulePassword(context: Context): CharArray? = runCatching {
+        val f = File(context.filesDir, passwordFile)
+        if (f.isFile) String(KeystoreSealer("partage-sauvegarde").open(f.readBytes())).toCharArray() else null
+    }.getOrNull()
+
+    fun setSchedulePassword(context: Context, password: CharArray?) {
+        val f = File(context.filesDir, passwordFile)
+        if (password == null || password.isEmpty()) { f.delete(); return }
+        atomic(f, KeystoreSealer("partage-sauvegarde").seal(String(password).toByteArray()))
+    }
+
+    private val _lastError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** The last failure of a scheduled backup, for the screen (null: the last one went through). */
+    val lastError: kotlinx.coroutines.flow.StateFlow<String?> = _lastError
+
+    /** A password is kept for the scheduled backups (checked without opening it). */
+    fun hasSchedulePassword(context: Context) = File(context.filesDir, passwordFile).isFile
+
+    fun runIfDue(context: Context, engines: Engines, prefs: Prefs, force: Boolean = false): Boolean {
+        val s = prefs.settings.value
+        if (!force && !BackupRotation.due(s.lastBackupAt, s.backupEveryDays, System.currentTimeMillis())) return false
+        if (s.backupFolder.isBlank()) { _lastError.value = "Aucun dossier choisi"; return false }
+        val password = schedulePassword(context) ?: run { _lastError.value = "Mot de passe de sauvegarde absent : le saisir de nouveau"; return false }
+        return runCatching {
+            val tree = s.backupFolder.toUri()
+            val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val name = BackupRotation.name(java.time.LocalDateTime.now())
+            // The whole file is ready before anything appears in the folder: a failure never leaves
+            // an empty or partial backup that would count among the newest and push out good ones.
+            val bytes = BackupArchive.write(collect(context, engines, prefs), password)
+            val doc = DocumentsContract.createDocument(context.contentResolver, dir, "application/octet-stream", name) ?: error("Le dossier refuse le fichier")
+            runCatching { context.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) } }
+                .onFailure { e -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }; throw e }
+            // Only our own files of this form are ever deleted from the folder.
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val names = HashMap<String, String>()
+            context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+                // Only whole files count (an older failure could have left a stub): a stub never pushes a good backup out.
+                while (c.moveToNext()) if (c.isNull(2) || c.getLong(2) > BackupArchive.HEADER_BYTES) names[c.getString(1)] = c.getString(0)
+            }
+            BackupRotation.toDelete(names.keys.toList(), s.backupKeep).forEach { n ->
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, names[n])) }
+            }
+            prefs.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
+            _lastError.value = null
+            Journal.i(TAG, "Sauvegarde planifiée écrite : $name")
+            true
+        }.getOrElse { _lastError.value = it.message ?: it.javaClass.simpleName; Journal.w(TAG, "Sauvegarde planifiée impossible", it); false }
+    }
+}
