@@ -70,16 +70,6 @@
 - On a tablet or wide screen, a side rail shows all the pages.
 
 ## 2026-12-10
-# Protection and privacy
-- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
-- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
-- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
-- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
-- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
-- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
-- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
-- Everything is set in Settings › Tools › Protection.
-
 # Feeds: everything that arrives, in one place
 - The Feeds tab gathers what all your feeds bring, without duplicates, kept forever (adjustable duration).
 - Search what your feeds have already received, without asking the sites anything: words excluded with a dash, wildcards * and ?.
@@ -112,6 +102,16 @@
 - Immediate sharing with super-seeding, category and tags; hashing continues with the window closed and shows at the top of the Torrents tab.
 - Once created: hashes, pieces, save or share the .torrent, copy the magnet, send to your seedbox. Your last choices are kept for next time.
 - A private torrent never gets a public tracker or a DHT node.
+
+# Protection and privacy
+- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
+- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
+- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
+- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
+- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
+- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
+- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
+- Everything is set in Settings › Tools › Protection.
 
 # Origins, projects and licences
 - New page in Settings › Application: where each function of the app comes from (eMule, BitTorrent, tools, protocols or our own), with its state (done, in progress, planned).
