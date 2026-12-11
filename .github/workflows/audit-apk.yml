@@ -29,7 +29,7 @@ jobs:
     needs: moteur
     name: MobSF
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75   # analyse normale ~8 min ; limites par appel ci-dessous, sous ce plafond
     permissions:
       contents: read
       issues: write   # ticket si le passage du lundi trouve un problème
@@ -79,7 +79,7 @@ jobs:
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"
-          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
+          for _ in $(seq 1 60); do curl -sf --max-time 10 -o /dev/null http://127.0.0.1:8000/ && break; sleep 5; done
           up=$(curl -sf --max-time 600 -H "Authorization: $KEY" -F "file=@$apk" http://127.0.0.1:8000/api/v1/upload) || journal_mobsf "envoi de l'APK"
           echo "Envoi : $up"
           hash=$(echo "$up" | jq -r .hash)
