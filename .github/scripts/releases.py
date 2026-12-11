@@ -439,13 +439,25 @@ def fusionner(ancien: str | None, bloc: str) -> str:
 
 # ---------------------------------------------------------------- accès à GitHub (gh api)
 
+def _executer(cmd: list[str], entree: str | None = None) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, input=entree, capture_output=True, text=True)
+    secours = os.environ.get("GH_TOKEN_SECOURS")
+    if r.returncode != 0 and secours and secours != os.environ.get("GH_TOKEN") and \
+            re.search(r"Bad credentials|HTTP 401", r.stderr + r.stdout):
+        # Jeton JETON_RELEASES expiré ou révoqué : on continue avec le jeton d'Actions (suffit hors renommage).
+        os.environ["GH_TOKEN"] = secours
+        resume("::warning::Jeton JETON_RELEASES refusé (expiré ?) : suite avec le jeton d'Actions.")
+        r = subprocess.run(cmd, input=entree, capture_output=True, text=True)
+    return r
+
+
 def gh(chemin: str, methode: str = "GET", champs: dict | None = None):
     cmd = ["gh", "api", "-X", methode, chemin, "-H", "Accept: application/vnd.github+json"]
     entree = None
     if champs is not None:
         cmd += ["--input", "-"]
         entree = json.dumps(champs)
-    r = subprocess.run(cmd, input=entree, capture_output=True, text=True)
+    r = _executer(cmd, entree)
     if r.returncode != 0:
         raise RuntimeError(f"gh api {methode} {chemin} : {r.stderr.strip() or r.stdout.strip()}")
     return json.loads(r.stdout) if r.stdout.strip() else None
@@ -470,8 +482,8 @@ def toutes_les_releases() -> list[dict]:
 
 def fichier_a(ref: str, chemin: str) -> str:
     try:
-        r = subprocess.run(["gh", "api", f"repos/{DEPOT}/contents/{chemin}?ref={ref}",
-                            "-H", "Accept: application/vnd.github.raw"], capture_output=True, text=True)
+        r = _executer(["gh", "api", f"repos/{DEPOT}/contents/{chemin}?ref={ref}",
+                       "-H", "Accept: application/vnd.github.raw"])
         return r.stdout if r.returncode == 0 else ""
     except OSError:
         return ""
