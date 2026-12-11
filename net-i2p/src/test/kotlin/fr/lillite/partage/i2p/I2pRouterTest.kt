@@ -20,14 +20,20 @@ class I2pRouterTest {
         assertTrue("--notransit" in a)
         assertFalse("--notransit" in I2pConfig().args(Files.createTempDirectory("i2p").toFile()))
         assertTrue(a.none { it.startsWith("--sam.address=0") })
-        // without reseed, no reseed server at all: i2pd never waits on the network at start
-        val sans = I2pConfig(reseed = false).args(Files.createTempDirectory("i2p").toFile())
-        assertTrue("--reseed.urls=" in sans && "--reseed.yggurls=" in sans)
-        assertTrue(I2pConfig().args(Files.createTempDirectory("i2p").toFile()).none { it.startsWith("--reseed.urls") })
+        // without reseed, only a reseed file that does not exist: i2pd never waits on the network
+        val dir = Files.createTempDirectory("i2p").toFile()
+        val sans = I2pConfig(reseed = false).args(dir)
+        val file = sans.single { it.startsWith("--reseed.file=") }.substringAfter('=')
+        assertFalse(java.io.File(file).exists())
+        assertTrue(java.io.File(file).parentFile == dir)
+        assertTrue(I2pConfig().args(dir).none { it.startsWith("--reseed.file") })
+        // an option given as « --name= » makes i2pd exit the whole process (Boost refuses it)
+        assertTrue((a + sans).none { it.endsWith("=") })
     }
 
     /** The real router starts and its SAM bridge answers, without needing the I2P network. */
-    @Test(timeout = 120_000) fun builtInRouterStartsAndSamAnswers() {
+    @Test(timeout = 120_000)
+    fun builtInRouterStartsAndSamAnswers() {
         val sam = freePort()
         val dir = Files.createTempDirectory("i2pd").toFile()
         assertTrue(I2pdNative.version().isNotBlank())
