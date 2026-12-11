@@ -67,6 +67,15 @@ fun parseCompactNodes(b: ByteArray, v6: Boolean): List<DhtNode> {
     }
 }
 
+/** Compact peer info of a get_peers answer ("values"): 6 bytes (IPv4) or 18 bytes (IPv6) each. */
+fun parseCompactPeers(values: List<ByteArray>): List<Pair<String, Int>> = values.mapNotNull { b ->
+    if (b.size != 6 && b.size != 18) return@mapNotNull null
+    val port = ((b[b.size - 2].toInt() and 0xff) shl 8) or (b[b.size - 1].toInt() and 0xff)
+    if (port == 0) return@mapNotNull null
+    val ip = runCatching { InetAddress.getByAddress(b.copyOfRange(0, b.size - 2)) }.getOrNull() ?: return@mapNotNull null
+    ip.hostAddress.substringBefore('%') to port
+}
+
 /**
  * One BEP 33 scrape: an iterative Kademlia lookup towards the info-hash with get_peers and
  * scrape=1. At most [alpha] questions in flight and [maxQueries] in all (a DHT search of
@@ -78,6 +87,8 @@ class ScrapeLookup(
     private val k: Int = 8,
     private val alpha: Int = 3,
     private val maxQueries: Int = 32,
+    /** RS-50: a peer search (scrape=0) stops as soon as this many peers are known. */
+    private val enoughPeers: Int = Int.MAX_VALUE,
 ) {
     private class Answer(val node: DhtNode, val seeds: ByteArray?, val peers: ByteArray?)
 
@@ -88,6 +99,11 @@ class ScrapeLookup(
     private val asked = HashSet<String>()
     private val inFlight = HashSet<String>()
     private val answers = ArrayList<Answer>()
+    /** RS-50: peers given in "values" (peer search only), first seen first. */
+    private val found = LinkedHashSet<Pair<String, Int>>()
+    /** RS-58: the name a node keeps for the torrent ("n", given by libtorrent with get_peers). */
+    var name: String? = null
+        private set
     var queries = 0
         private set
 
@@ -110,11 +126,23 @@ class ScrapeLookup(
         return n
     }
 
-    fun onAnswer(node: DhtNode, nodes: List<DhtNode>, seeds: ByteArray?, peers: ByteArray?) {
+    fun onAnswer(
+        node: DhtNode,
+        nodes: List<DhtNode>,
+        seeds: ByteArray?,
+        peers: ByteArray?,
+        values: List<Pair<String, Int>> = emptyList(),
+        name: String? = null,
+    ) {
         inFlight -= node.key
         answers += Answer(node, seeds, peers)
+        values.forEach { if (found.size < MAX_PEERS) found += it }
+        if (this.name == null && !name.isNullOrBlank()) this.name = name
         add(nodes)
     }
+
+    /** RS-50: the peers found so far. */
+    fun peersFound(): List<Pair<String, Int>> = found.toList()
 
     fun onTimeout(node: DhtNode) {
         inFlight -= node.key
@@ -122,6 +150,7 @@ class ScrapeLookup(
 
     /** True once the k closest known nodes have all been asked, or the budget is spent. */
     fun finished(): Boolean {
+        if (found.size >= enoughPeers) return true
         if (inFlight.isNotEmpty()) return false
         if (queries >= maxQueries) return true
         val closest = known.values.sortedWith(compareBy(::dist)).take(k)
@@ -146,6 +175,7 @@ class ScrapeLookup(
     private fun dist(n: DhtNode) = distances[n.key] ?: distanceKey(n, target)
 
     companion object {
+        private const val MAX_PEERS = 200
         private val HEX = "0123456789abcdef".toCharArray()
 
         /** XOR distance to the target as a sortable string; unknown ids go last. */
@@ -171,7 +201,7 @@ internal fun hexBytes(hex: String): ByteArray? =
     if (hex.length != 40) null else runCatching { ByteArray(20) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() } }.getOrNull()
 
 /**
- * RS-10: runs BEP 33 scrapes one at a time. The engine gives the way to send one get_peers
+ * RS-10: runs BEP 33 scrapes one at a time, and (RS-50) the index's peer searches, several at once. The engine gives the way to send one get_peers
  * question (scrape=1) and the starting nodes (our routing table), then feeds back each answer
  * or timeout by its request number. Libtorrent answers scrape requests but never sends them.
  */
@@ -179,6 +209,8 @@ class DhtScraper(
     private val send: (node: DhtNode, target: ByteArray, seq: Long) -> Boolean,
     private val startNodes: (target: ByteArray) -> List<DhtNode>,
     private val questionTimeoutMs: Long = 4_000,
+    /** RS-50: sends a plain get_peers (scrape=0), for the peer searches of the index. */
+    private val sendGetPeers: (node: DhtNode, target: ByteArray, seq: Long) -> Boolean = { _, _, _ -> false },
 ) {
     private class Pending(val lookup: ScrapeLookup, val node: DhtNode, val at: Long, val wake: Channel<Unit>)
 
@@ -189,6 +221,8 @@ class DhtScraper(
     /** Scrapes run and requests sent since start (diagnostics and bench). */
     val scrapes = AtomicLong()
     val questions = AtomicLong()
+    /** RS-50: peer searches run for the index. */
+    val peerSearches = AtomicLong()
 
     /** Whether a DHT answer belongs to a scrape (the other direct requests are pings). */
     fun owns(userdata: Long) = pending.containsKey(userdata)
@@ -198,21 +232,40 @@ class DhtScraper(
         return one.withLock {
             scrapes.incrementAndGet()
             val lookup = ScrapeLookup(target)
-            val wake = Channel<Unit>(Channel.UNLIMITED)
-            val end = now() + deadlineMs
-            // Right after start our routing table may not be known yet: wait for it a little.
-            var start = startNodes(target)
-            while (start.isEmpty() && now() < end - deadlineMs / 2) {
-                delay(250)
-                start = startNodes(target)
-            }
-            lookup.add(start)
-            try {
-                while (now() < end && !step(lookup, target, wake)) withTimeoutOrNull(250) { wake.receive() }
-            } finally {
-                pending.entries.removeIf { it.value.lookup === lookup }
-            }
+            run(lookup, target, deadlineMs, send)
             synchronized(lookup) { lookup.result() }
+        }
+    }
+
+    /** RS-50 result: peers to ask for the metadata, and the name a node keeps (RS-58), if any. */
+    class PeerSearch(val peers: List<Pair<String, Int>>, val name: String?, val answered: Boolean)
+
+    /**
+     * RS-50: a get_peers search (scrape=0) for the index's metadata fetch. Several run at once
+     * (each worker has its own); it stops once [enough] peers are known.
+     */
+    suspend fun findPeers(hex: String, enough: Int = 16, deadlineMs: Long = 8_000): PeerSearch? {
+        val target = hexBytes(hex.lowercase()) ?: return null
+        peerSearches.incrementAndGet()
+        val lookup = ScrapeLookup(target, enoughPeers = enough)
+        run(lookup, target, deadlineMs, sendGetPeers)
+        return synchronized(lookup) { PeerSearch(lookup.peersFound(), lookup.name, lookup.result() != null) }
+    }
+
+    private suspend fun run(lookup: ScrapeLookup, target: ByteArray, deadlineMs: Long, how: (DhtNode, ByteArray, Long) -> Boolean) {
+        val wake = Channel<Unit>(Channel.UNLIMITED)
+        val end = now() + deadlineMs
+        // Right after start our routing table may not be known yet: wait for it a little.
+        var start = startNodes(target)
+        while (start.isEmpty() && now() < end - deadlineMs / 2) {
+            delay(250)
+            start = startNodes(target)
+        }
+        synchronized(lookup) { lookup.add(start) }
+        try {
+            while (now() < end && !step(lookup, target, wake, how)) withTimeoutOrNull(250) { wake.receive() }
+        } finally {
+            pending.entries.removeIf { it.value.lookup === lookup }
         }
     }
 
@@ -221,7 +274,7 @@ class DhtScraper(
      * are chosen under the lookup's lock but sent outside it: sending takes the engine's session
      * lock, and the alert thread takes the lookup's lock while the engine may wait for it.
      */
-    private fun step(lookup: ScrapeLookup, target: ByteArray, wake: Channel<Unit>): Boolean {
+    private fun step(lookup: ScrapeLookup, target: ByteArray, wake: Channel<Unit>, how: (DhtNode, ByteArray, Long) -> Boolean): Boolean {
         val t = now()
         pending.entries.filter { it.value.lookup === lookup && t - it.value.at > questionTimeoutMs }.forEach { e ->
             if (pending.remove(e.key) != null) synchronized(lookup) { lookup.onTimeout(e.value.node) }
@@ -231,16 +284,23 @@ class DhtScraper(
             val s = seq.getAndIncrement()
             pending[s] = Pending(lookup, n, t, wake)
             questions.incrementAndGet()
-            if (!runCatching { send(n, target, s) }.getOrDefault(false) && pending.remove(s) != null) {
+            if (!runCatching { how(n, target, s) }.getOrDefault(false) && pending.remove(s) != null) {
                 synchronized(lookup) { lookup.onTimeout(n) }
             }
         }
         return synchronized(lookup) { lookup.finished() }
     }
 
-    fun onAnswer(userdata: Long, nodes: List<DhtNode>, seeds: ByteArray?, peers: ByteArray?) {
+    fun onAnswer(
+        userdata: Long,
+        nodes: List<DhtNode>,
+        seeds: ByteArray?,
+        peers: ByteArray?,
+        values: List<Pair<String, Int>> = emptyList(),
+        name: String? = null,
+    ) {
         val p = pending.remove(userdata) ?: return
-        synchronized(p.lookup) { p.lookup.onAnswer(p.node, nodes, seeds, peers) }
+        synchronized(p.lookup) { p.lookup.onAnswer(p.node, nodes, seeds, peers, values, name) }
         p.wake.trySend(Unit)
     }
 
