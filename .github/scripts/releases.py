@@ -63,22 +63,21 @@ _MIN_NOMS = 30
 
 
 def noms_prives() -> set[str]:
-    return {_norm(n) for n in os.environ.get("PARTAGE_NOMS_PRIVES", "").split(",") if len(_norm(n)) >= 2}
+    return {_norm(n) for n in re.split(r"[,\n]", os.environ.get("PARTAGE_NOMS_PRIVES", "")) if len(_norm(n)) >= 2}
 
 
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]+(?:\.[\w-]+)+")
 _MENTION = re.compile(r"(?<![\w/])@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\b")
-_IPV6 = r"\[[0-9a-f:]*:[0-9a-f:.]*\](?::\d+)?|\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*\b|\b[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}:?)*\b"
+_IPV6 = r"\[(?=[0-9a-f.]*:)[0-9a-f:.]*+\](?::\d+)?|\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*\b|\b[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}:?)*\b"
 _ADRESSE = re.compile(r"\b(?:https?|udp|wss?|ftp|magnet|ed2k):(?://)?[^\s<>()\]]*[^\s<>()\].,;:!?'\"]"
                       r"|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b|" + _IPV6 +
                       r"|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?::\d+)?(?:/[^\s<>()\]]*[^\s<>()\].,;:!?'\"])?", re.I)
-_FICHIER = re.compile(r"[\w-]+\.(?:kt|kts|java|py|sh|yml|yaml|json|txt|md|xml|toml|gradle|dat|met|apk|torrent|zip|7z|rar|gz"
+_FICHIER = re.compile(r"[\w-]+(?:\.[\w-]+)*\.(?:kt|kts|java|py|sh|yml|yaml|json|txt|md|xml|toml|gradle|dat|met|apk|torrent|zip|7z|rar|gz"
                       r"|so|cpp|h|properties|pro|html|js|csv|bundle|aar|jar|png|svg|p12)", re.I)
-# Paquets écrits à l'envers (premier mot = domaine de premier niveau) : jamais une adresse de site.
-_PAQUET = re.compile(r"(?:org|com|io|net|androidx|android|kotlinx?|jakarta|javax?)(?:\.[a-z_][a-z0-9_-]*)+"
-                     r"(?<!\.com)(?<!\.org)(?<!\.net)(?<!\.io)(?<!\.fr)(?<!\.ru)(?<!\.me)(?<!\.to)(?<!\.cc)(?<!\.info)"
-                     r"(?<!\.eu)(?<!\.uk)(?<!\.de)(?<!\.xyz)(?<!\.tv)(?<!\.ws)(?<!\.li)(?<!\.is)(?<!\.ch)(?<!\.nl)"
-                     r"(?<!\.it)(?<!\.es)(?<!\.pl)(?<!\.se)(?<!\.club)(?<!\.cz)(?<!\.su)(?<!\.pw)(?<!\.lol)", re.I)
+# Paquets : coordonnées Maven « groupe:artefact » (org.bouncycastle:bcutil) ou racines androidx/kotlinx,
+# jamais une adresse de site. Tout le reste est masqué, même s'il ressemble à un paquet.
+_PAQUET = re.compile(r"(?:androidx|kotlinx)(?:\.[a-z_][a-z0-9_]*)+", re.I)
+_COORDONNEE = re.compile(r":[A-Za-z][\w.-]*")
 _DEPOT_URL = re.compile(r"(?:https://)?github\.com/" + re.escape(DEPOT) + r"(?:[/#?][^\s<>()\]]*)?", re.I)
 
 
@@ -110,8 +109,8 @@ def _adresse(m: re.Match) -> str:
         return a  # liens vers ce dépôt : gardés
     if "/" not in a and ":" not in a and _FICHIER.fullmatch(a):
         return a  # nom de fichier (build.yml, Ed2kUploads.kt…), pas une adresse
-    if _PAQUET.fullmatch(a):
-        return a  # nom de paquet Java/Kotlin (org.bouncycastle, androidx.compose…), pas une adresse
+    if "/" not in a and ":" not in a and (_PAQUET.fullmatch(a) or _COORDONNEE.match(m.string, m.end())):
+        return a  # nom de paquet Java/Kotlin (org.bouncycastle:bcutil, androidx.compose…), pas une adresse
     if re.fullmatch(r"v?\d+(?:\.\d+)+(?:[-+.\w]*)?|[a-z]\.[a-z]\.?|[A-Z]\.\d+", a, re.I) and not re.fullmatch(
             r"(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?", a):
         return a  # numéros de version (1.0.0-alpha1, H.264), abréviations
@@ -123,6 +122,7 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
     if not texte:
         return texte
     texte = _EMAIL.sub("[e-mail]", texte)
+    texte = _APPAREIL[1].sub("téléphone", _APPAREIL[0].sub("", texte))
     # « par @x dans … » des listes de GitHub : l'auteur n'est jamais cité.
     texte = re.sub(r" by @[A-Za-z0-9-]+(?:\[bot\])? in ", " : ", texte)
     texte = re.sub(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*", "", texte)
@@ -639,10 +639,11 @@ def cmd_notes(a) -> int:
     return 0
 
 
+_APPAREIL = (re.compile(r" ?\(One ?Plus ?\d*\w* compris\)", re.I), re.compile(r"\bOne ?Plus(?: ?\d+\w*)?", re.I))
 _ORIGINE_PERSONNEL = [
-    (re.compile(r" ?\(OnePlus 15 compris\)"), ""),
+    (_APPAREIL[0], ""),
     # Appareil du mainteneur : jamais nommé, quelle que soit la tournure (« sur OnePlus physique »…).
-    (re.compile(r"\bOnePlus(?: \d+\w*)?", re.I), "téléphone"),
+    (_APPAREIL[1], "téléphone"),
     # Listes brutes de GitHub (--generate-notes d'avant le cahier RL) : jamais l'auteur ni les nouveaux venus.
     (re.compile(r" by @(?:[A-Za-z0-9-]+|…)(?:\[bot\])? in "), " : "),
     (re.compile(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*"), ""),
@@ -651,19 +652,26 @@ _ORIGINE_PERSONNEL = [
 ]
 
 
+def _motif_nom(nom: str) -> re.Pattern:
+    """« Jean Dupont » attrape aussi « jean.dupont », « Jean  Dupont », « jean-dupont »."""
+    mots = re.findall(r"[^\W_]+", nom)
+    return re.compile(r"(?<![^\W_])" + r"[\s._-]*".join(map(re.escape, mots)) + r"(?![^\W_])", re.I)
+
+
 def nettoyer_origine(corps: str | None) -> str | None:
     """Règle du mainteneur (10 déc.) : le texte d'origine des releases est gardé, sauf ce qui décrit
-    son propre appareil, ce qui le nomme (secret PARTAGE_NOMS_PRIVES), les auteurs et adresses de hubs ;
+    son propre appareil, ce qui le nomme (secret PARTAGE_NOMS_PRIVES), les auteurs, e-mails et adresses ;
     le reste n'est pas touché."""
     if corps is None:
         return None
     for motif, par in _ORIGINE_PERSONNEL:
         corps = motif.sub(par, corps)
     corps = _EMAIL.sub("[e-mail]", corps)
-    for nom in sorted(os.environ.get("PARTAGE_NOMS_PRIVES", "").split(","), key=len, reverse=True):
-        nom = nom.strip()
-        if len(nom) >= 2:
-            corps = re.sub(r"(?<!\w)" + re.escape(nom) + r"(?!\w)", "le mainteneur", corps, flags=re.I)
+    corps = _MENTION.sub("@…", corps)
+    corps = _ADRESSE.sub(_adresse, corps)
+    noms = [n.strip() for n in re.split(r"[,\n]", os.environ.get("PARTAGE_NOMS_PRIVES", ""))]
+    for nom in sorted((n for n in noms if len(_norm(n)) >= 2), key=len, reverse=True):
+        corps = _motif_nom(nom).sub("le mainteneur", corps)
     return corps
 
 
