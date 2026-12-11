@@ -43,6 +43,8 @@ object EmuleAutoProfile {
             before.profileAuto && !after.profileAuto -> Journal.i("eMule", "Profil automatique arrêté : réglage changé à la main")
             after.profile != before.profile -> Journal.i("eMule", "Profil automatique : ${EmuleProfile.of(after.profile).label} (${choice.reason})")
         }
-        if (after.profile != before.profile) runCatching { app.engines.applySettings() }
+        // before the networks start, the engines read the new values when they start: applying now
+        // would only take their locks during the app's start (seen as frozen screens on slow phones)
+        if (after.profile != before.profile && app.engines.started) runCatching { app.engines.applySettings() }
     }
 }
