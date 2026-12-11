@@ -544,10 +544,42 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Torrents indexés", crawl.indexed.toString())
         Stat("Empreintes vues", crawl.sampled.toString())
         Stat("Nouveaux torrents entendus (demandes des autres)", crawl.passive.toString())
-        Stat("Rythme", if (crawl.boosted) "rapide (sur secteur)" else "normal")
+        Stat("Rythme", when {
+            crawl.fullPower && crawl.boosted -> "pleine puissance (sur secteur)"
+            crawl.fullPower -> "pleine puissance (appli ouverte)"
+            else -> "normal"
+        })
+        Stat("Nœuds interrogés par seconde", crawl.rate.toString())
+        Stat("Torrents lus à la fois", crawl.workers.toString())
         Stat("Métadonnées reçues", crawl.fetched.toString())
         Stat("Nœuds en attente", crawl.nodes.toString())
+        Stat("Torrents en attente de lecture", crawl.waiting.toString())
+        // RS-49: where the torrents heard are lost, step by step.
+        val f = crawl.funnel
+        Text("Entonnoir de l'index", style = MaterialTheme.typography.titleSmall)
+        Stat("Nouveaux torrents mis en file", f.queued.toString())
+        Stat("Lectures essayées", f.tried.toString())
+        Stat("Recherches de pairs (avec / sans pairs)", "${f.peerSearches} (${f.withPeers} / ${f.noPeers})")
+        Stat("Lus par l'appli / par libtorrent", "${f.fastOk} / ${f.slowOk} sur ${f.slowTried}")
+        Stat("Pairs trouvés par le nœud source / lus chez l'annonceur", "${f.fromSource} / ${f.fromAnnouncer}")
+        Stat("Recherches complètes dans la DHT", f.fullSearches.toString())
+        Stat("Sans pairs, remis à plus tard / revenus", "${f.parked} / ${f.retried}")
+        Stat("Messages DHT envoyés / reçus / ignorés", "${f.dhtOut} / ${f.dhtIn} / ${f.dhtInDropped}")
+        if (f.alertsDropped > 0) Stat("Pertes d'alertes signalées par libtorrent", f.alertsDropped.toString())
+        if (f.failures.isNotEmpty()) Stat("Échecs de lecture", f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
     }
+}
+
+/** RS-49: the causes of a failed metadata read, in words. */
+private fun failureLabel(name: String) = when (name) {
+    "CONNECT" -> "injoignable"
+    "HANDSHAKE" -> "poignée refusée"
+    "NO_EXTENSION", "NO_METADATA" -> "sans partage des métadonnées"
+    "REJECTED" -> "refus"
+    "TOO_BIG" -> "trop gros"
+    "BAD_HASH" -> "faux contenu"
+    "TIMEOUT" -> "trop lent"
+    else -> "protocole"
 }
 
 @Composable

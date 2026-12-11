@@ -24,7 +24,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2]
+        options: [tout, lot1, lot2, lot11]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     paths:
@@ -68,7 +68,7 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && 'lot2') || 'tout' }}
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && 'lot11') || 'tout' }}
         run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()

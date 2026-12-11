@@ -46,6 +46,13 @@ object Bencode {
         return v
     }
 
+    /** Decodes the value at the start of [b] and gives where it ends (BEP 9 data messages carry raw bytes after it). */
+    fun decodePrefix(b: ByteArray, maxDepth: Int = 16): Pair<Any, Int> {
+        val p = Parser(b, maxDepth)
+        val v = p.value(0)
+        return v to p.pos
+    }
+
     private class Parser(val b: ByteArray, val maxDepth: Int) {
         var pos = 0
 
@@ -66,7 +73,7 @@ object Bencode {
                 in '0'..'9' -> {
                     val colon = find(':')
                     val n = String(b, pos, colon - pos).toIntOrNull() ?: throw Malformed("longueur")
-                    if (n < 0 || colon + 1 + n > b.size) throw Malformed("chaîne trop longue")
+                    if (n < 0 || colon + 1L + n > b.size) throw Malformed("chaîne trop longue")
                     pos = colon + 1 + n
                     b.copyOfRange(colon + 1, colon + 1 + n)
                 }
