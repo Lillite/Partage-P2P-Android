@@ -755,6 +755,57 @@ public class Session extends Thread {
         }
     }
 
+    /**
+     * Local address a connection leaves from; null while it is not connected yet (nothing to
+     * judge then: a connection still opening picks the new route by itself).
+     */
+    static InetAddress localAddressOf(Connection c) {
+        try {
+            if (c.socket == null || !c.socket.isConnected()) return null;
+            java.net.SocketAddress a = c.socket.getLocalAddress();
+            return a instanceof InetSocketAddress ? ((InetSocketAddress) a).getAddress() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** True when [c] is connected from an address the phone no longer has. */
+    static boolean isStale(Connection c, java.util.Set<InetAddress> live) {
+        InetAddress a = localAddressOf(c);
+        return a != null && !a.isAnyLocalAddress() && !a.isLoopbackAddress() && !live.contains(a);
+    }
+
+    /**
+     * The phone changed network (Wi-Fi to mobile data, another Wi-Fi): closes the server and
+     * client connections that still leave from an address the phone no longer has, at once,
+     * instead of waiting for their timeouts. Closed without error, so no source counts a failure
+     * and every source stays known; connections from addresses still present are left alone
+     * (a new IPv6 privacy address must not cut anything). [done] receives the identifiers of the
+     * servers closed and the number of client connections closed. Runs on the session thread.
+     */
+    public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.function.BiConsumer<List<String>, Integer> done) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                List<ServerConnection> staleServers = new ArrayList<ServerConnection>();
+                if (serverConection != null && isStale(serverConection, live)) staleServers.add(serverConection);
+                for (ServerConnection sc : new ArrayList<ServerConnection>(secondaryServers)) {
+                    if (isStale(sc, live)) staleServers.add(sc);
+                }
+                List<PeerConnection> staleClients = new ArrayList<PeerConnection>();
+                for (PeerConnection c : new ArrayList<PeerConnection>(connections)) {
+                    if (!c.isDisconnecting() && isStale(c, live)) staleClients.add(c);
+                }
+                List<String> servers = new ArrayList<String>();
+                for (ServerConnection sc : staleServers) servers.add(sc.getIdentifier());
+                // Told before the closes: their alerts may be read by another thread right after.
+                if (done != null) done.accept(servers, staleClients.size());
+                for (ServerConnection sc : staleServers) sc.close(ErrorCode.NO_ERROR);
+                for (PeerConnection c : staleClients) c.close(ErrorCode.NO_ERROR);
+            }
+        });
+    }
+
     /** Open client connections, for the statistics. */
     public int connectionCount() { return connections.size(); }
 

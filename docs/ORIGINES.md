@@ -53,9 +53,11 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
+| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| **Total** | | **890** | **578** | **48** | **219** | **45** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
+| **Total** | | **942** | **591** | **54** | **252** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1105,6 +1107,43 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
 
+## CX
+
+Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'avance le 10 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| CX-1 |eMule suit le passage Wi-Fi ↔ données mobiles : liens partis d'une adresse disparue fermés aussitôt, sans échec compté, même serveur repris | OPT-1 (même idée côté BitTorrent), eMule (reconnexion serveur) | eMule | Transmission, BiglyBT | — | eD2k | net-ed2k + jed2k (Session.closeStaleConnections) | Combine : OPT-1 + eMule | Réimplémentation | Fait, PR 55 (ConnexionRapideTest) : serveur repris en 1,5 s |
+| CX-2 |Ports rouverts sur la nouvelle box (ou nouvelle adresse locale) après un changement de réseau | eMule (UPnP), qBittorrent | eMule | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper + net-ed2k | Combine : eMule + qBittorrent | Réimplémentation | Fait, PR 55 |
+| CX-3 |Sources et téléchargements gardés pendant la bascule réseau (aucune erreur, aucune source oubliée) | eMule | eMule | — | — | eD2k | net-ed2k + jed2k | — | Réimplémentation | Fait, PR 55 |
+| CX-4 |Reprise réseau dès qu'Android valide le nouveau réseau (2 s au plus) | Android (NET_CAPABILITY_VALIDATED) | — | — | Android | — | core/net/NetworkChangeDebouncer + app | — | Réimplémentation | Fait, PR 55 : 2 000 → 300 ms |
+| CX-5 |Vérification que libtorrent rouvre UPnP / NAT-PMP sur la nouvelle box | libtorrent (reopen_network_sockets) | — | libtorrent | — | UPnP, NAT-PMP | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-6 |Une seule reprise par rafale d'événements réseau, aucune perdue | Partage P2P | — | — | Android | — | core/net/NetworkChangeDebouncer | — | Réimplémentation | Fait, PR 55 |
+| CX-7 |1re connexion serveur après l'ouverture des ports (8 s au plus) : ID haute d'emblée | eMule (attente UPnP avant connexion) | eMule | — | — | eD2k, UPnP | net-ed2k | — | Réimplémentation | Fait, PR 55 |
+| CX-8 |Une seule reconnexion pour l'ID haute si les ports s'ouvrent pendant la connexion | Partage P2P | eMule | — | — | eD2k | net-ed2k (Ed2kServers) | — | Réimplémentation | Fait, PR 55 |
+| CX-9 |Méthode d'ouverture de ports mémorisée par box | miniupnpc / libnatpmp (comportement), qBittorrent | — | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper (MethodMemory) | — | Réimplémentation | Fait, PR 55 : 7,9 → 2,6 s |
+| CX-10 |Ports demandés ensemble, contrôle UPnP propre à chaque box | Partage P2P | — | — | — | UPnP IGD | core/net/PortMapper (mapAll) | — | Réimplémentation | Fait, PR 55 : 18,5 → 7,9 s |
+| CX-11 |Port BitTorrent tiré une fois puis gardé quand il vaut 0 | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-12 |État Kad écrit de façon atomique | Transmission (dht.dat), OPT-9 | eMule | Transmission | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-13 |Kad : nodes.dat et amorçage par les pairs si les contacts enregistrés ne répondent pas | eMule, aMule | eMule, aMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-14 |Dernier serveur à ID haute essayé en premier | eMule (serveur favori) | eMule | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Prévu (lot 2) |
+| CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Prévu (lot 3) |
+| CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Prévu (lot 3) |
+| CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Prévu (lot 3) |
+| CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Prévu (lot 3) |
+| CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Prévu (lot 4) |
+| CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 4) |
+| CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 4) |
+| CX-25 |Chronomètres de connexion dans le journal et le diagnostic | Partage P2P | — | — | — | — | core/Chrono + app | — | Réimplémentation | Fait, PR 55 |
+| CX-26 |Mesures de connexion publiées dans le tableau de performances | Partage P2P | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu (lot 5) |
+| CX-27 |eMule démarre avec les options du réseau réel ; ouverture des ports changée sans redémarrer | rapport de diagnostic du mainteneur (build 514) | eMule | — | — | — | net-ed2k + app | — | Réimplémentation | Fait, PR 55 |
+| CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
+| CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
+
 ## DG
 
 Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590), DG-1 à DG-17 (accepté d'avance le 10 déc. 2026).
@@ -1128,6 +1167,35 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-15 |Veilleur du fil principal vérifié toutes les 250 ms : figements dès 2,5 s vus (l'ancien manquait ceux de moins de 4 s) | Rapport de diagnostic du 10 déc. (build 590) | — | — | Android (Looper) | — | core (FreezeWatch), app (AppWatch) | — | Réimplémentation | Fait, PR 53 |
 | DG-16 |Premier écran chronométré aussi depuis l'ouverture de l'écran, raison du lancement du processus (Android 15+), « démarrage lent » sans fausse alerte après une relance par le service | Android (ApplicationStartInfo) | — | — | Android | — | core (PhoneEvents), app (AppWatch, MainActivity) | — | Réimplémentation | Fait, PR 53 |
 | DG-17 |Clés d'anomalie génériques (« appli », « bittorrent »…) jamais masquées dans les rapports | Rapport de diagnostic du 10 déc. (build 590) | — | — | — | — | core (Journal) | — | Réimplémentation | Fait, PR 53 |
+
+## RS
+
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | En cours, PR 48 |
+| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-10 |Scrape DHT côté client (correctif natif 0008) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + libtorrent 2.1.3 (correctifs native/patches) | — | Correctif à libtorrent (BSD-3-Clause) | Prévu, lot 2 |
+| RS-11 |Priorité de l'index aux torrents populaires | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 2 |
+| RS-12 |Plafond d'envoi DHT réglable (64 Kio/s Wi-Fi, 8 en données mobiles) | libtorrent dht_upload_rate_limit | — | libtorrent | — | BEP 5 | net-bittorrent + app | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest, EverySettingActsTest) |
+| RS-13 |Rythme du robot BEP 51 plus rapide sur secteur | Cahier RS | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-15 |Fusion des résultats eMule et BitTorrent sur preuve d'empreinte | Idée acceptée du téléchargement croisé | eMule | — | — | Magnet xt multiples, AICH | core | — | Réimplémentation | Prévu, lot 5 |
+| RS-16 |Indice « peut-être aussi sur l'autre réseau » (taille exacte) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 5 |
+| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
+| RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
 
 ## Fonctions écartées
 

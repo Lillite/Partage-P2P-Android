@@ -66,6 +66,8 @@ object ReportContext {
         @android.annotation.SuppressLint("UsableSpace") // space downloads can really use, not clearable caches
         val free = runCatching { app.engines.downloadRoot.usableSpace / 1048576 }.getOrNull()
         free?.let { line("Stockage libre", "$it Mio") }
+        // CX-25: how long each connection step took at the last start and network change.
+        runCatching { fr.lillite.partage.core.Chrono.summary().takeIf { it.isNotBlank() }?.lineSequence()?.forEach { line("Chrono", it) } }
         runCatching { line("Réglages modifiés", changedSettings(app).ifEmpty { listOf("aucun") }.joinToString()) }
         Journal.levels().takeIf { it.isNotEmpty() }?.let { m -> line("Journal en détail", m.entries.joinToString { "${it.key.label} ${it.value.first}" }) }
     }

@@ -1,0 +1,112 @@
+name: Notes et ordre des releases
+# Cahier RL-1 à RL-31 (docs/versions/README.md, .github/scripts/releases.py).
+# - Sur une PR : tests du script, essai à blanc sur les vraies releases (rien n'est publié),
+#   avertissement si une nouveauté n'a pas sa traduction anglaise. Jamais bloquant pour les autres PR
+#   en dehors des tests du script lui-même.
+# - Sur main (fusion qui touche les notes ou le script) et chaque jour : remet dans l'ordre les releases
+#   dont l'étiquette n'a pas ses 5 chiffres (sauvegarde JSON d'abord), puis écrit les notes complètes de
+#   toutes les releases (texte d'origine gardé, partie générée entre marqueurs, sans doublon).
+# - À la main : même chose, avec un mode d'essai.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - docs/versions/**
+      - .github/scripts/releases.py
+      - .github/scripts/etiquette-release.sh
+      - .github/workflows/releases.yml
+      - app/src/main/assets/nouveautes.txt
+      - app/src/main/assets/nouveautes-en.txt
+      - search/src/main/kotlin/fr/lillite/partage/search/trackers/**
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : montrer ce qui serait fait, sans rien publier"
+        type: boolean
+        default: true
+      etiquette:
+        description: "Une seule release (étiquette), vide = toutes"
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: releases-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verifier:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du cahier RL (un test par ligne)
+        run: python3 -m unittest discover -s .github/scripts -p 'test_releases.py' -v
+      - name: Traduction anglaise des nouveautés (avertissement seulement)
+        run: python3 .github/scripts/releases.py traduction
+      - name: Essai à blanc sur les vraies releases (rien n'est publié)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/releases.py ordre --corriger --essai
+          python3 .github/scripts/releases.py toutes --publier --essai --max 3
+
+  publier:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du cahier RL
+        id: tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_releases.py'
+      - name: Remettre les releases dans l'ordre (étiquettes sur 5 chiffres)
+        env:
+          # Poser une étiquette sur un ancien commit exige le droit Workflows, que le jeton d'Actions n'a
+          # jamais : jeton à grain fin facultatif JETON_RELEASES (Contents + Workflows en écriture).
+          # Ses étiquettes « -build. » ne relancent pas build.yml (motif négatif dans build.yml).
+          GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
+          ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
+        run: |
+          mkdir -p sauvegarde
+          python3 .github/scripts/releases.py ordre --corriger $ESSAI --sauvegarde "sauvegarde/releases-$(date -u +%Y%m%dT%H%M%SZ).json"
+      - name: Garder la sauvegarde (90 jours), même si le renommage a échoué
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sauvegarde-releases-${{ github.run_number }}
+          path: sauvegarde/
+          retention-days: 90
+      - name: Notes complètes des releases
+        # Même si un renommage a échoué (les notes ne dépendent pas de l'étiquette), jamais si les tests échouent.
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
+          ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
+          # Noms privés à ne jamais publier (secret facultatif, séparés par des virgules).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          ETIQUETTE: ${{ github.event_name == 'workflow_dispatch' && inputs.etiquette || '' }}
+          # Chaque jour : seulement les releases sans notes complètes et celles des 3 derniers jours
+          # (économe en requêtes) ; après une fusion ou à la main : toutes.
+          RECENTES: ${{ github.event_name == 'schedule' && '--recentes 3' || '' }}
+        run: |
+          if [ -n "$ETIQUETTE" ]; then
+            python3 .github/scripts/releases.py notes --tag "$ETIQUETTE" --publier $ESSAI
+          else
+            python3 .github/scripts/releases.py toutes --publier $ESSAI $RECENTES
+          fi
+      - name: Ordre final de la page Releases
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/releases.py ordre
