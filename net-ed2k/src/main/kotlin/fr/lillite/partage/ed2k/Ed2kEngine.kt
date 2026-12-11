@@ -818,9 +818,13 @@ class Ed2kEngine(
     /** Runs one Kad search and waits for its answers (40 s at most). */
     private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
-        runCatching { start { data -> done.complete(data?.toList() ?: emptyList()) } }
-            .onFailure { Journal.w(TAG, "Recherche Kad impossible : ${it.message}"); return emptyList() }
-        return withTimeoutOrNull(KAD_SEARCH_WAIT) { done.await() } ?: emptyList()
+        val started = System.currentTimeMillis()
+        // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+            ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
+        // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
+        val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
+        return withTimeoutOrNull(left) { done.await() } ?: emptyList()
     }
 
     private fun recordKadSearch(i: KadSearchInfo) = synchronized(kadSearches) {

@@ -440,6 +440,14 @@ data class UserSettings(
     val kad: Boolean = true,
     val emule: EmuleSettings = EmuleSettings(),
     val internetArchive: Boolean = true,
+    /**
+     * DG-31: how the Flux reads the sites of its « En direct » sources (public sites, PeerTube,
+     * Internet Archive, and account sites when turned on): « continu » in the background too, at
+     * a polite rhythm; « ecran » only while the live screen is open; « coupe » never.
+     */
+    val fluxLiveMode: String = "continu",
+    /** DG-31: minutes between two readings of one site in the background (never below the site's own rhythm: 15 min public, 30 min with account). */
+    val fluxLiveMinutes: Int = 15,
     /** PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. */
     val peertube: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
