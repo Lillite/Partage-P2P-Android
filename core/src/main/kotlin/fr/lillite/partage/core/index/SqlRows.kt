@@ -1,0 +1,90 @@
+package fr.lillite.partage.core.index
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+
+/** Rows of the `torrents` table and the SQL of the filters (RS-64, RS-68), shared by the store and its search. */
+internal object SqlRows {
+    const val COLUMNS = "hash, name, size, files, paths, seen, kind, seeds, peers, scraped"
+    const val COLUMN_COUNT = 10
+    private const val PATH_SEPARATOR = "\n"
+
+    /** Adds a torrent with its words (in the caller's transaction); false if it was already there. */
+    fun insert(db: SQLiteConnection, t: IndexedTorrent): Boolean {
+        val id = db.prepare(
+            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped) " +
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        ).use { st ->
+            st.bindText(1, t.hash.lowercase())
+            st.bindText(2, t.name)
+            st.bindLong(3, t.size)
+            st.bindLong(4, t.files.toLong())
+            st.bindText(5, t.paths.joinToString(PATH_SEPARATOR))
+            st.bindLong(6, t.seen)
+            bindOrNull(st, 7, t.kind)
+            bindOrNull(st, 8, t.seeds?.toLong())
+            bindOrNull(st, 9, t.peers?.toLong())
+            bindOrNull(st, 10, t.scraped)
+            if (st.step()) st.getLong(0) else null
+        } ?: return false
+        db.prepare("INSERT INTO fts(rowid, name, paths) VALUES(?, ?, ?)").use { st ->
+            st.bindLong(1, id)
+            st.bindText(2, IndexText.norm(t.name))
+            st.bindText(3, IndexText.norm(t.paths.joinToString(" ")))
+            st.step()
+        }
+        db.prepare("INSERT INTO tri(rowid, name) VALUES(?, ?)").use { st ->
+            st.bindLong(1, id)
+            st.bindText(2, IndexText.norm(t.name))
+            st.step()
+        }
+        return true
+    }
+
+    fun long(db: SQLiteConnection, sql: String): Long = db.prepare(sql).use { st -> if (st.step()) st.getLong(0) else 0L }
+
+    fun rows(st: SQLiteStatement): List<IndexedTorrent> {
+        val out = ArrayList<IndexedTorrent>()
+        while (st.step()) out += row(st)
+        return out
+    }
+
+    fun row(st: SQLiteStatement) = IndexedTorrent(
+        hash = st.getText(0), name = st.getText(1), size = st.getLong(2), files = st.getLong(3).toInt(),
+        paths = st.getText(4).split(PATH_SEPARATOR).filter { it.isNotEmpty() }, seen = st.getLong(5),
+        kind = if (st.isNull(6)) null else st.getText(6),
+        seeds = if (st.isNull(7)) null else st.getLong(7).toInt(),
+        peers = if (st.isNull(8)) null else st.getLong(8).toInt(),
+        scraped = if (st.isNull(9)) null else st.getLong(9),
+    )
+
+    private fun bindOrNull(st: SQLiteStatement, i: Int, v: Any?) {
+        when (v) {
+            null -> st.bindNull(i)
+            is Long -> st.bindLong(i, v)
+            else -> st.bindText(i, v.toString())
+        }
+    }
+
+    /** RS-68: the filters SQL can apply (the extension is checked by [IndexQuery.accepts]). */
+    fun filters(q: IndexQuery, p: String = ""): String = buildString {
+        if (q.minSize != null) append(" AND ${p}size >= ?")
+        if (q.maxSize != null) append(" AND ${p}size <= ?")
+        if (q.minSources > 0) append(" AND coalesce(${p}seeds, 0) + coalesce(${p}peers, 0) >= ?")
+        if (q.minComplete > 0) append(" AND coalesce(${p}seeds, 0) >= ?")
+        if (q.seenSince > 0) append(" AND ${p}seen >= ?")
+        if (q.kinds.isNotEmpty()) append(" AND ${p}kind IN (${q.kinds.joinToString(", ") { "?" }})")
+    }
+
+    /** Binds the values of [filters] from index [from]; the next free index. */
+    fun bindFilters(st: SQLiteStatement, q: IndexQuery, from: Int): Int {
+        var i = from
+        q.minSize?.let { st.bindLong(i++, it) }
+        q.maxSize?.let { st.bindLong(i++, it) }
+        if (q.minSources > 0) st.bindLong(i++, q.minSources.toLong())
+        if (q.minComplete > 0) st.bindLong(i++, q.minComplete.toLong())
+        if (q.seenSince > 0) st.bindLong(i++, q.seenSince)
+        q.kinds.sorted().forEach { st.bindText(i++, it) }
+        return i
+    }
+}

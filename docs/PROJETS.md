@@ -79,6 +79,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
+| AndroidX SQLite (bundled) | androidx.sqlite:sqlite-bundled | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.7.1 | Apache-2.0 (SQLite : domaine public) | core/index (index local des torrents : FTS5, trigrammes, RS-64) |
 | SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
 | Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
 | SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
