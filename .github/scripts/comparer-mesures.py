@@ -26,6 +26,9 @@ SUIVIES = {
     "memoryHeapSizeLastKb": "Mémoire Java (Ko)",
     "memoryRssAnonMaxKb": "Mémoire totale max (Ko)",
     "memoryRssAnonLastKb": "Mémoire totale (Ko)",
+    # Changement d'onglet, du toucher à la page affichée (cahier PF-C12)
+    "Partage.ongletMaxMs": "Changement d'onglet, le plus lent (ms)",
+    "Partage.ongletAverageMs": "Changement d'onglet, moyenne (ms)",
 }
 
 # Étapes nommées du lancement (TraceSectionMetric, cahier PF-H4) : « Partage.moteursFirstMs »…

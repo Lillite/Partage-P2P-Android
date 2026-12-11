@@ -20,7 +20,9 @@ import org.junit.runner.RunWith
  * - démarrage à froid, sans profil puis avec le profil de démarrage (le gain doit se voir) ;
  * - démarrage tiède (processus vivant, écran recréé) et chaud (écran gardé, ramené devant) ;
  * - durée de chaque étape du lancement (sections nommées dans PartageApp et MainActivity) ;
- * - fluidité (images trop lentes) et mémoire en passant d'un onglet à l'autre.
+ * - fluidité (images trop lentes) et mémoire en passant d'un onglet à l'autre ;
+ * - changement d'onglet, du toucher à la page affichée (PF-C12) ;
+ * - fluidité de la recherche : saisie, arrivée des résultats, défilement (PF-C14).
  * La CI compare les résultats à ceux de la dernière version de main (performances.yml).
  */
 @OptIn(ExperimentalMetricApi::class)
@@ -82,6 +84,42 @@ class Mesures {
         parcourirLesOnglets()
     }
 
+    @Test
+    fun changementOnglet() = rule.measureRepeated(
+        packageName = PAQUET,
+        metrics = listOf(
+            FrameTimingMetric(),
+            TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Max),
+            TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Average),
+        ),
+        compilationMode = avecProfil,
+        startupMode = StartupMode.WARM,
+        iterations = ITERATIONS,
+        setupBlock = {
+            accorderAutorisations()
+            pressHome()
+            startActivityAndWait()
+        },
+    ) {
+        changerDOnglet()
+    }
+
+    @Test
+    fun fluiditeRecherche() = rule.measureRepeated(
+        packageName = PAQUET,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = avecProfil,
+        startupMode = StartupMode.WARM,
+        iterations = ITERATIONS,
+        setupBlock = {
+            accorderAutorisations()
+            pressHome()
+            startActivityAndWait()
+        },
+    ) {
+        chercher()
+    }
+
     companion object {
         /** Médiane de 10 passages : l'émulateur de la CI est bruyant (cahier PF-H2). */
         const val ITERATIONS = 10
@@ -89,5 +127,6 @@ class Mesures {
         /** Mêmes noms que fr.lillite.partage.diag.Sections dans l'appli (vérifié par VersionOptimiseeTest.etapesMesurees). */
         val SECTIONS_PROCESSUS = listOf("Partage.lancement", "Partage.journal", "Partage.reglages", "Partage.moteurs")
         const val SECTION_ACTIVITE = "Partage.activite"
+        const val SECTION_ONGLET = "Partage.onglet"
     }
 }
