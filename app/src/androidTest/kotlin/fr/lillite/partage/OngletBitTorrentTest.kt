@@ -123,6 +123,7 @@ class OngletBitTorrentTest {
         assertTrue("BtShortcutActivity ne doit pas être exportée", !cible.exported)
         // « Ajouter un magnet » does what BtShortcutActivity does: asks the list for its paste
         // window, then opens the app on the BitTorrent tab (same intent)
+        val depart = compose.activity.intent
         compose.runOnUiThread {
             BtRequests.paste.value = true
             // delivered as Android delivers it to the running single-task window (onNewIntent)
@@ -131,5 +132,7 @@ class OngletBitTorrentTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Ajouter des liens").fetchSemanticsNodes().isNotEmpty() }
         onglet("Torrents").assertIsSelected()
         sousOnglet("Torrents").assertIsSelected()
+        // the test rule finds its window by the intent it started it with: give it back
+        compose.runOnUiThread { compose.activity.intent = depart }
     }
 }
