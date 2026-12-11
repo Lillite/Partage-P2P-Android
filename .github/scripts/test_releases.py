@@ -519,6 +519,7 @@ class Discretion(unittest.TestCase):
         self.assertIn("Robots de qualité : " + DEPOT_URL + "/pull/24", net)
         self.assertIn("Choix de le mainteneur", net)
         self.assertIn("`-sbom.cdx.json`", net)  # le reste du texte d'origine n'est pas touché
+
         self.assertNotIn("OnePlus", (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8"))
         for f in NotesAnciennes.TEXTES:
             texte = f.read_text(encoding="utf-8")
@@ -539,6 +540,16 @@ class Discretion(unittest.TestCase):
         t = R.rendu(c)
         self.assertNotIn("HDBits", t)
         self.assertNotIn("Redacted", t)
+
+
+    def test_RL31_paquets_gardes_adresses_masquees(self):
+        m = R.masquer("Bump org.bouncycastle:bcutil from 1.85 by @dependabot[bot] in " + DEPOT_URL + "/pull/39, "
+                      "androidx.compose.ui, com.squareup.wire ; app.exemple.com, org.exemple.org, net.tracker.ru")
+        self.assertIn("org.bouncycastle:bcutil from 1.85 : " + DEPOT_URL + "/pull/39", m)
+        self.assertIn("androidx.compose.ui", m)
+        self.assertIn("com.squareup.wire", m)
+        for adresse in ("app.exemple.com", "org.exemple.org", "net.tracker.ru", "dependabot"):
+            self.assertNotIn(adresse, m)
 
 
 if __name__ == "__main__":

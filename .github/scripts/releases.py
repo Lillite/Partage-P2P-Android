@@ -74,6 +74,11 @@ _ADRESSE = re.compile(r"\b(?:https?|udp|wss?|ftp|magnet|ed2k):(?://)?[^\s<>()\]]
                       r"|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?::\d+)?(?:/[^\s<>()\]]*[^\s<>()\].,;:!?'\"])?", re.I)
 _FICHIER = re.compile(r"[\w-]+\.(?:kt|kts|java|py|sh|yml|yaml|json|txt|md|xml|toml|gradle|dat|met|apk|torrent|zip|7z|rar|gz"
                       r"|so|cpp|h|properties|pro|html|js|csv|bundle|aar|jar|png|svg|p12)", re.I)
+# Paquets écrits à l'envers (premier mot = domaine de premier niveau) : jamais une adresse de site.
+_PAQUET = re.compile(r"(?:org|com|io|net|androidx|android|kotlinx?|jakarta|javax?)(?:\.[a-z_][a-z0-9_-]*)+"
+                     r"(?<!\.com)(?<!\.org)(?<!\.net)(?<!\.io)(?<!\.fr)(?<!\.ru)(?<!\.me)(?<!\.to)(?<!\.cc)(?<!\.info)"
+                     r"(?<!\.eu)(?<!\.uk)(?<!\.de)(?<!\.xyz)(?<!\.tv)(?<!\.ws)(?<!\.li)(?<!\.is)(?<!\.ch)(?<!\.nl)"
+                     r"(?<!\.it)(?<!\.es)(?<!\.pl)(?<!\.se)(?<!\.club)(?<!\.cz)(?<!\.su)(?<!\.pw)(?<!\.lol)", re.I)
 _DEPOT_URL = re.compile(r"(?:https://)?github\.com/" + re.escape(DEPOT) + r"(?:[/#?][^\s<>()\]]*)?", re.I)
 
 
@@ -105,6 +110,8 @@ def _adresse(m: re.Match) -> str:
         return a  # liens vers ce dépôt : gardés
     if "/" not in a and ":" not in a and _FICHIER.fullmatch(a):
         return a  # nom de fichier (build.yml, Ed2kUploads.kt…), pas une adresse
+    if _PAQUET.fullmatch(a):
+        return a  # nom de paquet Java/Kotlin (org.bouncycastle, androidx.compose…), pas une adresse
     if re.fullmatch(r"v?\d+(?:\.\d+)+(?:[-+.\w]*)?|[a-z]\.[a-z]\.?|[A-Z]\.\d+", a, re.I) and not re.fullmatch(
             r"(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?", a):
         return a  # numéros de version (1.0.0-alpha1, H.264), abréviations
@@ -117,7 +124,7 @@ def masquer(texte: str, noms: list[str] | None = None) -> str:
         return texte
     texte = _EMAIL.sub("[e-mail]", texte)
     # « par @x dans … » des listes de GitHub : l'auteur n'est jamais cité.
-    texte = re.sub(r" by @[A-Za-z0-9-]+ in ", " : ", texte)
+    texte = re.sub(r" by @[A-Za-z0-9-]+(?:\[bot\])? in ", " : ", texte)
     texte = re.sub(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*", "", texte)
     texte = _MENTION.sub("@…", texte)
     texte = _ADRESSE.sub(_adresse, texte)
@@ -637,7 +644,7 @@ _ORIGINE_PERSONNEL = [
     # Appareil du mainteneur : jamais nommé, quelle que soit la tournure (« sur OnePlus physique »…).
     (re.compile(r"\bOnePlus(?: \d+\w*)?", re.I), "téléphone"),
     # Listes brutes de GitHub (--generate-notes d'avant le cahier RL) : jamais l'auteur ni les nouveaux venus.
-    (re.compile(r" by @[A-Za-z0-9-]+ in "), " : "),
+    (re.compile(r" by @(?:[A-Za-z0-9-]+|…)(?:\[bot\])? in "), " : "),
     (re.compile(r"(?m)^#+ New Contributors[ \t]*\n(?:\* [^\n]*\n?)*"), ""),
     # Adresses de hubs Direct Connect des anciens essais (ancienne appli) : jamais publiées.
     (re.compile(r"\b(?:dchub|nmdcs?|adcs?)://[^\s`<>()\]]+", re.I), "[adresse]"),
