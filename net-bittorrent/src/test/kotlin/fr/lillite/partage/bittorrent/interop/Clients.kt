@@ -99,7 +99,7 @@ class Qbittorrent(travail: File, image: String) : ClientExterne(travail, image) 
                 mapOf("Content-Type" to "application/x-www-form-urlencoded", "Referer" to "http://127.0.0.1:$webPort"),
             )
             // 5.x answers 204 and names the cookie per port (QBT_SID_<port>); older ones 200 and « SID ».
-            cookie = r.headers().allValues("set-cookie").firstOrNull { "SID=" in it.substringBefore(';') }?.substringBefore(';').orEmpty()
+            cookie = r.headers().allValues("set-cookie").firstOrNull { "SID" in it.substringBefore('=') }?.substringBefore(';').orEmpty()
             check(r.statusCode() in 200..299 && cookie.isNotEmpty()) {
                 "HTTP ${r.statusCode()} « ${r.body().take(200)} », cookies ${r.headers().allValues("set-cookie").map { it.substringBefore('=') }}"
             }
@@ -229,7 +229,8 @@ class Rtorrent(travail: File, image: String) : ClientExterne(travail, image) {
             system.daemon.set = true
             log.open_file = "journal", /w/rtorrent.log
             log.add_output = "info", "journal"
-            schedule2 = watch_directory, 1, 1, ((load.start, (cat, "/w/watch/*.torrent")))
+            # « schedule2 » is only a deprecated alias of « schedule » (needs -D on recent versions).
+            schedule = watch_directory, 1, 1, ((load.start, (cat, "/w/watch/*.torrent")))
         """.trimIndent() + "\n")
         lancerConteneur(nouveauNom(), "--user", "${Outils.uid()}:${Outils.gid()}", "-e", "HOME=/w", "-e", "TERM=dumb",
             "-v", "${travail.absolutePath}:/w", image, "rtorrent", "-n", "-o", "import=/w/rtorrent.rc",
@@ -338,7 +339,10 @@ class BiglyBT(travail: File, image: String) : ClientExterne(travail, image) {
 
     override fun ajouter(torrent: File) {
         commande("add -o /w/dl /w/t/${copierTorrent(torrent).name}")
-        // Seeding side: start it at once, whatever the queue rules say.
+        // Seeding side: start it at once, whatever the queue rules say. The console acts only on the list
+        // it showed last (« No torrents in list (Maybe you forgot to 'show torrents' first) »).
+        Thread.sleep(2000)
+        commande("show torrents")
         commande("forcestart all")
     }
     override fun ajouterMagnet(lien: String) { commande("add -o /w/dl $lien") }
