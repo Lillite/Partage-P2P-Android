@@ -221,7 +221,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
 
 @Composable
 private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             categories.firstOrNull { it.id == d.category && it.id != 0 }?.let { c ->
                 Box(Modifier.width(4.dp).height(16.dp).background(Color(c.color)))

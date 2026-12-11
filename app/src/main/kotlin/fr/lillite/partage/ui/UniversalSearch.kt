@@ -52,6 +52,7 @@ private data class IndexedSetting(val page: String, val section: String, val tit
 /** Main settings pages, by their title in the list. */
 private val PAGES = listOf(
     "Réseaux et sources" to "networks", "eMule" to "emule", "Application, batterie et stockage" to "app",
+    "Apparence et affichage" to "display",
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
     "Statistiques" to "stats", "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
     "Journal et diagnostic" to "journal", "Éditeur brut libtorrent" to "raw", "Sauvegarde" to "backup", "Aide et glossaire" to "help",
@@ -87,6 +88,10 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
     val results: List<Found> = if (s.length < 2) emptyList() else buildList {
         fun has(t: String) = normalize(t).contains(s)
         PAGES.filter { has(it.first) }.forEach { (t, p) -> add(Found("Réglages", t, "Page de réglages", { done { vm.openSettings(p) } })) }
+        // AF-1: « police », « taille », « compact »… lead to the Apparence page
+        if (!has("Apparence et affichage") && fr.lillite.partage.Display.matches(q)) {
+            add(Found("Réglages", "Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent", { done { vm.openSettings("display") } }))
+        }
         index.filter { has(it.title) || has(it.summary) || has(it.section) }.take(40).forEach { i ->
             val where = (PAGES.firstOrNull { it.second == i.page }?.first ?: "Réglages") + if (i.section.isNotBlank()) " › " + i.section else ""
             val page = PAGES.firstOrNull { it.first == i.title }?.second ?: i.page

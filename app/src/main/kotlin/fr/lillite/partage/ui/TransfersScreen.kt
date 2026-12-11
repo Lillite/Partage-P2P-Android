@@ -74,7 +74,7 @@ fun TransfersScreen(vm: MainViewModel, modifier: Modifier) {
 
 @Composable
 internal fun TransferRow(t: TransferInfo, vm: MainViewModel, onDelete: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)

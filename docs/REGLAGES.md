@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 69 réglages)
+## Réglages généraux (`UserSettings`, 70 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -42,6 +42,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `poorLink` | `Boolean` | `false` | — |
 | `theme` | `String` | `"system"` | "system", "light" or "dark". |
 | `dynamicColor` | `Boolean` | `true` | Material You colours from the wallpaper (Android 12 and later). |
+| `display` | `DisplaySettings` | `DisplaySettings()` | Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). |
 | `keepAwake` | `Boolean` | `true` | Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer. |
 | `privateLockScreen` | `Boolean` | `false` | Lock screen: messages and file names hidden in notifications (CF-71). |
 | `appLock` | `String` | `"OFF"` | App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. |
@@ -509,6 +510,28 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |
 | `virusTotalAuto` | `Boolean` | `true` | Check every finished program or archive automatically (otherwise: on demand). |
 
+## Apparence et affichage (`DisplaySettings`, 15 réglages)
+
+Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Display.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `textScale` | `Int` | `100` | AF-2: text size in percent, on top of the size chosen in Android (70 to 160). |
+| `textIndependent` | `Boolean` | `false` | AF-3: the text size no longer follows the size chosen in Android. |
+| `uiScale` | `Int` | `100` | AF-4: size of the whole interface in percent: margins, icons, buttons and text (70 to 130). |
+| `buttons` | `String` | `"normal"` | AF-7: "small", "normal" or "large" buttons (touch area 40, 48 or 56 dp). |
+| `rows` | `String` | `"normal"` | AF-8: "tight", "normal" or "airy" list rows. |
+| `barLabels` | `String` | `"always"` | AF-9: labels of the bottom bar: "always", "selected" (the open page only) or "never". |
+| `hideSummaries` | `Boolean` | `false` | AF-10: the explanations under each setting are hidden (the help button stays). |
+| `pureBlack` | `Boolean` | `false` | AF-11: pure black background and surfaces in dark mode (AMOLED screens). |
+| `accent` | `Int` | `0` | AF-12 to AF-14: accent colour (ARGB); 0: none, the colours of the phone or of the app are used. |
+| `paletteStyle` | `String` | `"tonal"` | AF-15: palette built from the accent colour, see [Display.STYLES]. |
+| `contrast` | `String` | `"system"` | AF-16: contrast of the computed colours: "system", "standard", "medium", "high" or "reduced". |
+| `colorSpec` | `String` | `"2025"` | AF-17: generation of the Material colour rules: "2021", "2025" or "2026". |
+| `corners` | `String` | `"normal"` | AF-18: corners: "square", "normal" or "round". |
+| `font` | `String` | `"system"` | AF-19: font: "system", "sans", "serif" or "mono". |
+| `bold` | `Boolean` | `false` | AF-20: every text style one step bolder. |
+
 ## Préréglages d'ajout de liens ed2k (`AddPreset`, 5 réglages)
 
 Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
@@ -610,4 +633,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 449 réglages documentés.
+Total : 465 réglages documentés.
