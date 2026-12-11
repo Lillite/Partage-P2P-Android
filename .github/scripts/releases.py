@@ -539,11 +539,14 @@ def sha_de_l_etiquette(tag: str) -> str:
 
 
 def etiquette_existe(tag: str) -> bool:
+    """Seul un 404 veut dire « absente » : une autre erreur (403, 5xx, quota) remonte."""
     try:
         gh(f"repos/{DEPOT}/git/ref/tags/{tag}")
         return True
-    except RuntimeError:
-        return False
+    except RuntimeError as e:
+        if "404" in str(e) or "Not Found" in str(e):
+            return False
+        raise
 
 
 def renommages(releases: list[dict]) -> list[tuple[dict, str]]:
@@ -568,19 +571,35 @@ def cmd_ordre(a) -> int:
         # Avec un jeton personnel, créer une étiquette v* relancerait build.yml : seulement depuis Actions.
         resume("::error::Renommage refusé hors de GitHub Actions (--hors-actions pour forcer, en connaissance de cause)")
         return 1
+    echecs, refus = 0, 0
     if a.corriger and not a.essai:
         for r, neuf in plan:
-            sha = sha_de_l_etiquette(r["tag_name"])
-            if not etiquette_existe(neuf):
-                gh(f"repos/{DEPOT}/git/refs", "POST", {"ref": f"refs/tags/{neuf}", "sha": sha})
-            elif sha_de_l_etiquette(neuf) != sha:
-                resume(f"::error::{neuf} existe déjà sur un autre commit que {r['tag_name']} : rien n'est changé pour cette release")
-                return 1
+            try:
+                sha = sha_de_l_etiquette(r["tag_name"])
+                if not etiquette_existe(neuf):
+                    # Le jeton d'Actions ne peut pas poser d'étiquette sur un commit ancien dont les workflows
+                    # diffèrent de ceux de main (403) : il faut le jeton JETON_RELEASES (Contents + Workflows).
+                    gh(f"repos/{DEPOT}/git/refs", "POST", {"ref": f"refs/tags/{neuf}", "sha": sha})
+                if sha_de_l_etiquette(neuf) != sha:
+                    resume(f"::error::{neuf} existe déjà sur un autre commit que {r['tag_name']} : rien n'est changé pour cette release")
+                    echecs += 1
+                    continue
+            except RuntimeError as e:
+                # Une release qui résiste n'empêche pas les autres (ni les notes, étape suivante).
+                refus += "403" in str(e) or "not accessible" in str(e)
+                resume(f"::error::{r['tag_name']} : étiquette {neuf} impossible à créer ({e})")
+                echecs += 1
+                continue
             avant = empreinte_apk(r)
             apres = gh(f"repos/{DEPOT}/releases/{r['id']}", "PATCH", {"tag_name": neuf})
             if empreinte_apk(apres) != avant or apres["tag_name"] != neuf:
-                resume(f"::error::{r['tag_name']} : fichiers différents après renommage")
+                # Anomalie inexpliquée sur les fichiers : on s'arrête tout de suite (sauvegarde JSON gardée).
+                resume(f"::error::{r['tag_name']} : fichiers différents après renommage, arrêt")
                 return 1
+        if refus:
+            resume("::error::Création d'étiquettes refusée par GitHub (403) : le jeton d'Actions ne peut pas "
+                   "étiqueter d'anciens commits. Ajouter le secret JETON_RELEASES (jeton à grain fin, "
+                   "Contents et Workflows en écriture sur ce dépôt), puis relancer ce robot.")
         releases = toutes_les_releases() if plan else releases
     ecarts = ecarts_ordre(releases)
     if ecarts:
@@ -589,7 +608,7 @@ def cmd_ordre(a) -> int:
             print(f"::warning::{e}")
     else:
         resume(f"Ordre de la page Releases : correct ({len(releases)} releases, builds décroissantes).")
-    return 0
+    return 1 if echecs else 0
 
 
 def cmd_notes(a) -> int:

@@ -4,7 +4,9 @@ on:
   # deux fois. Un push ne compte que sur main (pré-version) et les étiquettes v* (version).
   push:
     branches: [main]
-    tags: ['v*']
+    # Les étiquettes de pré-versions (posées par la CI ou par releases.yml lors d'un renommage) ne relancent
+    # rien (« tags » et « tags-ignore » ne peuvent pas aller ensemble : motif négatif).
+    tags: ['v*', '!v*-build.*']
   pull_request:
   workflow_dispatch:
 permissions:

@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 68 réglages)
+## Réglages généraux (`UserSettings`, 70 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -65,6 +65,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `kad` | `Boolean` | `true` | — |
 | `emule` | `EmuleSettings` | `EmuleSettings()` | — |
 | `internetArchive` | `Boolean` | `true` | — |
+| `fluxLiveMode` | `String` | `"continu"` | DG-31: how the Flux reads the sites of its « En direct » sources (public sites, PeerTube, Internet Archive, and account sites when turned on): « continu » in the background too, at a polite rhythm; « ecran » only while the live screen is open; « coupe » never. |
+| `fluxLiveMinutes` | `Int` | `15` | DG-31: minutes between two readings of one site in the background (never below the site's own rhythm: 15 min public, 30 min with account). |
 | `peertube` | `Boolean` | `true` | PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. |
 | `indexers` | `List<Indexer>` | `emptyList()` | — |
 | `disabledSources` | `Set<String>` | `emptySet()` | Built-in public catalogues the user switched off, by name. |
@@ -331,7 +333,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `expert` | `Boolean` | `false` | personnel | Mode expert | Montre tous les réglages ; sinon seulement l'essentiel. |
 | `limitsRev` | `Int` | `0` | interne | Révision des limites | Migrations des valeurs par défaut déjà appliquées. |
 
-## BitTorrent (moteur libtorrent) (`BtSettings`, 147 réglages)
+## BitTorrent (moteur libtorrent) (`BtSettings`, 150 réglages)
 
 Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt`.
 
@@ -377,6 +379,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dht` | `Boolean` | `true` | DHT | Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie. |
 | `dhtIndexer` | `Boolean` | `false` | Index DHT local | Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie. |
 | `dhtIndexerOnMobile` | `Boolean` | `false` | Index DHT aussi en données mobiles | Activé par défaut : l'index DHT continue en 4G/5G, donc plus de torrents trouvés. Il consomme du forfait (souvent plusieurs centaines de Mo par jour) et de la batterie ; désactivé, il ne se remplit que sur Wi-Fi. |
+| `dhtPassiveHarvest` | `Boolean` | `true` | Index DHT : retenir les torrents demandés par les autres | Les torrents que d'autres utilisateurs cherchent ou annoncent en passant par ton téléphone entrent aussi dans l'index. Aucune requête en plus. |
+| `dhtCrawlBoost` | `Boolean` | `true` | Index DHT plus rapide sur secteur | En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2). |
+| `dhtUploadRateLimitKiB` | `Int` | `64` | Débit maximal de la DHT | Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus. |
 | `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. |
 | `dhtExtendedRoutingTable` | `Boolean` | `true` | Table DHT étendue | Garde plus de nœuds : recherches plus rapides. |
 | `dhtMaxPeersReply` | `Int` | `100` | Pairs par réponse DHT | — |
@@ -613,4 +618,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 447 réglages documentés.
+Total : 452 réglages documentés.

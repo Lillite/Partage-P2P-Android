@@ -16,7 +16,7 @@ enum class FeedOrigin(val label: String, val detail: String) {
     KAD("Kad", "fichiers que des clients eMule publient chez notre nœud Kad"),
     SITES("Sites publics", "dernières mises en ligne des sites publics activés"),
     ACCOUNTS("Sites à compte", "dernières mises en ligne des sites où tu es connecté"),
-    PEERTUBE("PeerTube", "nouvelles vidéos des serveurs PeerTube ajoutés"),
+    PEERTUBE("PeerTube", "nouvelles vidéos des serveurs PeerTube ajoutés (sinon de Framatube)"),
     ARCHIVE("Internet Archive", "derniers ajouts d'Internet Archive"),
 }
 
@@ -69,6 +69,11 @@ class LiveFeed(private val max: Int = 3_000) {
     /** Flushes the queue every [everyMillis] for as long as the caller runs it. */
     suspend fun pump(everyMillis: Long = 1_000) { while (true) { flush(); delay(everyMillis) } }
 
+    /** DG-33: files received per origin since launch (not limited by [max], unlike [items]). */
+    private val received = java.util.concurrent.ConcurrentHashMap<FeedOrigin, java.util.concurrent.atomic.AtomicLong>()
+
+    fun received(origin: FeedOrigin): Long = received[origin]?.get() ?: 0
+
     fun addAll(origin: FeedOrigin, hits: List<SearchHit>, at: Long = System.currentTimeMillis()): Int = synchronized(this) {
         var n = 0
         for (hit in hits) {
@@ -79,35 +84,106 @@ class LiveFeed(private val max: Int = 3_000) {
             n++
             while (order.size > max) order.removeLast().let { keys.remove(it.hit.id?.key ?: it.hit.link) }
         }
-        if (n > 0) _items.value = order.toList()
+        if (n > 0) { received.getOrPut(origin) { java.util.concurrent.atomic.AtomicLong() }.addAndGet(n.toLong()); _items.value = order.toList() }
         n
     }
 
     fun clear() = synchronized(this) { keys.clear(); order.clear(); _items.value = emptyList() }
 
     /**
-     * Asks each source for its latest files while [active] is above 0 (the feed is on screen),
-     * every [RecentSource.recentEveryMillis] times [active] (more on mobile data).
+     * DG-31: one pace per source, shared by every reader of this feed (the live screen and the
+     * background reading of the Flux), so that opening the screen never asks a site again sooner
+     * than its rhythm, and an error or a « slow down » holds both.
      */
-    suspend fun poll(sources: List<RecentSource>, active: StateFlow<Int>, timeoutMillis: Long = 45_000) = coroutineScope {
-        for (source in sources) launch {
-            var last = 0L
+    val pace = FeedPace()
+
+    /**
+     * Asks each source for its latest files while [active] is above 0 (the feed is on screen, or
+     * the Flux reads it in the background), every [everyMillis] of the source times [active] (more
+     * on mobile data), never sooner than [FeedPace] allows after an error or a « slow down ».
+     * [staggerMillis] spaces the first requests of the sources (no burst at start).
+     */
+    suspend fun poll(
+        sources: List<RecentSource>,
+        active: StateFlow<Int>,
+        timeoutMillis: Long = 45_000,
+        everyMillis: (RecentSource) -> Long = { it.recentEveryMillis },
+        staggerMillis: Long = 0,
+    ) = coroutineScope {
+        for ((index, source) in sources.withIndex()) launch {
+            if (staggerMillis > 0) delay(index * staggerMillis)
             while (true) {
                 val factor = active.first { it > 0 }
-                val wait = last + source.recentEveryMillis * factor - System.currentTimeMillis()
-                if (last > 0 && wait > 0) { delay(minOf(wait, 15_000L)); continue }
-                last = System.currentTimeMillis()
-                try {
-                    val hits = withTimeout(timeoutMillis) { source.recent() }
-                    val n = addAll(source.feedOrigin, hits)
-                    if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
-                } catch (e: CancellationException) {
-                    if (e is kotlinx.coroutines.TimeoutCancellationException) Journal.d("Direct", "${source.name} : délai dépassé") else throw e
-                } catch (e: Exception) {
-                    Journal.d("Direct", "${source.name} : ${e.message}")
-                }
+                val every = maxOf(source.recentEveryMillis, everyMillis(source)) * factor
+                val wait = pace.wait(source.name, every)
+                if (wait > 0) delay(minOf(wait, 15_000L))
+                else if (pace.claim(source.name, every)) ask(source, every, timeoutMillis)
             }
         }
+    }
+
+    /** One request to [source]; its outcome goes to [pace] (DG-31). */
+    private suspend fun ask(source: RecentSource, every: Long, timeoutMillis: Long) {
+        try {
+            val hits = withTimeout(timeoutMillis) { source.recent() }
+            pace.ok(source.name)
+            val n = addAll(source.feedOrigin, hits)
+            if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
+        } catch (e: CancellationException) {
+            if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            val pause = pace.failed(source.name, every, "délai dépassé")
+            Journal.d("Direct", "${source.name} : délai dépassé, prochain essai dans ${pause / 60_000} min")
+        } catch (e: Exception) {
+            val pause = pace.failed(source.name, every, e.message)
+            Journal.d("Direct", "${source.name} : ${e.message}, prochain essai dans ${pause / 60_000} min")
+        }
+    }
+}
+
+/**
+ * DG-31: when each site of the live feed may be asked again. A success keeps the source's own
+ * rhythm; each error in a row doubles the wait (up to [MAX_BACKOFF_MS]); a site that asks to slow
+ * down (HTTP 429, 503) is left alone for [SLOW_DOWN_MS] at least. Shared by every reader, and safe
+ * to call from several coroutines.
+ */
+class FeedPace(private val clock: () -> Long = System::currentTimeMillis) {
+    private class State(var last: Long = 0, var failures: Int = 0, var until: Long = 0)
+    private val states = HashMap<String, State>()
+
+    /** Milliseconds left before [name] may be asked (0: now), for a rhythm of [every]. */
+    @Synchronized fun wait(name: String, every: Long): Long {
+        val st = states[name] ?: return 0
+        val now = clock()
+        val next = maxOf(if (st.last > 0) st.last + every else 0, st.until)
+        return (next - now).coerceAtLeast(0)
+    }
+
+    /** Takes the turn of [name]: false if another reader took it in the meantime. */
+    @Synchronized fun claim(name: String, every: Long): Boolean {
+        if (wait(name, every) > 0) return false
+        states.getOrPut(name) { State() }.last = clock()
+        return true
+    }
+
+    @Synchronized fun ok(name: String) { states[name]?.let { it.failures = 0; it.until = 0 } }
+
+    /** Records an error; returns the pause before the next request. */
+    @Synchronized fun failed(name: String, every: Long, message: String?): Long {
+        val st = states.getOrPut(name) { State(last = clock()) }
+        st.failures++
+        var pause = (every shl minOf(st.failures - 1, 4)).coerceAtMost(maxOf(MAX_BACKOFF_MS, every))
+        if (slowDown(message)) pause = maxOf(pause, SLOW_DOWN_MS)
+        st.until = clock() + pause
+        return pause
+    }
+
+    /** Errors in a row of [name] (0 after a success). */
+    @Synchronized fun failures(name: String): Int = states[name]?.failures ?: 0
+
+    companion object {
+        const val SLOW_DOWN_MS = 60 * 60_000L
+        const val MAX_BACKOFF_MS = 6 * 60 * 60_000L
+        fun slowDown(message: String?): Boolean = message != null && (message.startsWith("HTTP 429") || message.startsWith("HTTP 503"))
     }
 }
 
