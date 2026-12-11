@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 67 réglages)
+## Réglages généraux (`UserSettings`, 69 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -65,6 +65,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `kad` | `Boolean` | `true` | — |
 | `emule` | `EmuleSettings` | `EmuleSettings()` | — |
 | `internetArchive` | `Boolean` | `true` | — |
+| `fluxLiveMode` | `String` | `"continu"` | DG-31: how the Flux reads the sites of its « En direct » sources (public sites, PeerTube, Internet Archive, and account sites when turned on): « continu » in the background too, at a polite rhythm; « ecran » only while the live screen is open; « coupe » never. |
+| `fluxLiveMinutes` | `Int` | `15` | DG-31: minutes between two readings of one site in the background (never below the site's own rhythm: 15 min public, 30 min with account). |
 | `peertube` | `Boolean` | `true` | PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. |
 | `indexers` | `List<Indexer>` | `emptyList()` | — |
 | `disabledSources` | `Set<String>` | `emptySet()` | Built-in public catalogues the user switched off, by name. |
@@ -608,4 +610,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 447 réglages documentés.
+Total : 449 réglages documentés.
