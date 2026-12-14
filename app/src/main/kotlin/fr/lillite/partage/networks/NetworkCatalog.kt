@@ -23,7 +23,7 @@ enum class Family(val title: String, val summary: String, val page: String?) {
     STARTUP("Démarrage", "Quand les réseaux se lancent", "app"),
     SEARCH("Recherche", "Sites, catalogues et indexeurs interrogés", "networks"),
     FLUX("Flux", "Lecture en direct des sources du Flux", null),
-    SERVICES("Services", "Interface web et seedbox", "protection"),
+    SERVICES("Services", "Interface web et seedbox", "app"),
 }
 
 /** One value of a several-way choice, with its help sentence (RX-11). */
@@ -47,7 +47,13 @@ sealed interface Control {
 }
 
 /** What else must hold for an item to act, besides its parents. */
-enum class Need { LOCAL_NETWORK, EMULE_LINK }
+enum class Need {
+    /** Android's local network access (Android 17). */
+    LOCAL_NETWORK,
+
+    /** Acts on Wi-Fi only: the engines skip it on mobile data (no box to ask, no local network). */
+    WIFI,
+}
 
 /** What « Vérifier » measures for an item (RX-14); null on an item with nothing to measure. */
 enum class Check {
@@ -112,10 +118,15 @@ private fun app(get: (UserSettings) -> Boolean, set: (UserSettings, Boolean) -> 
 private val bittorrentItems = listOf(
     NetItem("bt", Family.BITTORRENT, "BitTorrent", "Tout le réseau BitTorrent : téléchargements, partage, recherche DHT.", listOf("bittorrent"),
         app({ it.bittorrent }, { s, v -> s.copy(bittorrent = v) }), check = Check.BITTORRENT, restart = true,),
-    NetItem("bt.tcp", Family.BITTORRENT, "TCP", "Connexions TCP avec les pairs, entrantes et sortantes.", listOf("tcpIncoming", "tcpOutgoing"),
-        bt({ it.tcpIncoming || it.tcpOutgoing }, { b, v -> b.copy(tcpIncoming = v, tcpOutgoing = v) }), listOf("bt"), check = Check.BT_PORT,),
-    NetItem("bt.utp", Family.BITTORRENT, "µTP", "Protocole sur UDP qui laisse passer le reste du trafic (navigation, appels).", listOf("utpIncoming", "utpOutgoing"),
-        bt({ it.utpIncoming || it.utpOutgoing }, { b, v -> b.copy(utpIncoming = v, utpOutgoing = v) }), listOf("bt"),),
+    // one switch per setting: a pair on one switch would overwrite the other half (in or out)
+    NetItem("bt.tcp.in", Family.BITTORRENT, "TCP entrant", "Les pairs peuvent t'appeler en TCP : plus de pairs quand le port est ouvert.", listOf("tcpIncoming"),
+        bt({ it.tcpIncoming }, { b, v -> b.copy(tcpIncoming = v) }), listOf("bt"), check = Check.BT_PORT,),
+    NetItem("bt.tcp.out", Family.BITTORRENT, "TCP sortant", "L'appli appelle les pairs en TCP.", listOf("tcpOutgoing"),
+        bt({ it.tcpOutgoing }, { b, v -> b.copy(tcpOutgoing = v) }), listOf("bt"),),
+    NetItem("bt.utp.in", Family.BITTORRENT, "µTP entrant", "Les pairs peuvent t'appeler en µTP, protocole sur UDP qui laisse passer le reste du trafic (navigation, appels).", listOf("utpIncoming"),
+        bt({ it.utpIncoming }, { b, v -> b.copy(utpIncoming = v) }), listOf("bt"),),
+    NetItem("bt.utp.out", Family.BITTORRENT, "µTP sortant", "L'appli appelle les pairs en µTP.", listOf("utpOutgoing"),
+        bt({ it.utpOutgoing }, { b, v -> b.copy(utpOutgoing = v) }), listOf("bt"),),
     NetItem("bt.ip", Family.BITTORRENT, "IPv4 et IPv6", "Protocoles Internet utilisés par BitTorrent.", listOf("ipVersion"),
         Control.Pick(
             listOf(
@@ -126,8 +137,10 @@ private val bittorrentItems = listOf(
             { it.btOr().ipVersion.name }, { s, v -> s.copy(bt = s.btOr().copy(ipVersion = IpVersion.valueOf(v))) }, { true },
         ), listOf("bt"), check = Check.IPV6,),
     NetItem("bt.dht", Family.BITTORRENT, "DHT", "Trouve des pairs sans tracker.", listOf("dht"), bt({ it.dht }, { b, v -> b.copy(dht = v) }), listOf("bt"), check = Check.DHT),
-    NetItem("bt.dht.ro", Family.BITTORRENT, "DHT en lecture seule en données mobiles", "En 4G/5G, cherche et s'annonce sans répondre aux autres : moins de trafic.", listOf("dhtReadOnlyOnMobile", "dhtReadOnly"),
-        bt({ it.dhtReadOnly || it.dhtReadOnlyOnMobile }, { b, v -> b.copy(dhtReadOnlyOnMobile = v, dhtReadOnly = if (v) b.dhtReadOnly else false) }), listOf("bt", "bt.dht"),),
+    NetItem("bt.dht.ro", Family.BITTORRENT, "DHT en lecture seule en données mobiles", "En 4G/5G, cherche et s'annonce sans répondre aux autres : moins de trafic.", listOf("dhtReadOnlyOnMobile"),
+        bt({ it.dhtReadOnlyOnMobile }, { b, v -> b.copy(dhtReadOnlyOnMobile = v) }), listOf("bt", "bt.dht"),),
+    NetItem("bt.dht.roAll", Family.BITTORRENT, "DHT en lecture seule partout", "Même chose en Wi-Fi aussi : la DHT cherche sans répondre aux autres.", listOf("dhtReadOnly"),
+        bt({ it.dhtReadOnly }, { b, v -> b.copy(dhtReadOnly = v) }), listOf("bt", "bt.dht"),),
     NetItem("bt.index", Family.BITTORRENT, "Index DHT local", "Retient les torrents croisés dans la DHT pour les retrouver dans la recherche.", listOf("dhtIndexer", "dhtIndexerOnMobile"),
         bt({ it.dhtIndexer }, { b, v -> b.copy(dhtIndexer = v) }), listOf("bt", "bt.dht"), check = Check.DHT_INDEX,),
     NetItem("bt.pex", Family.BITTORRENT, "PEX", "Les pairs s'échangent leurs listes de pairs.", listOf("pex"), bt({ it.pex }, { b, v -> b.copy(pex = v) }), listOf("bt")),
@@ -162,7 +175,8 @@ private val i2pItems = listOf(
     NetItem("i2p.router", Family.I2P, "Routeur I2P intégré (i2pd)", "Fait tourner i2pd dans l'appli : torrents I2P sans autre appli. Le premier démarrage prend quelques minutes.", listOf("i2pBuiltIn"),
         bt({ it.i2pBuiltIn }, { b, v -> b.copy(i2pBuiltIn = v) }), listOf("bt"), check = Check.I2P_ROUTER,),
     NetItem("i2p.sam", Family.I2P, "I2P pour BitTorrent", "BitTorrent passe par un pont SAM : le routeur intégré, ou une appli I2P choisie comme proxy « I2P ».", listOf("i2pBuiltIn", "proxyType"),
-        Control.Info({ s -> when { s.btOr().i2pBuiltIn -> "routeur intégré"; s.btOr().proxyType == ProxyType.I2P -> "autre appli I2P"; else -> "coupé" } }, { it.i2pOn() }),
+        // the same order as TorrentEngine.samBridge(): a proxy « I2P » wins over the built-in router
+        Control.Info({ s -> when { s.btOr().proxyType == ProxyType.I2P -> "autre appli I2P (proxy)"; s.btOr().i2pBuiltIn -> "routeur intégré"; else -> "coupé" } }, { it.i2pOn() }),
         listOf("bt"), check = Check.I2P_SAM,),
     NetItem("i2p.mixed", Family.I2P, "Torrents mixtes", "Un torrent présent sur I2P et sur Internet prend ses sources des deux côtés ; ton adresse est alors visible côté Internet.", listOf("i2pMixed"),
         bt({ it.i2pMixed }, { b, v -> b.copy(i2pMixed = v) }), listOf("bt", "i2p.sam"),),
@@ -188,7 +202,7 @@ private val obfuscationChoices = listOf(
 
 private val emuleItems = listOf(
     NetItem("emule", Family.EMULE, "eMule", "Tout eMule : serveurs eD2k, Kad, téléchargements et partage.", listOf("ed2k"),
-        app({ it.ed2k }, { s, v -> s.copy(ed2k = v) }), needs = setOf(Need.EMULE_LINK), check = Check.ED2K,),
+        app({ it.ed2k }, { s, v -> s.copy(ed2k = v) }), check = Check.ED2K,),
     NetItem("ed2k", Family.EMULE, "Serveurs eD2k", "Les serveurs eD2k : recherche, sources, ID haute ou basse. Coupé : Kad seulement.", listOf("servers"),
         emule({ it.servers }, { e, v -> e.copy(servers = v) }), listOf("emule"), check = Check.ED2K,),
     NetItem("kad", Family.EMULE, "Kad", "Le réseau eMule sans serveur.", listOf("kad"), app({ it.kad }, { s, v -> s.copy(kad = v) }), listOf("emule"), check = Check.KAD),
@@ -197,7 +211,7 @@ private val emuleItems = listOf(
         Control.Info({ "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" }, { it.emule.secondaryWifi > 0 || it.emule.secondaryMobile > 0 }), listOf("ed2k"), check = Check.ED2K_SECONDARY,),
     NetItem("emule.udp", Family.EMULE, "Sources UDP", "Demande des sources aux autres serveurs par UDP.", listOf("udpSources"), emule({ it.udpSources }, { e, v -> e.copy(udpSources = v) }), listOf("ed2k")),
     NetItem("emule.ports", Family.EMULE, "Ouverture des ports", "Ouvre les ports eMule sur la box (UPnP, NAT-PMP, PCP) : ID haute et Kad ouvert.", listOf("portMapping"),
-        emule({ it.portMapping }, { e, v -> e.copy(portMapping = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK), check = Check.ED2K_PORTS,),
+        emule({ it.portMapping }, { e, v -> e.copy(portMapping = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.ED2K_PORTS,),
     NetItem("emule.obfuscation", Family.EMULE, "Obfuscation", "Masque le protocole eMule aux fournisseurs qui le brident.", listOf("obfuscation"),
         Control.Pick(obfuscationChoices, { it.emule.obfuscation.toString() }, { s, v -> s.copy(emule = s.emule.copy(obfuscation = v.toInt())) }, { it != "0" }), anyParent = listOf("ed2k", "kad"),),
     NetItem("emule.upload", Family.EMULE, "Envoi (partage)", "Partage tes fichiers avec les autres : plus de crédits, meilleure place dans les files.", listOf("uploadEnabled", "uploadOnMobile"),
@@ -208,7 +222,7 @@ private val emuleItems = listOf(
     NetItem("emule.vpnOnly", Family.EMULE, "eMule par le VPN uniquement", "Toutes les connexions eMule sur l'adresse du VPN ; eMule s'arrête si le VPN tombe.", listOf("vpnOnly"),
         emule({ it.vpnOnly }, { e, v -> e.copy(vpnOnly = v) }), anyParent = listOf("ed2k", "kad"), check = Check.VPN,),
     NetItem("emule.lan", Family.EMULE, "Sources du réseau local (LanCast)", "Les autres téléphones Partage P2P du même Wi-Fi deviennent des sources ; le réseau local apprend que l'appli tourne.", listOf("lanCast", "lanSources"),
-        emule({ it.lanCast }, { e, v -> e.copy(lanCast = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK), check = Check.LOCAL_NETWORK,),
+        emule({ it.lanCast }, { e, v -> e.copy(lanCast = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.LOCAL_NETWORK,),
 )
 
 private val communityItems = listOf(
@@ -230,7 +244,7 @@ private val connectionItems = listOf(
     NetItem("link.wifiOnly", Family.CONNECTION, "Wi-Fi uniquement", "Met tout en pause en données mobiles.", listOf("wifiOnly"), app({ it.wifiOnly }, { s, v -> s.copy(wifiOnly = v) }), check = Check.LINK),
     NetItem("link.poor", Family.CONNECTION, "Connexion instable", "Un téléchargement à la fois, moins de connexions.", listOf("poorLink"), app({ it.poorLink }, { s, v -> s.copy(poorLink = v) })),
     NetItem("link.ipv6Firewall", Family.CONNECTION, "Pare-feu IPv6 de la box", "Demande à la box de laisser entrer les connexions IPv6 (UPnP IGD 2, PCP).", listOf("ipv6Firewall"),
-        app({ it.ipv6Firewall }, { s, v -> s.copy(ipv6Firewall = v) }), anyParent = listOf("bt", "ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK), check = Check.IPV6_FIREWALL,),
+        app({ it.ipv6Firewall }, { s, v -> s.copy(ipv6Firewall = v) }), anyParent = listOf("bt", "ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.IPV6_FIREWALL,),
     NetItem("link.killSwitch", Family.CONNECTION, "Tout couper si le VPN tombe", "BitTorrent, eMule et la recherche s'arrêtent ensemble quand le VPN se coupe.", listOf("vpnKillSwitch"),
         app({ it.vpnKillSwitch }, { s, v -> s.copy(vpnKillSwitch = v) }), check = Check.VPN,),
     NetItem("link.local", Family.CONNECTION, "Accès au réseau local", "Autorisation d'Android 17 : ouverture des ports sur la box, pairs du même Wi-Fi, interface web.", listOf("ACCESS_LOCAL_NETWORK"),

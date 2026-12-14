@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -19,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,7 +58,10 @@ class TousLesReseauxTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("Tous les réseaux").onLast().performClick()
         compose.waitForIdle()
+        // the I2P family sits below BitTorrent's rows: the lazy list builds it once scrolled to
+        compose.onNode(hasTestTag("tous-les-reseaux")).performScrollToNode(hasText("Routeur I2P intégré (i2pd)"))
         compose.onAllNodesWithText("Routeur I2P intégré (i2pd)").onFirst().assertExists()
+        compose.onNode(hasTestTag("tous-les-reseaux")).performScrollToIndex(0)
     }
 
     private fun capturer(nom: String) {
@@ -78,10 +81,11 @@ class TousLesReseauxTest {
             app.prefs.update { it.copy(theme = "dark") }
             capturer("tous-les-reseaux-sombre")
 
-            // RX-20: the row of a switch is one « bascule » for TalkBack
+            // RX-20: the row of a switch is one « bascule » for TalkBack: its texts are merged into
+            // the row itself (not descendants in the merged tree)
             val list = compose.onNode(hasTestTag("tous-les-reseaux"))
             list.performScrollToNode(hasText("PEX"))
-            val pex = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and hasAnyDescendant(hasText("PEX")))
+            val pex = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and hasText("PEX"))
             pex.assertExists()
 
             // RX-9: the switch writes BtSettings.pex, as Réglages › Découverte de pairs does

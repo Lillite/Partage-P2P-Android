@@ -12,34 +12,60 @@ import java.net.NetworkInterface
 import java.net.Socket
 
 /**
- * RX-14: the app's [NetworkProbe]. It only reads what the engines already know, plus three light
- * tests the user asks for: the eMule port test (the same as the eMule tab's), a TCP connection to
- * the proxy the user set, and the DNS names of the DHT bootstrap nodes. It never reconnects a
- * server, signs in to a site or searches anywhere (RX-17).
+ * RX-14: the app's [NetworkProbe]. It only reads what the engines already know, plus light tests
+ * the user asks for: a TCP connection to the proxy the user set, the DNS names of the DHT
+ * bootstrap nodes, and, from its own line only, the eMule port test (the same as the eMule tab's,
+ * which asks an outside service). It never reconnects a server, signs in to a site or searches
+ * anywhere (RX-17).
  */
 class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
     private val engines get() = vm.engines
 
-    /** RX-8: everything outside the settings that the states depend on. Blocking (binder, socket): IO only. */
-    suspend fun context(s: UserSettings): NetContext = withContext(Dispatchers.IO) {
+    /**
+     * The values read at once, without a blocking call: the page's first state, before the
+     * slower [context] (binder, SAM handshake) comes back, so it never says « arrêtés » meanwhile.
+     */
+    fun quick(): NetContext {
         val link = vm.link.value
-        val irc = runCatching { engines.irc.state.value }.getOrNull()
-        val i2pWanted = s.i2pOn() && s.bittorrent
-        NetContext(
+        return NetContext(
             started = vm.networksStarted,
             mobile = link == Link.MOBILE,
             offline = link == Link.NONE,
             localNetwork = vm.localNetwork.value,
-            vpn = runCatching { engines.vpnUp() }.getOrDefault(false),
             bt = vm.torrentStatus.value,
             emule = vm.ed2kStatus.value,
+        )
+    }
+
+    /** RX-8: everything outside the settings that the states depend on. Blocking (binder, socket): IO only. */
+    suspend fun context(s: UserSettings): NetContext = withContext(Dispatchers.IO) {
+        val irc = runCatching { engines.irc.state.value }.getOrNull()
+        val webUiOn = runCatching { engines.webUiRunning }.getOrDefault(false)
+        quick().copy(
+            vpn = runCatching { engines.vpnUp() }.getOrDefault(false),
             i2p = runCatching { engines.i2pRouterState() }.getOrNull(),
-            samAnswers = if (i2pWanted && vm.networksStarted) runCatching { engines.i2pReady() }.getOrDefault(false) else null,
+            samAnswers = sam(s),
             ircConnected = irc?.connected == true,
             ircError = irc?.error,
-            webUiListening = s.webUi && vm.networksStarted && s.webUiPassword.length >= WEB_UI_MIN_PASSWORD && engines.webUiError == null,
-            webUiError = engines.webUiError ?: if (s.webUi && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) "mot de passe de $WEB_UI_MIN_PASSWORD caractères au moins à choisir" else null,
+            // read from the server itself: the error of an earlier try stays until a start succeeds
+            webUiListening = webUiOn,
+            webUiError = if (webUiOn) null else engines.webUiError ?: if (s.webUi && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) "mot de passe de $WEB_UI_MIN_PASSWORD caractères au moins à choisir" else null,
         )
+    }
+
+    @Volatile private var samAt = 0L
+
+    @Volatile private var samLast: Boolean? = null
+
+    /** The SAM bridge BitTorrent uses (Engines.i2pReady), asked at most every 10 s: a handshake each time. */
+    private fun sam(s: UserSettings): Boolean? {
+        if (!(s.i2pOn() && s.bittorrent && vm.networksStarted)) return null.also { samLast = null; samAt = 0 }
+        val now = System.currentTimeMillis()
+        if (samLast == null || now - samAt >= SAM_EVERY_MS) {
+            samLast = runCatching { engines.i2pReady() }.getOrDefault(false)
+            samAt = now
+        }
+        return samLast
     }
 
     override suspend fun measure(check: Check, s: UserSettings, c: NetContext): Measure = withContext(Dispatchers.IO) {
@@ -104,5 +130,6 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
     companion object {
         private const val PROXY_TIMEOUT_MS = 3_000
         private const val WEB_UI_MIN_PASSWORD = 8
+        private const val SAM_EVERY_MS = 10_000L
     }
 }

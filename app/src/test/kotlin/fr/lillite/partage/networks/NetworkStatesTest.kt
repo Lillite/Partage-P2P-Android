@@ -116,4 +116,58 @@ class NetworkStatesTest {
         assertEquals(StateKind.ERROR, st("services.webui", web, up.copy(webUiError = "port pris")).kind)
         assertEquals(StateKind.RUNNING, st("services.webui", web, up.copy(webUiListening = true)).kind)
     }
+
+    /** What the engines only do on Wi-Fi is « sans effet » on mobile data; BitTorrent's UPnP is not among them. */
+    @Test fun wifiOnlyParts() {
+        val mobile = up.copy(mobile = true)
+        val lan = s.copy(emule = s.emule.copy(lanCast = true), ipv6Firewall = true)
+        listOf("emule.ports", "emule.lan", "link.ipv6Firewall").forEach {
+            val x = st(it, lan, mobile)
+            assertEquals(it, StateKind.NO_EFFECT, x.kind)
+            assertTrue(it, x.reason!!.contains("seulement en Wi-Fi"))
+            assertTrue(it, st(it, lan, up).kind != StateKind.NO_EFFECT)
+        }
+        assertEquals(StateKind.RUNNING, st("bt.upnp", s, mobile).kind)
+    }
+
+    /** « eMule en données mobiles » counts only in eMule's network mode 0 (Engines.runsOnMobile). */
+    @Test fun emuleNetworkMode() {
+        assertEquals(StateKind.RUNNING, st("emule.mobile").kind)
+        listOf(1, 2).forEach { mode ->
+            val x = st("emule.mobile", s.copy(emule = s.emule.copy(networkMode = mode)))
+            assertEquals(StateKind.NO_EFFECT, x.kind)
+            assertTrue(x.reason!!.contains("eMule est réglé"))
+        }
+    }
+
+    /** IRC and the web interface start with the networks too. */
+    @Test fun ircAndWebUiNeedTheNetworks() {
+        val on = s.copy(emule = s.emule.copy(ircEnabled = true), webUi = true)
+        listOf("community.irc", "services.webui").forEach { assertTrue(it, st(it, on, NetContext()).reason!!.contains("arrêtés")) }
+        // but they do not pause with « Wi-Fi uniquement »
+        assertEquals(StateKind.RUNNING, st("community.irc", on.copy(wifiOnly = true), up.copy(mobile = true, ircConnected = true)).kind)
+    }
+
+    /** RX-10: the card shows only when BitTorrent's switch changed since the networks started. */
+    @Test fun restartNeededOnlyWhenBittorrentChanged() {
+        val never = up.copy(bt = EngineStatus(false, "BitTorrent arrêté"))
+        assertTrue(NetworkStates.needsRestart(s.copy(bittorrent = false), up))
+        assertTrue(NetworkStates.needsRestart(s, never))
+        assertTrue(st("bt", s, never).reason!!.contains("prochain démarrage"))
+        assertEquals(false, NetworkStates.needsRestart(s, up))
+        assertEquals(false, NetworkStates.needsRestart(s, NetContext()))
+        listOf(
+            EngineStatus(false, "BitTorrent n'a pas pu démarrer (nouvel essai chaque minute)"),
+            EngineStatus(false, "BitTorrent en pause"),
+            EngineStatus(false, "BitTorrent : En attente du VPN"),
+            EngineStatus(false, "BitTorrent : démarrage en cours…"),
+        ).forEach { assertEquals(it.headline, false, NetworkStates.needsRestart(s, up.copy(bt = it))) }
+        // stopped by the VPN cut: not a restart to ask for
+        assertEquals(false, NetworkStates.needsRestart(s.copy(vpnKillSwitch = true), never))
+    }
+
+    @Test fun routerThatCannotStartIsAnError() {
+        val on = s.copy(bt = s.bt!!.copy(i2pBuiltIn = true))
+        assertEquals(StateKind.ERROR, st("i2p.router", on, up.copy(i2p = I2pRouterState(bound = false, error = "refusé"))).kind)
+    }
 }

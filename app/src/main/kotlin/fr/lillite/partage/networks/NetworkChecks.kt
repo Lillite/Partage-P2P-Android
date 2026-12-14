@@ -6,6 +6,9 @@ import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.core.ReportScrubber
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.PortTestResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,9 +26,11 @@ enum class Remedy(val label: String) {
     OPEN_EMULE("Réglages eMule"),
     OPEN_I2P("Réglages I2P"),
     OPEN_PROTECTION("Protection"),
+    OPEN_WEB_UI("Réglages de l'interface web"),
 }
 
-data class CheckResult(val check: Check, val verdict: Verdict, val measured: String, val advice: String? = null, val remedy: Remedy? = null) {
+/** The verdict of one item ([item], its id): items that share a [check] share its measure, never their verdict. */
+data class CheckResult(val check: Check, val verdict: Verdict, val measured: String, val advice: String? = null, val remedy: Remedy? = null, val item: String = "") {
     val text: String get() = verdict.label + " : " + measured + (advice?.let { ". $it" } ?: "")
 }
 
@@ -57,51 +62,74 @@ fun interface NetworkProbe {
     suspend fun measure(check: Check, s: UserSettings, c: NetContext): Measure
 }
 
-/** RX-14..17: runs the checks of the items that are on, one probe each, in parallel, 15 s at most each. */
-class NetworkChecker(private val probe: NetworkProbe, private val now: () -> Long = System::currentTimeMillis) {
+/**
+ * RX-14..17: runs the checks of the items that are on, in parallel, [timeoutMs] at most each.
+ * Items sharing a check share one measure, but each is skipped or not by its own state and gets
+ * its own result ([CheckResult.item]).
+ */
+class NetworkChecker(
+    private val probe: NetworkProbe,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val timeoutMs: Long = CHECK_TIMEOUT_MS,
+) {
     @Volatile private var lastAll = 0L
 
-    /** RX-17: « Tout vérifier » at most once every 30 s; ms left before the next one, 0 when allowed. */
+    /**
+     * Where the measures run: apart from the caller, so a blocking call (DNS, socket, binder) that
+     * ignores cancellation cannot hold the result past [timeoutMs]; it ends on its own, unread.
+     */
+    private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** RX-17: « Tout vérifier » and a whole family at most once every 30 s; ms left, 0 when allowed. */
     fun waitBeforeAll(): Long = (lastAll + ALL_GAP_MS - now()).coerceAtLeast(0)
 
-    suspend fun all(s: UserSettings, c: NetContext): List<CheckResult>? {
+    suspend fun all(s: UserSettings, c: NetContext): List<CheckResult>? = group(NetworkCatalog.items, s, c)
+
+    /** A family's « Vérifier »: shares the 30 s gap with « Tout vérifier ». */
+    suspend fun group(items: List<NetItem>, s: UserSettings, c: NetContext): List<CheckResult>? {
         if (waitBeforeAll() > 0) return null
         lastAll = now()
-        return run(NetworkCatalog.items, s, c)
+        return run(items, s, c, external = false)
     }
 
-    suspend fun run(items: List<NetItem>, s: UserSettings, c: NetContext): List<CheckResult> {
+    /**
+     * [external]: also the checks that ask a service outside (the eMule port test); only the
+     * item's own button runs them (RX-17), never « Tout vérifier » nor a family.
+     */
+    suspend fun run(items: List<NetItem>, s: UserSettings, c: NetContext, external: Boolean = true): List<CheckResult> {
         val states = NetworkStates.all(s, c)
-        val todo = items.filter { it.check != null }.distinctBy { it.check }
-        return coroutineScope {
-            todo.map { item -> async { one(item, states.getValue(item.id), s, c) } }.awaitAll()
-        }
+        val todo = items.filter { it.check != null }
+        val skips = todo.associate { it.id to skipped(it, states.getValue(it.id), external) }
+        val toMeasure = todo.filter { skips[it.id] == null }.mapNotNull { it.check }.distinct()
+        val measured = coroutineScope { toMeasure.map { ch -> async { ch to one(ch, s, c) } }.awaitAll().toMap() }
+        return todo.map { item -> (skips[item.id] ?: measured.getValue(item.check!!)).copy(item = item.id) }
     }
 
-    private suspend fun one(item: NetItem, st: ItemState, s: UserSettings, c: NetContext): CheckResult {
-        val check = item.check!!
-        // RX-16: nothing is tested when off or without effect; the reason is given instead.
-        skipped(check, st)?.let { return it }
-        val m = withTimeoutOrNull(CHECK_TIMEOUT_MS) { runCatching { probe.measure(check, s, c) }.getOrElse { Measure(error = it.message ?: it.javaClass.simpleName) } }
+    private suspend fun one(check: Check, s: UserSettings, c: NetContext): CheckResult {
+        val job = detached.async { runCatching { probe.measure(check, s, c) }.getOrElse { Measure(error = it.message ?: it.javaClass.simpleName) } }
+        val m = withTimeoutOrNull(timeoutMs) { job.await() }
+        if (m == null) job.cancel()
         return when {
-            m == null -> CheckResult(check, Verdict.FAIL, "pas de réponse en ${CHECK_TIMEOUT_MS / 1000} s", "Réessaie dans un moment")
+            m == null -> CheckResult(check, Verdict.FAIL, "pas de réponse en ${timeoutMs / 1000} s", "Réessaie dans un moment")
             m.error != null -> CheckResult(check, Verdict.FAIL, m.error)
             else -> Verdicts.of(check, s, c, m)
         }
     }
 
-    private fun skipped(check: Check, st: ItemState): CheckResult? = when (st.kind) {
-        StateKind.OFF -> CheckResult(check, Verdict.SKIPPED, "coupé, rien à vérifier")
-
-        StateKind.NO_EFFECT -> {
-            val remedy = when {
-                st.reason?.contains("réseau local") == true -> Remedy.ALLOW_LOCAL_NETWORK
-                st.reason?.contains("arrêtés") == true -> Remedy.START_NETWORKS
-                else -> null
-            }
-            CheckResult(check, Verdict.SKIPPED, "sans effet : " + st.reason, remedy = remedy)
+    /** RX-16: nothing is tested when off or without effect; the reason is given instead. */
+    private fun skipped(item: NetItem, st: ItemState, external: Boolean): CheckResult? {
+        val check = item.check!!
+        return when {
+            st.kind == StateKind.OFF -> CheckResult(check, Verdict.SKIPPED, "coupé, rien à vérifier")
+            st.kind == StateKind.NO_EFFECT -> CheckResult(check, Verdict.SKIPPED, "sans effet : " + st.reason, remedy = remedyFor(st.reason))
+            !external && check in EXTERNAL -> CheckResult(check, Verdict.SKIPPED, "ce test interroge un service extérieur : bouton « Vérifier » de la ligne")
+            else -> null
         }
+    }
 
+    private fun remedyFor(reason: String?): Remedy? = when {
+        reason?.contains("réseau local") == true -> Remedy.ALLOW_LOCAL_NETWORK
+        reason?.contains("arrêtés") == true -> Remedy.START_NETWORKS
         else -> null
     }
 
@@ -109,10 +137,13 @@ class NetworkChecker(private val probe: NetworkProbe, private val now: () -> Lon
         const val CHECK_TIMEOUT_MS = 15_000L
         const val ALL_GAP_MS = 30_000L
 
+        /** Checks that reach a service outside the app (RX-17): the eMule port test, as in the eMule tab. */
+        val EXTERNAL = setOf(Check.ED2K_PORTS)
+
         /** RX-18: every result in plain text, without any address, account or private name. */
         fun report(results: List<CheckResult>, s: UserSettings, c: NetContext): String {
             val states = NetworkStates.all(s, c)
-            val byCheck = results.associateBy { it.check }
+            val byItem = results.associateBy { it.item }
             val text = buildString {
                 appendLine("Partage P2P · tous les réseaux")
                 appendLine("Connexion : " + when { c.offline -> "aucune"; c.mobile -> "données mobiles"; else -> "Wi-Fi ou réseau illimité" } + if (c.vpn) " · VPN" else "")
@@ -123,7 +154,7 @@ class NetworkChecker(private val probe: NetworkProbe, private val now: () -> Lon
                     appendLine("== ${f.title}")
                     items.forEach { item ->
                         append("- ${item.title} : ${item.valueText(s)} · ${states[item.id]?.text}")
-                        item.check?.let { ch -> byCheck[ch]?.let { append(" · vérification : ${it.text}") } }
+                        byItem[item.id]?.let { append(" · vérification : ${it.text}") }
                         appendLine()
                     }
                 }

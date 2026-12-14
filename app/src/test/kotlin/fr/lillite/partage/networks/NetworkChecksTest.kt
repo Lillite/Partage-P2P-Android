@@ -101,37 +101,83 @@ class NetworkChecksTest {
         assertEquals(Remedy.START_NETWORKS, stopped.single().remedy)
     }
 
-    /** RX-14: each measure has 15 s at most; a probe that throws is a failure, not a crash. */
+    /**
+     * RX-14: each measure has its time limit, even a blocking call that ignores cancellation
+     * (DNS, socket); a probe that throws is a failure, not a crash.
+     */
     @Test fun timeoutsAndErrors() = runBlocking {
-        val slow = NetworkChecker({ _, _, _ -> delay(NetworkChecker.CHECK_TIMEOUT_MS + 1_000); Measure() })
+        val slow = NetworkChecker({ _, _, _ -> delay(5_000); Measure() }, timeoutMs = 300)
         val t0 = System.currentTimeMillis()
-        val r = slow.run(listOf(NetworkCatalog.item("bt.dht")!!), s, up).single()
+        assertEquals(Verdict.FAIL, slow.run(listOf(NetworkCatalog.item("bt.dht")!!), s, up).single().verdict)
+        assertTrue(System.currentTimeMillis() - t0 < 2_000)
+        @Suppress("BlockingMethodInNonBlockingContext")
+        val blocking = NetworkChecker({ _, _, _ -> Thread.sleep(3_000); Measure() }, timeoutMs = 300)
+        val t1 = System.currentTimeMillis()
+        val r = blocking.run(listOf(NetworkCatalog.item("bt.dht")!!), s, up).single()
         assertEquals(Verdict.FAIL, r.verdict)
-        assertTrue(System.currentTimeMillis() - t0 < NetworkChecker.CHECK_TIMEOUT_MS + 900)
+        assertTrue(r.measured.contains("pas de réponse"))
+        assertTrue("attendu ${System.currentTimeMillis() - t1} ms", System.currentTimeMillis() - t1 < 2_000)
         val broken = NetworkChecker({ _, _, _ -> error("plus de sockets") })
         assertEquals("plus de sockets", broken.run(listOf(NetworkCatalog.item("bt.dht")!!), s, up).single().measured)
     }
 
-    /** RX-17: « Tout vérifier » at most once every 30 s. */
+    /** RX-17: « Tout vérifier » and the families at most once every 30 s, together. */
     @Test fun checkAllIsRateLimited() = runBlocking {
         var now = 1_000_000L
         val checker = NetworkChecker({ _, _, _ -> Measure() }, now = { now })
         assertEquals(0, checker.waitBeforeAll())
         assertTrue(checker.all(s, up) != null)
         assertNull(checker.all(s, up))
+        assertNull(checker.group(NetworkCatalog.of(Family.EMULE), s, up))
         assertEquals(NetworkChecker.ALL_GAP_MS, checker.waitBeforeAll())
         now += NetworkChecker.ALL_GAP_MS
         assertTrue(checker.all(s, up) != null)
     }
 
+    /** Items sharing a check share one measure but each gets its own verdict, by its own state. */
+    @Test fun resultsAreByItem() = runBlocking {
+        val calls = java.util.concurrent.ConcurrentHashMap<Check, AtomicInteger>()
+        val checker = NetworkChecker({ ch, _, _ -> calls.getOrPut(ch) { AtomicInteger() }.incrementAndGet(); Measure(btPort = 6881, btFirewalled = false) })
+        // defaults: « eMule par le VPN uniquement » off, « Tout couper si le VPN tombe » on
+        val kill = s.copy(vpnKillSwitch = true, emule = s.emule.copy(vpnOnly = false), bt = s.bt!!.copy(upnp = false))
+        val items = listOf("emule.vpnOnly", "link.killSwitch", "bt.tcp.in", "bt.upnp").map { NetworkCatalog.item(it)!! }
+        val res = checker.run(items, kill, up.copy(vpn = true)).associateBy { it.item }
+        assertEquals(Verdict.SKIPPED, res.getValue("emule.vpnOnly").verdict)
+        assertEquals(Verdict.OK, res.getValue("link.killSwitch").verdict)
+        assertEquals(Verdict.SKIPPED, res.getValue("bt.upnp").verdict)
+        assertEquals(Verdict.OK, res.getValue("bt.tcp.in").verdict)
+        assertEquals(1, calls.getValue(Check.BT_PORT).get())
+        assertEquals(items.map { it.id }.toSet(), res.keys)
+    }
+
+    /** RX-17: the outside port test only from its own line, never from « Tout vérifier » or a family. */
+    @Test fun outsideTestOnlyFromItsLine() = runBlocking {
+        val asked = java.util.Collections.synchronizedSet(mutableSetOf<Check>())
+        val checker = NetworkChecker({ ch, _, _ -> asked += ch; Measure(ed2k = e) })
+        val all = checker.all(s, up)!!
+        assertFalse(Check.ED2K_PORTS in asked)
+        assertTrue(all.single { it.item == "emule.ports" }.measured.contains("service extérieur"))
+        checker.run(listOf(NetworkCatalog.item("emule.ports")!!), s, up)
+        assertTrue(Check.ED2K_PORTS in asked)
+    }
+
+    @Test fun noFalseGoodNews() {
+        val unknown = verdict(Check.BT_PORT, Measure(btPort = 6881, btFirewalled = null))
+        assertFalse(unknown.measured, unknown.measured.contains("et ouvert"))
+        assertEquals(Verdict.SKIPPED, verdict(Check.ED2K_SECONDARY, Measure(ed2k = e.copy(server = null))).verdict)
+        assertEquals(Remedy.OPEN_WEB_UI, verdict(Check.WEB_UI, Measure(), up.copy(webUiError = "mot de passe")).remedy)
+        assertEquals("app", Family.SERVICES.page)
+    }
+
     /** RX-18: the report names every family and holds no address. */
     @Test fun reportHasNoAddress() {
         val res = listOf(
-            verdict(Check.ED2K_PORTS, Measure(ed2k = e, ports = PortTestResult("198.51.100.7", true, "", true, true, "UPnP", false, emptyList()))),
-            CheckResult(Check.WEB_UI, Verdict.OK, "http://192.168.1.20:8080 et 2a01:e0a:1:2::5"),
+            verdict(Check.ED2K_PORTS, Measure(ed2k = e, ports = PortTestResult("198.51.100.7", true, "", true, true, "UPnP", false, emptyList()))).copy(item = "emule.ports"),
+            CheckResult(Check.WEB_UI, Verdict.OK, "http://192.168.1.20:8080 et 2a01:e0a:1:2::5", item = "services.webui"),
         )
         val text = NetworkChecker.report(res, s, up)
         Family.entries.forEach { assertTrue(it.title, text.contains(it.title)) }
+        assertTrue(text.contains("vérification : Réussi"))
         listOf("198.51.100.7", "192.168.1.20", "2a01:e0a:1:2::5").forEach { assertFalse(it, text.contains(it)) }
     }
 

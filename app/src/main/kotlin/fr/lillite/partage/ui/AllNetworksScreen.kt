@@ -44,7 +44,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +56,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.UserSettings
@@ -77,20 +79,11 @@ import fr.lillite.partage.networks.Verdict
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What the page holds while it is open: the context snapshot and the last results of « Vérifier ». */
-private class PageModel(val probe: EnginesProbe) {
-    val checker = NetworkChecker(probe)
-    var context by mutableStateOf(NetContext())
-    var results by mutableStateOf<Map<fr.lillite.partage.networks.Check, CheckResult>>(emptyMap())
-    var running by mutableStateOf<Set<String>>(emptySet())
-}
-
 /** RX: Réglages › Tous les réseaux, every network and each of its parts, switch, state and check. */
 @Composable
 fun AllNetworksScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
-    val model = remember { PageModel(EnginesProbe(vm)) }
-    val scope = rememberCoroutineScope()
+    val model: AllNetworksModel = viewModel { AllNetworksModel(EnginesProbe(vm)) }
     val ctx = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("") }
     // RX-3: the first three families open; what the user opens or closes is kept while the page lives
@@ -99,30 +92,19 @@ fun AllNetworksScreen(vm: MainViewModel) {
     var applyAsk by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<NetItem?>(null) }
     var i2pAsk by remember { mutableStateOf(false) }
-    var allWait by remember { mutableStateOf(0L) }
+    val allWait = model.allWait
 
     // RX-8: every 2 s, only while the page is on screen
-    WhileVisible { while (true) { model.context = model.probe.context(vm.settings.value); allWait = model.checker.waitBeforeAll(); delay(REFRESH_MS) } }
+    WhileVisible { while (true) { model.context = model.probe.context(vm.settings.value); model.allWait = model.checker.waitBeforeAll(); delay(REFRESH_MS) } }
 
     val states = NetworkStates.all(settings, model.context)
-    fun set(item: NetItem, s: (UserSettings) -> UserSettings) {
+    fun set(item: NetItem, change: (UserSettings) -> UserSettings) {
         Journal.action("tous les réseaux : ${item.title}")
-        vm.update(s)
+        // before the first launch picks a BitTorrent profile, start from the one advised for this
+        // phone (as vm.updateBt does), never from the bare defaults
+        vm.update { s -> change(if (s.bt == null) s.copy(bt = vm.btSettings()) else s) }
     }
-    fun check(items: List<NetItem>, key: String) {
-        Journal.action("tous les réseaux : vérifier $key")
-        model.running = model.running + key
-        scope.launch {
-            try {
-                val c = model.probe.context(vm.settings.value).also { model.context = it }
-                val got = if (key == ALL) model.checker.all(vm.settings.value, c) else model.checker.run(items, vm.settings.value, c)
-                got?.let { list -> model.results = model.results + list.associateBy { it.check } }
-            } finally {
-                model.running = model.running - key
-                allWait = model.checker.waitBeforeAll()
-            }
-        }
-    }
+    fun check(items: List<NetItem>, key: String) = model.check(items, key) { vm.settings.value }
     fun remedy(r: Remedy) {
         when (r) {
             Remedy.ALLOW_LOCAL_NETWORK -> (ctx as? MainActivity)?.askLocalNetwork()
@@ -132,11 +114,12 @@ fun AllNetworksScreen(vm: MainViewModel) {
             Remedy.OPEN_EMULE -> vm.openSettings("emule")
             Remedy.OPEN_I2P -> vm.openSettings("SECURITY")
             Remedy.OPEN_PROTECTION -> vm.openSettings("protection")
+            Remedy.OPEN_WEB_UI -> vm.openSettings("app")
         }
     }
 
     LazyColumn(Modifier.fillMaxSize().testTag("tous-les-reseaux")) {
-        item {
+        item(key = "resume") {
             Summary(settings, model.context, allWait, ALL in model.running, onStart = { vm.startNetworks() }, onCheckAll = { check(NetworkCatalog.items, ALL) }) {
                 val text = NetworkChecker.report(model.results.values.toList(), vm.settings.value, model.context)
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Tous les réseaux", text))
@@ -144,7 +127,7 @@ fun AllNetworksScreen(vm: MainViewModel) {
             }
         }
         // RX-10: BitTorrent changes at the next start only
-        if (model.context.started && settings.bittorrent != model.context.bt.running && model.context.bt.headline.isNotBlank()) item {
+        if (NetworkStates.needsRestart(settings, model.context)) item(key = "rx10") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(if (settings.bittorrent) "BitTorrent démarrera au prochain démarrage des réseaux." else "BitTorrent s'arrêtera au prochain démarrage des réseaux.", style = MaterialTheme.typography.bodyMedium)
@@ -152,7 +135,8 @@ fun AllNetworksScreen(vm: MainViewModel) {
                 }
             }
         }
-        item {
+        // keyed: the RX-10 card coming or going must not rebuild the field (the keyboard would close)
+        item(key = "filtre") {
             OutlinedTextField(
                 filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
                 placeholder = { Text("Filtrer : i2p, dht, kad, port…") },
@@ -165,18 +149,18 @@ fun AllNetworksScreen(vm: MainViewModel) {
             val items = shown[f] ?: return@forEach
             val expanded = f.name in open || filter.isNotBlank()
             item(key = "f:" + f.name) {
-                FamilyHeader(f, items, settings, expanded, f.name in model.running, { openRaw = (if (f.name in open) open - f.name else open + f.name).joinToString(",") }, { check(items, f.name) }) { p -> vm.openSettings(p) }
+                FamilyHeader(f, items, settings, expanded, f.name in model.running, allWait, { openRaw = (if (f.name in open) open - f.name else open + f.name).joinToString(",") }, { check(items, f.name) }) { p -> vm.openSettings(p) }
             }
             if (expanded) items(items, key = { it.id }) { item ->
                 ItemRow(
-                    item, settings, states.getValue(item.id), item.check?.let { model.results[it] }, checking = item.id in model.running,
+                    item, settings, states.getValue(item.id), model.results[item.id], checking = item.id in model.running,
                     onCheck = { check(listOf(item), item.id) }, onPick = { pick = item }, onRemedy = ::remedy,
                 ) { v ->
                     if (item.id == "i2p.router" && v) i2pAsk = true else (item.control as? Control.Switch)?.let { sw -> set(item) { s -> sw.set(s, v) } }
                 }
             }
         }
-        item { Spacer(Modifier.padding(24.dp)) }
+        item(key = "fin") { Spacer(Modifier.padding(24.dp)) }
     }
 
     if (applyAsk) AlertDialog(
@@ -212,7 +196,7 @@ fun AllNetworksScreen(vm: MainViewModel) {
     pick?.let { item -> PickDialog(item, settings, { pick = null }) { v -> (item.control as Control.Pick).let { p -> set(item) { s -> p.set(s, v) } }; pick = null } }
 }
 
-private const val ALL = "tout"
+internal const val ALL = "tout"
 private const val REFRESH_MS = 2_000L
 
 @Composable
@@ -238,7 +222,7 @@ private fun Summary(s: UserSettings, c: NetContext, allWait: Long, checking: Boo
 }
 
 @Composable
-private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expanded: Boolean, checking: Boolean, onToggle: () -> Unit, onCheck: () -> Unit, onPage: (String) -> Unit) {
+private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expanded: Boolean, checking: Boolean, wait: Long, onToggle: () -> Unit, onCheck: () -> Unit, onPage: (String) -> Unit) {
     HorizontalDivider()
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +233,9 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Replier" else "Déplier")
         }
         if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (items.any { it.check != null }) TextButton(onCheck, enabled = !checking) { Text(if (checking) "Vérification…" else "Vérifier ${f.title}") }
+            if (items.any { it.check != null }) TextButton(onCheck, enabled = !checking && wait == 0L) {
+                Text(when { checking -> "Vérification…"; wait > 0 -> "Vérifier ${f.title} (dans ${(wait + 999) / 1000} s)"; else -> "Vérifier ${f.title}" })
+            }
             f.page?.let { p -> TextButton({ onPage(p) }) { Text("Tous les réglages de ${f.title}") } }
         }
     }
@@ -264,8 +250,8 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
     // RX-20: one TalkBack stop per row: name, value, state, the switch's role
     val row = when (c) {
         is Control.Switch -> base.toggleable(c.get(s), role = Role.Switch, onValueChange = onSwitch)
-        is Control.Pick -> base.clickable(onClick = onPick)
-        is Control.Info -> base
+        is Control.Pick -> base.clickable(onClickLabel = "Choisir", role = Role.Button, onClick = onPick)
+        is Control.Info -> base.semantics(mergeDescendants = true) {}
     }.semantics { stateDescription = item.valueText(s) + ", " + st.text }
     Column(row.rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -284,6 +270,8 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
             Spacer(Modifier.width(6.dp))
             Text(st.text, style = MaterialTheme.typography.bodySmall)
         }
+        // RX-10: said on the item itself, as well as in the card above
+        if (item.restart) Text("Pris en compte au prochain démarrage des réseaux", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             "Défaut : " + item.valueText(defaults) + (if (changed) " · modifié" else ""),
             style = MaterialTheme.typography.labelSmall, color = if (changed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,

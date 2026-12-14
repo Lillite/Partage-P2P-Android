@@ -752,7 +752,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     // ---- Built-in I2P router ----
 
-    private var i2pConnection: android.content.ServiceConnection? = null
+    @Volatile private var i2pConnection: android.content.ServiceConnection? = null
+
+    /** Why the router process could not be started (bindService refused), for Tous les réseaux; null otherwise. */
+    @Volatile private var i2pBindError: String? = null
     private var i2pConfig: Triple<Int, Int, Boolean>? = null
 
     /**
@@ -792,7 +795,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
                 i2pConfig = config
-            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+                i2pBindError = null
+            } else {
+                i2pBindError = "Android refuse de lancer le processus du routeur"
+                Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+            }
         }
     }
 
@@ -814,15 +821,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * it is not wanted. A blocking binder call: never on the main thread.
      */
     fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
-        if (i2pConnection == null) return null
-        val b = i2pBinder ?: return fr.lillite.partage.networks.I2pRouterState(bound = false)
+        // a refused start counts only while the router is still wanted
+        val wanted = started && prefs.settings.value.bittorrent && btSettings().i2pBuiltIn
+        val b = i2pBinder
+        return when {
+            wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
+            i2pConnection == null -> null
+            b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
+            else -> askI2pRouter(b)
+        }
+    }
+
+    private fun askI2pRouter(b: android.os.IBinder): fr.lillite.partage.networks.I2pRouterState {
         val data = android.os.Parcel.obtain()
         val reply = android.os.Parcel.obtain()
         return try {
-            if (!b.transact(I2pService.CODE_STATUS, data, reply, 0)) return fr.lillite.partage.networks.I2pRouterState(bound = false)
-            val error = reply.readString()
-            val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
-            fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+            if (b.transact(I2pService.CODE_STATUS, data, reply, 0)) {
+                val error = reply.readString()
+                val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
+                fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+            } else {
+                fr.lillite.partage.networks.I2pRouterState(bound = false)
+            }
         } catch (e: android.os.RemoteException) {
             Journal.w("I2P", "État du routeur illisible : ${e.message}")
             fr.lillite.partage.networks.I2pRouterState(bound = false)
@@ -831,8 +851,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
-    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
-    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
+    /**
+     * True when the SAM bridge BitTorrent really uses answers: another I2P app given as proxy
+     * (its own address and port), else the built-in router on 127.0.0.1.
+     */
+    fun i2pReady(): Boolean {
+        val (host, port) = torrent.samBridge() ?: return false
+        return fr.lillite.partage.i2p.I2pRouter.samAnswers(host, port, 1000)
+    }
 
     @Volatile private var link = Link.WIFI
 
@@ -967,6 +993,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
+
+    /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
+    val webUiRunning: Boolean get() = webUi != null
         private set
 
     /** Passwords the running web interface was started with (a change restarts it). */

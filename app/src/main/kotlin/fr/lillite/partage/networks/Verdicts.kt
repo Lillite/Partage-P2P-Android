@@ -32,12 +32,16 @@ object Verdicts {
 
     private fun btPort(i: In): CheckResult {
         val port = i.m.btPort ?: 0
+        // libtorrent may not have said yet whether peers reached it: never « ouvert » before it does
         return when {
             port == 0 -> i.fail("aucun port d'écoute", "Redémarre les réseaux", Remedy.APPLY_NOW)
             i.m.btFirewalled == true -> i.warn("port $port à l'écoute, mais fermé de l'extérieur", "Tout marche, avec moins de pairs : laisse UPnP et NAT-PMP activés ou ouvre ce port sur la box")
-            else -> i.ok("port $port à l'écoute et ouvert" + (i.m.dhtNodes?.let { " · $it nœuds DHT" } ?: ""))
+            i.m.btFirewalled == null -> i.ok("port $port à l'écoute, ouverture vue de l'extérieur pas encore connue" + dhtWords(i))
+            else -> i.ok("port $port à l'écoute et ouvert" + dhtWords(i))
         }
     }
+
+    private fun dhtWords(i: In) = i.m.dhtNodes?.let { " · $it nœuds DHT" } ?: ""
 
     private fun dht(i: In): CheckResult {
         val dead = i.m.deadRouters.orEmpty()
@@ -109,7 +113,8 @@ object Verdicts {
 
         fun secondary(i: In): CheckResult {
             val e = i.m.ed2k ?: return i.warn("état d'eMule inconnu")
-            return i.okIf(e.secondary.isNotEmpty() || e.server == null, "${e.secondary.size} serveur(s) secondaire(s) connecté(s)")
+            if (e.server == null) return CheckResult(i.check, Verdict.SKIPPED, "aucun serveur principal connecté : les secondaires viennent après lui")
+            return i.okIf(e.secondary.isNotEmpty(), "${e.secondary.size} serveur(s) secondaire(s) connecté(s)")
         }
 
         fun ports(i: In): CheckResult {
@@ -161,7 +166,7 @@ object Verdicts {
         }
 
         fun webUi(i: In) = when {
-            i.c.webUiError != null -> i.fail(i.c.webUiError, remedy = Remedy.OPEN_PROTECTION)
+            i.c.webUiError != null -> i.fail(i.c.webUiError, remedy = Remedy.OPEN_WEB_UI)
             i.m.webUi.isNullOrEmpty() -> i.warn("pas encore à l'écoute")
             else -> i.ok("à l'écoute sur ${i.m.webUi.size} adresse(s) du réseau local")
         }

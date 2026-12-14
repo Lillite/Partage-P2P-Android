@@ -24,8 +24,11 @@ class NetworkCatalogTest {
     }
 
     @Test fun theNetworksAskedForAreAllThere() {
-        listOf("bt", "bt.dht", "bt.utp", "bt.pex", "bt.lsd", "bt.webtorrent", "i2p.router", "i2p.sam", "i2p.dht", "i2p.transit", "emule", "ed2k", "kad", "community.irc", "community.directory", "links.natt", "services.webui")
-            .forEach { assertTrue("manque $it", NetworkCatalog.item(it) != null) }
+        listOf(
+            "bt", "bt.dht", "bt.tcp.in", "bt.tcp.out", "bt.utp.in", "bt.utp.out", "bt.pex", "bt.lsd", "bt.webtorrent",
+            "i2p.router", "i2p.sam", "i2p.dht", "i2p.transit", "emule", "ed2k", "kad",
+            "community.irc", "community.directory", "links.natt", "services.webui",
+        ).forEach { assertTrue("manque $it", NetworkCatalog.item(it) != null) }
     }
 
     /** RX-9: each switch writes the very setting it reads, and nothing else changes. */
@@ -37,13 +40,19 @@ class NetworkCatalogTest {
                 assertEquals("${item.id} = $v", v, c.get(after))
                 assertEquals("${item.id} relu", v, item.isOn(after))
             }
-            // the other items keep their value when this one goes back to where it was
-            val back = c.set(c.set(s, !c.get(s)), c.get(s))
-            NetworkCatalog.items.filter { it.id != item.id && it.keys.intersect(item.keys.toSet()).isEmpty() }.forEach { other ->
-                assertEquals("${item.id} a changé ${other.id}", other.valueText(s), other.valueText(back))
-            }
+            // off then back on (or the reverse) gives the very same settings, whole object
+            // compared, from varied starting points: a switch never overwrites a neighbour
+            varied.forEach { x -> assertEquals("${item.id} écrase un voisin", x, c.set(c.set(x, !c.get(x)), c.get(x))) }
         }
     }
+
+    /** Starting points where pairs of settings differ (in/out, mobile/everywhere, eMule modes). */
+    private val varied = listOf(
+        s,
+        s.copy(bt = s.bt!!.copy(tcpIncoming = false, tcpOutgoing = true, utpIncoming = true, utpOutgoing = false, dhtReadOnly = true, dhtReadOnlyOnMobile = false)),
+        s.copy(bt = s.bt!!.copy(dhtReadOnly = false, dhtReadOnlyOnMobile = true, i2pBuiltIn = true, proxyType = ProxyType.I2P), ed2k = false, kad = true),
+        s.copy(emule = s.emule.copy(servers = false, onMobile = false, networkMode = 1, uploadOnMobile = false), wifiOnly = true),
+    )
 
     @Test fun picksWriteTheirChoice() {
         NetworkCatalog.items.forEach { item ->
@@ -66,8 +75,12 @@ class NetworkCatalogTest {
         assertFalse(on("bt.dht", false).bt!!.dht)
         assertTrue(on("community.irc", true).emule.ircEnabled)
         assertTrue(on("services.webui", true).webUi)
-        val tcp = on("bt.tcp", false).bt!!
-        assertFalse(tcp.tcpIncoming || tcp.tcpOutgoing)
+        val tcp = on("bt.tcp.in", false).bt!!
+        assertFalse(tcp.tcpIncoming)
+        assertEquals(s.bt!!.tcpOutgoing, tcp.tcpOutgoing)
+        // « en données mobiles » never touches « partout »
+        val ro = s.copy(bt = s.bt!!.copy(dhtReadOnly = true, dhtReadOnlyOnMobile = true))
+        assertTrue((NetworkCatalog.item("bt.dht.ro")!!.control as Control.Switch).set(ro, false).bt!!.dhtReadOnly)
     }
 
     /** RX-22: the page changes no default; the defaults it shows are the code's, profile included. */
@@ -108,5 +121,7 @@ class NetworkCatalogTest {
         assertTrue(s.copy(bt = s.bt!!.copy(i2pBuiltIn = true)).i2pOn())
         assertTrue(s.copy(bt = s.bt!!.copy(proxyType = ProxyType.I2P)).i2pOn())
         assertNotEquals("coupé", NetworkCatalog.item("i2p.sam")!!.valueText(s.copy(bt = s.bt!!.copy(proxyType = ProxyType.I2P))))
+        // both set: BitTorrent takes the proxy (TorrentEngine.samBridge), the page says so
+        assertEquals("autre appli I2P (proxy)", NetworkCatalog.item("i2p.sam")!!.valueText(s.copy(bt = s.bt!!.copy(proxyType = ProxyType.I2P, i2pBuiltIn = true))))
     }
 }
