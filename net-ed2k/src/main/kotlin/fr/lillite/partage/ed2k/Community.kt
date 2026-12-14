@@ -1188,10 +1188,11 @@ class Community(
 
     /** Some clients only take encrypted connections: one more try, encrypted, when we know its hash (VF-12). */
     private fun retryEncrypted(r: BrowseRequest, c: PeerConnection): Boolean {
+        if (r.cryptTried || c.isObfuscated) return false
         val s = session()
         val point = r.point
         val hash = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
-        if (s == null || point == null || hash == null || r.cryptTried || c.isObfuscated) return false
+        if (s == null || point == null || hash == null) return false
         r.cryptTried = true
         Journal.debug(TAG) { "Liste de fichiers : nouvel essai chiffré vers ${r.host}:${r.port}" }
         val p = r.packet ?: RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)).also { r.packet = it }
