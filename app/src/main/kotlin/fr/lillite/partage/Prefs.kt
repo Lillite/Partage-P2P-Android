@@ -487,6 +487,15 @@ data class UserSettings(
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
     val imdbFiles: Boolean = false,
+    /**
+     * Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7,
+     * OE-42): each source is asked them one after the other; private trackers 3 at most.
+     */
+    val workTitles: Int = 12,
+    /** IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. */
+    val imdbAkas: Boolean = false,
+    /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */
+    val animeOffline: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
     /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */

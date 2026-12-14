@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancelAndJoin
@@ -1148,6 +1149,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         worksJob = viewModelScope.launch {
             // IMDb's files, when due: fetched beside the search, never in its way (200 Mo)
             if (app.link.value == Link.WIFI && settings.value.imdbFiles && engines.imdbFiles.needsRefresh()) refreshImdbFiles(force = false)
+            // OE-25, OE-36: the other files of the works search, the same way (Wi-Fi only, beside the search)
+            if (app.link.value == Link.WIFI && (settings.value.animeOffline || settings.value.imdbAkas)) refreshMediaFiles(force = false)
             val (dbs, bridge) = engines.mediaDbs()
             val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
             if (dbs.isEmpty()) { _works.value = fr.lillite.partage.search.media.WorkResults(emptyList(), emptyList(), emptySet(), emptyMap()); return@launch }
@@ -1165,6 +1168,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (season > 0 && episode > 0) append("E%02d".format(episode))
         }
         search(work.query(text, season, episode), newTab = true)
+    }
+
+    // ---- Every title of a work, searched together (OE-16, OE-26) ----
+
+    private val _workTitles = MutableStateFlow<fr.lillite.partage.search.media.TitleCollection?>(null)
+    /** The titles gathered for the card on screen, as the databases answer. */
+    val workTitles: StateFlow<fr.lillite.partage.search.media.TitleCollection?> = _workTitles.asStateFlow()
+    private var workTitlesJob: kotlinx.coroutines.Job? = null
+    private var workTitlesFor: fr.lillite.partage.core.Work? = null
+
+    /** Starts gathering every title of [work] (the card was opened): in the background, nothing waits on it. */
+    fun startWorkTitles(work: fr.lillite.partage.core.Work) {
+        if (workTitlesFor == work && workTitlesJob?.isActive == true) return
+        workTitlesJob?.cancel()
+        workTitlesFor = work
+        _workTitles.value = null
+        workTitlesJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            engines.workTitles.collect(work, engines.titleSources()).collect { _workTitles.value = it }
+        }
+    }
+
+    fun stopWorkTitles() { workTitlesJob?.cancel(); workTitlesJob = null; workTitlesFor = null; _workTitles.value = null }
+
+    /** The titles proposed for [work] (OE-14): all of them, up to the most a search can take (30). */
+    fun titleChoices(work: fr.lillite.partage.core.Work, titles: fr.lillite.partage.search.media.TitleCollection?): List<String> =
+        fr.lillite.partage.core.TitleVariants.of(work.title, work.originalTitle, titles?.titles ?: work.knownTitles(),
+            java.util.Locale.getDefault().language.ifEmpty { "fr" }, MAX_WORK_TITLES)
+
+    /**
+     * « Chercher les fichiers » with every title (OE-26): the titles the user kept ([chosen]), or, when
+     * they did not touch them, the first ones of the setting; when the titles are still coming in, at
+     * most 3 s more for them.
+     */
+    fun searchFilesForAll(work: fr.lillite.partage.core.Work, chosen: List<String>?, season: Int = 0, episode: Int = 0) {
+        viewModelScope.launch {
+            val titles = if (chosen != null) chosen else {
+                if (workTitlesFor == work && _workTitles.value?.done != true)
+                    kotlinx.coroutines.withTimeoutOrNull(TITLES_WAIT_MS) { _workTitles.first { it?.done == true } }
+                titleChoices(work, _workTitles.value.takeIf { workTitlesFor == work }).take(settings.value.workTitles.coerceIn(1, MAX_WORK_TITLES))
+            }
+            fun withEpisode(t: String) = buildString {
+                append(t)
+                if (season > 0) append(" S%02d".format(season))
+                if (season > 0 && episode > 0) append("E%02d".format(episode))
+            }
+            val main = titles.firstOrNull() ?: work.title
+            search(work.query(withEpisode(main), season, episode, titles.drop(1).map(::withEpisode)), newTab = true)
+        }
+    }
+
+    fun setWorkTitles(n: Int) = app.prefs.update { it.copy(workTitles = n.coerceIn(1, MAX_WORK_TITLES)) }
+
+    fun setImdbAkas(on: Boolean) {
+        app.prefs.update { it.copy(imdbAkas = on) }
+        if (!on) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.imdbAkas.delete() } else refreshMediaFiles(force = false)
+    }
+
+    fun setAnimeOffline(on: Boolean) {
+        app.prefs.update { it.copy(animeOffline = on) }
+        if (!on) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { engines.animeOffline.delete() } else refreshMediaFiles(force = false)
+    }
+
+    private val _mediaFilesState = MutableStateFlow("")
+    /** Where the anime database and IMDb's titles stand (OE-25, OE-36). */
+    val mediaFilesState: StateFlow<String> = _mediaFilesState.asStateFlow()
+
+    /** Fetches the anime database and IMDb's titles now, on Wi-Fi only, when their option is on. */
+    fun refreshMediaFiles(force: Boolean = true) {
+        if (app.link.value != Link.WIFI) { _mediaFilesState.value = "En attente du Wi-Fi : ces fichiers ne se téléchargent jamais en données mobiles."; return }
+        _mediaFilesState.value = "Téléchargement en cours…"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            engines.refreshMediaFiles(onWifi = true, force = force)
+            val df = java.text.DateFormat.getDateInstance()
+            _mediaFilesState.value = listOfNotNull(
+                engines.animeOffline.takeIf { settings.value.animeOffline }?.let { if (it.ready) "Base des animés à jour du " + df.format(java.util.Date(it.updatedAt)) + "." else "Base des animés : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)." },
+                engines.imdbAkas.takeIf { settings.value.imdbAkas }?.let {
+                    if (!settings.value.imdbFiles || !engines.imdbFiles.ready) "Titres IMDb : active d'abord « IMDb (fichiers) »."
+                    else if (it.ready) "Titres IMDb à jour du " + df.format(java.util.Date(it.updatedAt)) + "." else "Titres IMDb : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)."
+                },
+            ).joinToString(" ")
+        }
     }
 
     fun setMediaDb(id: String, on: Boolean) = app.prefs.update { it.copy(mediaDbsOff = if (on) it.mediaDbsOff - id else it.mediaDbsOff + id) }
@@ -2046,6 +2130,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         val CLIP_LINK = Regex("(magnet:\\?[^\\s<>\"]+|ed2k://\\|[^\\s<>\"]+)", RegexOption.IGNORE_CASE)
         const val MAX_SEARCH_TABS = 8
+        /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
+        const val MAX_WORK_TITLES = 30
+        /** Longest wait for titles still coming in, once « Chercher les fichiers » is touched (OE-26). */
+        const val TITLES_WAIT_MS = 3_000L
         /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
         const val INITIAL_DEMAND = 60
     }

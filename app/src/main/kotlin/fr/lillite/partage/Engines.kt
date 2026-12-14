@@ -1375,6 +1375,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val mediaSearch = fr.lillite.partage.search.media.MediaSearch(wikidata)
     /** IMDb's files on the phone (option, Wi-Fi only). */
     val imdbFiles = fr.lillite.partage.search.media.ImdbDataset(File(mediaDir, "imdb"))
+    /** IMDb's titles in every language (OE-25, option, Wi-Fi only, needs [imdbFiles]). */
+    val imdbAkas = fr.lillite.partage.search.media.ImdbAkas(File(mediaDir, "imdb"), imdbFiles)
+    /** The anime offline database (OE-36, option, Wi-Fi only). */
+    val animeOffline = fr.lillite.partage.search.media.AnimeOfflineDb(File(mediaDir, "animes"))
+    /** Every title of a work, gathered from the databases that know it (OE-16). */
+    val workTitles = fr.lillite.partage.search.media.WorkTitles()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -1385,7 +1391,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
         val st = prefs.settings.value
-        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
+        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet()) +
+            (if (st.animeOffline) setOf("animeoffline") else emptySet())
         val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
         // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
         // TheTVDB's tokens) is not thrown away at each search.
@@ -1393,7 +1400,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dbs = synchronized(mediaDbCache) {
             if (mediaDbCache.size > 64) mediaDbCache.clear()
             built.map { db ->
-                val sig = db.javaClass.name + "|" + keys.hashCode()
+                // the name too: iTunes is one class for several kinds of media (OE-29)
+                val sig = db.javaClass.name + "|" + db.name + "|" + keys.hashCode()
                 mediaDbCache.getOrPut(sig) { db }
             }
         }
@@ -1408,6 +1416,32 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private val mediaDbCache = HashMap<String, fr.lillite.partage.core.MediaDb>()
+
+    /**
+     * The databases that give every title of a work (OE-16): the active ones that can, Wikidata
+     * (when on) and IMDb's titles (when the option is on and its files are here).
+     */
+    fun titleSources(): List<fr.lillite.partage.core.TitleSource> {
+        val (dbs, bridge) = mediaDbs()
+        val st = prefs.settings.value
+        val extra = listOfNotNull(wikidata.takeIf { bridge }, imdbAkas.takeIf { st.imdbAkas && st.imdbFiles && it.ready })
+        return fr.lillite.partage.search.media.MediaCatalog.titleSources(dbs, extra)
+    }
+
+    /**
+     * The other files of the works search, when their option is on, the phone is on Wi-Fi and the copy
+     * is old enough (OE-25: IMDb's titles, a month; OE-36: the anime database, a week).
+     */
+    suspend fun refreshMediaFiles(onWifi: Boolean, force: Boolean = false): Boolean {
+        if (!onWifi) return false
+        val st = prefs.settings.value
+        var any = false
+        if (st.animeOffline && (force || animeOffline.needsRefresh()))
+            any = runCatching { animeOffline.refresh(force) }.onFailure { Journal.w("Médias", "Base des animés : ${it.message}") }.getOrDefault(false) || any
+        if (st.imdbAkas && st.imdbFiles && imdbFiles.ready && (force || imdbAkas.needsRefresh()))
+            any = runCatching { imdbAkas.refresh(force) }.onFailure { Journal.w("Médias", "Titres IMDb : ${it.message}") }.getOrDefault(false) || any
+        return any
+    }
 
     @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
 

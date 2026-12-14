@@ -1,6 +1,7 @@
 package fr.lillite.partage.search.media
 
 import fr.lillite.partage.core.MediaDb
+import fr.lillite.partage.core.TitleVariants
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkKind
 import fr.lillite.partage.core.WorkMerger
@@ -56,8 +57,21 @@ object MediaCatalog {
                 "Pour lever la limite : dans la console Google Cloud, crée un projet, active « Books API », puis crée une clé API.",
                 "Colle-la ici. Elle reste chiffrée sur ton téléphone.",
                 links = listOf("Ouvrir la console Google Cloud" to "https://console.cloud.google.com/apis/credentials"))),
-        MediaDbInfo("wikidata", "Wikidata", "Relie les numéros IMDb, TMDB, TVDB, AniDB, MusicBrainz… d'une même œuvre", setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME, WorkKind.MUSIC),
+        MediaDbInfo("wikidata", "Wikidata", "Relie les numéros IMDb, TMDB, TVDB, AniDB, MusicBrainz… d'une même œuvre ; cherche aussi films, séries, livres et jeux en français, en anglais et dans toutes les langues, et donne tous les titres d'une œuvre",
+            setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME, WorkKind.MUSIC, WorkKind.BOOK, WorkKind.GAME),
             home = "https://www.wikidata.org/", credit = "Données Wikidata (CC0)"),
+        // OE-29 to OE-34: databases without a key, on from the start
+        MediaDbInfo("itunes", "iTunes (Apple)", "Films, séries, albums, livres numériques et livres audio du magasin iTunes de ton pays",
+            setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.MUSIC, WorkKind.BOOK), home = "https://www.apple.com/itunes/",
+            credit = "Données films, séries, albums et livres : iTunes Search API (Apple)"),
+        MediaDbInfo("mangadex", "MangaDex", "Mangas, avec leurs titres dans toutes les langues", setOf(WorkKind.BOOK), home = "https://mangadex.org/",
+            credit = "Données mangas : MangaDex"),
+        MediaDbInfo("anilistmanga", "AniList (mangas)", "Mangas et romans japonais, titres japonais, romaji et anglais", setOf(WorkKind.BOOK), home = "https://anilist.co/"),
+        MediaDbInfo("shikimori", "Shikimori", "Animés, titres russes, anglais et japonais, numéros MyAnimeList", setOf(WorkKind.ANIME), home = "https://shikimori.one/",
+            credit = "Données animés : Shikimori"),
+        MediaDbInfo("deezer", "Deezer", "Albums et artistes", setOf(WorkKind.MUSIC), home = "https://www.deezer.com/", credit = "Données musique : Deezer"),
+        MediaDbInfo("gutendex", "Projet Gutenberg", "Livres du domaine public (par Gutendex)", setOf(WorkKind.BOOK), home = "https://www.gutenberg.org/",
+            credit = "Livres du domaine public : Projet Gutenberg (par Gutendex)"),
         MediaDbInfo("anidb", "AniDB (titres)", "Tous les titres d'animés, toutes langues, cherchés sur le téléphone (liste mise à jour au plus une fois par jour et demi)",
             setOf(WorkKind.ANIME), home = "https://anidb.net/", credit = "Titres d'animés : AniDB"),
         MediaDbInfo("tmdb", "TMDB", "Films et séries, affiches, titres en français", setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME),
@@ -116,6 +130,20 @@ object MediaCatalog {
                 "Avec une clé d'abonné, le PIN est sur ta page d'abonnement.",
                 "Sans clé, TVmaze et Wikidata donnent déjà les numéros TVDB.",
                 links = listOf("Ouvrir la page API de TheTVDB" to "https://thetvdb.com/api-information"))),
+        // OE-35: Simkl, with the user's free client id
+        MediaDbInfo("simkl", "Simkl", "Films, séries et animés, tous leurs titres, numéros TMDB, IMDb et MyAnimeList", setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME),
+            fields = listOf(MediaKeyField("clientId", "Client ID")), home = "https://simkl.com/",
+            credit = "Données films, séries et animés : Simkl (simkl.com), avec un lien vers chaque fiche",
+            guide = guide("Crée un compte Simkl gratuit et connecte-toi.",
+                "Ouvre la page Développeurs de Simkl et crée une application (nom au choix ; si une adresse de redirection est demandée : urn:ietf:wg:oauth:2.0:oob). L'usage personnel et non commercial est gratuit.",
+                "Copie le « Client ID » de l'application et colle-le ici. Il reste chiffré sur ton téléphone.",
+                links = listOf("Ouvrir la page Développeurs de Simkl" to "https://simkl.com/settings/developer/"))),
+        // OE-36, OE-25: options downloaded on Wi-Fi only, turned on in « Bases »
+        MediaDbInfo("animeoffline", "Base hors ligne des animés", "Environ 41 000 animés et tous leurs synonymes (MyAnimeList, AniList, AniDB, Kitsu, Anime-Planet…), cherchés sur le téléphone. Option : téléchargée en Wi-Fi seulement, une fois par semaine au plus",
+            setOf(WorkKind.ANIME), defaultOn = false, home = "https://github.com/manami-project/anime-offline-database",
+            credit = "Données animés : anime-offline-database (manami-project), sous licence ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"),
+        MediaDbInfo("imdbakas", "IMDb (titres dans toutes les langues)", "Tous les titres des films et séries d'IMDb, dans chaque pays et chaque langue. Option : demande les fichiers IMDb ; plusieurs centaines de Mo en Wi-Fi seulement, une fois par mois au plus",
+            setOf(WorkKind.MOVIE, WorkKind.SERIES), defaultOn = false, home = "https://www.imdb.com/"),
         MediaDbInfo("imdbfiles", "IMDb (fichiers)", "Tous les films et séries d'IMDb, cherchés sur le téléphone. Option : environ 200 Mo téléchargés en Wi-Fi seulement, une fois par semaine au plus",
             setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.GAME), defaultOn = false, home = "https://www.imdb.com/",
             credit = "Information courtesy of IMDb (https://www.imdb.com). Used with permission."),
@@ -129,7 +157,16 @@ object MediaCatalog {
      */
     fun build(on: Set<String>, keys: Map<String, String>, dir: File, client: OkHttpClient, language: String = "fr-FR"): List<MediaDb> {
         fun k(db: String, f: String) = keys["$db.$f"]?.trim()?.takeIf { it.isNotEmpty() }
-        return ALL.filter { it.id in on }.mapNotNull { i ->
+        return ALL.filter { it.id in on }.flatMap { i ->
+            when (i.id) {
+                // one iTunes database per kind of media, sharing Apple's pace (OE-29)
+                "itunes" -> ItunesDb.Media.entries.map { ItunesDb(it, ItunesDb.country(language), client) }
+                else -> listOfNotNull(one(i, ::k, dir, client, language))
+            }
+        }
+    }
+
+    private fun one(i: MediaDbInfo, k: (String, String) -> String?, dir: File, client: OkHttpClient, language: String): MediaDb? =
             when (i.id) {
                 "tvmaze" -> TvMazeDb(client)
                 "anilist" -> AniListDb(client)
@@ -138,7 +175,8 @@ object MediaCatalog {
                 "musicbrainz" -> MusicBrainzDb(client)
                 "openlibrary" -> OpenLibraryDb(client)
                 "googlebooks" -> GoogleBooksDb(k("googlebooks", "key"), client)
-                "wikidata" -> null // the bridge: used by MediaSearch to complete the cards
+                // the bridge (MediaSearch completes the cards with it) and, since OE-28, a database searched too
+                "wikidata" -> WikidataDb(client, language = language)
                 "anidb" -> AniDbTitles(File(dir, "anidb"), client)
                 "tmdb" -> k("tmdb", "key")?.let { TmdbDb(it, language, client) }
                 "omdb" -> k("omdb", "key")?.let { OmdbDb(it, client) }
@@ -151,18 +189,30 @@ object MediaCatalog {
                 "comicvine" -> k("comicvine", "key")?.let { ComicVineDb(it, client) }
                 "tvdb" -> k("tvdb", "key")?.let { TvdbDb(it, k("tvdb", "pin"), client) }
                 "imdbfiles" -> ImdbDataset(File(dir, "imdb"), client).takeIf { it.ready }
-                else -> null
+                "mangadex" -> MangaDexDb(client)
+                "anilistmanga" -> AniListMangaDb(client)
+                "shikimori" -> ShikimoriDb(client)
+                "deezer" -> DeezerDb(client)
+                "gutendex" -> GutendexDb(client)
+                "simkl" -> k("simkl", "clientId")?.let { SimklDb(it, client) }
+                "animeoffline" -> AnimeOfflineDb(File(dir, "animes"), client).takeIf { it.ready }
+                else -> null // imdbakas: titles only, see [titleSources]
             }
-        }
-    }
+
+    /**
+     * The databases that give every title of a work (OE-16): those of [dbs] that can, and the
+     * [extra] ones that are not searched for works (Wikidata as the bridge, IMDb's titles).
+     */
+    fun titleSources(dbs: List<MediaDb>, extra: List<fr.lillite.partage.core.TitleSource> = emptyList()): List<fr.lillite.partage.core.TitleSource> =
+        (dbs.filterIsInstance<fr.lillite.partage.core.TitleSource>() + extra).distinctBy { it.name }
 
     /** On by default: every database without a key, except the IMDb files (an option). */
     val DEFAULT_ON: Set<String> = ALL.filter { it.defaultOn && !it.needsKey }.map { it.id }.toSet() +
         ALL.filter { it.needsKey }.map { it.id }.toSet()
 }
 
-/** What a works search has so far. */
-data class WorkResults(val works: List<Work>, val asked: List<String>, val answered: Set<String>, val errors: Map<String, String>) {
+/** What a works search has so far. [retry]: the other spelling tried when nothing was found (OE-38). */
+data class WorkResults(val works: List<Work>, val asked: List<String>, val answered: Set<String>, val errors: Map<String, String>, val retry: String? = null) {
     val done get() = answered.size + errors.size >= asked.size
 }
 
@@ -170,6 +220,8 @@ data class WorkResults(val works: List<Work>, val asked: List<String>, val answe
  * Asks every chosen database at once, each at its own pace, and gives the merged cards as answers
  * come in (one card per work). Answers are kept 24 hours, so asking again costs the databases nothing.
  * Wikidata then completes the first cards with the numbers the other databases know them by.
+ * When every database answered and none found anything, the text is tried again without accents,
+ * punctuation, leading article or subtitle (OE-38).
  */
 class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () -> Long = System::currentTimeMillis) {
     private val cache = object : LinkedHashMap<String, Pair<Long, List<Work>>>(64, 0.75f, true) {
@@ -179,27 +231,55 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
     private fun cached(key: String): List<Work>? = synchronized(cache) { cache[key]?.takeIf { now() - it.first < TTL_MS }?.second }
     private fun keep(key: String, works: List<Work>) = synchronized(cache) { cache[key] = now() to works }
 
+    /** Other spellings of [text] worth a second try (OE-38), in order, without repeats. */
+    fun retries(text: String): List<String> {
+        val t = text.trim()
+        return listOfNotNull(
+            TitleVariants.withoutAccents(t),
+            TitleVariants.withoutPunctuation(TitleVariants.withoutAccents(t)),
+            TitleVariants.withoutArticle(TitleVariants.withoutPunctuation(TitleVariants.withoutAccents(t))),
+            TitleVariants.withoutSubtitle(t),
+        ).map { it.trim() }.filter { it.isNotEmpty() && TitleVariants.key(it) != TitleVariants.key(t) }.distinctBy { TitleVariants.key(it) }.take(MAX_RETRIES)
+    }
+
     fun search(text: String, dbs: List<MediaDb>, kind: WorkKind? = null): Flow<WorkResults> = channelFlow {
         val chosen = dbs.filter { kind == null || kind in it.kinds }
         val asked = chosen.map { it.name }
         val answers = LinkedHashMap<String, List<Work>>()
         val errors = LinkedHashMap<String, String>()
-        val inbox = Channel<Pair<String, Result<List<Work>>>>(Channel.UNLIMITED)
-        val q = normalize(text)
-        coroutineScope {
+        var retry: String? = null
+        fun merged() = WorkMerger.merge(answers.values.flatten()).filter { kind == null || it.kind == kind }
+        /** Every chosen database for [q], answers in as they come. */
+        suspend fun round(q: String, report: Boolean) = coroutineScope {
+            val inbox = Channel<Pair<String, Result<List<Work>>>>(Channel.UNLIMITED)
+            // same words, same accents: the same answer (a spelling without accents is asked for real)
+            val k = TitleVariants.key(q)
             for (db in chosen) launch {
-                val key = db.name + "|" + q
+                val key = db.name + "|" + k
                 val r = cached(key)?.let { Result.success(it) } ?: runCatching {
-                    withTimeoutOrNull(TIMEOUT_MS) { db.search(text) } ?: throw java.io.IOException("pas de réponse en ${TIMEOUT_MS / 1000} s")
+                    withTimeoutOrNull(TIMEOUT_MS) { db.search(q) } ?: throw java.io.IOException("pas de réponse en ${TIMEOUT_MS / 1000} s")
                 }.onSuccess { keep(key, it) }
                 inbox.send(db.name to r)
             }
-            fun merged() = WorkMerger.merge(answers.values.flatten()).filter { kind == null || it.kind == kind }
             repeat(chosen.size) {
                 val (name, r) = inbox.receive()
-                r.onSuccess { answers[name] = it }.onFailure { errors[name] = it.message ?: it.toString() }
-                send(WorkResults(merged(), asked, answers.keys.toSet(), errors.toMap()))
+                if (report) {
+                    r.onSuccess { answers[name] = it }.onFailure { errors[name] = it.message ?: it.toString() }
+                    send(WorkResults(merged(), asked, answers.keys.toSet(), errors.toMap()))
+                } else r.onSuccess { if (it.isNotEmpty()) answers[name] = (answers[name].orEmpty() + it) }
             }
+        }
+        round(text, report = true)
+        // OE-38: nothing at all, though some database answered: other spellings, one after the other
+        if (merged().isEmpty() && answers.isNotEmpty()) for (other in retries(text)) {
+            round(other, report = false)
+            if (merged().isNotEmpty()) {
+                retry = other
+                send(WorkResults(merged(), asked, answers.keys.toSet(), errors.toMap(), retry))
+                break
+            }
+        }
+        coroutineScope {
             // the bridge: the first cards get the numbers they lack (IMDb for an anime, AniDB for a film…)
             val wd = wikidata ?: return@coroutineScope
             val first = merged()
@@ -211,7 +291,7 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
                     cached(key)?.firstOrNull() ?: runCatching { withTimeoutOrNull(TIMEOUT_MS) { wd.enrich(w) } }.getOrNull()?.also { keep(key, listOf(it)) } ?: w
                 }
             }.map { it.await() }
-            send(WorkResults(WorkMerger.merge(enriched + first.drop(ENRICH)), asked, answers.keys.toSet(), errors.toMap()))
+            send(WorkResults(WorkMerger.merge(enriched + first.drop(ENRICH)), asked, answers.keys.toSet(), errors.toMap(), retry))
         }
     }
 
@@ -219,5 +299,7 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
         const val TTL_MS = 24L * 3600 * 1000
         const val TIMEOUT_MS = 30_000L
         const val ENRICH = 5
+        /** Other spellings tried at most when nothing was found (OE-38). */
+        const val MAX_RETRIES = 3
     }
 }

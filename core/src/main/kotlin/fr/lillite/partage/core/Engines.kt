@@ -17,6 +17,18 @@ interface SearchSource {
      * null: never. Sites with accounts and heavy network searches ask far less often.
      */
     val liveEveryMillis: Long? get() = LiveSearch.PUBLIC_MS
+
+    /**
+     * How many titles of a work this source is asked at most, main title included, one after the
+     * other (OE-7). Sites with accounts (private trackers, careful sites) get 3: their care budget
+     * is for the user's own searches.
+     */
+    val maxTitles: Int get() = if (liveEveryMillis == LiveSearch.CAREFUL_MS) CAREFUL_TITLES else Int.MAX_VALUE
+
+    companion object {
+        /** Titles of a work asked of a site with an account, main title included (OE-7). */
+        const val CAREFUL_TITLES = 3
+    }
 }
 
 /** Rhythms of the live search: what a site or a network can bear without being bothered. */

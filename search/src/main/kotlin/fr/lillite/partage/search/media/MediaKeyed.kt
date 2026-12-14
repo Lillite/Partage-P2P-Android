@@ -1,6 +1,8 @@
 package fr.lillite.partage.search.media
 
+import fr.lillite.partage.core.LangTitle
 import fr.lillite.partage.core.MediaDb
+import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
@@ -53,7 +55,7 @@ class OmdbDb(private val key: String, private val client: OkHttpClient = Http.cl
 }
 
 /** Trakt: films and series with every number (Trakt, IMDb, TMDB, TVDB). The user's free application id. */
-class TraktDb(private val clientId: String, private val client: OkHttpClient = Http.client, private val base: String = "https://api.trakt.tv") : MediaDb {
+class TraktDb(private val clientId: String, private val client: OkHttpClient = Http.client, private val base: String = "https://api.trakt.tv") : MediaDb, TitleSource {
     override val name = "Trakt"
     override val kinds = setOf(WorkKind.MOVIE, WorkKind.SERIES)
 
@@ -63,6 +65,21 @@ class TraktDb(private val clientId: String, private val client: OkHttpClient = H
         SitePolicy.pace("api.trakt.tv", name, careful = false, delayMs = 1_000)
         return parseSearch(Http.fetch(client, url, headers = mapOf("Content-Type" to "application/json",
             "trakt-api-version" to "2", "trakt-api-key" to clientId), userAgent = APP_UA).first)
+    }
+
+    /** A film's or show's titles by country (OE-22), by its Trakt or IMDb number (Trakt takes both in the address). */
+    override suspend fun titles(work: Work): List<LangTitle> {
+        if (work.kind != WorkKind.MOVIE && work.kind != WorkKind.SERIES) return emptyList()
+        val id = work.ids.trakt?.toString() ?: work.ids.imdb ?: return emptyList()
+        val type = if (work.kind == WorkKind.MOVIE) "movies" else "shows"
+        SitePolicy.pace("api.trakt.tv", name, careful = false, delayMs = 1_000)
+        return parseAliases(Http.fetch(client, "$base/$type/$id/aliases", headers = mapOf("Content-Type" to "application/json",
+            "trakt-api-version" to "2", "trakt-api-key" to clientId), userAgent = APP_UA).first)
+    }
+
+    fun parseAliases(json: String): List<LangTitle> = parse(json).arr().mapNotNull { e ->
+        val a = e.obj() ?: return@mapNotNull null
+        a.s("title")?.let { LangTitle(it, a.s("country"), name) }
     }
 
     fun parseSearch(json: String): List<Work> = parse(json).arr().mapNotNull { e ->
@@ -291,7 +308,7 @@ class ComicVineDb(private val key: String, private val client: OkHttpClient = Ht
  * app logs in once and keeps the token about a month, as TheTVDB asks.
  */
 class TvdbDb(private val key: String, private val pin: String? = null, private val client: OkHttpClient = Http.client,
-             private val base: String = "https://api4.thetvdb.com/v4") : MediaDb {
+             private val base: String = "https://api4.thetvdb.com/v4") : MediaDb, TitleSource {
     override val name = "TheTVDB"
     override val kinds = setOf(WorkKind.SERIES, WorkKind.MOVIE, WorkKind.ANIME)
     @Volatile private var token: Pair<String, Long>? = null
@@ -312,6 +329,27 @@ class TvdbDb(private val key: String, private val pin: String? = null, private v
         SitePolicy.pace("api4.thetvdb.com", name, careful = false, delayMs = 1_000)
         return parseSearch(Http.fetch(client, url, headers = mapOf("Authorization" to "Bearer $t", "Accept" to "application/json"), userAgent = APP_UA).first)
     }
+
+    /** A series' name and aliases in every language (OE-23), by its TVDB number. */
+    override suspend fun titles(work: Work): List<LangTitle> {
+        val id = work.ids.tvdb ?: return emptyList()
+        if (work.kind != WorkKind.SERIES && work.kind != WorkKind.ANIME) return emptyList()
+        val t = token()
+        SitePolicy.pace("api4.thetvdb.com", name, careful = false, delayMs = 1_000)
+        return parseExtended(Http.fetch(client, "$base/series/$id/extended?short=true", headers = mapOf("Authorization" to "Bearer $t", "Accept" to "application/json"), userAgent = APP_UA).first)
+    }
+
+    /** TheTVDB's « aliases »: a name and its three-letter language (« fra », « jpn »…). */
+    fun parseExtended(json: String): List<LangTitle> {
+        val d = parse(json).obj().o("data") ?: return emptyList()
+        return listOfNotNull(d.s("name")?.let { LangTitle(it, d.s("originalLanguage"), name) }) + d["aliases"].arr().mapNotNull { e ->
+            val a = e.obj() ?: return@mapNotNull null
+            a.s("name")?.let { LangTitle(it, a.s("language")?.let(::iso2) ?: a.s("language"), name) }
+        }
+    }
+
+    private fun iso2(l: String) = mapOf("fra" to "fr", "eng" to "en", "jpn" to "ja", "deu" to "de", "spa" to "es", "ita" to "it", "por" to "pt",
+        "rus" to "ru", "zho" to "zh", "kor" to "ko", "nld" to "nl", "pol" to "pl", "swe" to "sv", "tur" to "tr", "ara" to "ar")[l]
 
     fun parseSearch(json: String): List<Work> = parse(json).obj()?.get("data").arr().mapNotNull { e ->
         val d = e.obj() ?: return@mapNotNull null
