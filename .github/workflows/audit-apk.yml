@@ -37,6 +37,11 @@ jobs:
       mobsf:
         image: opensecurity/mobile-security-framework-mobsf:v4.7.1@sha256:1b45341273da0e3e520a979903b5c75a5814d165e31e3093fe20540ae70dec96
         ports: ['8000:8000']
+        # 14 déc. : la machine de GitHub a « perdu la communication » au milieu d'une analyse de
+        # 46 min (MobSF prenait toute la mémoire et le processeur, l'agent du runner en est mort).
+        # MobSF est donc borné (machine : 4 cœurs, 16 Go) : s'il dépasse, c'est lui qui est arrêté,
+        # et le journal dit pourquoi, au lieu de perdre la machine sans trace.
+        options: --memory=12g --memory-swap=12g --cpus=3
         env:
           MOBSF_API_KEY: audit-ci-partage
     steps:
@@ -74,8 +79,12 @@ jobs:
             echo "::error::MobSF ne répond plus ($1). Journal du serveur MobSF :"
             docker logs --tail 200 "$CONTENEUR" 2>&1 || true
             docker stats --no-stream "$CONTENEUR" 2>&1 || true
+            docker inspect -f 'État : {{.State.Status}}, arrêté faute de mémoire : {{.State.OOMKilled}}' "$CONTENEUR" 2>&1 || true
             exit 1
           }
+          # Mémoire et processeur de MobSF toutes les minutes, pour voir une montée avant un blocage.
+          ( while sleep 60; do docker stats --no-stream --format 'MobSF : {{.CPUPerc}} processeur, {{.MemUsage}}' "$CONTENEUR" 2>&1 || true; done ) &
+          trap 'kill $! 2>/dev/null || true' EXIT
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"
