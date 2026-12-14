@@ -398,6 +398,8 @@ data class UserSettings(
     val theme: String = "system",
     /** Material You colours from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = true,
+    /** Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). */
+    val display: DisplaySettings = DisplaySettings(),
     /**
      * Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
@@ -565,6 +567,8 @@ data class UserSettings(
 fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
     // the « Flux » page and the « Plus » button: the saved order is moved once (cahier BB)
     .let { if (it.barVersion < 1) it.copy(tabOrder = Tabs.migrate(it.tabOrder), barVersion = 1) else it }
+    // AF-27: display values out of range (hand-edited or imported file) brought back in range
+    .let { with(Display) { it.copy(display = it.display.normalized()) } }
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
