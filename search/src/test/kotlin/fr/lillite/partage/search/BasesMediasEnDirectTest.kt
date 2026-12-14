@@ -30,7 +30,15 @@ import java.io.File
  * when a database no longer answers or its answer is no longer read.
  */
 class BasesMediasEnDirectTest {
+    /** Failures of the runner's network, not of our reading: a shared address limited or refused, no route. */
+    private fun ci(why: String) = listOf("unreachable", "HTTP 429", "HTTP 403", "Cloudflare", "timed out", "UnknownHost").any { why.contains(it, ignoreCase = true) }
+
     private fun c(name: String, block: suspend () -> Int): Pair<String, suspend () -> Int> = name to block
+
+    private companion object {
+        /** Broken on the service's side, the code kept so that it works again as soon as the service does. */
+        val KNOWN_UPSTREAM = setOf("iTunes (films)", "iTunes (séries)")
+    }
 
     private fun itunesQuery(m: ItunesDb.Media) = when (m) {
         ItunesDb.Media.MOVIE -> "Inception"
@@ -59,26 +67,41 @@ class BasesMediasEnDirectTest {
         c("Wikidata (titres)") { WikidataDb().titles(Work("Inception", WorkKind.MOVIE, ids = WorkIds(imdb = "tt1375666"))).size },
     ) + ItunesDb.Media.entries.map { m -> c("iTunes (${m.label})") { ItunesDb(m).search(itunesQuery(m)).size } }
 
+    private class Answer(val name: String, val n: Int?, val why: String)
+
+    private fun report(answers: List<Answer>, dead: List<String>, unreachable: List<String>, known: List<String>) = buildString {
+        appendLine("## Veille des bases de médias")
+        appendLine()
+        appendLine("| Base | Fiches ou titres lus |")
+        appendLine("| --- | --- |")
+        answers.forEach { appendLine("| ${it.name} | " + (it.n?.toString() ?: "échec : " + it.why.replace('|', '/').take(160)) + " |") }
+        appendLine()
+        appendLine(if (dead.isEmpty()) "Aucune base cassée." else "À regarder : " + dead.joinToString(", ") + ".")
+        if (unreachable.isNotEmpty()) {
+            appendLine()
+            appendLine(
+                "Injoignables depuis les machines de GitHub (réseau, limite de débit ou protection anti-robots, pas une panne de lecture) : " +
+                    unreachable.joinToString(", ") + ".",
+            )
+        }
+        if (known.isNotEmpty()) {
+            appendLine()
+            appendLine(
+                "Panne connue côté service (recherche de films et séries d'iTunes, https://developer.apple.com/forums/thread/848610) : " +
+                    known.joinToString(", ") + ".",
+            )
+        }
+    }
+
     @Test fun everyDatabaseAnswers() = runBlocking {
         assumeTrue(System.getenv("PARTAGE_VEILLE_MEDIAS") == "1")
         val checks = checks()
-        val rows = ArrayList<String>()
-        val dead = ArrayList<String>()
-        for ((name, check) in checks) {
-            val r = runCatching { check() }
-            val n = r.getOrNull()
-            if (n == null || n == 0) dead += name
-            rows += "| $name | " + (n?.toString() ?: "échec : " + (r.exceptionOrNull()?.message ?: "?").replace('|', '/').take(160)) + " |"
-        }
-        val report = buildString {
-            appendLine("## Veille des bases de médias")
-            appendLine()
-            appendLine("| Base | Fiches ou titres lus |")
-            appendLine("| --- | --- |")
-            rows.forEach { appendLine(it) }
-            appendLine()
-            appendLine(if (dead.isEmpty()) "Toutes les bases répondent." else "À regarder : " + dead.joinToString(", ") + ".")
-        }
+        val answers = checks.map { (name, check) -> runCatching { check() }.let { Answer(name, it.getOrNull(), it.exceptionOrNull()?.message ?: "?") } }
+        val failing = answers.filter { (it.n ?: 0) == 0 }
+        val known = failing.filter { it.name in KNOWN_UPSTREAM }.map { it.name }
+        val unreachable = failing.filter { it.name !in KNOWN_UPSTREAM && it.n == null && ci(it.why) }.map { it.name }
+        val dead = failing.map { it.name } - known.toSet() - unreachable.toSet()
+        val report = report(answers, dead, unreachable, known)
         System.getenv("PARTAGE_VEILLE_RAPPORT")?.let { File(it).writeText(report) }
         println(report)
         if (dead.isNotEmpty()) throw AssertionError("Bases sans réponse lisible : " + dead.joinToString(", "))

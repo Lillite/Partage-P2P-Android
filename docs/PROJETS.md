@@ -226,7 +226,7 @@ IMDb est couvert par ses fichiers officiels ci-dessus.
 | iTunes Search | [performance-partners.apple.com/search-api](https://performance-partners.apple.com/search-api) | films, séries, albums, livres, livres audio, pays de l'appareil | aperçus audio (inutiles ici) |
 | MangaDex | [api.mangadex.org/docs](https://api.mangadex.org/docs/) | `/manga` : titres et titres alternatifs de toutes les langues, couverture, liens AniList/MAL/Kitsu | chapitres (lecture, hors sujet) |
 | AniList (manga) | [docs.anilist.co](https://docs.anilist.co/) | GraphQL `Media(type: MANGA)` : titres romaji/anglais/natif, synonymes | comptes utilisateur |
-| Shikimori | [shikimori.one/api/doc/graphql](https://shikimori.one/api/doc/graphql) | GraphQL `animes` : titres russe, anglais, japonais, synonymes | comptes, forums |
+| Shikimori | [shikimori.io/api/doc/graphql](https://shikimori.io/api/doc/graphql) | GraphQL `animes` : titres russe, anglais, japonais, synonymes | comptes, forums |
 | Deezer | [developers.deezer.com/api](https://developers.deezer.com/api) | `/search/album` | lecture (extraits seulement, inutile) |
 | Gutendex (Projet Gutenberg) | [gutendex.com](https://gutendex.com/) | `/books?search=` : livres libres, auteurs | téléchargement direct des livres (déjà possible par le lien) |
 | Simkl | [simkl.docs.apiary.io](https://simkl.docs.apiary.io/) | `/search/all` (clé client), tous les titres, identifiants croisés | synchronisation de listes (compte) |

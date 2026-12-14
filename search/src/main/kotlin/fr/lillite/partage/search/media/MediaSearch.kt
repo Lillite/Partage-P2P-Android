@@ -68,7 +68,7 @@ object MediaCatalog {
         MediaDbInfo("mangadex", "MangaDex", "Mangas, avec leurs titres dans toutes les langues", setOf(WorkKind.BOOK), home = "https://mangadex.org/",
             credit = "Données mangas : MangaDex"),
         MediaDbInfo("anilistmanga", "AniList (mangas)", "Mangas et romans japonais, titres japonais, romaji et anglais", setOf(WorkKind.BOOK), home = "https://anilist.co/"),
-        MediaDbInfo("shikimori", "Shikimori", "Animés, titres russes, anglais et japonais, numéros MyAnimeList", setOf(WorkKind.ANIME), home = "https://shikimori.one/",
+        MediaDbInfo("shikimori", "Shikimori", "Animés, titres russes, anglais et japonais, numéros MyAnimeList", setOf(WorkKind.ANIME), home = "https://shikimori.io/",
             credit = "Données animés : Shikimori"),
         MediaDbInfo("deezer", "Deezer", "Albums et artistes", setOf(WorkKind.MUSIC), home = "https://www.deezer.com/", credit = "Données musique : Deezer"),
         MediaDbInfo("gutendex", "Projet Gutenberg", "Livres du domaine public (par Gutendex)", setOf(WorkKind.BOOK), home = "https://www.gutenberg.org/",

@@ -179,7 +179,7 @@ class AniListMangaDb(private val client: OkHttpClient = Http.client, private val
  * Shikimori, OE-32: anime with their Russian, English and Japanese titles and synonyms, and their
  * MyAnimeList number. No key; Shikimori allows 5 requests a second and 90 a minute: one a second.
  */
-class ShikimoriDb(private val client: OkHttpClient = Http.client, private val base: String = "https://shikimori.one") : MediaDb {
+class ShikimoriDb(private val client: OkHttpClient = Http.client, private val base: String = "https://shikimori.io") : MediaDb {
     override val name = "Shikimori"
     override val kinds = setOf(WorkKind.ANIME)
 
@@ -188,7 +188,7 @@ class ShikimoriDb(private val client: OkHttpClient = Http.client, private val ba
             put("query", QUERY)
             put("variables", buildJsonObject { put("q", text) })
         }.toString()
-        SitePolicy.pace("shikimori.one", name, careful = false, delayMs = 1_000)
+        SitePolicy.pace("shikimori.io", name, careful = false, delayMs = 1_000)
         return parseSearch(Http.postJsonWith(client, "$base/api/graphql", body, mapOf("User-Agent" to APP_UA, "Accept" to "application/json")))
     }
 
