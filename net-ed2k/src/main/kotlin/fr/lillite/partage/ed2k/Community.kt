@@ -345,7 +345,12 @@ class Community(
         if (byUser.isNotEmpty()) pending.values.forEach { l -> l.removeAll { it in out } }
         if (byAddress.isNotEmpty()) pendingByUser.values.forEach { l -> l.removeAll { it in out } }
         out.keys.forEach {
-            if (mayReceive(c, it)) { c.send(it); if (isListRequest(it)) listAsked(c) }
+            if (mayReceive(c, it)) {
+                // a list asked for on this connection may be up to 2 MB, a stray one may not (VF-1)
+                if (isListRequest(it)) c.expectingList = true
+                c.send(it)
+                if (isListRequest(it)) listAsked(c)
+            }
             else Journal.debug(TAG) { "Message Partage P2P non envoyé : ce client n'est pas Partage P2P" }
         }
         // messages waiting for it: by address, and by user hash wherever it connects from now
@@ -987,7 +992,11 @@ class Community(
     private class BrowseRequest(
         val key: String, val name: String, val host: String, val port: Int, val ip: String,
         val userHash: String?, val askedAt: Long,
+        /** Resolved once in [askShared]: the timers and callbacks never ask the DNS again. */
+        val point: Endpoint? = null, val lowId: Boolean = false,
     ) {
+        /** The packet this request queued, taken back when the request ends (session thread). */
+        @Volatile var packet: RawPacket? = null
         @Volatile var conn: PeerConnection? = null
         @Volatile var connectedAt = 0L
         @Volatile var cryptTried = false
@@ -1004,6 +1013,19 @@ class Community(
     /** Lists received lately, by user key (VF-13): 20 at most, 30 min each. */
     private val listCache = object : LinkedHashMap<String, RemoteFiles>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RemoteFiles>?) = size > MAX_CACHED_LISTS
+    }
+
+    /** Keeps a list, then drops the oldest ones past [MAX_CACHED_FILES] files in all (VF-13). */
+    private fun remember(r: RemoteFiles) = synchronized(listCache) {
+        listCache[r.key] = r
+        var total = listCache.values.sumOf { it.files.size }
+        val it = listCache.entries.iterator()
+        while (total > MAX_CACHED_FILES && listCache.size > 1 && it.hasNext()) {
+            val e = it.next()
+            if (e.key == r.key) continue
+            total -= e.value.files.size
+            it.remove()
+        }
     }
 
     private fun cached(key: String): RemoteFiles? = synchronized(listCache) {
@@ -1023,33 +1045,37 @@ class Community(
         val known = hash ?: key.takeIf { isUserHash(it) }
         val t = now()
         val old = cached(key)
-        val r = BrowseRequest(key, name, host.trim(), port, "", known, t)
+        val h = host.trim()
+        val addr = if (port in 1..65535) runCatching { InetSocketAddress(h, port) }.getOrNull()?.takeIf { it.address != null } else null
+        val point = addr?.let { Endpoint.fromInet(it) }
+        val ip = addr?.address?.hostAddress.orEmpty()
+        val r = BrowseRequest(key, name, h, port, ip, known, t, point, point != null && org.dkf.jed2k.Utils.isLowId(point.ip))
+        request?.let { prev -> prev.finished = true; drop(prev) }
         request = r
         _browse.value = RemoteFiles(
             key, name, RemoteFiles.State.ASKING, old?.files.orEmpty(), RemoteFiles.Phase.CONNECTING, t,
-            receivedAt = old?.receivedAt ?: 0, refreshing = old != null, unreadable = old?.unreadable ?: 0, host = r.host, port = port,
+            receivedAt = old?.receivedAt ?: 0, refreshing = old != null, unreadable = old?.unreadable ?: 0, host = h, port = port,
         )
         val s = session() ?: return fail(r, "eMule n'est pas démarré")
         if (port !in 1..65535) return fail(r, "Port invalide : $port")
-        val addr = runCatching { InetSocketAddress(r.host, port) }.getOrNull()
-        val ip = addr?.address?.hostAddress ?: return fail(r, "Adresse introuvable : ${r.host}")
-        val point = Endpoint.fromInet(addr)
+        if (point == null) return fail(r, "Adresse introuvable : $h")
         val packet = RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0))
+        r.packet = packet
         val hashObj = known?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
         s.post {
-            if (request !== r) return@post
+            if (request !== r || r.finished) return@post
             val live = s.findLivePeer(point, hashObj)
             if (live != null) {
                 Journal.debug(TAG) { "Liste de fichiers demandée sur la connexion déjà ouverte avec ${live.remoteName() ?: ip}" }
+                live.expectingList = true
                 live.send(packet)
                 listAsked(live)
                 return@post
             }
             // a low ID cannot be dialled: the request waits for the client to reach us (VF-11)
-            val lowId = org.dkf.jed2k.Utils.isLowId(point.ip)
-            if (lowId && known == null) { fail(r, LOW_ID_UNREACHABLE); return@post }
+            if (r.lowId && known == null) { fail(r, LOW_ID_UNREACHABLE); return@post }
             if (known != null) pendingByUser.getOrPut(known) { ArrayList() }.add(packet)
-            if (!lowId) {
+            if (!r.lowId) {
                 pending.getOrPut("$ip:$port") { ArrayList() }.add(packet)
                 if (pending.size > 50) pending.remove(pending.keys.first())
                 Journal.debug(TAG) { "Liste de fichiers : connexion à $ip:$port" }
@@ -1058,6 +1084,22 @@ class Community(
             if (pendingByUser.size > 50) pendingByUser.remove(pendingByUser.keys.first())
         }
     }
+
+    /** Takes back what an ended request still had waiting for a connection (no stray list request later). */
+    private fun drop(r: BrowseRequest) {
+        val p = r.packet ?: return
+        r.packet = null
+        val s = session() ?: return
+        s.post {
+            listOf(pending, pendingByUser).forEach { m ->
+                m.values.forEach { l -> l.removeAll { it === p } }
+                m.entries.removeAll { it.value.isEmpty() }
+            }
+        }
+    }
+
+    /** eMule stops: a request in progress ends with that reason (VF-4). */
+    fun stopBrowse() { request?.let { fail(it, "eMule arrêté") } }
 
     /** Asks again where the last request went (VF-15). */
     fun retryBrowse() {
@@ -1076,6 +1118,7 @@ class Community(
     private fun listAsked(c: PeerConnection) {
         val r = request ?: return
         if (r.finished || !sameClient(r, c)) return
+        r.packet = null // sent: nothing left to take back
         r.conn = c
         r.connectedAt = now()
         if (!r.dismissed) _browse.update { b -> if (b != null && b.key == r.key && b.state == RemoteFiles.State.ASKING) b.copy(phase = RemoteFiles.Phase.ASKED) else b }
@@ -1085,13 +1128,13 @@ class Community(
         if (r.conn === c) return true
         if (r.userHash != null && c.remote().handshake && user(c) == r.userHash) return true
         val ip = c.socketAddress()?.address?.hostAddress ?: return false
-        val host = runCatching { InetSocketAddress(r.host, r.port).address?.hostAddress }.getOrNull() ?: r.host
-        return ip == host && (c.remotePoint().port == r.port || (c.hasEndpoint() && c.getEndpoint().port == r.port))
+        return ip == r.ip.ifEmpty { r.host } && (c.remotePoint().port == r.port || (c.hasEndpoint() && c.getEndpoint().port == r.port))
     }
 
     private fun fail(r: BrowseRequest, reason: String) {
         if (r.finished || request !== r) return
         r.finished = true
+        drop(r)
         Journal.i(TAG, "Liste de fichiers de ${r.name} : $reason")
         if (!r.dismissed) _browse.update { b ->
             if (b != null && b.key == r.key && b.state == RemoteFiles.State.ASKING) b.copy(state = RemoteFiles.State.FAILED, reason = reason, refreshing = false) else b
@@ -1102,13 +1145,15 @@ class Community(
     fun browseTick() {
         val r = request ?: return
         if (r.finished) return
+        if (session() == null) return fail(r, "eMule arrêté")
         val t = now()
-        val lowId = runCatching { org.dkf.jed2k.Utils.isLowId(Endpoint.fromInet(InetSocketAddress(r.host, r.port)).ip) }.getOrDefault(false)
+        // bytes still coming in (a large list on a slow link): the wait goes on, up to 4 times (VF-5)
+        val quiet = r.conn?.millisSinceReceive() ?: Long.MAX_VALUE
         when {
             r.connectedAt == 0L && t - r.askedAt > connectWait ->
-                fail(r, if (lowId) LOW_ID_UNREACHABLE else "Client injoignable : pas de connexion en ${connectWait / 1000} s")
-            r.connectedAt > 0L && t - r.connectedAt > answerWait ->
-                fail(r, "Pas de réponse du client en ${answerWait / 1000} s")
+                fail(r, if (r.lowId) LOW_ID_UNREACHABLE else "Client injoignable : connexion non établie en ${connectWait / 1000} s")
+            r.connectedAt > 0L && t - r.connectedAt > answerWait && (quiet >= minOf(QUIET_WAIT, answerWait) || t - r.connectedAt > 4 * answerWait) ->
+                fail(r, "Pas de réponse du client en ${(t - r.connectedAt) / 1000} s")
         }
     }
 
@@ -1118,8 +1163,7 @@ class Community(
         if (r.finished) return
         if (r.conn === c) { fail(r, "Connexion coupée par le client avant sa réponse"); return }
         if (r.connectedAt != 0L || !c.hasEndpoint()) return
-        val host = runCatching { InetSocketAddress(r.host, r.port) }.getOrNull()?.takeIf { it.address != null } ?: return
-        val point = Endpoint.fromInet(host)
+        val point = r.point ?: return
         if (point.compareTo(c.getEndpoint()) != 0) return
         val s = session() ?: return
         val hash = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
@@ -1127,8 +1171,9 @@ class Community(
         if (hash != null && !r.cryptTried && !c.isObfuscated) {
             r.cryptTried = true
             Journal.debug(TAG) { "Liste de fichiers : nouvel essai chiffré vers ${r.host}:${r.port}" }
-            val key = "${host.address.hostAddress}:${r.port}"
-            pending.getOrPut(key) { ArrayList() }.add(RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)))
+            val p = r.packet ?: RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)).also { r.packet = it }
+            val l = pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }
+            if (l.none { it === p }) l.add(p)
             s.post { s.connectForUpload(point, hash.getValue()) }
             return
         }
@@ -1136,9 +1181,11 @@ class Community(
     }
 
     private fun onSharedDenied(c: PeerConnection) {
+        c.expectingList = false
         val r = request ?: return
         if (r.finished || !sameClient(r, c)) return
         r.finished = true
+        drop(r)
         Journal.i(TAG, "Liste de fichiers refusée par ${c.remoteName() ?: r.name}")
         if (!r.dismissed) _browse.update { b -> if (b != null && b.key == r.key) b.copy(state = RemoteFiles.State.DENIED, refreshing = false) else b }
     }
@@ -1164,7 +1211,9 @@ class Community(
     }
 
     private fun onSharedList(c: PeerConnection, p: ByteArray) {
+        c.expectingList = false
         val (out, unreadable) = parseSharedList(p)
+        val count = if (p.size >= 4) ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).int else 0
         val u = user(c)
         val sorted = out.sortedBy { it.name.lowercase() }
         // a watched friend's list (CF-22): what is new since last time
@@ -1182,13 +1231,17 @@ class Community(
         val r = request ?: return
         if (!sameClient(r, c)) return
         r.finished = true
+        drop(r)
         val t = now()
-        val reason = if (unreadable > 0) "Liste partielle : $unreadable entrée(s) illisible(s)" else null
+        val reason = listOfNotNull(
+            "Liste limitée à $MAX_LISTED fichiers sur $count".takeIf { count > MAX_LISTED },
+            "Liste partielle : $unreadable entrée(s) illisible(s)".takeIf { unreadable > 0 },
+        ).joinToString(" ; ").ifEmpty { null }
         val got = RemoteFiles(
             r.key, c.remoteName()?.takeIf { it.isNotBlank() } ?: r.name, RemoteFiles.State.DONE, sorted,
             RemoteFiles.Phase.ASKED, r.askedAt, receivedAt = t, reason = reason, unreadable = unreadable, host = r.host, port = r.port,
         )
-        synchronized(listCache) { listCache[r.key] = got }
+        remember(got)
         Journal.i(TAG, "Liste de ${sorted.size} fichier(s) reçue de ${got.name} en ${t - r.askedAt} ms (${p.size} octets)" + (reason?.let { " ; $it" } ?: ""))
         if (!r.dismissed) _browse.value = got
     }
@@ -1259,7 +1312,10 @@ class Community(
             val point = Endpoint.fromInet(addr)
             // already talking to it: send now (a second connection would not be opened)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
-            if (live != null) { if (mayReceive(live, packet)) live.send(packet); return@post }
+            if (live != null) {
+                if (mayReceive(live, packet)) { if (isListRequest(packet)) live.expectingList = true; live.send(packet) }
+                return@post
+            }
             pending.getOrPut("$ip:$port") { ArrayList() }.add(packet)
             if (pending.size > 50) pending.remove(pending.keys.first())
             s.connectForUpload(point)
@@ -1306,13 +1362,13 @@ class Community(
         /** Our private opcode for messages between Partage P2P (0xE7 is the shared index, 0x8E is ICS). */
         const val OP_PPCHAT = 0xE8.toByte()
 
-        /** True for a frame only Partage P2P understands (never sent to a plain eMule or aMule). */
         /** The entries that fit in one list packet: eMule and aMule refuse one over 2,000,000 bytes (VF-3). */
         internal fun fitList(parts: List<ByteArray>, max: Int = PeerConnection.MAX_LIST_PACKET): List<ByteArray> {
             var total = 4
             return parts.takeWhile { total += it.size; total <= max }
         }
 
+        /** True for a frame only Partage P2P understands (never sent to a plain eMule or aMule). */
         fun isPrivate(packet: RawPacket): Boolean = packet.key.protocol == EMULE && packet.key.packet == OP_PPCHAT
         const val ROOM = "salon:"
         const val REASON_BLOCKED = "Expéditeur bloqué par toi"
@@ -1331,6 +1387,10 @@ class Community(
         const val ANSWER_WAIT = 90_000L
         /** Lists kept in memory (VF-13). */
         const val MAX_CACHED_LISTS = 20
+        /** Files kept in memory across those lists (VF-13). */
+        const val MAX_CACHED_FILES = 20_000
+        /** No byte for this long after the answer delay: the client has stopped (VF-5). */
+        const val QUIET_WAIT = 15_000L
         const val LIST_CACHE_MS = 30 * 60_000L
         const val LOW_ID_UNREACHABLE = "ID basse : ce client n'est joignable que s'il se connecte à toi (par exemple quand il télécharge chez toi)"
         const val MAX_COMMENT_BYTES = 512

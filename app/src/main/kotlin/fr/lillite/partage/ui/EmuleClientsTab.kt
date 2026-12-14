@@ -541,14 +541,19 @@ internal fun remoteFilesStatus(b: RemoteFiles, now: Long): String {
     val age = if (b.receivedAt > 0) " (liste reçue il y a " + ago(now - b.receivedAt) + ")" else ""
     return when (b.state) {
         RemoteFiles.State.ASKING -> {
-            val step = b.phase.label.replaceFirstChar { it.uppercase() } + if (b.askedAt > 0) " depuis ${((now - b.askedAt).coerceAtLeast(0) / 1000)} s" else ""
-            if (b.refreshing) "${b.files.size} fichier(s)$age. Mise à jour : " + step.replaceFirstChar { it.lowercase() } else step
+            val step = b.phase.label + if (b.askedAt > 0) " depuis ${((now - b.askedAt).coerceAtLeast(0) / 1000)} s" else ""
+            // the words shown before VF stay: « Demande en cours », then the step (VF-14)
+            if (b.refreshing) "${b.files.size} fichier(s)$age. Mise à jour en cours : $step" else "Demande en cours : $step"
         }
         RemoteFiles.State.DONE -> "${b.files.size} fichier(s)"
         RemoteFiles.State.DENIED -> "Refusé par le client : il ne montre pas sa liste" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
-        RemoteFiles.State.FAILED -> "Échec de la demande" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+        RemoteFiles.State.FAILED -> (if (unreachable(b.reason)) "Client injoignable" else "Échec de la demande") + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
     }
 }
+
+/** The client could not be reached (refused, silent, low ID): the words shown before VF. */
+private fun unreachable(reason: String?): Boolean =
+    reason == null || reason.startsWith("Client injoignable") || reason == fr.lillite.partage.ed2k.Community.LOW_ID_UNREACHABLE
 
 private fun ago(ms: Long): String {
     val m = (ms.coerceAtLeast(0) / 60_000).toInt()

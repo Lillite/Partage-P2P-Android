@@ -4,6 +4,8 @@ import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
@@ -98,7 +100,8 @@ class Directory(
     @Volatile var minContacts = KadPublisher.MIN_CONTACTS
     @Volatile private var next = 0L
     @Volatile private var running = false
-    private val _members = MutableStateFlow(load())
+    private val _members = MutableStateFlow<List<DirectoryEntry>>(emptyList())
+    @Volatile private var loaded = false
     val members: StateFlow<List<DirectoryEntry>> = _members.asStateFlow()
     private val _state = MutableStateFlow(DirectoryState())
     val state: StateFlow<DirectoryState> = _state.asStateFlow()
@@ -111,7 +114,7 @@ class Directory(
         if (time < next) return
         val t = tracker() ?: return
         if (runCatching { t.routingTableSize.left }.getOrDefault(0) < minContacts) return
-        val m = me() ?: run { _state.value = _state.value.copy(note = "Adresse publique pas encore connue"); return }
+        val m = me() ?: run { _state.update { it.copy(note = "Adresse publique pas encore connue") }; return }
         val entry = runCatching { entryOf(c, m) }.getOrElse {
             Journal.w(TAG, "Fiche d'annuaire invalide : ${it.message}"); next = time + RETRY; return
         }
@@ -122,10 +125,12 @@ class Directory(
                 running = false
                 val at = now()
                 next = at + if (stored > 0) REPUBLISH else RETRY
-                _state.value = _state.value.copy(
-                    publishedAt = if (stored > 0) at else _state.value.publishedAt, storedOn = stored,
-                    note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
-                )
+                _state.update {
+                    it.copy(
+                        publishedAt = if (stored > 0) at else it.publishedAt, storedOn = stored,
+                        note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
+                    )
+                }
                 Journal.i(TAG, "Fiche d'annuaire stockée sur $stored/$asked nœud(s) Kad")
             }
         } catch (e: Exception) {
@@ -158,43 +163,59 @@ class Directory(
      * A member found now is stamped with the time (VF-25) and keeps its newest address (VF-27).
      */
     suspend fun refreshLive(ask: suspend (String, (List<KadSearchEntry>) -> Unit) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
-        _state.value = _state.value.copy(searching = true, found = 0)
+        loadSaved()
+        _state.update { it.copy(searching = true, found = 0) }
         val round = LinkedHashMap<String, DirectoryEntry>()
-        fun add(list: List<KadSearchEntry>) = synchronized(round) {
+        var closed = false
+        fun add(list: List<KadSearchEntry>, last: Boolean = false): List<DirectoryEntry> = synchronized(round) {
+            // a node answering after the search ended changes nothing any more
+            if (closed) return _members.value
+            if (last) closed = true
             val t = now()
             parse(list).filter { it.userHash != self }.forEach { round[it.userHash] = it.copy(lastSeen = t) }
-            val merged = (round.values.toList() + _members.value).distinctBy { it.userHash }.take(MAX_MEMBERS)
-            _members.value = merged
-            _state.value = _state.value.copy(found = round.size)
+            val merged = _members.updateAndGet { l -> (round.values.toList() + l).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+            _state.update { it.copy(found = round.size) }
             merged
         }
         try {
             val all = ask(KEYWORD) { part -> add(part) }
-            val merged = add(all)
+            val merged = add(all, last = true)
             save(merged)
             return merged
         } finally {
-            _state.value = _state.value.copy(searching = false, lastSearch = now())
+            synchronized(round) { closed = true }
+            _state.update { it.copy(searching = false, lastSearch = now()) }
         }
     }
 
     /** Lists the members: [ask] runs the Kad keyword search and returns its answers. */
     suspend fun refresh(ask: suspend (String) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
-        _state.value = _state.value.copy(searching = true)
+        loadSaved()
+        _state.update { it.copy(searching = true) }
         try {
             val found = parse(ask(KEYWORD)).filter { it.userHash != self }
             // keep members seen earlier this session that this round did not reach
             val t = now()
-            val merged = (found.map { it.copy(lastSeen = t) } + _members.value).distinctBy { it.userHash }.take(MAX_MEMBERS)
-            _members.value = merged
+            val merged = _members.updateAndGet { l -> (found.map { it.copy(lastSeen = t) } + l).distinctBy { it.userHash }.take(MAX_MEMBERS) }
             save(merged)
             return merged
         } finally {
-            _state.value = _state.value.copy(searching = false, lastSearch = now())
+            _state.update { it.copy(searching = false, lastSearch = now()) }
         }
     }
 
     fun random(): DirectoryEntry? = _members.value.randomOrNull()
+
+    /**
+     * Reads the members kept on the phone (VF-21), once; the engine calls it off the main
+     * thread when it starts. Members already found this session stay in front.
+     */
+    fun loadSaved() {
+        if (loaded) return
+        loaded = true
+        val saved = load()
+        if (saved.isNotEmpty()) _members.update { l -> (l + saved).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+    }
 
     /** The members kept on the phone (VF-21): those seen in the last 7 days. */
     private fun load(): List<DirectoryEntry> {

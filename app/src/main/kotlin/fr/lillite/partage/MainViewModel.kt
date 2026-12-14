@@ -1667,7 +1667,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** [quiet]: the refresh made on opening the directory (VF-23) shows no message. */
     fun directoryRefresh(quiet: Boolean = false) {
         app.io.launch {
-            runCatching { engines.ed2k.directoryRefresh() }
+            runCatching { engines.ed2k.directoryRefresh(auto = quiet) }
                 .onSuccess { if (it.isEmpty() && !quiet) _message.value = "Personne dans l'annuaire pour l'instant" }
                 .onFailure { if (!quiet) _message.value = "Annuaire : " + (it.message ?: "erreur") }
         }

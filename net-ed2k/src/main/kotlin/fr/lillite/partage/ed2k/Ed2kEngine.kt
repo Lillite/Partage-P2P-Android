@@ -969,6 +969,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.stopBrowse() } // VF-4: a list request ends with « eMule arrêté »
         runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
@@ -1578,6 +1579,8 @@ class Ed2kEngine(
 
     private suspend fun loop(s: Session) {
         var tick = 0
+        // VF-21: the members kept on the phone are read here, off the main thread
+        runCatching { directory.loadSaved() }
         while (scope.isActive) {
             // One failing step must not end the loop: the status would freeze on "stopped".
             try {
@@ -1593,7 +1596,7 @@ class Ed2kEngine(
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
                 // VF-23: the directory is searched once in the background as soon as Kad is ready
-                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh() } }
+                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh(auto = true) } }
                 if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -2356,13 +2359,20 @@ class Ed2kEngine(
      * node answers (VF-20); the search has its own slot instead of queueing behind the
      * background Kad searches (VF-22), and one directory search runs at a time.
      */
-    suspend fun directoryRefresh(): List<DirectoryEntry> {
+    suspend fun directoryRefresh(auto: Boolean = false): List<DirectoryEntry> {
         awaitSession()
         val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
-        return directorySlot.withPermit {
-            directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
+        // a background refresh never queues behind one in progress nor repeats a fresh one (VF-23)
+        if (auto) {
+            val st = directory.state.value
+            if (st.searching || System.currentTimeMillis() - st.lastSearch < DIRECTORY_FRESH_MS || !directorySlot.tryAcquire()) return directory.members.value
+            try { return directoryRound(k) } finally { directorySlot.release() }
         }
+        return directorySlot.withPermit { directoryRound(k) }
     }
+
+    private suspend fun directoryRound(k: org.dkf.jed2k.kad.DhtTracker): List<DirectoryEntry> =
+        directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
 
     /** One directory search at a time, apart from the background Kad searches (VF-22). */
     private val directorySlot = kotlinx.coroutines.sync.Semaphore(1)
@@ -2681,6 +2691,8 @@ class Ed2kEngine(
         }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        /** A background directory search is skipped when the last one is younger (VF-23). */
+        const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
         const val SEARCH_WAIT_START = 15_000L

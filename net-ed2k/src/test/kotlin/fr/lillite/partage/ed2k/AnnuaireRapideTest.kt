@@ -76,6 +76,8 @@ class AnnuaireRapideTest {
         now += 3_600_000L
         d.refreshLive({ _, _ -> listOf(profile(H1, "Alice", host = "198.51.100.9", port = 5000)) }, null)
         val again = Directory({ null }, { null }, { now }, file)
+        assertTrue("lu en arrière-plan, pas à la construction", again.members.value.isEmpty())
+        again.loadSaved()
         val alice = again.members.value.first { it.userHash == key(H1) }
         assertEquals("198.51.100.9" to 5000, alice.host to alice.port)
         assertEquals(now, alice.lastSeen)
@@ -83,9 +85,20 @@ class AnnuaireRapideTest {
         assertEquals("la plus récente d'abord", key(H1), again.members.value.first().userHash)
         // a week without being seen: Bruno is forgotten, Alice (seen an hour later) too a little after
         now += Directory.KEEP_MS - 1_800_000L
-        assertEquals(listOf(key(H1)), Directory({ null }, { null }, { now }, file).members.value.map { it.userHash })
+        assertEquals(listOf(key(H1)), Directory({ null }, { null }, { now }, file).apply { loadSaved() }.members.value.map { it.userHash })
         now += 3_600_000L
-        assertTrue(Directory({ null }, { null }, { now }, file).members.value.isEmpty())
+        assertTrue(Directory({ null }, { null }, { now }, file).apply { loadSaved() }.members.value.isEmpty())
+    }
+
+    /** VF-20 : un nœud qui répond après la fin de la recherche ne change plus rien. */
+    @Test fun anAnswerAfterTheEndIsIgnored() = runBlocking {
+        val d = Directory({ null }, { null })
+        var late: ((List<KadSearchEntry>) -> Unit)? = null
+        d.refreshLive({ _, partial -> late = partial; listOf(profile(H1, "Alice")) }, null)
+        late!!(listOf(profile(H2, "Bruno")))
+        assertEquals(listOf("Alice"), d.members.value.map { it.pseudo })
+        assertEquals(1, d.state.value.found)
+        assertFalse(d.state.value.searching)
     }
 
     @Test fun aKeptLineSurvivesTabsNewLinesAndBadLines() {

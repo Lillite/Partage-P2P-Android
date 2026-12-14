@@ -78,6 +78,9 @@ public abstract class Connection implements Dispatcher {
 
     /** True once the stream is obfuscated in both directions. */
     public boolean isObfuscated() { return txCipher != null && rxCipher != null; }
+
+    /** Time since bytes last came from the other side, in ms (a large list still arriving, VF-5). */
+    public long millisSinceReceive() { return Time.currentTime() - lastReceive; }
     private Statistics stat = new Statistics();
     long lastReceive = Time.currentTime();
     private boolean disconnecting = false;

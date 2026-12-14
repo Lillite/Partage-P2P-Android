@@ -147,7 +147,7 @@ class VueFichiersTest {
         b.community.askShared(C, mute.localPort, "muet")
         assertEquals(RemoteFiles.Phase.CONNECTING, b.community.browse.value!!.phase)
         waitFor("délai de connexion", 20_000) { b.community.browse.value?.state == RemoteFiles.State.FAILED }
-        assertTrue(b.community.browse.value!!.reason!!.contains("pas de connexion"))
+        assertTrue(b.community.browse.value!!.reason!!.contains("connexion non établie"))
     }
 
     /**
@@ -173,6 +173,53 @@ class VueFichiersTest {
         waitFor("coupure vue", 20_000) { b.community.browse.value?.state == RemoteFiles.State.FAILED }
         assertEquals("Connexion coupée par le client avant sa réponse", b.community.browse.value!!.reason)
     }
+
+    /** VF-4 : eMule s'arrête pendant la demande : elle finit, avec la raison. */
+    @Test fun stoppingEmuleEndsTheRequest() {
+        val (b, _) = engine("b", B)
+        b.start()
+        waitFor("B démarre", 30_000) { runCatching { session(b) }.isSuccess }
+        val silent = FakePeer(C, cutOnRequest = false).also { closers += it }
+        b.community.askShared(C, silent.port, "silencieux")
+        waitFor("demande envoyée", 20_000) { b.community.browse.value?.phase == RemoteFiles.Phase.ASKED }
+        b.stop()
+        assertEquals(RemoteFiles.State.FAILED, b.community.browse.value!!.state)
+        assertEquals("eMule arrêté", b.community.browse.value!!.reason)
+    }
+
+    /**
+     * VF-1 : 2 Mo seulement pour la liste qu'on a demandée. Un client qui nous envoie de
+     * lui-même une « liste » de 300 Ko est coupé ; une petite reste sans effet.
+     */
+    @Test fun anUnaskedLargeListIsRefused() {
+        val (b, portB) = engine("b", B)
+        b.start()
+        waitFor("B démarre", 30_000) { runCatching { session(b) }.isSuccess }
+        fun client(): Socket = Socket().apply {
+            bind(InetSocketAddress(C, 0)); connect(InetSocketAddress(B, portB), 5_000); soTimeout = 10_000
+            val hello = ByteBuffer.allocate(1 + 1 + 16 + 6 + 4 + 6).order(ByteOrder.LITTLE_ENDIAN)
+                .put(0x01).put(16).put(ByteArray(16) { (it + 7).toByte() }).putInt(0x0100007F).putShort(4662).putInt(0).putInt(0).putShort(0).array()
+            getOutputStream().write(frame(hello)); getOutputStream().flush()
+            val input = DataInputStream(getInputStream())
+            input.readUnsignedByte(); val size = Integer.reverseBytes(input.readInt()); input.readFully(ByteArray(size)) // its Hello answer
+        }
+        fun list(size: Int) = ByteArray(1 + size).also { it[0] = 0x4B }
+        fun closedWithin(s: Socket, ms: Int): Boolean {
+            s.soTimeout = ms
+            return try { s.getInputStream().read() == -1 } catch (_: java.net.SocketTimeoutException) { false } catch (_: java.io.IOException) { true }
+        }
+        client().use { small ->
+            small.getOutputStream().write(frame(list(100_000))); small.getOutputStream().flush()
+            assertTrue("une petite liste non demandée ne coupe pas", !closedWithin(small, 3_000))
+        }
+        client().use { large ->
+            runCatching { large.getOutputStream().write(frame(list(300_000))); large.getOutputStream().flush() }
+            assertTrue("300 Ko non demandés : connexion coupée", closedWithin(large, 10_000))
+        }
+    }
+
+    private fun frame(body: ByteArray): ByteArray =
+        ByteBuffer.allocate(5 + body.size).order(ByteOrder.LITTLE_ENDIAN).put(0xE3.toByte()).putInt(body.size).put(body).array()
 
     /** VF-9 : la liste d'un ami surveillé arrive pendant une autre demande : elle ne la remplace pas. */
     @Test fun anotherClientsListDoesNotReplaceTheOneAsked() {

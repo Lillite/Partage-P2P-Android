@@ -249,11 +249,18 @@ public class PeerConnection extends Connection {
      */
     public static final int MAX_LIST_PACKET = 2_000_000;
 
+    /**
+     * We asked this client for its list of shared files and wait for it: only then may a list
+     * packet go past one block (VF-1). Anything else, or a list nobody asked for, keeps the
+     * 190 KB limit, so a peer cannot make us hold 2 MB buffers at will.
+     */
+    public volatile boolean expectingList = false;
+
     @Override
     protected int maxPacketSize(org.dkf.jed2k.protocol.PacketHeader h) {
         org.dkf.jed2k.protocol.PacketKey k = h.key();
-        if (k.protocol == org.dkf.jed2k.protocol.PacketHeader.OP_EDONKEYPROT
-                && (k.packet == 0x4B || k.packet == 0x5F || k.packet == 0x60)) return MAX_LIST_PACKET;
+        if (expectingList && remotePeerInfo.handshake
+                && k.protocol == org.dkf.jed2k.protocol.PacketHeader.OP_EDONKEYPROT && k.packet == 0x4B) return MAX_LIST_PACKET;
         return super.maxPacketSize(h);
     }
 
