@@ -103,14 +103,16 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         }
     }
 
-    fun torrentFinished(id: String) {
-        if (id !in seenIncomplete) return
+    @Suppress("CyclomaticComplexMethod") // the lot F steps, each behind its own setting (was in the baseline before it returned its job)
+    fun torrentFinished(id: String): kotlinx.coroutines.Job? {
+        if (id !in seenIncomplete) return null
         synchronized(done) {
             val set = done.getStringSet("torrents", emptySet()).orEmpty()
-            if (id in set) return
+            if (id in set) return null
             done.edit { putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()) }
         }
-        scope.launch {
+        // returned so that the end action of the lot 3a waits for this processing
+        return scope.launch {
             val s = settings
             val t = engines.torrent.torrents.value.firstOrNull { it.id == id } ?: return@launch
             val d = engines.torrent.detail(id) ?: return@launch

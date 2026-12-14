@@ -221,7 +221,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.search.VirusTotal({ if (prefs.settings.value.files.virusTotal) fileKeys.virusTotal else null }),
         ).also { p ->
             torrent.onTorrentFinished = { id ->
-                p.torrentFinished(id)
+                // called on its own thread: waiting here keeps the end action (lot 3a) after the processing
+                p.torrentFinished(id)?.let { job -> kotlinx.coroutines.runBlocking { job.join() } }
                 runCatching {
                     val name = torrent.torrents.value.firstOrNull { it.id == id }?.name ?: id
                     downloadLog.record(fr.lillite.partage.core.ContentId.BtInfoHash(id.lowercase()), name)

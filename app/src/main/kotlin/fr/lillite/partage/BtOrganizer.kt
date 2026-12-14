@@ -7,6 +7,7 @@ import fr.lillite.partage.bittorrent.TorrentOrigin
 import fr.lillite.partage.bittorrent.WatchFolder
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,11 +33,14 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
     /** LC-1: a file is added once its size and date stayed the same between two looks. */
     private suspend fun watchLoop() {
         var before = emptyMap<String, Pair<Long, Long>>()
+        // files already taken, which could be neither renamed nor deleted (read-only folder): never twice
+        val taken = HashSet<String>()
         while (true) {
             val o = org
             val now = if (engines.torrent.isRunning) look(o.watchFolders) else emptyMap()
-            val ready = WatchFolder.stable(before, now)
+            val ready = WatchFolder.stable(before, now).filter { it !in taken }
             for (path in ready) {
+                taken += path
                 runCatching { take(File(path), o.watchDelete) }
                     .onFailure { Journal.w(TAG, "Dossier surveillé : ${File(path).name} non ajouté : ${it.message}") }
             }
@@ -58,18 +62,30 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
             engines.torrent.addTorrentBytesEx(f.readBytes(), opts)
         }
         Journal.i(TAG, "Dossier surveillé : ${f.name} ajouté")
-        if (delete) f.delete() else f.renameTo(File(f.parentFile, f.name + ".added"))
+        val moved = if (delete) f.delete() else f.renameTo(File(f.parentFile, f.name + ".added"))
+        if (!moved) Journal.w(TAG, "Dossier surveillé : ${f.name} ni renommé ni supprimé (dossier en lecture seule ?), il ne sera pas repris")
     }
 
-    /** LC-10: when downloads go from « some running » to « all done », the chosen action, once. */
+    /**
+     * LC-10: once every download seen running in this run has really completed (a pause, an
+     * error, a removal or the checks at start are not completions), the chosen action, once.
+     */
     private suspend fun allDoneLoop() {
-        var wasBusy = false
-        engines.torrent.transfers.map { list -> list.filter { it.network == NetworkId.BITTORRENT }.map { it.state } }
-            .distinctUntilChanged().collect { states ->
+        val running = HashSet<String>()
+        var completed = false
+        engines.torrent.transfers.map { list -> list.filter { it.network == NetworkId.BITTORRENT }.map { Triple(it.id, it.state, it.progress) } }
+            .distinctUntilChanged().collect { list ->
                 val o = org
-                val done = AllDone.done(states, o.allDoneIncludesSeeding)
-                if (wasBusy && done) act(o.allDone)
-                wasBusy = states.isNotEmpty() && !done
+                val byId = list.associate { it.first to (it.second to it.third) }
+                list.filter { it.second == TransferState.DOWNLOADING || it.second == TransferState.METADATA }.forEach { running += it.first }
+                // removed, paused or failed before the end: not a completion
+                running.retainAll { id -> byId[id]?.let { (st, p) -> p >= 1f || st !in STOPPED } ?: false }
+                if (running.any { id -> byId[id]?.second == 1f }) completed = true
+                val allComplete = running.isNotEmpty() && running.all { id -> byId[id]?.let { (st, p) -> p >= 1f && (st == TransferState.SEEDING || st == TransferState.FINISHED) } == true }
+                if (completed && allComplete && AllDone.done(list.map { it.second }, o.allDoneIncludesSeeding)) {
+                    act(o.allDone)
+                    running.clear(); completed = false
+                }
             }
     }
 
@@ -82,5 +98,8 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
         Journal.i(TAG, "Tous les téléchargements sont terminés : ${mode.label}")
     }
 
-    private companion object { const val TAG = "Organisation" }
+    private companion object {
+        const val TAG = "Organisation"
+        val STOPPED = setOf(TransferState.PAUSED, TransferState.ERROR)
+    }
 }

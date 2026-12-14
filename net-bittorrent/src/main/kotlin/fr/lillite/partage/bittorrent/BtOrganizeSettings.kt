@@ -3,9 +3,12 @@ package fr.lillite.partage.bittorrent
 import kotlinx.serialization.Serializable
 
 /**
- * Organisation of the BitTorrent downloads (lot 3a, LC-1 to LC-21). Everything is off or empty by
- * default, so that a torrent behaves as before until a choice is made on the « Organisation » page.
- * Folders are absolute paths chosen with the folder picker, never typed.
+ * Organisation of the BitTorrent downloads (lot 3a, LC-1 to LC-21). Folders, rules, suffix and
+ * end actions are off or empty by default, so that a torrent is placed and kept as before until a
+ * choice is made on the « Organisation » page. On by default, as the project wants every useful
+ * source and help at its maximum: the magnet « xs= » and « as= » links of a public torrent (more
+ * sources, never for a private one), the gallery announce of finished files and the warnings
+ * about fakes. Folders are absolute paths chosen with the folder picker, never typed.
  */
 @Serializable
 data class BtOrganizeSettings(

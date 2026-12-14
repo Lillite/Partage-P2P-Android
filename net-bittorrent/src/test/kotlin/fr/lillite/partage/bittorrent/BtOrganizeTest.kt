@@ -174,8 +174,19 @@ class BtOrganizeTest {
         )
         val bt = BtSettings(organize = org)
         assertEquals(org, json.decodeFromString(BtSettings.serializer(), json.encodeToString(BtSettings.serializer(), bt)).organize)
-        // settings saved before the lot 3a: everything off, as before
+        // settings saved before the lot 3a: the defaults (folders, rules and actions off)
         assertEquals(BtOrganizeSettings(), json.decodeFromString(BtSettings.serializer(), "{}").organize)
+    }
+
+    @Test fun lc4FolderPatternMatchesAtAnyDepth() {
+        assertTrue(ExcludePatterns.matches("Film/Extras/making.mkv", listOf("Extras/")))
+        assertTrue(ExcludePatterns.matches("Film/Sample/x.mkv", listOf("sample/")))
+        assertFalse(ExcludePatterns.matches("Film/Extras.mkv", listOf("Extras/")))
+    }
+
+    @Test fun lc19SevenLevelsOneFileAfterTheOther() {
+        assertEquals(listOf(6, 7, 0, 5, 4), FileOrder.levels(listOf(4, 4, 0, 4, 4), listOf(1, 0, 2, 3, 4)))
+        assertEquals(List(9) { maxOf(1, 7 - it) }, FileOrder.levels(List(9) { 4 }, (0 until 9).toList()))
     }
 
     private fun createTempDirectory(): File = kotlin.io.path.createTempDirectory("lc").toFile().apply { deleteOnExit() }

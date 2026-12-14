@@ -30,10 +30,18 @@ object ExcludePatterns {
         return Regex(sb.append('$').toString(), RegexOption.IGNORE_CASE)
     }
 
-    /** A pattern with a slash looks at the whole path, else at the file name only. */
+    /**
+     * « Extras/ » (ending with a slash) is a folder at any depth; another pattern with a slash
+     * looks at the whole path, and one without at the file name only.
+     */
     fun matches(path: String, patterns: List<String>): Boolean = patterns.any { p ->
-        val r = regexOf(p) ?: return@any false
-        if ('/' in p) r.matches(path) else r.matches(path.substringAfterLast('/'))
+        val t = p.trim()
+        if (t.endsWith('/') && t.count { it == '/' } == 1) {
+            val r = regexOf(t.dropLast(1)) ?: return@any false
+            return@any path.split('/').dropLast(1).any { r.matches(it) }
+        }
+        val r = regexOf(t) ?: return@any false
+        if ('/' in t) r.matches(path) else r.matches(path.substringAfterLast('/'))
     }
 
     /** Priorities after the patterns: matched files are not downloaded, the others keep theirs. */
@@ -225,6 +233,18 @@ object FileOrder {
         }
         return out
     }
+
+    /** LC-19: libtorrent levels 7 down to 1, one per file in [order]; files left out or skipped (0) keep theirs. */
+    fun levels(current: List<Int>, order: List<Int>): List<Int> {
+        val out = current.toMutableList()
+        var level = 7
+        for (i in order) {
+            if (i !in out.indices || out[i] == 0) continue
+            out[i] = level
+            if (level > 1) level--
+        }
+        return out
+    }
 }
 
 /** LC-11: when a newly added torrent stops by itself. */
@@ -320,7 +340,8 @@ data class BtRule(
                 if (!r.matches(trackers, torrentName, o.tags, o.category)) continue
                 if (r.setCategory.isNotBlank()) o = o.copy(category = r.setCategory.trim())
                 if (r.addTags.isNotEmpty()) o = o.copy(tags = o.tags + r.addTags)
-                if (r.folder.isNotBlank()) o = o.copy(savePath = r.folder)
+                // a folder chosen on the add window wins over the rules
+                if (r.folder.isNotBlank() && opts.savePath == null) o = o.copy(savePath = r.folder)
                 if (r.downloadLimitKib > 0) o = o.copy(downloadLimit = r.downloadLimitKib.coerceAtMost(Int.MAX_VALUE / 1024) * 1024)
                 if (r.uploadLimitKib > 0) o = o.copy(uploadLimit = r.uploadLimitKib.coerceAtMost(Int.MAX_VALUE / 1024) * 1024)
                 r.endAction?.let { end = it; o = o.copy(endAction = it) }

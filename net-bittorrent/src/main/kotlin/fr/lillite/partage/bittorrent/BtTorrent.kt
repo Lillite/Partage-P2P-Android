@@ -68,6 +68,8 @@ data class TorrentMeta(
     val endAction: EndAction? = null,
     /** LC-5: the « .!pp » suffix was given to its files. */
     val partSuffix: Boolean = false,
+    /** LC-8: the end action of its last completion ran. */
+    val endDone: Boolean = false,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
@@ -87,6 +89,25 @@ class MetaStore(private val file: File) {
     @Synchronized
     fun update(id: String, change: (TorrentMeta) -> TorrentMeta) {
         map = map + (id to change(get(id)))
+        save()
+    }
+
+    /** The saved entry of [id], null when there is none (to put it back as it was). */
+    fun peek(id: String): TorrentMeta? = map[id]
+
+    /** Puts back [old] (null = no entry) for [id]. */
+    @Synchronized
+    fun restore(id: String, old: TorrentMeta?) {
+        map = if (old == null) map - id else map + (id to old)
+        save()
+    }
+
+    /** The entry of [from] goes to [to] (a hybrid torrent known by another id once its file list is in), if [to] has none. */
+    @Synchronized
+    fun rename(from: String, to: String) {
+        val m = map[from] ?: return
+        if (to in map) return
+        map = map - from + (to to m)
         save()
     }
 

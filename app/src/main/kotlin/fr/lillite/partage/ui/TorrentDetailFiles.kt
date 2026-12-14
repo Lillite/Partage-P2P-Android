@@ -251,7 +251,7 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                             DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path); close() })
                             DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path); close() })
                         }
-                        if (file.path.substringAfterLast('.', "").lowercase() in StreamServer.playable) {
+                        if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path); close() })
                         }
                         FileToolItems(t.savePath, file, close) { tool = it }

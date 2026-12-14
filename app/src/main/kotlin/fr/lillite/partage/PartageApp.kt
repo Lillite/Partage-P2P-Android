@@ -33,6 +33,7 @@ class PartageApp : Application() {
 
     /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
     lateinit var btMonitor: BtMonitor
+        private set
     lateinit var btOrganizer: BtOrganizer
         private set
 

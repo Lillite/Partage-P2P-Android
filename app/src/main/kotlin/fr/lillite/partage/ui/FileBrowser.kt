@@ -89,7 +89,7 @@ object Folders {
         runCatching {
             context.getExternalFilesDirs(null).drop(1).filterNotNull()
                 .filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
-                .forEachIndexed { i, dir -> add(StoragePlace("Carte mémoire ou clé USB ${i + 1} (dossier de l'appli, toujours accessible en écriture)", dir, removable = true)) }
+                .forEachIndexed { i, dir -> add(StoragePlace("Carte mémoire ou clé USB ${i + 1} (dossier de l'appli : toujours accessible en écriture, vidé si l'appli est désinstallée)", dir, removable = true)) }
         }
         add(StoragePlace("Vidéos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)))
         add(StoragePlace("Musique", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)))

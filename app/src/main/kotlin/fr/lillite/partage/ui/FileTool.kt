@@ -71,7 +71,7 @@ internal fun FileToolDialog(vm: MainViewModel, id: String, d: BtDetail, savePath
         is FileTool.Zip -> ZipDialog(tool, close)
 
         is FileTool.Move -> FolderBrowserDialog(vm = vm, title = "Déplacer « ${tool.name} »", start = savePath, close = close, pick = { dir ->
-            vm.background { vm.copyMessage(if (vm.bt.moveFile(id, tool.index, dir.absolutePath)) "Fichier déplacé" else "Déplacement impossible") }
+            vm.background { vm.copyMessage(if (vm.bt.moveFile(id, tool.index, dir.absolutePath)) "Déplacement demandé : le journal du torrent dira s'il a échoué" else "Déplacement impossible") }
             close()
         })
 
@@ -88,7 +88,7 @@ internal fun FileToolDialog(vm: MainViewModel, id: String, d: BtDetail, savePath
 @Composable
 private fun TextFileDialog(file: File, close: () -> Unit) {
     val text by produceState<String?>(null, file) {
-        value = withContext(Dispatchers.IO) { runCatching { ChecksumFiles.nfoText(file.inputStream().use { it.readNBytes(512 * 1024) }) }.getOrElse { "Lecture impossible : ${it.message}" } }
+        value = withContext(Dispatchers.IO) { runCatching { ChecksumFiles.nfoText(head(file, 512 * 1024)) }.getOrElse { "Lecture impossible : ${it.message}" } }
     }
     AlertDialog(
         onDismissRequest = close,
@@ -132,8 +132,9 @@ private fun ZipDialog(tool: FileTool.Zip, close: () -> Unit) {
 /** LC-19: files one after the other: the first gets the highest priority, and so on down. */
 @Composable
 private fun OrderDialog(vm: MainViewModel, id: String, d: BtDetail, close: () -> Unit) {
-    val order = remember(d.files) { mutableStateListOf<Int>().apply { addAll(d.files.filter { it.priority.value > 0 }.map { it.index }) } }
-    val names = remember(d.files) { d.files.associate { it.index to it.path.substringAfterLast('/') } }
+    // built once: the detail is read again every second while downloading
+    val order = remember(id) { mutableStateListOf<Int>().apply { addAll(d.files.filter { it.priority.value > 0 }.map { it.index }) } }
+    val names = remember(id) { d.files.associate { it.index to it.path.substringAfterLast('/') } }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Ordre de téléchargement") },
@@ -151,4 +152,11 @@ private fun OrderDialog(vm: MainViewModel, id: String, d: BtDetail, close: () ->
         confirmButton = { TextButton({ val o = order.toList(); vm.background { vm.bt.setFileOrder(id, o) }; close() }) { Text("Appliquer") } },
         dismissButton = { TextButton(close) { Text("Annuler") } },
     )
+}
+
+/** The first [max] bytes of [file] (Android 9 has no InputStream.readNBytes). */
+private fun head(file: File, max: Int): ByteArray = java.io.RandomAccessFile(file, "r").use { r ->
+    val b = ByteArray(minOf(r.length(), max.toLong()).toInt())
+    r.readFully(b)
+    b
 }
