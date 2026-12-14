@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.content.edit
 import fr.lillite.partage.core.i18n.Texts
 import java.util.Locale
 
@@ -44,7 +45,7 @@ object AppLanguage {
         // A choice made before the phone moved to Android 13: handed over to Android once.
         if (system.isEmpty() && kept.isNotEmpty()) {
             manager.applicationLocales = LocaleList.forLanguageTags(kept)
-            saved.edit().remove(KEY).apply()
+            saved.edit { remove(KEY) }
             return kept
         }
         return system
@@ -64,7 +65,8 @@ object AppLanguage {
             activity.getSystemService(LocaleManager::class.java)?.applicationLocales =
                 if (tag.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
-            activity.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, tag).commit()
+            // Written at once: the screen is rebuilt right after and reads it.
+            activity.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit(commit = true) { putString(KEY, tag) }
             activity.recreate()
         }
     }
