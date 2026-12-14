@@ -113,6 +113,16 @@
 - Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
 - Everything is set in Settings › Tools › Protection.
 
+# Appearance and display
+- New page Settings › Appearance and display, with a live preview at the top of the page.
+- Text size from 70 to 160 %, linked to Android's or independent, and scale of the whole interface from 70 to 130 %.
+- One-tap presets: Standard, Compact, Very compact (minimal) and Large comfort.
+- Button size, list row height, bottom bar labels and setting descriptions that can be hidden.
+- Pure black for AMOLED screens, accent colour of your choice (swatches, free hue or a colour taken from a picture), palette style, contrast and Material colour generation.
+- Font, bolder text and square or rounded corners.
+- After a size change, "Keep this display?": without an answer, the previous display comes back after 15 seconds.
+- "Undo changes", "Reset display", and as a fallback a long press on the icon: "Default display".
+
 # Origins, projects and licences
 - New page in Settings › Application: where each function of the app comes from (eMule, BitTorrent, tools, protocols or our own), with its state (done, in progress, planned).
 - Search without worrying about accents or capitals, filters by state, origin and family, full details in one tap.

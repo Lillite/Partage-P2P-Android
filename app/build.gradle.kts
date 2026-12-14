@@ -30,8 +30,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaque test démarre l'appli à neuf, données effacées : un test n'influence pas le suivant.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
-        // Fichiers écrits par les tests (captures d'écran, DOC-16.17) : rapatriés par Gradle dans
-        // build/outputs/connected_android_test_additional_output/, puis joints à l'artefact de la CI.
+        // Captures d'écran des tests (AF-30) : écrites par TestStorage, rapatriées dans
+        // app/build/outputs/connected_android_test_additional_output/.
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
@@ -117,7 +117,7 @@ abstract class IndexReglages : DefaultTask() {
     fun run() {
         val pages = mapOf(
             "EmuleSettingsScreen.kt" to "emule", "NetworksScreen.kt" to "networks", "SettingsScreen.kt" to "app",
-            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "networks",
+            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "networks", "AppearanceScreen.kt" to "display",
         )
         val str = "\"((?:[^\"\\\\]|\\\\.)*)\""
         val call = Regex("\\b(Heading|Switch2|Clickable|Count|Toggle|Entry)\\(\\s*" + str + "(?:\\s*,\\s*" + str + ")?")
@@ -201,6 +201,8 @@ dependencies {
     implementation(libs.slf4j.nop)
     // QR codes of ed2k links (Détails › Liens)
     implementation(libs.zxing.core)
+    // Cahier AF : couleur d'accent, contraste, couleur tirée d'une image (Kotlin pur, MIT et Apache-2.0)
+    implementation(libs.material.color.utilities)
     // App lock (CF-78): fingerprint, face or the phone's code
     implementation(libs.biometric)
 
@@ -216,7 +218,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.storage)
     androidTestUtil(libs.androidx.test.orchestrator)
     androidTestUtil(libs.androidx.test.services)
-    androidTestImplementation(libs.androidx.test.storage)
 }
