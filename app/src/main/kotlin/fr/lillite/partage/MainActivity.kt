@@ -10,18 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -99,7 +93,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             androidx.compose.runtime.LaunchedEffect(prefs.secureScreen) { fr.lillite.partage.security.applySecureScreen(this@MainActivity, prefs.secureScreen) }
             val lockMode = fr.lillite.partage.core.security.LockMode.of(prefs.appLock)
             androidx.compose.runtime.LaunchedEffect(lockMode) { if (lockMode == fr.lillite.partage.core.security.LockMode.OFF) fr.lillite.partage.security.LockState.turnedOff() }
-            Theme(prefs.theme, prefs.dynamicColor) {
+            Theme(prefs.theme, prefs.dynamicColor, prefs.display) {
                 androidx.compose.runtime.CompositionLocalProvider(fr.lillite.partage.security.LocalLockMode provides lockMode) {
                     // CF-78: the whole app behind the lock (mode « À l'ouverture »)
                     fr.lillite.partage.security.LockGate(messages = false) { Root(vm) }
@@ -143,6 +137,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         intent?.getLongExtra(FeedAlerts.EXTRA_ALERT, 0L)?.takeIf { it != 0L }?.let { feedModel.openAlert(it); vm.goTo(Tabs.FEED); return }
         // « Ouvrir » on a download's notification: its network's tab (CF-32).
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
+        // AF-25: « Affichage par défaut » from the icon, when a display setting made the app hard to read.
+        if (intent?.getBooleanExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, false) == true) {
+            vm.update { it.copy(display = DisplaySettings()) }
+            vm.copyMessage("Affichage remis par défaut (taille, échelle, couleurs) ; le reste de tes réglages est gardé")
+            return
+        }
         // « Créer un torrent » from a long press on the app icon (CT-5).
         if (intent?.getBooleanExtra(Shortcuts.EXTRA_CREATE, false) == true) { vm.goTo(Tabs.TORRENTS); vm.openCreateTorrent(); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
@@ -210,16 +210,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 }
 
+/**
+ * Light, dark or like the phone, and Material You, as before; plus Réglages › Apparence (cahier
+ * AF: sizes, accent colour, AMOLED black, font, corners), which changes nothing at its defaults.
+ */
 @Composable
-private fun Theme(mode: String, dynamic: Boolean, content: @Composable () -> Unit) {
-    val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-    val ctx = LocalContext.current
-    val scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+private fun Theme(mode: String, dynamic: Boolean, display: DisplaySettings, content: @Composable () -> Unit) {
+    fr.lillite.partage.ui.DisplayTheme(mode, dynamic, display, content)
 }
 
 @Composable
