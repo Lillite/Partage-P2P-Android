@@ -182,14 +182,17 @@ internal class Ed2kServers(
             resumeEntry = null
             if (r.id !in busy) { openPrimary(r); return }
         }
+        openPrimary(nextServer(busy) ?: return)
+    }
+
+    /** The server [connectNext] dials: the preferred one, else the first candidate free of recent failures. */
+    private fun nextServer(busy: Set<String>): ServerEntry? {
         val c = tcpCandidates()
         // SV-13: a less safe server the user picked served for that link only (drop, restart).
         if (preferred?.let { list.isRiskyForAuto(it.id) } == true) preferred = null
-        val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
+        return preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
             ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
             ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
-            ?: return
-        openPrimary(next)
     }
 
     /** "Smart reconnect": a server that just dropped us is not tried again for 2 minutes. */

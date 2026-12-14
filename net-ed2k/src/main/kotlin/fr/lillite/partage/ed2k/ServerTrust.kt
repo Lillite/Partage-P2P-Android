@@ -27,7 +27,7 @@ object ServerTrust {
     const val ANSWERS_NEEDED = 2
 
     /** A server that claims this many users and no file at all is not a real index. */
-    private const val EMPTY_INDEX_USERS = 1_000L
+    internal const val EMPTY_INDEX_USERS = 1_000L
 
     fun isMainList(url: String): Boolean =
         runCatching { URI(url.trim()).host?.lowercase()?.trimEnd('.') }.getOrNull() in MAIN_LIST_HOSTS
@@ -87,10 +87,10 @@ object ServerTrust {
         else -> failedCheck(e, all)
     }
 
-    private fun checkingReason(e: ServerEntry) = "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
+    internal fun checkingReason(e: ServerEntry) = "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
 
     /** A check that a learnt server failed although it answered: empty index or borrowed name. */
-    private fun failedCheck(e: ServerEntry, all: List<ServerEntry>): String? {
+    internal fun failedCheck(e: ServerEntry, all: List<ServerEntry>): String? {
         if (e.users >= EMPTY_INDEX_USERS && e.files == 0L) return "annonce ${e.users} utilisateurs et aucun fichier : pas un vrai index"
         val n = norm(e.name)
         if (n.isNotEmpty() && e.name != e.host && !GENERIC_NAME.matches(e.name.trim())) {
@@ -110,26 +110,45 @@ object ServerTrust {
      * level (and stays used, SV-5).
      */
     fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean = false): SafetyVerdict =
-        safety(e, all, ipFiltered, all.groupBy { it.files })
+        ServerVerdicts.safety(e, all, ipFiltered, all.groupBy { it.files })
 
     /** SV-1 for a whole list: the file-count index is built once (no O(n²) on big lists). */
     fun safetyOfAll(all: List<ServerEntry>, ipFiltered: (ServerEntry) -> Boolean = { false }): Map<String, SafetyVerdict> {
         val byFiles = all.groupBy { it.files }
-        return all.associate { it.id to safety(it, all, ipFiltered(it), byFiles) }
+        return all.associate { it.id to ServerVerdicts.safety(it, all, ipFiltered(it), byFiles) }
     }
 
     /** Reason of an entry saved from an older catalogue whose address is no longer in it. */
     const val OLD_CATALOGUE = "ancienne entrée du catalogue des serveurs moins sûrs"
 
-    private fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, byFiles: Map<Long, List<ServerEntry>>): SafetyVerdict {
+    /** SV-4: cautious signals; they never keep a server out (SV-5). */
+    fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = ServerVerdicts.signals(e, all.groupBy { it.files })
+}
+
+/** SV-1: what the app knows of a server's trustworthiness. */
+enum class ServerSafety(val label: String) {
+    SAFE("Sûr"), CHECKING("En vérification"), RISKY("Moins sûr"),
+}
+
+/** SV-1: a server's level, its reason (null when safe), its cautious signals and, for the catalogue, the source. */
+data class SafetyVerdict(
+    val level: ServerSafety,
+    val reason: String?,
+    val signals: List<String> = emptyList(),
+    val source: String? = null,
+)
+
+/** SV-1 to SV-4: the level, reason and cautious signals behind [ServerTrust.safety]. */
+internal object ServerVerdicts {
+    fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, byFiles: Map<Long, List<ServerEntry>>): SafetyVerdict {
         val signals = signals(e, byFiles)
-        val learnt = e.origin in QUARANTINED
-        val answered = e.answers >= ANSWERS_NEEDED
+        val learnt = e.origin in ServerTrust.QUARANTINED
+        val answered = e.answers >= ServerTrust.ANSWERS_NEEDED
         val risky = riskyReason(e, all, ipFiltered, learnt && answered)
         val chosen = e.static || e.forced
         return when {
             risky != null -> SafetyVerdict(ServerSafety.RISKY, risky.first, signals, risky.second)
-            learnt && !answered && !chosen -> SafetyVerdict(ServerSafety.CHECKING, checkingReason(e), signals)
+            learnt && !answered && !chosen -> SafetyVerdict(ServerSafety.CHECKING, ServerTrust.checkingReason(e), signals)
             else -> SafetyVerdict(ServerSafety.SAFE, null, signals)
         }
     }
@@ -137,10 +156,10 @@ object ServerTrust {
     /** Reason and source of a less safe server, or null; the first match wins. */
     private fun riskyReason(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, checked: Boolean): Pair<String, String?>? {
         RiskyServers.of(e)?.let { return it.reason to it.source }
-        val reason = excluded(e)
-            ?: OLD_CATALOGUE.takeIf { e.origin == ServerOrigin.RISKY }
-            ?: IP_FILTER_REASON.takeIf { ipFiltered }
-            ?: if (checked) failedCheck(e, all) else null
+        val reason = ServerTrust.excluded(e)
+            ?: ServerTrust.OLD_CATALOGUE.takeIf { e.origin == ServerOrigin.RISKY }
+            ?: ServerTrust.IP_FILTER_REASON.takeIf { ipFiltered }
+            ?: if (checked) ServerTrust.failedCheck(e, all) else null
         return reason?.let { it to null }
     }
 
@@ -160,15 +179,12 @@ object ServerTrust {
     /** Two servers with this many files or more and exactly the same count copy one index. */
     private const val MIRROR_MIN_FILES = 10_000L
 
-    /** SV-4: cautious signals; they never keep a server out (SV-5). */
-    fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = signals(e, all.groupBy { it.files })
-
-    private fun signals(e: ServerEntry, byFiles: Map<Long, List<ServerEntry>>): List<String> = buildList {
+    fun signals(e: ServerEntry, byFiles: Map<Long, List<ServerEntry>>): List<String> = buildList {
         if (FAMOUS_NAME.containsMatchIn(e.name)) add("reprend un nom célèbre : un nom ne prouve rien")
         if (REASSURING.containsMatchIn(e.name)) add("nom rassurant (« sûr », « officiel »…) : un nom n'est pas une garantie")
         if (e.lastSeen > 0 && !e.supportsObfuscation) add("ne gère pas l'obfuscation (aucun faux serveur connu ne la gérait)")
         if (e.lastSeen > 0 && e.version.isEmpty()) add("version du logiciel inconnue")
-        if (e.users >= EMPTY_INDEX_USERS && e.files > 0 && e.files < e.users * FEW_FILES_PER_USER) {
+        if (e.users >= ServerTrust.EMPTY_INDEX_USERS && e.files > 0 && e.files < e.users * FEW_FILES_PER_USER) {
             add("beaucoup d'utilisateurs pour peu de fichiers (${e.files / maxOf(1, e.users)} par utilisateur)")
         }
         if (e.files >= MIRROR_MIN_FILES) {
@@ -177,16 +193,3 @@ object ServerTrust {
         }
     }
 }
-
-/** SV-1: what the app knows of a server's trustworthiness. */
-enum class ServerSafety(val label: String) {
-    SAFE("Sûr"), CHECKING("En vérification"), RISKY("Moins sûr"),
-}
-
-/** SV-1: a server's level, its reason (null when safe), its cautious signals and, for the catalogue, the source. */
-data class SafetyVerdict(
-    val level: ServerSafety,
-    val reason: String?,
-    val signals: List<String> = emptyList(),
-    val source: String? = null,
-)

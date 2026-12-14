@@ -1838,11 +1838,14 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        // SV-15: a less safe server the user did not choose never gets the list of our shared files.
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+    }
+
+    /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
         val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
         val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
-        s.offerFiles(ordered.take(max), skip)
-        val n = minOf(ordered.size, max)
+        s.offerFiles(files, skip)
         Journal.i(
             TAG,
             when {
