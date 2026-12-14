@@ -239,6 +239,88 @@ class MesuresDhtTest {
         }
     }
 
-    /** Minutes each bench may take: 135 alone, 90 when the three run (« tout »), so they fit in the job's 300. */
-    private fun budgetMin() = if ((System.getenv("MESURES_BANC") ?: "tout") == "tout") 90 else 135
+    /**
+     * Lot 13. F is lot 11 as merged (12 full DHT searches at once); H gives the workers 32 full
+     * searches at once (the lot 11 funnel showed them waiting for those); I is H fed at start by the
+     * full scrape of the public trackers that offer one (RS-57).
+     */
+    private fun run13(variant: Char, minutes: Int): Row11 = runBlocking {
+        val root = Files.createTempDirectory("mesure13").toFile()
+        val s = BtSettings(
+            listenPort = TestPorts.free(), upnp = false, natpmp = false, lsd = false, addFallbackTrackers = false, addWebTorrentTrackers = false,
+            dhtIndexer = true, dhtUploadRateLimitKiB = 64, trackerFullScrape = variant == 'I',
+        )
+        val e = TorrentEngine(File(root, "data"), File(root, "dl"), s)
+        e.appForeground = { true }
+        if (variant != 'F') e.fixedFullSearches(LOT13_FULL_SEARCHES)
+        try {
+            e.start()
+            if (variant == 'I') {
+                Thread({
+                    runCatching { e.publicTrackers.refresh(force = true) }
+                    val queued = runCatching { e.fullScrapeRound(maxTrackers = 40) }.getOrDefault(-1)
+                    println("Scrape complet : $queued torrents mis en file, ${e.fullScrape.summary()} (trackers, torrents)")
+                }, "banc-scrape").apply { isDaemon = true }.start()
+            }
+            Thread.sleep(minutes * 60_000L)
+            val c = e.crawl.value
+            Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
+        } finally { e.close(); root.deleteRecursively() }
+    }
+
+    @Test fun indexCoverage() {
+        assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
+        assumeTrue("banc du lot 13 non demandé", wanted("lot13"))
+        torrentsCsvCheck()
+        val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, budgetMin() / (3 * (minutes + 1))))
+        val rows = ArrayList<Row11>()
+        val order = "FHI"
+        repeat(rounds) { r -> order.indices.forEach { i -> rows += run13(order[(i + r) % order.length], minutes) } }
+        val table = lot13Table(rows, minutes, rounds)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    /** RS-30: the torrents-csv address answers, and what it sends looks like the expected file (its first bytes only). */
+    private fun torrentsCsvCheck() {
+        val text = runCatching {
+            val c = java.net.URI(TORRENTS_CSV_URL).toURL().openConnection() as java.net.HttpURLConnection
+            c.setRequestProperty("Range", "bytes=0-299")
+            c.connectTimeout = 20_000
+            c.readTimeout = 20_000
+            val head = c.inputStream.use { it.readNBytes(300) }.toString(Charsets.UTF_8).lineSequence().first()
+            "torrents-csv : HTTP ${c.responseCode}, taille ${c.getHeaderField("Content-Range") ?: c.contentLengthLong}, en-tête « $head »"
+        }.getOrElse { "torrents-csv injoignable : ${it.message}" }
+        println(text)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText("\n$text\n\n") }
+    }
+
+    private fun lot13Table(rows: List<Row11>, minutes: Int, rounds: Int): String {
+        fun med(v: String) = rows.filter { it.variant == v }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
+        fun gain(a: Int, b: Int) = if (b > 0) "${(a - b) * 100 / b} %" else "n.c."
+        return buildString {
+            appendLine("### Banc RS lot 13 (DHT réelle, $minutes min par variante, $rounds tours)")
+            appendLine()
+            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Lus appli | Lus libtorrent | Par la source | Recherches complètes | Scrape complet | Ouvriers | Échecs |")
+            appendLine("|" + " --- |".repeat(14))
+            rows.forEach { r ->
+                val f = r.funnel
+                appendLine(
+                    "| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${f.queued} | ${f.tried} | ${f.withPeers} | ${f.fastOk} | ${f.slowOk} | " +
+                        "${f.fromSource} | ${f.fullSearches} | ${f.fromFullScrape} | ${r.workers} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
+                )
+            }
+            val (f, h, i) = listOf(med("F"), med("H"), med("I"))
+            appendLine()
+            appendLine("Médiane des indexés : F (lot 11) = $f, H ($LOT13_FULL_SEARCHES recherches complètes) = $h, I (H + scrape complet) = $i.")
+            appendLine("Gain H/F = ${gain(h, f)} ; gain du scrape complet I/H = ${gain(i, h)} (seuil de garde : 10 %).")
+        }
+    }
+
+    /** Minutes each bench may take: 135 alone, 65 when the four run (« tout »), so they fit in the job's 300. */
+    private fun budgetMin() = if ((System.getenv("MESURES_BANC") ?: "tout") == "tout") 65 else 135
 }
+
+/** Lot 13 bench: full DHT searches at once in variants H and I. */
+private const val LOT13_FULL_SEARCHES = 32

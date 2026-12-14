@@ -55,8 +55,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 5 | 16 | 50 | 2 |
-| **Total** | | **905** | **596** | **42** | **220** | **47** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 5 | 22 | 44 | 2 |
+| **Total** | | **905** | **596** | **48** | **214** | **47** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1108,8 +1108,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accept
 | RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
 | RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
 | RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
-| RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | Prévu, lot 13 (avancé) |
-| RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 13 (avancé) |
+| RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | En cours, lot 13 (IndexImportTest, IndexCoverageTest.rs30, DhtIndexTest.rs30) |
+| RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | En cours, lot 13 (SharedIndexTest.rs31 : version 2 avec popularité, plus faible valeur gardée) |
 | RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-33 |Flux légaux par défaut | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3+ |
@@ -1134,10 +1134,10 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accept
 | RS-53 |Torrents sans pairs mis de côté puis retentés une fois | Cahier RS lot 11 | — | — | — | BEP 5 | net-bittorrent | — | Réimplémentation | En cours, lot 11 (IndexFullPowerTest) |
 | RS-54 |Budget de données de l'index (rythme normal en données mobiles hors appli ouverte) | Cahier RS lot 11 | — | — | — | — | app | — | Réimplémentation | En cours, lot 11 |
 | RS-55 |Index à pleine puissance quand l'appli est ouverte (réglages dhtFullPowerForeground, dhtFullPowerMobile) | Demande du mainteneur, 11 déc. 2026 | — | — | — | — | net-bittorrent + app | — | Réimplémentation | En cours, lot 11 (EverySettingActsTest) |
-| RS-56 |Toute empreinte vue par l'appli entre dans l'index (sites, magnets, Flux, torrents non privés) | Cahier RS « Index exceptionnel » | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Prévu, lot 13 |
-| RS-57 |Scrape complet des trackers publics qui l'acceptent (opentracker), une fois par jour au plus | opentracker | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | Prévu, lot 13 |
-| RS-58 |Nom annoncé dans la DHT (« n ») pour les torrents sans métadonnées | libtorrent dht_storage.cpp | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 13 (lecture déjà faite au lot 11) |
-| RS-59 |Index par IPv6 et, si i2psnark le permet, par la DHT I2P | Cahier RS | — | libtorrent | i2psnark | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Prévu, lot 13 |
+| RS-56 |Toute empreinte vue par l'appli entre dans l'index (sites, magnets, Flux, torrents non privés) | Cahier RS « Index exceptionnel » | — | — | — | — | net-bittorrent + app | — | Réimplémentation | En cours, lot 13 (IndexCoverageTest.rs56 : sites et flux publics, index partagés, propres torrents publics) |
+| RS-57 |Scrape complet des trackers publics qui l'acceptent (opentracker), une fois par jour au plus | opentracker | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | En cours, lot 13 (FullScrapeTest, IndexCoverageTest.rs57) |
+| RS-58 |Nom annoncé dans la DHT (« n ») pour les torrents sans métadonnées | libtorrent dht_storage.cpp | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | En cours, lot 13 (IndexCoverageTest.rs58, DhtIndexTest.rs58, SqliteTorrentStoreTest.rs58) |
+| RS-59 |Index par IPv6 et, si i2psnark le permet, par la DHT I2P | Cahier RS | — | libtorrent | i2psnark | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Partiel : IPv6 fait (RS-14, PR 48) ; DHT I2P écartée, i2psnark ne connaît que ping, find_node, get_peers et announce_peer (KRPC.java, commit a704187, lignes 1155 à 1169) |
 | RS-60 |Anti-empoisonnement de l'index (quota par nœud et par bloc d'adresses, noms absurdes refusés) | Études sur la DHT | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
 | RS-61 |Détection des faux dans l'index (marqués, jamais cachés sans raison) | bitmagnet (classeur) | — | — | bitmagnet | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
 | RS-62 |Dédoublonnage de l'index (même contenu, v1 et v2) | Cahier RS | — | — | — | BEP 52 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |

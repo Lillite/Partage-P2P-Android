@@ -323,7 +323,7 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `expert` | `Boolean` | `false` | Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. |
 | `limitsRev` | `Int` | `0` | 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). |
 
-## BitTorrent (moteur libtorrent) (`BtSettings`, 154 réglages)
+## BitTorrent (moteur libtorrent) (`BtSettings`, 157 réglages)
 
 Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt`.
 
@@ -375,6 +375,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dhtFullPowerForeground` | `Boolean` | `true` | Index DHT à pleine puissance quand l'appli est ouverte | Tant que l'appli est à l'écran, l'index va le plus vite possible (jusqu'à 50 nœuds par seconde, 64 torrents lus à la fois), même sans chargeur. Il ralentit si le téléphone chauffe. En arrière-plan, rythme normal. |
 | `dhtFullPowerMobile` | `Boolean` | `true` | Pleine puissance aussi en données mobiles | La pleine puissance appli ouverte vaut aussi en 4G/5G. Elle peut consommer beaucoup de forfait : désactive-la si ton forfait est petit. |
 | `dhtFastMetadata` | `Boolean` | `true` | Index DHT : lecture rapide des torrents | L'index lit lui-même la liste des fichiers auprès des pairs trouvés dans la DHT, sans passer par un torrent temporaire. Jamais avec un proxy, une interface imposée ou le chiffrement obligatoire. |
+| `indexEverything` | `Boolean` | `true` | Index DHT : tout ce que l'appli voit passer | Les torrents publics vus ailleurs dans l'appli entrent aussi dans l'index : résultats des sites publics, flux publics, tes propres torrents publics, index partagés par les autres utilisateurs. Jamais un torrent privé ni un site privé. |
+| `trackerFullScrape` | `Boolean` | `true` | Index DHT : liste complète des trackers publics | Une fois par jour au plus, et seulement en Wi-Fi, demande aux trackers publics qui l'acceptent la liste de tous leurs torrents (scrape complet). Un tracker qui refuse n'est plus jamais redemandé. |
+| `dhtNames` | `Boolean` | `true` | Index DHT : garder le nom quand la liste des fichiers manque | Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site, marqué « nom seulement », puis complété dès que sa liste arrive. |
 | `dhtUploadRateLimitKiB` | `Int` | `64` | Débit maximal de la DHT | Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus. |
 | `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. |
 | `dhtExtendedRoutingTable` | `Boolean` | `true` | Table DHT étendue | Garde plus de nœuds : recherches plus rapides. |
@@ -612,4 +615,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 451 réglages documentés.
+Total : 454 réglages documentés.

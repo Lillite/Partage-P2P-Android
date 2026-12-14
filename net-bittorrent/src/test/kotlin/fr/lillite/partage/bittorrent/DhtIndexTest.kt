@@ -79,4 +79,34 @@ class DhtIndexTest {
         assertTrue("après redémarrages : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
         assertEquals(9, mem(f).get(h(1))!!.seeds)
     }
+
+    /** RS-58: a « name only » entry is completed by its metadata, never the other way round, also after a restart. */
+    @Test fun rs58NameOnlyEntriesAreCompletedNeverDowngraded() {
+        val f = File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl")
+        val idx = mem(f)
+        assertTrue(idx.addNameOnly(h(1), "  Sintel  "))
+        assertFalse("une seconde fois par le nom : rien", idx.addNameOnly(h(1), "Autre"))
+        assertTrue(h(1) in idx)
+        assertFalse(idx.known(h(1)))
+        assertTrue(idx.add(DhtEntry(h(1), "Sintel 4K", 10, 2, listOf("a.mkv", "b.srt"))))
+        assertTrue(idx.known(h(1)))
+        assertFalse("une entrée complète n'est jamais remplacée par un nom", idx.addNameOnly(h(1), "Faux"))
+        assertEquals(1, idx.size)
+        assertEquals("Sintel 4K", mem(f).get(h(1))!!.name)
+        assertFalse(idx.addNameOnly("court", "x"))
+        assertFalse("noms interdits, même par le nom seul", idx.addNameOnly(h(2), "pthc"))
+    }
+
+    /** RS-30: an import keeps valid torrents only (hash, name, never a banned name) and reports its progress. */
+    @Test fun rs30ImportKeepsValidTorrentsOnly() {
+        val idx = mem(File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl"))
+        val rows = (1..25_000).map { fr.lillite.partage.core.index.IndexedTorrent(h(it), "Torrent $it", 1, 0) } +
+            fr.lillite.partage.core.index.IndexedTorrent("abc", "court", 1, 0) +
+            fr.lillite.partage.core.index.IndexedTorrent(h(30_000), " ", 1, 0) +
+            fr.lillite.partage.core.index.IndexedTorrent(h(30_001), "pthc", 1, 0)
+        val progress = ArrayList<Int>()
+        assertEquals(25_000, idx.importAll(rows.asSequence()) { progress += it })
+        assertEquals(listOf(10_000, 20_000, 25_003), progress)
+        assertEquals("Torrent 7", idx.get(h(7))!!.name)
+    }
 }

@@ -1119,7 +1119,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
-            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
+            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) {
+                // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).
+                list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() }, onSeen = { es ->
+                    scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(es.map { Triple(it.hash, null, 0L) }) } }
+                })
+            }
             if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
@@ -1139,7 +1144,35 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val downloadLog by lazy { fr.lillite.partage.core.search.DownloadLog(File(context.filesDir, "telechargements-termines.tsv")) }
 
     /** [presentInspector], plus « Supprimé depuis » for a file finished here before and gone (CF-38). */
-    val searchInspector: fr.lillite.partage.core.HitInspector get() = downloadLog.inspector(presentInspector)
+    val searchInspector: fr.lillite.partage.core.HitInspector get() = downloadLog.inspector(presentInspector).let { base ->
+        fr.lillite.partage.core.HitInspector { links ->
+            noteSeenHits(links)
+            base.inspect(links)
+        }
+    }
+
+    /**
+     * RS-56: the torrents a search finds on public sites join the DHT index (their metadata is
+     * read from the swarm; the name and size are kept in case it cannot be). Never a private
+     * site's, never a magnet with a private tracker.
+     */
+    private fun noteSeenHits(links: List<fr.lillite.partage.core.SearchHit>) {
+        val public = runCatching { publicOrigins() }.getOrDefault(emptySet())
+        val seen = links.filter { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.origin in public && !hasPrivateTracker(it.link) }
+            .mapNotNull { h -> (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.let { Triple(it.hex, h.title, h.size) } }
+        if (seen.isNotEmpty()) scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(seen) } }
+    }
+
+    /** RS-56: names of the search sources that are public sites (no account, no private tracker). */
+    private fun publicOrigins(): Set<String> = publicSources().map { it.name }.toSet() +
+        sites.sources().filterIsInstance<fr.lillite.partage.search.cardigann.CardigannSource>().filter { !it.careful }.map { it.name }
+
+    private fun hasPrivateTracker(link: String): Boolean {
+        if (!link.startsWith("magnet:", ignoreCase = true)) return false
+        val trs = link.substringAfter('?').split('&').filter { it.startsWith("tr=", ignoreCase = true) }
+            .mapNotNull { runCatching { java.net.URLDecoder.decode(it.substring(3), "UTF-8") }.getOrNull() }
+        return fr.lillite.partage.core.PrivateTrackers.isPrivate(false, trs)
+    }
 
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
     private val presentInspector = fr.lillite.partage.core.HitInspector { links ->
@@ -1604,6 +1637,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    /** RS-56: the entries of the public feeds join the DHT index (never a private feed's). */
+    private fun noteSeenFeeds() {
+        val seen = rss.feeds.filter { it.enabled && !rss.isPrivate(it) }.flatMap { rss.items[it.url].orEmpty() }.mapNotNull { item ->
+            val hex = item.infoHash?.let { fr.lillite.partage.core.Links.btih(it)?.hex }
+                ?: (item.magnet?.let { fr.lillite.partage.core.Links.parse(it) } as? fr.lillite.partage.core.ParsedLink.Magnet)?.infoHash?.hex
+            hex?.takeIf { !hasPrivateTracker(item.magnet.orEmpty()) }?.let { Triple(it, item.title, item.size) }
+        }
+        if (seen.isNotEmpty()) torrent.noteSeen(seen)
+    }
+
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
 
@@ -1617,6 +1660,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
                 .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+                .also { _ -> runCatching { noteSeenFeeds() } }
         }
         for (m in matches) {
             val link = m.link ?: continue

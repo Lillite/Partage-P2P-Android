@@ -139,4 +139,17 @@ class SqliteTorrentStoreTest {
         // Only an exclusion: the newest torrents without that word (eMule's meaning of a leading NOT).
         assertEquals(listOf(h(2)), hashes("NOT near"))
     }
+
+    /** RS-58: a « name only » torrent is replaced by its full entry: one row, its old words gone, the new ones found. */
+    @Test fun rs58ReplaceSwapsANameOnlyEntryForTheFullOne() {
+        store.put(IndexedTorrent(h(1), "Nom donne par la DHT", 0, 0))
+        assertTrue(store.get(h(1))!!.nameOnly)
+        assertTrue(store.replace(t(1, "Sintel Director Cut", listOf("sintel/movie.mkv"))))
+        assertEquals(1, store.size)
+        assertEquals(false, store.get(h(1))!!.nameOnly)
+        assertEquals(listOf(h(1)), hashes("director"))
+        assertEquals(emptyList<String>(), hashes("dht"))
+        assertTrue("absent : ajouté", store.replace(t(2, "Autre")))
+        assertEquals(2, store.size)
+    }
 }
