@@ -1,0 +1,254 @@
+package fr.lillite.partage.bittorrent
+
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * What the torrent detail adds in lot 1b besides its files: the torrent's own log (LB-13), its
+ * rate graph (LB-12), the peers' sorting and card (LB-18), the swarm view (LB-26), sources per
+ * origin (LB-29), advanced counters (LB-25), the time left to the ratio (LB-22) and the report
+ * (LB-24). Pure, except the two small per-torrent stores fed by the engine.
+ */
+
+/** One line of a torrent's own log. */
+data class TorrentLogLine(val time: Long, val error: Boolean, val text: String)
+
+/** The last [max] lines of each torrent (LB-13), kept while the app runs. */
+class TorrentLog(private val max: Int = 500) {
+    private val lines = ConcurrentHashMap<String, ArrayDeque<TorrentLogLine>>()
+
+    fun add(id: String, text: String, error: Boolean = false, time: Long = System.currentTimeMillis()) {
+        if (id.isEmpty()) return
+        val q = lines.getOrPut(id) { ArrayDeque() }
+        synchronized(q) {
+            q.addLast(TorrentLogLine(time, error, text))
+            while (q.size > max) q.removeFirst()
+        }
+    }
+
+    /** Newest first. */
+    fun of(id: String, errorsOnly: Boolean = false): List<TorrentLogLine> {
+        val q = lines[id] ?: return emptyList()
+        return synchronized(q) { q.toList() }.asReversed().filter { !errorsOnly || it.error }
+    }
+
+    fun forget(id: String) { lines.remove(id) }
+}
+
+/**
+ * Each torrent's rates (LB-12): the last 120 seconds one by one, and the last 60 minutes by
+ * minute averages. Memory is bounded: idle torrents keep only their minutes.
+ */
+class TorrentRates {
+    data class Point(val time: Long, val down: Long, val up: Long)
+
+    private class Series {
+        val seconds = ArrayDeque<Point>()
+        val minutes = ArrayDeque<Point>()
+        var minuteStart = 0L
+        var sumDown = 0L
+        var sumUp = 0L
+        var count = 0
+    }
+
+    private val all = ConcurrentHashMap<String, Series>()
+
+    fun sample(id: String, down: Long, up: Long, now: Long = System.currentTimeMillis()) {
+        val s = all.getOrPut(id) { Series() }
+        synchronized(s) {
+            s.seconds.addLast(Point(now, down, up))
+            while (s.seconds.size > SECONDS) s.seconds.removeFirst()
+            if (s.minuteStart == 0L) s.minuteStart = now
+            s.sumDown += down; s.sumUp += up; s.count++
+            if (now - s.minuteStart >= MINUTE) {
+                s.minutes.addLast(Point(s.minuteStart, s.sumDown / s.count, s.sumUp / s.count))
+                while (s.minutes.size > MINUTES) s.minutes.removeFirst()
+                s.minuteStart = now; s.sumDown = 0; s.sumUp = 0; s.count = 0
+            }
+            // a torrent idle for its whole second window drops it: only its minutes stay
+            if (s.seconds.size == SECONDS && s.seconds.all { it.down == 0L && it.up == 0L }) s.seconds.clear()
+        }
+    }
+
+    fun seconds(id: String): List<Point> = all[id]?.let { s -> synchronized(s) { s.seconds.toList() } } ?: emptyList()
+    fun minutes(id: String): List<Point> = all[id]?.let { s -> synchronized(s) { s.minutes.toList() } } ?: emptyList()
+
+    /** Drops torrents no longer in the list. */
+    fun keepOnly(ids: Set<String>) { all.keys.retainAll(ids) }
+
+    companion object {
+        const val SECONDS = 120
+        const val MINUTES = 60
+        private const val MINUTE = 60_000L
+    }
+}
+
+/** Sorting and filtering of a torrent's peers (LB-18). */
+object PeerSort {
+    enum class By(val label: String) { RATE("Débit"), DOWN("Réception"), UP("Envoi"), CLIENT("Client"), PROGRESS("Progression"), TRANSPORT("Transport"), ADDRESS("Adresse") }
+
+    fun apply(peers: List<PeerRow>, by: By, query: String = "", country: (PeerRow) -> String = { "" }): List<PeerRow> {
+        val q = query.trim()
+        val kept = if (q.isEmpty()) peers else peers.filter { p ->
+            p.address.contains(q, true) || p.client.contains(q, true) || p.connection.contains(q, true) ||
+                p.source.contains(q, true) || country(p).contains(q, true)
+        }
+        return when (by) {
+            By.RATE -> kept.sortedByDescending { it.downRate.toLong() + it.upRate }
+            By.DOWN -> kept.sortedByDescending { it.downRate }
+            By.UP -> kept.sortedByDescending { it.upRate }
+            By.CLIENT -> kept.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.client })
+            By.PROGRESS -> kept.sortedByDescending { it.progress }
+            By.TRANSPORT -> kept.sortedBy { it.connection }
+            By.ADDRESS -> kept.sortedBy { it.address }
+        }
+    }
+
+    /** The meaning of each flag the peer shows, for its card. */
+    fun explain(flags: String): List<String> {
+        val legend = PeerFlags.legend.toMap()
+        return flags.split(' ').filter { it.isNotEmpty() }.mapNotNull { f -> legend[f]?.let { "$f : $it" } }
+    }
+}
+
+/** Peers counted by where they came from (LB-29). A peer may come from several sources. */
+data class PeerSources(val tracker: Int, val dht: Int, val pex: Int, val lsd: Int, val incoming: Int) {
+    companion object {
+        fun of(peers: List<PeerRow>): PeerSources {
+            fun n(word: String) = peers.count { word in it.source.split(", ") }
+            return PeerSources(n("tracker"), n("DHT"), n("PEX"), n("LSD"), n("entrant"))
+        }
+    }
+}
+
+/** Per-torrent switches of the peer sources (LB-29) and I2P (LB-27). */
+data class TorrentSourceFlags(val dht: Boolean, val pex: Boolean, val lsd: Boolean, val i2pOnly: Boolean, val isPrivate: Boolean) {
+    /** On a private torrent the three stay off whatever is asked (LB-33). */
+    val canChange: Boolean get() = !isPrivate
+}
+
+/** The swarm view (LB-26): which part of the torrent each peer has, a row per peer. */
+object SwarmView {
+    data class Line(val address: String, val client: String, val cells: FloatArray)
+
+    /** [havePieces]: one bitfield per peer, true = the peer has the piece. */
+    fun of(peers: List<Pair<PeerRow, BooleanArray>>, cells: Int = 80, maxPeers: Int = 40): List<Line> =
+        peers.sortedByDescending { it.first.progress }.take(maxPeers).map { (p, have) ->
+            val n = have.size
+            val c = minOf(cells, n).coerceAtLeast(1)
+            val out = FloatArray(c)
+            val count = IntArray(c)
+            for (i in 0 until n) {
+                val k = (i.toLong() * c / n).toInt()
+                count[k]++
+                if (have[i]) out[k] += 1f
+            }
+            for (k in 0 until c) out[k] = if (count[k] == 0) 0f else out[k] / count[k]
+            Line(p.address, p.client, out)
+        }
+}
+
+/** Counters libtorrent keeps for the torrent, shown in « Avancé » (LB-25). */
+data class TorrentAdvanced(
+    val failedBytes: Long,
+    val redundantBytes: Long,
+    val wastedBytes: Long,
+    val secondsSinceUpload: Long,
+    val secondsSinceDownload: Long,
+    val connectCandidates: Int,
+    val connections: Int,
+    val connectionsLimit: Int,
+    val uploadsLimit: Int,
+    val downloadLimit: Int,
+    val uploadLimit: Int,
+    val superSeeding: Boolean,
+    val firstLast: Boolean,
+    val sources: TorrentSourceFlags,
+    val comment: String,
+    val creator: String,
+    /** Seconds since 1970, 0 = unknown. */
+    val createdAt: Long,
+    val source: String,
+)
+
+/**
+ * Time left before the torrent reaches [targetRatio] (LB-22), at the average upload rate, or null
+ * when it never will (nothing sent lately) or no target. Zero when it is reached already.
+ */
+fun secondsToRatio(uploaded: Long, downloaded: Long, size: Long, targetRatio: Float, averageUpRate: Long): Long? {
+    if (targetRatio <= 0f) return null
+    val base = if (downloaded > 0) downloaded else size
+    if (base <= 0) return null
+    val missing = (targetRatio * base).toLong() - uploaded
+    if (missing <= 0) return 0
+    if (averageUpRate <= 0) return null
+    return missing / averageUpRate
+}
+
+/**
+ * The torrent's full report (LB-24), plain text to copy or share. Peer addresses are masked
+ * unless [withAddresses]: the report may be pasted in a forum.
+ */
+object TorrentReport {
+    fun text(t: BtTorrent, d: BtDetail, adv: TorrentAdvanced?, withAddresses: Boolean = false, size: (Long) -> String = { "$it o" }): String = buildString {
+        appendLine("Rapport du torrent « ${t.name} »")
+        appendLine("État : ${t.state} · ${(t.progress * 100).toInt()} %")
+        appendLine("Taille : ${size(t.totalWanted)} voulus sur ${size(t.totalSize)}")
+        appendLine("Reçu : ${size(t.downloadedTotal)} · envoyé : ${size(t.uploadedTotal)} · ratio %.3f".format(java.util.Locale.ROOT, t.ratio))
+        appendLine("Pairs : ${t.peers} connectés dont ${t.seeds} complets ; essaim ${t.totalSeedsInSwarm} complets, ${t.totalPeersInSwarm} pairs")
+        appendLine("Pièces : ${d.piecesHave} / ${d.pieces} de ${size(d.pieceLength.toLong())}")
+        d.v1Hash?.let { appendLine("Empreinte v1 : $it") }
+        d.v2Hash?.let { appendLine("Empreinte v2 : $it") }
+        appendLine("Privé : ${if (t.isPrivate) "oui" else "non"}")
+        if (adv != null) {
+            if (adv.comment.isNotBlank()) appendLine("Commentaire : ${adv.comment}")
+            if (adv.creator.isNotBlank()) appendLine("Créé par : ${adv.creator}")
+            if (adv.source.isNotBlank()) appendLine("Source : ${adv.source}")
+            appendLine("Octets ratés : ${size(adv.failedBytes)} · redondants : ${size(adv.redundantBytes)}")
+        }
+        t.error?.let { appendLine("Erreur : $it") }
+        appendLine()
+        appendLine("Fichiers (${d.files.size}) :")
+        d.files.forEach { appendLine("- ${it.path} · ${size(it.size)} · ${(it.progress * 100).toInt()} % · ${it.priority.label}") }
+        appendLine()
+        appendLine("Trackers (${d.trackers.size}) :")
+        d.trackers.forEach { appendLine("- ${it.url} · ${if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas"}${if (it.message.isNotBlank()) " · " + it.message else ""}") }
+        appendLine()
+        appendLine("Pairs (${d.peers.size}) :")
+        d.peers.forEach { p ->
+            val who = if (withAddresses) p.address else maskAddress(p.address)
+            appendLine("- $who · ${p.client} · ${p.connection} · ${(p.progress * 100).toInt()} % · ${p.flags}")
+        }
+    }
+
+    /** « 203.0.113.45:6881 » → « 203.0.x.x » ; IPv6 keeps its first two groups. */
+    fun maskAddress(address: String): String {
+        val host = if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':', address)
+        return when {
+            host.count { it == '.' } == 3 -> host.split('.').take(2).joinToString(".") + ".x.x"
+            ':' in host -> host.split(':').take(2).joinToString(":") + ":…"
+            else -> "…"
+        }
+    }
+}
+
+/** Fields of the .torrent outside the file list (LB-11): comment, creator, date, source. */
+data class TorrentFields(val comment: String = "", val creator: String = "", val createdAt: Long = 0, val source: String = "") {
+    companion object {
+        /** Read from the bencoded .torrent; « .utf-8 » variants win, as clients write them. Never throws. */
+        fun of(torrent: ByteArray): TorrentFields = runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val top = fr.lillite.partage.bittorrent.i2p.Bencode.decode(torrent, 64) as Map<String, Any>
+            fun text(m: Map<String, Any>?, k: String): String =
+                ((m?.get("$k.utf-8") ?: m?.get(k)) as? ByteArray)?.toString(Charsets.UTF_8)?.trim().orEmpty()
+            @Suppress("UNCHECKED_CAST")
+            val info = top["info"] as? Map<String, Any>
+            TorrentFields(
+                comment = text(top, "comment"),
+                creator = text(top, "created by"),
+                createdAt = (top["creation date"] as? Long)?.takeIf { it > 0 } ?: 0,
+                source = text(info, "source"),
+            )
+        }.getOrDefault(TorrentFields())
+    }
+}
