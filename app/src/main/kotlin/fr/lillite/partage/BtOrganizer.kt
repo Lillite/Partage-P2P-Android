@@ -12,8 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -33,18 +31,18 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
     /** LC-1: a file is added once its size and date stayed the same between two looks. */
     private suspend fun watchLoop() {
         var before = emptyMap<String, Pair<Long, Long>>()
-        // files already taken, which could be neither renamed nor deleted (read-only folder): never twice
+        // files added but neither renamed nor deleted (read-only folder): never twice, while the same
         val taken = HashSet<String>()
         while (true) {
             val o = org
             val now = if (engines.torrent.isRunning) look(o.watchFolders) else emptyMap()
             val ready = WatchFolder.stable(before, now).filter { it !in taken }
             for (path in ready) {
-                taken += path
-                runCatching { take(File(path), o.watchDelete) }
+                runCatching { if (!take(File(path), o.watchDelete)) taken += path }
                     .onFailure { Journal.w(TAG, "Dossier surveillé : ${File(path).name} non ajouté : ${it.message}") }
             }
             before = now - ready.toSet()
+            taken.retainAll(now.keys)
             delay(o.watchSeconds.coerceIn(15, 3600) * 1000L)
         }
     }
@@ -53,7 +51,8 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
         File(dir).listFiles().orEmpty().filter { it.isFile && WatchFolder.isCandidate(it.name) }
     }.associate { it.absolutePath to (it.length() to it.lastModified()) }
 
-    private suspend fun take(f: File, delete: Boolean) {
+    /** Adds [f]; false when it was added but could be neither renamed nor deleted. */
+    private suspend fun take(f: File, delete: Boolean): Boolean {
         val opts = AddOptions(origin = TorrentOrigin.FILE, originDetail = "Dossier surveillé")
         if (f.name.endsWith(".magnet", true)) {
             WatchFolder.magnets(f.readText()).forEach { engines.torrent.addMagnet(it, opts) }
@@ -64,29 +63,33 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
         Journal.i(TAG, "Dossier surveillé : ${f.name} ajouté")
         val moved = if (delete) f.delete() else f.renameTo(File(f.parentFile, f.name + ".added"))
         if (!moved) Journal.w(TAG, "Dossier surveillé : ${f.name} ni renommé ni supprimé (dossier en lecture seule ?), il ne sera pas repris")
+        return moved
     }
 
     /**
-     * LC-10: once every download seen running in this run has really completed (a pause, an
-     * error, a removal or the checks at start are not completions), the chosen action, once.
+     * LC-10: once every download seen wanting data in this run has really completed (a pause, an
+     * error, a removal or the checks at start are not completions) and its own end is over (move,
+     * processing, end action), the chosen action, once. Looked at every 2 s.
      */
     private suspend fun allDoneLoop() {
         val running = HashSet<String>()
-        var completed = false
-        engines.torrent.transfers.map { list -> list.filter { it.network == NetworkId.BITTORRENT }.map { Triple(it.id, it.state, it.progress) } }
-            .distinctUntilChanged().collect { list ->
-                val o = org
-                val byId = list.associate { it.first to (it.second to it.third) }
-                list.filter { it.second == TransferState.DOWNLOADING || it.second == TransferState.METADATA }.forEach { running += it.first }
-                // removed, paused or failed before the end: not a completion
-                running.retainAll { id -> byId[id]?.let { (st, p) -> p >= 1f || st !in STOPPED } ?: false }
-                if (running.any { id -> byId[id]?.second == 1f }) completed = true
-                val allComplete = running.isNotEmpty() && running.all { id -> byId[id]?.let { (st, p) -> p >= 1f && (st == TransferState.SEEDING || st == TransferState.FINISHED) } == true }
-                if (completed && allComplete && AllDone.done(list.map { it.second }, o.allDoneIncludesSeeding)) {
-                    act(o.allDone)
-                    running.clear(); completed = false
-                }
+        while (true) {
+            delay(2_000)
+            val o = org
+            val list = engines.torrent.transfers.value.filter { it.network == NetworkId.BITTORRENT }
+            val byId = list.associateBy { it.id }
+            list.filter { it.state in WANTING && it.progress < 1f }.forEach { running += it.id }
+            // removed, paused or failed before the end: not a completion
+            running.retainAll { id -> byId[id]?.let { it.progress >= 1f || it.state !in STOPPED } ?: false }
+            val allComplete = running.isNotEmpty() && running.all { id ->
+                val t = byId[id] ?: return@all false
+                t.progress >= 1f && (t.state == TransferState.SEEDING || t.state == TransferState.FINISHED) && engines.torrent.endSettled(id)
             }
+            if (allComplete && AllDone.done(list.map { it.state }, o.allDoneIncludesSeeding)) {
+                running.clear()
+                act(o.allDone)
+            }
+        }
     }
 
     private fun act(mode: AllDone.Mode) {
@@ -101,5 +104,6 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
     private companion object {
         const val TAG = "Organisation"
         val STOPPED = setOf(TransferState.PAUSED, TransferState.ERROR)
+        val WANTING = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.QUEUED, TransferState.CHECKING)
     }
 }

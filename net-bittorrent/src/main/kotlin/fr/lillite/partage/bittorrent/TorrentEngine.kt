@@ -263,8 +263,7 @@ class TorrentEngine(
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) {
-                        // a hybrid magnet added by its v1 hash is now known by its v2 id: its choices follow it
-                        idsBeforeMetadata(h).filter { it != idOf(h) }.forEach { meta.rename(it, idOf(h)) }
+                        followNewId(h)
                         keepPrivateTrackersOnly(h)
                         if (idOf(h) !in fetching) {
                             applyFirstLast(h)
@@ -787,6 +786,8 @@ class TorrentEngine(
             trackerUrls(magnet).filter { it !in known && Trackers.valid(it) }.forEach { atp.trackers.add(it) }
             val seeds = magnet.url_seeds
             for (i in 0 until seeds.size) atp.url_seeds.add(seeds.get(i))
+            val peers = magnet.getPeers()
+            for (i in 0 until peers.size) atp.getPeers().add(peers.get(i))
         }
         return addParams(atp, opts, bytes).also {
             Journal.i(TAG, "Magnet ajouté depuis son lien xs= : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
@@ -1106,8 +1107,18 @@ class TorrentEngine(
         val hash = atp.info_hashes.get_best().to_hex()
         val entry = runCatching { historyEntry(hash, atp, opts) }.getOrNull()
         // written before the add, so that its first alerts already see it (LC-11); kept as it was for a duplicate
+        return synchronized(addLock) { addLocked(atp, opts, hash, entry, finalPath, suffix, torrentBytes) }
+    }
+
+    /** Two adds of the same torrent at once (watched folder and the user): one after the other. */
+    private val addLock = Any()
+
+    @Suppress("LongParameterList") // the parts of the add computed by addParams
+    private fun addLocked(atp: add_torrent_params, opts: AddOptions, hash: String, entry: BtHistoryEntry?, finalPath: String, suffix: Boolean, torrentBytes: ByteArray?): AddResult {
         val isNew = synchronized(sessionLock) { handle(hash) == null }
         val previous = meta.peek(hash)
+        // LC-8: a torrent added to be downloaded gets its end action, even if it completes before any refresh
+        if (isNew && !opts.skipHashCheck) sawIncomplete += hash
         if (isNew) meta.update(hash) {
             TorrentMeta(
                 category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
@@ -1335,6 +1346,7 @@ class TorrentEngine(
      * the pending move is done then.
      */
     private fun organizeFinished(h: TorrentHandle, id: String, first: Boolean) {
+        ending += id
         if (meta[id].partSuffix) dropSuffixes(h)
         if (first) copyTorrentTo(settings.organize.copyTorrentOnFinish, id, null)
         val final = meta[id].finalPath
@@ -1355,10 +1367,20 @@ class TorrentEngine(
         endOf(id, first)
     }
 
+    /** A hybrid magnet added by its v1 hash is known by its v2 id once its file list is in: its choices follow it. */
+    private fun followNewId(h: TorrentHandle) {
+        val id = idOf(h)
+        idsBeforeMetadata(h).filter { it != id }.forEach { old ->
+            meta.rename(old, id)
+            if (sawIncomplete.remove(old)) sawIncomplete += id
+        }
+    }
+
     /** Whether a file of the torrent already exists in [folder] (a move there would not replace it). */
     private fun collides(h: TorrentHandle, folder: String): Boolean {
         val fs = h.torrentFile()?.files() ?: return false
-        return (0 until fs.numFiles()).any { !fs.padFileAt(it) && File(folder, fs.filePath(it)).exists() }
+        // the « .!pp » renames may still be pending: the plain name is the one that would collide
+        return (0 until fs.numFiles()).any { i -> !fs.padFileAt(i) && fs.filePath(i).let { File(folder, it).exists() || File(folder, PartSuffix.remove(it)).exists() } }
     }
 
     /** LC-2: the move failed (storage full, no right): the files stay, the end goes on from there. */
@@ -1379,8 +1401,9 @@ class TorrentEngine(
 
     /** The finished-file processing (lot F) as before, then the end action (LC-8) on a first completion, off the alert thread. */
     private fun endOf(id: String, first: Boolean, noDelete: Boolean = false) {
-        if (first) meta.update(id) { it.copy(endDone = true) }
+        ending += id
         Thread({
+            try {
             // LC-5: the suffixes are dropped first, so that the finished-file processing sees the real names
             if (meta[id].partSuffix) waitSuffixesGone(id)
             // the processing (lot F) ends before the end action, which may remove the torrent
@@ -1388,13 +1411,26 @@ class TorrentEngine(
             val action = (meta[id].endAction ?: settings.organize.finishAction).let { if (noDelete && it == EndAction.REMOVE_FILES) EndAction.REMOVE else it }
             if (first) runCatching { endAction(id, action, "téléchargement terminé") }
                 .onFailure { Journal.w(TAG, "Action de fin de $id", it) }
+            } finally {
+                if (first) meta.update(id) { it.copy(endDone = true) }
+                ending -= id
+            }
         }, "fin-torrent").start()
     }
+
+    /** LC-10: torrents whose end (move, processing, end action) is under way. */
+    private val ending = ConcurrentHashMap.newKeySet<String>()
+
+    /** LC-10: the end of [id] is over: its end action ran (or it has none to run) and nothing is under way. */
+    fun endSettled(id: String): Boolean = id !in ending && meta[id].endDone
 
     /** LC-5: up to 30 s for the renames of the suffix to be done. */
     private fun waitSuffixesGone(id: String) {
         repeat(60) {
-            val left = withHandle(id) { h -> h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && h.fileProgress().getOrElse(it) { 0 } >= fs.fileSize(it) } } } ?: false
+            val left = withHandle(id) { h ->
+                val done = h.fileProgress()
+                h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
+            } ?: false
             if (!left) return
             Thread.sleep(500)
         }
@@ -1870,6 +1906,8 @@ class TorrentEngine(
     private fun checkShareLimits() {
         val now = System.currentTimeMillis()
         val cfg = settings.organize
+        val present = _torrents.value.map { it.id }.toSet()
+        idleSince.keys.retainAll(present); lastUploaded.keys.retainAll(present); limitDone.retainAll(present)
         for (t in _torrents.value) {
             // LC-20: time without upload while sharing, counted by us (libtorrent's clock is not the wall clock)
             val sharing = t.state == fr.lillite.partage.core.TransferState.SEEDING
@@ -2116,8 +2154,8 @@ class TorrentEngine(
             val state = stateOf(s, id)
             if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
             // LC-8: a download seen running in this run; finishing again later re-arms its end action
-            val downloading = !s.isFinished && state == fr.lillite.partage.core.TransferState.DOWNLOADING
-            if (downloading && sawIncomplete.add(id) && m.endDone) meta.update(id) { it.copy(endDone = false) }
+            val downloading = !s.isFinished && state in WANTING
+            if (downloading) { sawIncomplete.add(id); if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
             detailed += BtTorrent(
                 id = id,
                 name = nameOf(h, id),
@@ -2951,6 +2989,12 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** LC-8: states of a torrent that still wants data. */
+private val WANTING = setOf(
+    fr.lillite.partage.core.TransferState.DOWNLOADING, fr.lillite.partage.core.TransferState.STALLED,
+    fr.lillite.partage.core.TransferState.QUEUED, fr.lillite.partage.core.TransferState.METADATA,
+)
 
 /** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
 private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
