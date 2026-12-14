@@ -68,14 +68,19 @@ class IndexCoverageTest {
         val e = engine()
         val found = ArrayList<DhtEntry>()
         e.onDhtFound = { found += it }
-        assertTrue(e.noteSeen(h(20), "Big Buck Bunny", 0))
+        assertTrue(e.noteSeen(h(20), "Big Buck Bunny", 700_000_000))
         assertTrue(e.foundElsewhere(h(20).uppercase()))
         assertFalse("jamais vu ailleurs", e.foundElsewhere(h(21)))
         e.keepByName(h(20))
         assertEquals(listOf(h(20)), found.map { it.hash })
-        assertTrue(found.single().toHit("DHT")!!.title.endsWith(NAME_ONLY))
+        assertTrue("taille connue, liste des fichiers absente : la mention reste", found.single().toHit("DHT")!!.title.endsWith(NAME_ONLY))
+        // a site that sees it again later: not a second feed entry
+        assertFalse(e.noteSeen(h(20), "Big Buck Bunny", 700_000_000))
         e.keepByName(h(20))
         assertEquals("une seule fois", 1, found.size)
+        // the full entry replaces it in the index and reaches the feed (indexHash adds it the same way)
+        assertTrue(e.dhtIndex.add(DhtEntry(h(20), "Big Buck Bunny", 700_000_000, 2, listOf("bbb.mkv", "bbb.srt"))))
+        assertFalse(e.dhtIndex.get(h(20))!!.toHit("DHT")!!.title.endsWith(NAME_ONLY))
     }
 
     private fun torrent(name: String, private: Boolean): ByteArray {

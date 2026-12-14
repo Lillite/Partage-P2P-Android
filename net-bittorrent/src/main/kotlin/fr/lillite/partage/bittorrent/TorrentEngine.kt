@@ -840,6 +840,9 @@ class TorrentEngine(
     /** Called for each torrent the DHT crawler adds to the index (the live feed). */
     @Volatile var onDhtFound: ((DhtEntry) -> Unit)? = null
 
+    /** RS-79: a « name only » torrent taken out of the index (private or banned): the feeds forget it too. */
+    @Volatile var onDhtRemoved: ((String) -> Unit)? = null
+
     val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
 
     data class CrawlStatus(
@@ -1178,6 +1181,7 @@ class TorrentEngine(
     fun noteSeen(hex: String, name: String? = null, size: Long = 0, score: Int = 1): Boolean {
         val h = hex.lowercase()
         if (!seenWanted(h) || dhtIndex.known(h)) return false
+        elsewhere += h
         name?.let { nameHints.put(h, it, size) }
         if (metaQueue.bump(h, score) || !queueHasRoom()) return false
         if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, score)) {
@@ -1187,7 +1191,6 @@ class TorrentEngine(
         }
         funnel.seenElsewhere.incrementAndGet()
         funnel.queued.incrementAndGet()
-        elsewhere += h
         return true
     }
 
@@ -1248,7 +1251,7 @@ class TorrentEngine(
         // A private torrent seen on the DHT leaked from its tracker: never spread further.
         if (release.banned || p.isPrivate) {
             // RS-58: a « name only » entry made before for it goes too (never a private torrent's name).
-            if (dhtIndex.get(h)?.files == 0) dhtIndex.remove(h)
+            if (dhtIndex.get(h)?.files == 0 && dhtIndex.remove(h)) onDhtRemoved?.let { f -> runCatching { f(h) } }
             nameHints.take(h)
             return
         }

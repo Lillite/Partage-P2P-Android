@@ -26,6 +26,12 @@ object FeedRhythm {
     const val ACCOUNTS_MS = 30 * 60_000L
 }
 
+/** RS-79: ends the title of a torrent known by its name alone (its file list not read yet). */
+const val NAME_ONLY_MARK = " (nom seulement)"
+
+/** RS-82: files the live feed keeps (it was 3 000: the DHT alone brings thousands an hour). */
+const val LIVE_FEED_MAX = 20_000
+
 data class FeedItem(val origin: FeedOrigin, val hit: SearchHit, val at: Long)
 
 /** A source that can say what it got lately, without words to search for (Prowlarr's « RSS »). */
@@ -42,14 +48,10 @@ interface RecentSource {
  * nodes come across, and what the sites list as just published. No network shows everything
  * that is added in the world: only what reaches this phone.
  */
-/** RS-79: ends the title of a torrent known by its name alone (its file list not read yet). */
-const val NAME_ONLY_MARK = " (nom seulement)"
-
-/** RS-82: files the live feed keeps (it was 3 000: the DHT alone brings thousands an hour). */
-const val LIVE_FEED_MAX = 20_000
-
 class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
     private val keys = HashSet<String>()
+    /** RS-79: keys of the items shown by their name alone, the only ones a later copy may complete. */
+    private val nameOnly = HashSet<String>()
     private val order = ArrayDeque<FeedItem>()
     private val _items = MutableStateFlow<List<FeedItem>>(emptyList())
     val items: StateFlow<List<FeedItem>> = _items.asStateFlow()
@@ -87,8 +89,9 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
                 continue
             }
             order.addFirst(FeedItem(origin, hit, at))
+            if (hit.title.endsWith(NAME_ONLY_MARK)) nameOnly += key
             n++
-            while (order.size > max) order.removeLast().let { keys.remove(it.hit.id?.key ?: it.hit.link) }
+            while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k) }
         }
         if (n > 0 || changed) _items.value = order.toList()
         n
@@ -96,14 +99,25 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
 
     /** RS-79: replaces a « name only » item of [key] by [hit] when [hit] is complete; keeps its place and origin. */
     private fun upgrade(key: String, hit: SearchHit): Boolean {
-        if (hit.title.endsWith(NAME_ONLY_MARK)) return false
+        // Most repeats are complete copies of complete items: no scan for them.
+        if (key !in nameOnly || hit.title.endsWith(NAME_ONLY_MARK)) return false
         val i = order.indexOfFirst { (it.hit.id?.key ?: it.hit.link) == key }
-        if (i < 0 || !order[i].hit.title.endsWith(NAME_ONLY_MARK)) return false
+        nameOnly -= key
+        if (i < 0) return false
         order[i] = order[i].copy(hit = hit)
         return true
     }
 
-    fun clear() = synchronized(this) { keys.clear(); order.clear(); _items.value = emptyList() }
+    /** RS-79: takes a file out (its metadata showed a private or banned torrent); true when it was there. */
+    fun remove(key: String): Boolean = synchronized(this) {
+        if (!keys.remove(key)) return false
+        nameOnly -= key
+        order.removeAll { (it.hit.id?.key ?: it.hit.link) == key }
+        _items.value = order.toList()
+        true
+    }
+
+    fun clear() = synchronized(this) { keys.clear(); nameOnly.clear(); order.clear(); _items.value = emptyList() }
 
     /**
      * Asks each source for its latest files while [active] is above 0 (the feed is on screen),

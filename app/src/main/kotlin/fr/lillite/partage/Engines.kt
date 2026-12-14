@@ -1080,6 +1080,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val from = if (torrent.foundElsewhere(e.hash)) "DHT (vu sur un site, un flux ou un index partagé)" else "DHT"
             e.toHit(from)?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) }
         }
+        // RS-79: never a private or banned torrent's name in the feeds, even shown before its metadata.
+        torrent.onDhtRemoved = { h ->
+            val key = "btih:$h"
+            feed.remove(key)
+            scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
+        }
         ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
     }
 

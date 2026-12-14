@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,11 +63,24 @@ class LiveFeedTest {
         assertEquals(listOf("fichier 2", "film"), feed.items.value.map { it.hit.title })
     }
 
+    @Test fun rs79APrivateOneIsTakenOut() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "fuite$NAME_ONLY_MARK"), hit(2)))
+        assertTrue(feed.remove(hit(1).id!!.key))
+        assertEquals(listOf("fichier 2"), feed.items.value.map { it.hit.title })
+        assertFalse(feed.remove(hit(1).id!!.key))
+        // gone from the keys too: it could come back later, complete, as a new file
+        assertEquals(1, feed.addAll(FeedOrigin.DHT, listOf(hit(1))))
+    }
+
     @Test fun rs82KeepsTwentyThousand() {
         val feed = LiveFeed()
-        feed.addAll(FeedOrigin.DHT, (1..LIVE_FEED_MAX + 500).map { hit(it) })
-        assertEquals(LIVE_FEED_MAX, feed.items.value.size)
-        assertEquals("fichier ${LIVE_FEED_MAX + 500}", feed.items.value.first().hit.title)
-        assertTrue(LIVE_FEED_MAX >= 20_000)
+        feed.addAll(FeedOrigin.DHT, (1..20_500).map { hit(it) })
+        assertEquals(20_000, feed.items.value.size)
+        assertEquals("fichier 20500", feed.items.value.first().hit.title)
+        // repeats of complete files cost no scan and change nothing
+        val before = feed.items.value
+        assertEquals(0, feed.addAll(FeedOrigin.DHT, (20_001..20_500).map { hit(it) }))
+        assertTrue(before === feed.items.value)
     }
 }

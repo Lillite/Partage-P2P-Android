@@ -21,8 +21,8 @@ import java.io.File
 fun DhtEntry.toHit(origin: String): SearchHit? {
     val id = Links.btih(hash) ?: return null
     return SearchHit(
-        // RS-58: a torrent known by its name alone (no size, no files yet) says so.
-        title = if (files == 0 && size <= 0) "$name$NAME_ONLY" else name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
+        // RS-58: a torrent known by its name alone (no file list yet, even with a size given) says so.
+        title = if (files == 0) "$name$NAME_ONLY" else name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
         link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
         // RS-10: the swarm read from the DHT (BEP 33), 0 until the first scrape
         sources = (seeds ?: 0) + (peers ?: 0), completeSources = seeds ?: 0,
