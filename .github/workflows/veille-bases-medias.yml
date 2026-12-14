@@ -43,7 +43,11 @@ jobs:
           ./gradlew :search:test --tests 'fr.lillite.partage.search.BasesMediasEnDirectTest' --rerun
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ -f "$RUNNER_TEMP/rapport.md" ] && cat "$RUNNER_TEMP/rapport.md" >> "$GITHUB_STEP_SUMMARY"
+          # le rapport dans le journal (lisible sans la page de résumé) et dans le résumé
+          if [ -f "$RUNNER_TEMP/rapport.md" ]; then
+            cat "$RUNNER_TEMP/rapport.md"
+            cat "$RUNNER_TEMP/rapport.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $code
   ticket:
     # la nuit seulement : un ticket par panne, fermé quand tout répond
