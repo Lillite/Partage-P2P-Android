@@ -50,6 +50,30 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         transaction { SqlRows.insert(db, t) }.also { if (it) count++ }
     }
 
+    override fun replace(t: IndexedTorrent): Boolean = synchronized(lock) {
+        val (gone, added) = transaction {
+            val id = db.prepare("SELECT id FROM torrents WHERE hash = ?").use { st ->
+                st.bindText(1, t.hash.lowercase())
+                if (st.step()) st.getLong(0) else null
+            }
+            id?.let { removeRow(it) }
+            (id != null) to SqlRows.insert(db, t)
+        }
+        if (!gone && added) count++
+        if (gone && !added) count--
+        added
+    }
+
+    /** One torrent's rows (in the caller's transaction): its words first, while its id is known. */
+    private fun removeRow(id: Long) {
+        listOf("DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM torrents WHERE id = ?").forEach { sql ->
+            db.prepare(sql).use { st ->
+                st.bindLong(1, id)
+                st.step()
+            }
+        }
+    }
+
     override fun putAll(ts: Sequence<IndexedTorrent>): Int {
         var added = 0
         // Imports by thousands: one transaction and one hold of the lock each, so searches and

@@ -43,6 +43,16 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
         return true
     }
 
+    /** The new line wins when the file is read again (the last line of a torrent wins). */
+    override fun replace(t: IndexedTorrent): Boolean = synchronized(this) {
+        val entry = DhtEntry.of(t)
+        val was = entries.put(entry.hash, entry to IndexText.textOf(t))
+        file.parentFile?.mkdirs()
+        file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
+        if (was != null && ++updates > entries.size) rewrite(entries.values.map { it.first })
+        true
+    }
+
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(this) {
         val h = hash.lowercase()
         val (old, text) = entries[h] ?: return false

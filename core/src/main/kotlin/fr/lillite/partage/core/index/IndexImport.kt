@@ -1,0 +1,251 @@
+package fr.lillite.partage.core.index
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import fr.lillite.partage.core.Classifier
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStream
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+
+/**
+ * RS-30: public data sets of torrents read into the local index, chosen by the user: a
+ * torrents-csv file (« infohash;name;size_bytes;created_unix;seeders;leechers;completed;scraped_date »),
+ * a CSV with a header from any other tool (a bitmagnet export through psql, for instance), or the
+ * SQLite database of a magnetico instance. Everything is read lazily, row after row: a file of
+ * millions of torrents never sits in memory.
+ */
+object IndexImport {
+    enum class Format { CSV, MAGNETICO }
+
+    /** What the first bytes of a file say it is; null when it is neither. */
+    fun detect(head: ByteArray): Format? {
+        if (head.size >= SQLITE_MAGIC.size && head.copyOf(SQLITE_MAGIC.size).contentEquals(SQLITE_MAGIC)) return Format.MAGNETICO
+        val firstLine = String(head, Charsets.UTF_8).removePrefix("﻿").lineSequence().firstOrNull().orEmpty()
+        return if (Columns.of(Csv.split(firstLine, Csv.delimiterOf(firstLine))) != null) Format.CSV else null
+    }
+
+    /**
+     * The torrents of a CSV with a header. The separator (« ; », « , » or a tab) is read from the
+     * header; quoted fields may hold it. Rows without a valid info-hash or name are skipped.
+     */
+    fun csv(input: InputStream, now: Long = System.currentTimeMillis()): Sequence<IndexedTorrent> = sequence {
+        input.bufferedReader(Charsets.UTF_8).use { r ->
+            val header = r.readLine()?.removePrefix("﻿") ?: return@use
+            val sep = Csv.delimiterOf(header)
+            val cols = Columns.of(Csv.split(header, sep)) ?: return@use
+            while (true) {
+                val fields = Csv.record(r, sep) ?: break
+                cols.torrent(fields, now)?.let { yield(it) }
+            }
+        }
+    }
+
+    /**
+     * The torrents of a magnetico database (tables `torrents` and `files`), with up to 20 file
+     * paths each. Both tables are read in the order of the torrent ids, side by side.
+     */
+    fun magnetico(file: File, now: Long = System.currentTimeMillis()): Sequence<IndexedTorrent> = sequence {
+        val db = BundledSQLiteDriver().open(file.path)
+        try {
+            val withSwarm = columnsOf(db, "torrents").containsAll(listOf("n_seeders", "n_leechers"))
+            val swarm = if (withSwarm) ", n_seeders, n_leechers" else ""
+            val hasFiles = runCatching { columnsOf(db, "files").containsAll(listOf("torrent_id", "path")) }.getOrDefault(false)
+            db.prepare("SELECT id, info_hash, name, total_size, discovered_on$swarm FROM torrents ORDER BY id").use { t ->
+                val files = if (hasFiles) db.prepare("SELECT torrent_id, path FROM files ORDER BY torrent_id") else null
+                try {
+                    val cursor = FileCursor(files)
+                    while (t.step()) {
+                        val (count, paths) = cursor.filesOf(t.getLong(0))
+                        magneticoRow(t, withSwarm, count, paths, now)?.let { yield(it) }
+                    }
+                } finally {
+                    files?.close()
+                }
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun magneticoRow(t: SQLiteStatement, withSwarm: Boolean, files: Int, paths: List<String>, now: Long): IndexedTorrent? {
+        val hash = if (t.isNull(1)) null else hashOf(t.getBlob(1))
+        val name = if (t.isNull(2)) "" else t.getText(2).trim()
+        if (hash == null || name.isEmpty()) return null
+        val discovered = if (t.isNull(4)) null else t.getLong(4).takeIf { it > 0 }?.let { it * 1000 }
+        val seeds = if (withSwarm && !t.isNull(5)) t.getLong(5).toInt().coerceAtLeast(0) else null
+        val peers = if (withSwarm && !t.isNull(6)) t.getLong(6).toInt().coerceAtLeast(0) else null
+        return IndexedTorrent(
+            hash = hash, name = name, size = if (t.isNull(3)) 0 else t.getLong(3).coerceAtLeast(0),
+            files = files, paths = paths, seen = discovered?.coerceAtMost(now) ?: now,
+            kind = Classifier.classify(name).kind.name, seeds = seeds, peers = peers,
+        )
+    }
+
+    /** Walks the `files` table along the torrents (both in id order): the files of each torrent, counted. */
+    private class FileCursor(private val st: SQLiteStatement?) {
+        private var pending: Pair<Long, String>? = null
+        private var done = st == null
+
+        fun filesOf(id: Long): Pair<Int, List<String>> {
+            var count = 0
+            val paths = ArrayList<String>()
+            while (true) {
+                val (tid, path) = peek() ?: break
+                if (tid > id) break
+                pending = null
+                if (tid < id) continue
+                count++
+                if (paths.size < MAX_PATHS) paths += path
+            }
+            return count to paths
+        }
+
+        private fun peek(): Pair<Long, String>? {
+            if (pending == null && !done) {
+                val s = st ?: return null
+                pending = if (s.step()) s.getLong(0) to (if (s.isNull(1)) "" else s.getText(1)) else null
+                if (pending == null) done = true
+            }
+            return pending
+        }
+    }
+
+    private fun columnsOf(db: SQLiteConnection, table: String): Set<String> =
+        db.prepare("PRAGMA table_info($table)").use { st ->
+            buildSet { while (st.step()) add(st.getText(1).lowercase()) }
+        }
+
+    /** A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), or 20 raw bytes; null otherwise. */
+    fun hashOf(raw: String): String? {
+        val s = raw.trim().removePrefix("\\x").removePrefix("urn:btih:")
+        return when {
+            s.length == 40 && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } -> s.lowercase()
+            s.length == 32 -> base32(s.uppercase())
+            else -> null
+        }?.takeIf { it != "0".repeat(40) }
+    }
+
+    fun hashOf(raw: ByteArray): String? = if (raw.size == 20) raw.joinToString("") { "%02x".format(it) }.takeIf { it != "0".repeat(40) } else null
+
+    private fun base32(s: String): String? {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        var bits = 0L
+        var count = 0
+        val out = StringBuilder(40)
+        for (c in s) {
+            val v = alphabet.indexOf(c)
+            if (v < 0) return null
+            bits = (bits shl 5) or v.toLong()
+            count += 5
+            while (count >= 4) {
+                count -= 4
+                out.append("0123456789abcdef"[((bits shr count) and 0xF).toInt()])
+            }
+        }
+        return out.toString()
+    }
+
+    /** A date as seconds or milliseconds since 1970, or as ISO text (with or without its zone); null if unreadable. */
+    fun timeOf(raw: String): Long? {
+        val s = raw.trim()
+        if (s.isEmpty()) return null
+        s.toLongOrNull()?.let { return (if (it < SECONDS_LIMIT) it * 1000 else it).takeIf { ms -> ms > 0 } }
+        val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
+        return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+    }
+
+    /** Where each wanted column is in a CSV header (names of torrents-csv, bitmagnet, magnetico and others). */
+    private class Columns(private val at: Map<String, Int>) {
+        fun torrent(f: List<String>, now: Long): IndexedTorrent? {
+            val hash = get(f, "hash")?.let(::hashOf) ?: return null
+            val name = get(f, "name")?.trim().orEmpty()
+            if (name.isEmpty()) return null
+            val seen = get(f, "created")?.let(::timeOf)?.coerceAtMost(now) ?: now
+            val seeds = get(f, "seeds")?.trim()?.toIntOrNull()?.coerceAtLeast(0)
+            return IndexedTorrent(
+                hash = hash, name = name, size = get(f, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+                files = get(f, "files")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0, seen = seen,
+                kind = Classifier.classify(name).kind.name, seeds = seeds,
+                peers = get(f, "peers")?.trim()?.toIntOrNull()?.coerceAtLeast(0),
+                scraped = if (seeds == null) null else get(f, "scraped")?.let(::timeOf),
+            )
+        }
+
+        private fun get(f: List<String>, what: String) = at[what]?.let { f.getOrNull(it) }
+
+        companion object {
+            private val ALIASES = mapOf(
+                "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1"),
+                "name" to listOf("name", "title"),
+                "size" to listOf("size_bytes", "size", "total_size", "length"),
+                "files" to listOf("files", "files_count", "file_count", "num_files"),
+                "seeds" to listOf("seeders", "seeds", "complete", "n_seeders"),
+                "peers" to listOf("leechers", "peers", "incomplete", "n_leechers"),
+                "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published"),
+                "scraped" to listOf("scraped_date", "scraped_at", "updated_on", "updated_at"),
+            )
+
+            /** Null when the header has no info-hash or no name column. */
+            fun of(header: List<String>): Columns? {
+                val names = header.map { it.trim().trim('"').lowercase() }
+                val at = ALIASES.mapNotNull { (what, aliases) ->
+                    aliases.firstNotNullOfOrNull { a -> names.indexOf(a).takeIf { it >= 0 } }?.let { what to it }
+                }.toMap()
+                return if ("hash" in at && "name" in at) Columns(at) else null
+            }
+        }
+    }
+
+    /** CSV records: quoted fields may hold the separator, quotes (doubled) and line breaks. */
+    internal object Csv {
+        fun delimiterOf(header: String): Char = listOf(';', ',', '\t').maxBy { c -> header.count { it == c } }
+
+        fun split(line: String, sep: Char): List<String> = parse(line, sep).first
+
+        /** One record, which may span several lines when a quoted field holds a line break; null at the end. */
+        fun record(r: BufferedReader, sep: Char): List<String>? {
+            var text = r.readLine() ?: return null
+            var (fields, open) = parse(text, sep)
+            var extra = 0
+            while (open && extra < MAX_RECORD_LINES) {
+                text += "\n" + (r.readLine() ?: break)
+                parse(text, sep).let { fields = it.first; open = it.second }
+                extra++
+            }
+            return fields
+        }
+
+        /** The fields of [text], and whether a quoted field is still open at its end. */
+        private fun parse(text: String, sep: Char): Pair<List<String>, Boolean> {
+            val out = ArrayList<String>()
+            val cur = StringBuilder()
+            var quoted = false
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    quoted && c == '"' && text.getOrNull(i + 1) == '"' -> { cur.append('"'); i++ }
+                    c == '"' -> quoted = !quoted
+                    !quoted && c == sep -> { out += cur.toString(); cur.clear() }
+                    else -> cur.append(c)
+                }
+                i++
+            }
+            out += cur.toString()
+            return out to quoted
+        }
+
+        private const val MAX_RECORD_LINES = 50
+    }
+
+    private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+    private const val MAX_PATHS = 20
+
+    /** Below this, a number is seconds since 1970 (year 2286); above, milliseconds. */
+    private const val SECONDS_LIMIT = 10_000_000_000L
+}

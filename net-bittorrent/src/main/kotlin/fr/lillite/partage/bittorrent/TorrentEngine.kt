@@ -203,6 +203,7 @@ class TorrentEngine(
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         if (h.torrentFile() != null) applyFirstLast(h)
+                        if (h.torrentFile() != null) indexOwnLater(h)
                         // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
@@ -238,6 +239,7 @@ class TorrentEngine(
                         if (idOf(h) !in fetching) {
                             applyFirstLast(h)
                             rememberMetadata(h)
+                            indexOwnLater(h)
                         }
                     }
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
@@ -1006,11 +1008,11 @@ class TorrentEngine(
     }
 
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
-    private fun isKnownOrQueuedFull(h: String) = h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
+    private fun isKnownOrQueuedFull(h: String) = dhtIndex.known(h) || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
     /** One sampled torrent: queued if new (seen again while waiting is one more point, RS-11). */
     private fun queueSampled(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
-        if (metaQueue.bump(h) || h in dhtIndex) return false
+        if (metaQueue.bump(h) || dhtIndex.known(h)) return false
         // RS-50: that node keeps the torrent's peers: asked first, with one question. Written before
         // the hash is queued, so the worker that takes it finds the hint.
         from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
@@ -1138,9 +1140,60 @@ class TorrentEngine(
         paceFetchedAt = fetched.get()
     }
 
+    /** RS-58: names given before the metadata (sites, feeds, DHT nodes), for torrents whose metadata cannot be read. */
+    private val nameHints = NameHints()
+
+    /** RS-58: the metadata could not be read: the torrent is kept by its name, when one was given. */
+    private fun keepByName(h: String) {
+        val (name, size) = nameHints.take(h) ?: return
+        if (dhtIndex.addNameOnly(h, name, size)) funnel.nameOnly.incrementAndGet()
+    }
+
+    /**
+     * RS-56: a public torrent the app saw elsewhere (a public site's result, a public feed's entry,
+     * another user's shared index): its metadata is read for the index like a sampled one. [name]
+     * and [size] are kept in case the metadata cannot be read (RS-58). Never called for a private
+     * source: the app only passes public sites and feeds.
+     */
+    fun noteSeen(hex: String, name: String? = null, size: Long = 0, score: Int = 1): Boolean {
+        val h = hex.lowercase()
+        val wanted = settings.dhtIndexer && settings.indexEverything && settings.dht
+        if (!wanted || h.length != 40 || h.any { it !in '0'..'9' && it !in 'a'..'f' } || dhtIndex.known(h)) return false
+        name?.let { nameHints.put(h, it, size) }
+        if (metaQueue.bump(h, score)) return false
+        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, score)) {
+            // Already tried (its metadata did not come): kept by its name at least.
+            if (h !in dhtIndex) keepByName(h)
+            return false
+        }
+        funnel.seenElsewhere.incrementAndGet()
+        funnel.queued.incrementAndGet()
+        return true
+    }
+
+    /** RS-56: [noteSeen] for many at once (a page of results, a feed). */
+    fun noteSeen(torrents: List<Triple<String, String?, Long>>): Int = torrents.count { (h, n, size) -> noteSeen(h, n, size) }
+
+    /** RS-56: [indexOwn] off the alert thread (the index writes to disk). */
+    private fun indexOwnLater(h: TorrentHandle) {
+        scope.launch(Dispatchers.IO) { runCatching { synchronized(sessionLock) { ownEntryOf(h) }?.let { if (dhtIndex.add(it)) funnel.ownTorrents.incrementAndGet() } } }
+    }
+
+    /** RS-56: the user's own public torrent as an index entry (its v1 hash), or null (private, no v1, unknown). */
+    private fun ownEntryOf(h: TorrentHandle): DhtEntry? {
+        if (!settings.dhtIndexer || !settings.indexEverything || !h.isValid || isPrivate(h)) return null
+        val ti = h.torrentFile() ?: return null
+        val hashes = ti.swig().info_hashes()
+        if (!hashes.has_v1()) return null
+        val fs = ti.files()
+        val files = (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { fs.filePath(it) to fs.fileSize(it) }
+        val release = fr.lillite.partage.core.Classifier.classify(ti.name(), files.take(500).map { fr.lillite.partage.core.Classifier.File(it.first, it.second) })
+        return DhtEntry(hashes.getV1().to_hex(), ti.name(), ti.totalSize(), files.size, files.take(20).map { it.first }, kind = release.kind.name)
+    }
+
     /** Fetches one queued torrent's metadata and adds it to the DHT index (never a banned or private one). */
     private suspend fun indexHash(h: String) {
-        if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) return
+        if (!settings.dhtIndexer || !session.isRunning || dhtIndex.known(h)) return
         metaTried.incrementAndGet()
         funnel.tried.incrementAndGet()
         val fast = if (fastMetadataAllowed()) fetchFast(h) else FastFetch.NotTried
@@ -1156,14 +1209,17 @@ class TorrentEngine(
                 funnel.slowTried.incrementAndGet()
                 runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull()?.also { funnel.slowOk.incrementAndGet() }
             }
-        } ?: return
+        } ?: return keepByName(h)
         fetched.incrementAndGet()
         val files = p.files.filter { !it.padding }
         val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
         // A private torrent seen on the DHT leaked from its tracker: never spread further.
         if (release.banned || p.isPrivate) return
         val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
+        nameHints.take(h)
+        val wasNameOnly = dhtIndex.get(h)?.files == 0
         if (dhtIndex.add(entry)) {
+            if (wasNameOnly) funnel.nameCompleted.incrementAndGet()
             onDhtFound?.let { f -> runCatching { f(entry) } }
             scrapeSoon(listOf(h), fromSearch = false)
         }
@@ -1202,6 +1258,8 @@ class TorrentEngine(
         fromAnnouncer(h, hash)?.let { return it }
         funnel.peerSearches.incrementAndGet()
         val search = findPeersOf(h)
+        // RS-58: the name a node keeps for it (« n »), used if the metadata cannot be read.
+        if (settings.dhtNames) search?.name?.let { nameHints.put(h, it) }
         return when {
             search == null || (search.peers.isEmpty() && !search.answered) -> FastFetch.NotTried
             search.peers.isEmpty() -> FastFetch.NoPeers.also { funnel.noPeers.incrementAndGet() }

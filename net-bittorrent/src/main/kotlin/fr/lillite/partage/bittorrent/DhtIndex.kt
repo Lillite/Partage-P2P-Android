@@ -21,12 +21,16 @@ import java.io.File
 fun DhtEntry.toHit(origin: String): SearchHit? {
     val id = Links.btih(hash) ?: return null
     return SearchHit(
-        title = name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
+        // RS-58: a torrent known by its name alone (no size, no files yet) says so.
+        title = if (files == 0 && size <= 0) "$name$NAME_ONLY" else name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
         link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
         // RS-10: the swarm read from the DHT (BEP 33), 0 until the first scrape
         sources = (seeds ?: 0) + (peers ?: 0), completeSources = seeds ?: 0,
     )
 }
+
+/** RS-58: added to the title of a torrent known by its name only. */
+const val NAME_ONLY = " (nom seulement)"
 
 /** One torrent discovered on the DHT, with what its metadata says. */
 @Serializable
@@ -92,16 +96,49 @@ class DhtIndex(
 
     operator fun contains(hash: String) = runCatching { hash in store }.getOrDefault(false)
 
+    /** RS-58: known with its metadata (a torrent known by its name only is not: its metadata is still wanted). */
+    fun known(hash: String): Boolean = runCatching { store.get(hash.lowercase())?.nameOnly == false }.getOrDefault(false)
+
+    /**
+     * Adds a torrent. An entry known by its name only (RS-58, files = 0) is added only if the hash is
+     * new; a full entry also takes the place of a « name only » one.
+     */
     fun add(e: DhtEntry): Boolean {
         val h = e.hash.lowercase()
-        if (h in this || e.name.isBlank()) return false
-        // Names of child abuse material are never kept (bitmagnet's banned words).
-        if (fr.lillite.partage.core.Classifier.classify(e.name).banned || e.paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }) return false
+        if (e.name.isBlank() || banned(e.name, e.paths)) return false
+        val old = runCatching { store.get(h) }.getOrNull()
+        if (old != null && (e.files == 0 || !old.nameOnly)) return false
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
-        val added = runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
-        if (added && onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
+        val added = runCatching { if (old != null) store.replace(entry.toIndexed()) else store.put(entry.toIndexed()) }.getOrDefault(false)
+        if (added && old == null && onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
         return added
     }
+
+    /** RS-58: a torrent known only by its name (announced in the DHT, or given by a public site). */
+    fun addNameOnly(hash: String, name: String, size: Long = 0): Boolean =
+        hash.length == 40 && add(DhtEntry(hash, name.trim(), size.coerceAtLeast(0), 0))
+
+    /**
+     * RS-30: a public data set imported in one go (names of child abuse material dropped, as
+     * always), by chunks; [onProgress] gets the number read so far. Returns the number added.
+     */
+    fun importAll(torrents: Sequence<IndexedTorrent>, onProgress: (Int) -> Unit = {}): Int {
+        var read = 0
+        val clean = torrents.mapNotNull { t ->
+            if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
+            val h = t.hash.lowercase()
+            if (h.length != 40 || t.name.isBlank() || banned(t.name, t.paths)) null
+            else t.copy(hash = h, name = t.name.take(300), paths = t.paths.take(20).map { it.take(300) })
+        }
+        val added = runCatching { store.putAll(clean) }.getOrDefault(0)
+        runCatching { onProgress(read) }
+        if (onDisk) keepWithinCapacity()
+        return added
+    }
+
+    /** Names of child abuse material are never kept (bitmagnet's banned words). */
+    private fun banned(name: String, paths: List<String>) =
+        fr.lillite.partage.core.Classifier.classify(name).banned || paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }
 
     /** RS-70: past the capacity, the torrents seen longest ago go (10 % below it), by bounded steps. */
     fun keepWithinCapacity() {
@@ -128,7 +165,10 @@ class DhtIndex(
 
     /** The same search, as answered to another user of the app who asks ([fr.lillite.partage.core.SharedIndex]). */
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
-        search(text, limit, offset).map { fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3)) }
+        // RS-58: a torrent known by its name only is not given to others (nothing checked about it yet).
+        search(text, limit, offset).filter { it.files > 0 }.map {
+            fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3), it.seeds, it.seen)
+        }
 
     fun get(hash: String): DhtEntry? = runCatching { store.get(hash)?.let(DhtEntry::of) }.getOrNull()
 
@@ -160,6 +200,7 @@ class DhtIndex(
 
     private companion object {
         const val CAPACITY_EVERY = 256
+        const val PROGRESS_EVERY = 10_000
     }
 }
 

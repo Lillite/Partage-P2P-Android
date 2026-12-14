@@ -20,6 +20,12 @@ data class IndexedTorrent(
 ) {
     /** Sources known from the last swarm reading (0 before). */
     val sources: Int get() = (seeds ?: 0) + (peers ?: 0)
+
+    /**
+     * RS-58: known by its name only (announced in the DHT or given by a site), its metadata not
+     * read yet: no file list, and replaced as soon as the metadata arrives.
+     */
+    val nameOnly: Boolean get() = files == 0
 }
 
 /**
@@ -83,6 +89,12 @@ interface TorrentStore : AutoCloseable {
 
     /** Adds a torrent not yet known; false if it was already there. */
     fun put(t: IndexedTorrent): Boolean
+
+    /**
+     * RS-58: puts [t] in place of the torrent of the same hash (a « name only » entry whose
+     * metadata just arrived), or adds it; false when it could not be written.
+     */
+    fun replace(t: IndexedTorrent): Boolean
 
     /** Many at once, in one transaction (import); the number really added. */
     fun putAll(ts: Sequence<IndexedTorrent>): Int = ts.count { put(it) }
