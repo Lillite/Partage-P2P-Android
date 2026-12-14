@@ -1196,7 +1196,7 @@ Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
-| VF-1 |Listes de fichiers d'un client reçues jusqu'à 2 000 000 octets (au-delà de 190 Ko la connexion était coupée) | Cahier VF ; aMule (EMSocket.cpp, MAX_PACKET_SIZE) | eMule, aMule | — | — | eD2k OP_ASKSHAREDFILESANSWER 0x4B, 0x5F, 0x60 | jed2k (Connection, PeerConnection) | — | Réimplémentation | Fait, PR 97 |
+| VF-1 |Liste de fichiers demandée à un client reçue jusqu'à 2 000 000 octets (au-delà de 190 Ko la connexion était coupée) ; un paquet non demandé garde la limite de 190 Ko | Cahier VF ; aMule (EMSocket.cpp, MAX_PACKET_SIZE) | eMule, aMule | — | — | eD2k OP_ASKSHAREDFILESANSWER 0x4B, demandée sur cette connexion après le Hello | jed2k (Connection, PeerConnection) | — | Réimplémentation | Fait, PR 97 |
 | VF-2 |Mémoire de réception et d'envoi rendue après une grande liste | Cahier VF | — | — | — | — | jed2k (Connection) | — | Réimplémentation | Fait, PR 97 |
 | VF-3 |Notre liste envoyée tient dans 2 000 000 octets, la limite d'eMule et d'aMule | Cahier VF ; aMule | eMule, aMule | — | — | eD2k OP_ASKSHAREDFILESANSWER | net-ed2k (Community.fitList) | — | Réimplémentation | Fait, PR 97 |
 | VF-4 |Délai de connexion : 30 s sans connexion donnent « client injoignable » | Cahier VF | — | — | — | — | net-ed2k (Community.browseTick) | — | Réimplémentation | Fait, PR 97 |
