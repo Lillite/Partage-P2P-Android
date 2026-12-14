@@ -154,6 +154,10 @@ class NetworkStatesTest {
         assertTrue(NetworkStates.needsRestart(s.copy(bittorrent = false), up))
         assertTrue(NetworkStates.needsRestart(s, never))
         assertTrue(st("bt", s, never).reason!!.contains("prochain démarrage"))
+        // the real headline when the networks started with BitTorrent off, then it was turned on
+        val startedOff = up.copy(bt = EngineStatus(false, "BitTorrent est désactivé dans la section Réseaux ci-dessous"))
+        assertTrue(NetworkStates.needsRestart(s, startedOff))
+        assertTrue(st("bt", s, startedOff).reason!!.contains("prochain démarrage"))
         assertEquals(false, NetworkStates.needsRestart(s, up))
         assertEquals(false, NetworkStates.needsRestart(s, NetContext()))
         listOf(

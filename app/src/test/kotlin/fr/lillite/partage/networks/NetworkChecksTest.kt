@@ -148,6 +148,12 @@ class NetworkChecksTest {
         assertEquals(Verdict.OK, res.getValue("bt.tcp.in").verdict)
         assertEquals(1, calls.getValue(Check.BT_PORT).get())
         assertEquals(items.map { it.id }.toSet(), res.keys)
+        // two items on that share BT_PORT: one measure, two results
+        calls.clear()
+        val both = checker.run(listOf("bt.tcp.in", "bt.upnp", "bt.natpmp").map { NetworkCatalog.item(it)!! }, s, up)
+        assertEquals(1, calls.getValue(Check.BT_PORT).get())
+        assertEquals(3, both.size)
+        assertTrue(both.all { it.verdict == Verdict.OK })
     }
 
     /** RX-17: the outside port test only from its own line, never from « Tout vérifier » or a family. */

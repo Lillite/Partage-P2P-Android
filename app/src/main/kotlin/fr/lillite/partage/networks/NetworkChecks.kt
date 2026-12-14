@@ -107,8 +107,8 @@ class NetworkChecker(
 
     private suspend fun one(check: Check, s: UserSettings, c: NetContext): CheckResult {
         val job = detached.async { runCatching { probe.measure(check, s, c) }.getOrElse { Measure(error = it.message ?: it.javaClass.simpleName) } }
-        val m = withTimeoutOrNull(timeoutMs) { job.await() }
-        if (m == null) job.cancel()
+        // cancelled too when the caller is (page model cleared), not only on time out
+        val m = try { withTimeoutOrNull(timeoutMs) { job.await() } } finally { if (!job.isCompleted) job.cancel() }
         return when {
             m == null -> CheckResult(check, Verdict.FAIL, "pas de réponse en ${timeoutMs / 1000} s", "Réessaie dans un moment")
             m.error != null -> CheckResult(check, Verdict.FAIL, m.error)

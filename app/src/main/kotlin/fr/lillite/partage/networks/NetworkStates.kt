@@ -115,11 +115,19 @@ object NetworkStates {
         else -> neverStarted(s, c)
     }
 
-    /** On, but not started in this run: stopped with no reason (a VPN cut stops it too, without one). */
-    private fun neverStarted(s: UserSettings, c: NetContext) = !c.bt.running && c.bt.headline == BT_STOPPED && !(s.vpnKillSwitch && !c.vpn)
+    /**
+     * On, but not started in this run: stopped with no reason, or still with the « désactivé »
+     * headline of a start made while it was off (Engines.withStartError does not follow the
+     * settings). A VPN cut stops it too, without a reason: not counted.
+     */
+    private fun neverStarted(s: UserSettings, c: NetContext) =
+        !c.bt.running && (c.bt.headline == BT_STOPPED || c.bt.headline.startsWith(BT_DISABLED)) && !(s.vpnKillSwitch && !c.vpn)
 
     /** TorrentEngine's own headline before its first start. */
     private const val BT_STOPPED = "BitTorrent arrêté"
+
+    /** Engines.withStartError's headline when the networks started with BitTorrent off. */
+    private const val BT_DISABLED = "BitTorrent est désactivé"
 
     /** Items with a state of their own, read from the context. */
     private val own: Map<String, (UserSettings, NetContext) -> ItemState> = mapOf(

@@ -822,7 +822,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
         // a refused start counts only while the router is still wanted
-        val wanted = started && prefs.settings.value.bittorrent && btSettings().i2pBuiltIn
+        val wanted = started && prefs.settings.value.bittorrent && prefs.settings.value.bt?.i2pBuiltIn == true
         val b = i2pBinder
         return when {
             wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
@@ -993,10 +993,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
+        private set
 
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
     val webUiRunning: Boolean get() = webUi != null
-        private set
 
     /** Passwords the running web interface was started with (a change restarts it). */
     private var webUiKeys = ""
