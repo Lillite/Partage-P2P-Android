@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import fr.lillite.partage.Display
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.UserSettings
