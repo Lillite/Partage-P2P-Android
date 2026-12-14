@@ -43,6 +43,12 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
         return true
     }
 
+    override fun remove(hash: String): Boolean = synchronized(this) {
+        if (entries.remove(hash.lowercase()) == null) return@synchronized false
+        rewrite(entries.values.map { it.first })
+        true
+    }
+
     /** The new line wins when the file is read again (the last line of a torrent wins). */
     override fun replace(t: IndexedTorrent): Boolean = synchronized(this) {
         val entry = DhtEntry.of(t)

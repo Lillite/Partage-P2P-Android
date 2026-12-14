@@ -97,39 +97,67 @@ class DhtIndex(
     operator fun contains(hash: String) = runCatching { hash in store }.getOrDefault(false)
 
     /** RS-58: known with its metadata (a torrent known by its name only is not: its metadata is still wanted). */
-    fun known(hash: String): Boolean = runCatching { store.get(hash.lowercase())?.nameOnly == false }.getOrDefault(false)
+    fun known(hash: String): Boolean = runCatching { store.hasMetadata(hash.lowercase()) }.getOrDefault(false)
 
     /**
      * Adds a torrent. An entry known by its name only (RS-58, files = 0) is added only if the hash is
-     * new; a full entry also takes the place of a « name only » one.
+     * new; a full entry also takes the place of a « name only » one, keeping its swarm reading.
      */
     fun add(e: DhtEntry): Boolean {
         val h = e.hash.lowercase()
         if (e.name.isBlank() || banned(e.name, e.paths)) return false
-        val old = runCatching { store.get(h) }.getOrNull()
-        if (old != null && (e.files == 0 || !old.nameOnly)) return false
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
-        val added = runCatching { if (old != null) store.replace(entry.toIndexed()) else store.put(entry.toIndexed()) }.getOrDefault(false)
-        if (added && old == null && onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
-        return added
+        val added = runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
+        if (added) {
+            if (onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
+            return true
+        }
+        // Already there (also when a « name only » entry came in between): replaced only if it is one.
+        if (e.files == 0) return false
+        val old = runCatching { store.get(h) }.getOrNull()?.takeIf { it.nameOnly } ?: return false
+        val full = entry.toIndexed().let { t -> if (t.seeds == null) t.copy(seeds = old.seeds, peers = old.peers, scraped = old.scraped) else t }
+        return runCatching { store.replace(full) }.getOrDefault(false)
     }
 
     /** RS-58: a torrent known only by its name (announced in the DHT, or given by a public site). */
     fun addNameOnly(hash: String, name: String, size: Long = 0): Boolean =
         hash.length == 40 && add(DhtEntry(hash, name.trim(), size.coerceAtLeast(0), 0))
 
+    /** RS-58: takes a torrent out (its metadata showed a private or banned torrent). */
+    fun remove(hash: String): Boolean = runCatching { store.remove(hash.lowercase()) }.getOrDefault(false)
+
+    /** RS-56: the user's own torrents, searchable here but never given to other users (RS-31). */
+    private val own: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet<String>().also { set ->
+        runCatching { if (ownFile.isFile) ownFile.readLines().map { it.trim() }.filter { it.length == 40 }.takeLast(MAX_OWN).forEach { set += it } }
+    })
+
+    private val ownFile get() = File(file.parentFile, file.nameWithoutExtension + "-propres.txt")
+
+    /** RS-56: marks a hash as one of the user's own torrents (kept across restarts). */
+    fun markOwn(hash: String) {
+        val h = hash.lowercase()
+        if (h.length != 40 || !own.add(h)) return
+        runCatching {
+            ownFile.parentFile?.mkdirs()
+            ownFile.appendText(h + "\n")
+        }
+    }
+
     /**
      * RS-30: a public data set imported in one go (names of child abuse material dropped, as
-     * always), by chunks; [onProgress] gets the number read so far. Returns the number added.
+     * always), by chunks, until the index is full (RS-70); [onProgress] gets the number read so
+     * far. Imported torrents count as seen now, so the capacity check keeps them like the others.
+     * Returns the number added.
      */
-    fun importAll(torrents: Sequence<IndexedTorrent>, onProgress: (Int) -> Unit = {}): Int {
+    fun importAll(torrents: Sequence<IndexedTorrent>, now: Long = System.currentTimeMillis(), onProgress: (Int) -> Unit = {}): Int {
         var read = 0
+        val room = capacity
         val clean = torrents.mapNotNull { t ->
             if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
             val h = t.hash.lowercase()
             if (h.length != 40 || t.name.isBlank() || banned(t.name, t.paths)) null
-            else t.copy(hash = h, name = t.name.take(300), paths = t.paths.take(20).map { it.take(300) })
-        }
+            else t.copy(hash = h, name = t.name.take(300), paths = t.paths.take(20).map { it.take(300) }, seen = now)
+        }.takeWhile { store.size < room }
         val added = runCatching { store.putAll(clean) }.getOrDefault(0)
         runCatching { onProgress(read) }
         if (onDisk) keepWithinCapacity()
@@ -165,8 +193,9 @@ class DhtIndex(
 
     /** The same search, as answered to another user of the app who asks ([fr.lillite.partage.core.SharedIndex]). */
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
-        // RS-58: a torrent known by its name only is not given to others (nothing checked about it yet).
-        search(text, limit, offset).filter { it.files > 0 }.map {
+        // RS-31/RS-58: only torrents whose metadata was read, never the user's own; filtered by the
+        // store itself, so pages keep their size and offsets stay right.
+        search(IndexQuery(text, withFiles = true, excluded = synchronized(own) { own.toSet() }), limit, offset).map {
             fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3), it.seeds, it.seen)
         }
 
@@ -201,6 +230,9 @@ class DhtIndex(
     private companion object {
         const val CAPACITY_EVERY = 256
         const val PROGRESS_EVERY = 10_000
+
+        /** RS-56: own torrents remembered (beyond, the oldest are forgotten, and may be shared again). */
+        const val MAX_OWN = 2_000
     }
 }
 

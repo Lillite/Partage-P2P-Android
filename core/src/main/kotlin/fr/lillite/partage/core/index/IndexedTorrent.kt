@@ -44,11 +44,17 @@ data class IndexQuery(
     val extension: String? = null,
     /** Only torrents seen since this time (ms), 0 = any. */
     val seenSince: Long = 0,
+    /** RS-31/RS-58: only torrents whose metadata was read (never a « name only » one). */
+    val withFiles: Boolean = false,
+    /** RS-31: hashes left out (the user's own torrents, never given to others). */
+    val excluded: Set<String> = emptySet(),
 ) {
     val expr: SearchExpr by lazy { SearchExpr.parse(text) }
 
     /** The filters, checked on one torrent (the memory store and the last checks of the SQLite one). */
-    fun accepts(t: IndexedTorrent): Boolean = sizeOk(t) && sourcesOk(t) && kindOk(t) && extensionOk(t) && t.seen >= seenSince
+    fun accepts(t: IndexedTorrent): Boolean = sizeOk(t) && sourcesOk(t) && kindOk(t) && extensionOk(t) && t.seen >= seenSince && shareOk(t)
+
+    private fun shareOk(t: IndexedTorrent) = (!withFiles || t.files > 0) && t.hash !in excluded
 
     private fun sizeOk(t: IndexedTorrent) = (minSize == null || t.size >= minSize) && (maxSize == null || t.size <= maxSize)
 
@@ -86,6 +92,12 @@ interface TorrentStore : AutoCloseable {
     val size: Int
     operator fun contains(hash: String): Boolean
     fun get(hash: String): IndexedTorrent?
+
+    /** RS-58: known with its metadata (files read), as opposed to absent or « name only ». */
+    fun hasMetadata(hash: String): Boolean = get(hash)?.nameOnly == false
+
+    /** RS-58: takes a torrent out (a « name only » entry that turned out private or banned); false if absent. */
+    fun remove(hash: String): Boolean
 
     /** Adds a torrent not yet known; false if it was already there. */
     fun put(t: IndexedTorrent): Boolean

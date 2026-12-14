@@ -64,6 +64,25 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         added
     }
 
+    override fun hasMetadata(hash: String): Boolean = synchronized(lock) {
+        db.prepare("SELECT files FROM torrents WHERE hash = ?").use { st ->
+            st.bindText(1, hash.lowercase())
+            st.step() && st.getLong(0) > 0
+        }
+    }
+
+    override fun remove(hash: String): Boolean = synchronized(lock) {
+        val gone = transaction {
+            val id = db.prepare("SELECT id FROM torrents WHERE hash = ?").use { st ->
+                st.bindText(1, hash.lowercase())
+                if (st.step()) st.getLong(0) else null
+            }
+            id?.let { removeRow(it) } != null
+        }
+        if (gone) count--
+        gone
+    }
+
     /** One torrent's rows (in the caller's transaction): its words first, while its id is known. */
     private fun removeRow(id: Long) {
         listOf("DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM torrents WHERE id = ?").forEach { sql ->

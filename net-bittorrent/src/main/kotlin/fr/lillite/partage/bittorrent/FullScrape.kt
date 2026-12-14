@@ -45,24 +45,26 @@ class FullScrape(
     /** For the Outils screen: trackers that gave a full scrape, and the torrents of the last ones. */
     @Synchronized fun summary(): Pair<Int, Int> = states.values.filter { !it.refused && it.torrents > 0 }.let { ok -> ok.size to ok.sumOf { it.torrents } }
 
-    /** Trackers of [urls] whose full scrape may be asked now (HTTP(S), not refused, not asked for a day). */
+    /**
+     * Trackers of [urls] whose full scrape may be asked now (HTTP(S), not refused, not asked for a
+     * day). One address per host: a tracker listed with several ports or schemes is asked once.
+     */
     @Synchronized
-    fun due(urls: Collection<String>, now: Long = System.currentTimeMillis()): List<String> = urls.mapNotNull { u ->
-        val s = scrapeUrl(u) ?: return@mapNotNull null
-        val st = states[s]
-        if (st != null && (st.refused || now - st.last < DAY)) null else s
-    }.distinct()
+    fun due(urls: Collection<String>, now: Long = System.currentTimeMillis()): List<String> = urls.mapNotNull(::scrapeUrl)
+        .distinctBy(::keyOf)
+        .filter { s -> states[keyOf(s)]?.let { st -> st.refused || now - st.last < DAY } != true }
 
     /**
      * Asks [scrapeUrl] for its full scrape and gives [onTorrents] the [keep] torrents with the
      * most complete sources (at least one), read within [maxBytes]: a huge answer is cut there.
      */
     fun run(scrapeUrl: String, keep: Int, maxBytes: Long, now: Long = System.currentTimeMillis(), onTorrents: (List<Torrent>) -> Unit): Outcome {
+        val key = keyOf(scrapeUrl)
         synchronized(this) {
-            val st = states[scrapeUrl]
+            val st = states[key]
             if (st != null && (st.refused || now - st.last < DAY)) return Outcome.NOT_DUE
             // Counted as asked before the answer: a crash or a failure never leads to a second try the same day.
-            states[scrapeUrl] = (st ?: State()).copy(last = now)
+            states[key] = (st ?: State()).copy(last = now)
             save()
         }
         val reply = runCatching { open(scrapeUrl) }.getOrNull() ?: return Outcome.FAILED
@@ -79,8 +81,8 @@ class FullScrape(
             else -> Outcome.OK
         }
         synchronized(this) {
-            val st = states[scrapeUrl] ?: State(last = now)
-            states[scrapeUrl] = st.copy(refused = result == Outcome.REFUSED, torrents = if (result == Outcome.OK) got.torrents.size else st.torrents)
+            val st = states[key] ?: State(last = now)
+            states[key] = st.copy(refused = result == Outcome.REFUSED, torrents = if (result == Outcome.OK) got.torrents.size else st.torrents)
             save()
         }
         if (got.torrents.isNotEmpty()) runCatching { onTorrents(got.torrents) }
@@ -132,21 +134,25 @@ class FullScrape(
         const val DAY = 86_400_000L
 
         /**
-         * The full scrape address of an HTTP(S) announce address, by the usual rule (BEP 48): the
-         * last path segment starts with « announce », which becomes « scrape »; null otherwise.
+         * The full scrape address of a public HTTP(S) announce address at the root of its host
+         * (« /announce » or « /announce.php », as opentracker and its kind use; BEP 48): « /scrape »
+         * there. Null otherwise: a longer path or a query may hold a private key, never sent.
          */
         fun scrapeUrl(announce: String): String? {
-            val u = runCatching { URI(announce.trim()) }.getOrNull() ?: return null
-            if (u.scheme != "http" && u.scheme != "https") return null
-            if (u.host.isNullOrBlank() || u.rawUserInfo != null) return null
-            val path = u.rawPath.orEmpty()
-            val last = path.substringAfterLast('/')
-            if (!last.startsWith("announce")) return null
-            // A query on a public tracker's address would be a key: never sent elsewhere.
-            if (u.rawQuery != null) return null
+            val u = runCatching { URI(announce.trim()) }.getOrNull()?.takeIf { schemeOk(it) && clean(it) } ?: return null
+            val tail = ROOT_PATHS[u.rawPath.orEmpty()] ?: return null
             val port = if (u.port > 0) ":${u.port}" else ""
-            return "${u.scheme}://${u.host}$port${path.substringBeforeLast('/')}/scrape${last.removePrefix("announce")}"
+            return "${u.scheme}://${u.host.lowercase()}$port$tail"
         }
+
+        private fun schemeOk(u: URI) = u.scheme == "http" || u.scheme == "https"
+
+        private fun clean(u: URI) = !u.host.isNullOrBlank() && u.rawUserInfo == null && u.rawQuery == null
+
+        /** One state per host: its ports and schemes are the same tracker. */
+        fun keyOf(scrapeUrl: String): String = runCatching { URI(scrapeUrl).host?.lowercase() }.getOrNull() ?: scrapeUrl
+
+        private val ROOT_PATHS = mapOf("/announce" to "/scrape", "/announce.php" to "/scrape.php")
 
         /**
          * Reads a full scrape (bencoded: « files » holds one dictionary per 20-byte info-hash, with
@@ -260,12 +266,13 @@ class FullScrape(
             }
             next()
             val text = StringBuilder()
+            // Read up to the « e » whatever the length (the reader keeps its place); only the start is kept.
             while (true) {
                 val c = next()
-                if (c == 'e'.code || text.length > MAX_DIGITS) break
-                text.append(c.toChar())
+                if (c == 'e'.code) break
+                if (text.length < MAX_DIGITS) text.append(c.toChar())
             }
-            return text.toString().toLongOrNull()?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: 0
+            return text.toString().toLongOrNull()?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: Int.MAX_VALUE.takeIf { text.length >= MAX_DIGITS } ?: 0
         }
 
         fun skip() {

@@ -28,7 +28,8 @@ class FullScrapeTest {
 
     @Test fun rs57TheScrapeAddressFollowsTheAnnounceAddress() {
         assertEquals("http://t.example:6969/scrape", FullScrape.scrapeUrl("http://t.example:6969/announce"))
-        assertEquals("https://t.example/x/scrape.php", FullScrape.scrapeUrl("https://t.example/x/announce.php"))
+        assertEquals("https://t.example/scrape.php", FullScrape.scrapeUrl("https://T.example/announce.php"))
+        assertNull("un chemin plus long peut porter une clé privée", FullScrape.scrapeUrl("http://t.example/0123456789abcdef/announce"))
         assertNull("pas de segment announce", FullScrape.scrapeUrl("http://t.example/a"))
         assertNull("UDP : pas de scrape complet", FullScrape.scrapeUrl("udp://t.example:6969/announce"))
         assertNull("une adresse avec paramètres n'est jamais demandée", FullScrape.scrapeUrl("http://t.example/announce?key=1"))
@@ -85,5 +86,20 @@ class FullScrapeTest {
         assertTrue(FullScrape.parse(withExtra.inputStream(), 1 shl 20) { })
         assertTrue(!FullScrape.parse("d4:spam4:eggse".byteInputStream(), 1 shl 20) { })
         assertTrue(runCatching { FullScrape.parse("d5:filesd99999999999:".byteInputStream(), 1 shl 20) { } }.isFailure)
+    }
+
+    @Test fun rs57OneTrackerOnSeveralPortsOrSchemesIsAskedOnce() {
+        val fs = FullScrape(dir()) { FullScrape.Reply(404, null) }
+        val due = fs.due(listOf("http://t.example:6969/announce", "https://t.example/announce", "http://u.example/announce"), now = 0)
+        assertEquals(listOf("http://t.example:6969/scrape", "http://u.example/scrape"), due)
+        assertEquals(FullScrape.Outcome.REFUSED, fs.run(due[0], 10, 1 shl 20, now = 0) { })
+        assertEquals("un refus vaut pour tout l'hôte", listOf("http://u.example/scrape"), fs.due(listOf("https://t.example/announce", "http://u.example/announce"), now = 10 * FullScrape.DAY))
+    }
+
+    @Test fun rs57AVeryLongNumberKeepsTheReaderInPlace() {
+        val body = "d5:filesd20:".toByteArray() + hash(1) + "d8:completei123456789012345678901234567890e10:incompletei4eeee".toByteArray()
+        val got = ArrayList<FullScrape.Torrent>()
+        assertTrue(FullScrape.parse(body.inputStream(), 1 shl 20) { got += it })
+        assertEquals(4, got.single().peers)
     }
 }

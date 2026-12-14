@@ -109,4 +109,18 @@ class DhtIndexTest {
         assertEquals(listOf(10_000, 20_000, 25_003), progress)
         assertEquals("Torrent 7", idx.get(h(7))!!.name)
     }
+
+    /** RS-56/RS-31: the user's own torrents are searchable here but never given to others, also after a restart. */
+    @Test fun rs56OwnTorrentsAreNeverShared() {
+        val f = File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl")
+        val idx = mem(f)
+        idx.add(DhtEntry(h(1), "Vacances 2026", 10, 2, listOf("a.jpg", "b.jpg")))
+        idx.add(DhtEntry(h(2), "Vacances publiques", 10, 1))
+        idx.markOwn(h(1))
+        assertEquals(2, idx.search("vacances").size)
+        assertEquals(listOf(h(2)), idx.shared("vacances", 10, 0).map { it.hash })
+        assertEquals(listOf(h(2)), mem(f).shared("vacances", 10, 0).map { it.hash })
+        assertTrue(idx.remove(h(2)))
+        assertTrue(idx.shared("vacances", 10, 0).isEmpty())
+    }
 }

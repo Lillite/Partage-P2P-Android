@@ -28,6 +28,7 @@ class DhtIndexStoreTest {
         override fun contains(hash: String) = hash.lowercase() in rows
         override fun get(hash: String) = rows[hash.lowercase()]
         override fun put(t: IndexedTorrent) = rows.putIfAbsent(t.hash, t) == null
+        override fun remove(hash: String) = rows.remove(hash) != null
         override fun replace(t: IndexedTorrent): Boolean {
             rows[t.hash] = t
             return true

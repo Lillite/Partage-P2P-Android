@@ -252,14 +252,22 @@ class MesuresDhtTest {
         )
         val e = TorrentEngine(File(root, "data"), File(root, "dl"), s)
         e.appForeground = { true }
+        // One state for the whole job: each tracker is asked once, whatever the rounds.
+        e.fullScrapeDir = scrapeState
         if (variant != 'F') e.fixedFullSearches(LOT13_FULL_SEARCHES)
         try {
             e.start()
             if (variant == 'I') {
                 Thread({
-                    runCatching { e.publicTrackers.refresh(force = true) }
-                    val queued = runCatching { e.fullScrapeRound(maxTrackers = 40) }.getOrDefault(-1)
-                    println("Scrape complet : $queued torrents mis en file, ${e.fullScrape.summary()} (trackers, torrents)")
+                    if (scraped.isEmpty()) {
+                        runCatching { e.publicTrackers.refresh(force = true) }
+                        val kept = runCatching { e.fullScrapeRound(maxTrackers = 40) { scraped += it } }.getOrDefault(-1)
+                        println("Scrape complet : $kept torrents gardés, ${e.fullScrape.summary()} (trackers, torrents)")
+                    } else {
+                        // Later rounds reuse the first answers (no tracker asked twice).
+                        scraped.forEach { e.keepScraped(it) }
+                        e.drainScrapeBacklog()
+                    }
                 }, "banc-scrape").apply { isDaemon = true }.start()
             }
             Thread.sleep(minutes * 60_000L)
@@ -267,6 +275,10 @@ class MesuresDhtTest {
             Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
         } finally { e.close(); root.deleteRecursively() }
     }
+
+    /** Lot 13: the full scrape's state and answers, kept for the whole job. */
+    private val scrapeState: File by lazy { Files.createTempDirectory("scrape-banc").toFile() }
+    private val scraped: MutableList<FullScrape.Torrent> = java.util.Collections.synchronizedList(ArrayList())
 
     @Test fun indexCoverage() {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")

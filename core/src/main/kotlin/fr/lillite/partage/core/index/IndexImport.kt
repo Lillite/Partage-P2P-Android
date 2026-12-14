@@ -48,20 +48,21 @@ object IndexImport {
      * The torrents of a magnetico database (tables `torrents` and `files`), with up to 20 file
      * paths each. Both tables are read in the order of the torrent ids, side by side.
      */
-    fun magnetico(file: File, now: Long = System.currentTimeMillis()): Sequence<IndexedTorrent> = sequence {
+    fun <R> magnetico(file: File, now: Long = System.currentTimeMillis(), block: (Sequence<IndexedTorrent>) -> R): R {
         val db = BundledSQLiteDriver().open(file.path)
-        try {
+        // Closed whatever happens, also when the reader stops early or fails.
+        return try {
             val withSwarm = columnsOf(db, "torrents").containsAll(listOf("n_seeders", "n_leechers"))
             val swarm = if (withSwarm) ", n_seeders, n_leechers" else ""
             val hasFiles = runCatching { columnsOf(db, "files").containsAll(listOf("torrent_id", "path")) }.getOrDefault(false)
             db.prepare("SELECT id, info_hash, name, total_size, discovered_on$swarm FROM torrents ORDER BY id").use { t ->
-                val files = if (hasFiles) db.prepare("SELECT torrent_id, path FROM files ORDER BY torrent_id") else null
+                val files = if (hasFiles) db.prepare("SELECT torrent_id, path FROM files ORDER BY torrent_id, rowid") else null
                 try {
                     val cursor = FileCursor(files)
-                    while (t.step()) {
-                        val (count, paths) = cursor.filesOf(t.getLong(0))
-                        magneticoRow(t, withSwarm, count, paths, now)?.let { yield(it) }
-                    }
+                    block(generateSequence { if (t.step()) t else null }.mapNotNull { row ->
+                        val (count, paths) = cursor.filesOf(row.getLong(0))
+                        magneticoRow(row, withSwarm, count, paths, now)
+                    })
                 } finally {
                     files?.close()
                 }
@@ -154,6 +155,7 @@ object IndexImport {
         val s = raw.trim()
         if (s.isEmpty()) return null
         s.toLongOrNull()?.let { return (if (it < SECONDS_LIMIT) it * 1000 else it).takeIf { ms -> ms > 0 } }
+        if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
         val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
         return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
             ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
@@ -169,7 +171,8 @@ object IndexImport {
             val seeds = get(f, "seeds")?.trim()?.toIntOrNull()?.coerceAtLeast(0)
             return IndexedTorrent(
                 hash = hash, name = name, size = get(f, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
-                files = get(f, "files")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0, seen = seen,
+                // No file list in a CSV: « name only » until the metadata is read from the swarm (never trusted as such).
+                files = 0, seen = seen,
                 kind = Classifier.classify(name).kind.name, seeds = seeds,
                 peers = get(f, "peers")?.trim()?.toIntOrNull()?.coerceAtLeast(0),
                 scraped = if (seeds == null) null else get(f, "scraped")?.let(::timeOf),
@@ -183,7 +186,6 @@ object IndexImport {
                 "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1"),
                 "name" to listOf("name", "title"),
                 "size" to listOf("size_bytes", "size", "total_size", "length"),
-                "files" to listOf("files", "files_count", "file_count", "num_files"),
                 "seeds" to listOf("seeders", "seeds", "complete", "n_seeders"),
                 "peers" to listOf("leechers", "peers", "incomplete", "n_leechers"),
                 "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published"),

@@ -1157,15 +1157,37 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * site's, never a magnet with a private tracker.
      */
     private fun noteSeenHits(links: List<fr.lillite.partage.core.SearchHit>) {
-        val public = runCatching { publicOrigins() }.getOrDefault(emptySet())
-        val seen = links.filter { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.origin in public && !hasPrivateTracker(it.link) }
-            .mapNotNull { h -> (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.let { Triple(it.hex, h.title, h.size) } }
-        if (seen.isNotEmpty()) scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(seen) } }
+        val public = publicOrigins()
+        links.filter { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.origin in public && !hasPrivateTracker(it.link) }
+            .forEach { h -> (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.let { seenBatch.add(Triple(it.hex, h.title, h.size)) } }
+        // One pass every 2 s for all the hits of a search, off the search's thread.
+        if (seenBatch.isNotEmpty() && seenFlushing.compareAndSet(false, true)) {
+            scope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(2_000)
+                seenFlushing.set(false)
+                val batch = generateSequence { seenBatch.poll() }.take(SEEN_BATCH_MAX).toList().distinctBy { it.first }
+                seenBatch.clear()
+                runCatching { torrent.noteSeen(batch) }
+            }
+        }
     }
 
-    /** RS-56: names of the search sources that are public sites (no account, no private tracker). */
-    private fun publicOrigins(): Set<String> = publicSources().map { it.name }.toSet() +
-        sites.sources().filterIsInstance<fr.lillite.partage.search.cardigann.CardigannSource>().filter { !it.careful }.map { it.name }
+    private val seenBatch = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, String?, Long>>()
+    private val seenFlushing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    @Volatile private var publicOriginsCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    /** RS-56: names of the search sources that are public sites (no account, no private tracker), read once a minute. */
+    private fun publicOrigins(): Set<String> {
+        val (at, names) = publicOriginsCache
+        if (System.currentTimeMillis() - at < 60_000) return names
+        val fresh = runCatching {
+            publicSources().map { it.name }.toSet() +
+                sites.sources().filterIsInstance<fr.lillite.partage.search.cardigann.CardigannSource>().filter { !it.careful }.map { it.name }
+        }.getOrDefault(names)
+        publicOriginsCache = System.currentTimeMillis() to fresh
+        return fresh
+    }
 
     private fun hasPrivateTracker(link: String): Boolean {
         if (!link.startsWith("magnet:", ignoreCase = true)) return false
@@ -1639,13 +1661,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** RS-56: the entries of the public feeds join the DHT index (never a private feed's). */
     private fun noteSeenFeeds() {
-        val seen = rss.feeds.filter { it.enabled && !rss.isPrivate(it) }.flatMap { rss.items[it.url].orEmpty() }.mapNotNull { item ->
+        val seen = rss.feeds.filter { it.enabled && !rss.isPrivate(it) }.flatMap { rss.items[it.url].orEmpty() }.filter { feedSeen.add(it.guid) }.mapNotNull { item ->
             val hex = item.infoHash?.let { fr.lillite.partage.core.Links.btih(it)?.hex }
                 ?: (item.magnet?.let { fr.lillite.partage.core.Links.parse(it) } as? fr.lillite.partage.core.ParsedLink.Magnet)?.infoHash?.hex
             hex?.takeIf { !hasPrivateTracker(item.magnet.orEmpty()) }?.let { Triple(it, item.title, item.size) }
         }
         if (seen.isNotEmpty()) torrent.noteSeen(seen)
     }
+
+    /** RS-56: feed entries already passed to the index (each once; the oldest forgotten past 20 000). */
+    private val feedSeen: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : java.util.LinkedHashMap<String, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 20_000
+        }),
+    )
 
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
@@ -2052,3 +2081,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
 /** First letter up, except brand names written lower-case on purpose (eMule). */
 private fun String.sentence(): String = if (startsWith("eMule")) this else replaceFirstChar { it.uppercase() }
+
+/** RS-56: search hits passed to the index at once at most. */
+private const val SEEN_BATCH_MAX = 2_000

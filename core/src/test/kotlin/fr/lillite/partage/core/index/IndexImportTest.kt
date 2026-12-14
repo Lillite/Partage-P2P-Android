@@ -44,6 +44,7 @@ class IndexImportTest {
         assertEquals(1_709_287_200_000L, got[0].seen)
         assertEquals(1, got.size) // « AAAA…A » is the all-zero hash: refused
         assertNull(IndexImport.hashOf("0".repeat(40)))
+        assertEquals(1_709_251_200_000L, IndexImport.timeOf("2024-03-01"))
         assertEquals("ff".repeat(20), IndexImport.hashOf("7".repeat(32)))
     }
 
@@ -67,7 +68,7 @@ class IndexImportTest {
             db.execSQL("INSERT INTO files(torrent_id, size, path) VALUES(3, 10, 'a/deux.txt')")
             db.execSQL("INSERT INTO files(torrent_id, size, path) VALUES(9, 10, 'orphelin.txt')")
         }
-        val got = IndexImport.magnetico(f).toList()
+        val got = IndexImport.magnetico(f) { it.toList() }
         assertEquals(listOf(h(1), h(2), h(3)), got.map { it.hash })
         assertEquals(listOf("ubuntu.iso"), got[0].paths)
         assertEquals(1, got[0].files)

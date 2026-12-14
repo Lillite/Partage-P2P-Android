@@ -102,6 +102,15 @@ class IndexCoverageTest {
         assertEquals(1L, e.funnel.snapshot().fromFullScrape)
     }
 
+    /** RS-57: the full scrape's torrents wait in a backlog and enter the queue only while it has room. */
+    @Test fun rs57TheBacklogNeverFloodsTheQueue() {
+        val e = engine()
+        repeat(META_QUEUE_MAX) { i -> assertTrue(e.keepScraped(FullScrape.Torrent("%040x".format(1000 + i), seeds = i + 1, peers = 0))) }
+        assertEquals(META_QUEUE_MAX / 2, e.drainScrapeBacklog())
+        assertEquals("rien de plus tant que la file est à moitié pleine", 0, e.drainScrapeBacklog())
+        assertTrue(e.noteSeen(h(999_999)))
+    }
+
     /** RS-57: never on mobile data, never with the option off. */
     @Test fun rs57NoFullScrapeOnMobileDataOrWhenOff() {
         val e = engine()
