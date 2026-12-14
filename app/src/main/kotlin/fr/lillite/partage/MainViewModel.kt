@@ -1428,12 +1428,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** A new bug report (JR-55); built only when the user opens « Signaler un bug ». */
     fun bugReport() = fr.lillite.partage.diag.BugReport(app)
 
+    /** The single diagnostic file of « Journal, plantages et rapports » (cahier JD). */
+    fun diagnosticExport() = fr.lillite.partage.diag.DiagnosticExport(app)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
         val n = runCatching { app.crashes.unseen() }.getOrDefault(0)
-        if (app.crashes.abnormalExit) _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Rapports de plantage"
-        else if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Rapports de plantage"
+        if (app.crashes.abnormalExit) _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Journal, plantages et rapports"
+        else if (n > 0) _message.value = "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Journal, plantages et rapports"
     }
 
     // ---- Tools ----

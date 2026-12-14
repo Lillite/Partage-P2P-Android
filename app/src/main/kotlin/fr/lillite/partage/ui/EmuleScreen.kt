@@ -238,7 +238,7 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
         }
         if (lines.isEmpty()) Text("Rien dans cette catégorie depuis le démarrage.", style = MaterialTheme.typography.bodySmall)
         lines.forEach { Text(it.substringAfter("] "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp)) }
-        Text("Le journal complet, toutes catégories, se partage depuis Réglages › Journal et diagnostic.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Le journal complet, toutes catégories, se partage depuis Réglages › Journal, plantages et rapports.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

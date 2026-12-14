@@ -73,8 +73,9 @@ Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publ
 IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un torrent, Empreintes
 d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
-optimisation de la batterie), Garder l'appli active, Journal et diagnostic, Santé de l'appli,
-Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Revoir
+optimisation de la batterie), Garder l'appli active, Journal, plantages et rapports (une seule page :
+fichier de diagnostic au contenu choisi, enregistré dans Téléchargements ou partagé, rapports de
+plantage, santé de l'appli, signalement de bug, journal en direct), Mises à jour, Nouveautés, Aide et glossaire, Revoir
 l'assistant de démarrage.
 
 ## Fonctions transversales
@@ -83,6 +84,6 @@ l'assistant de démarrage.
 |---|---|---|
 | Fichiers terminés | nettoyage des noms, rangement, extraction d'archives (zip, 7z, tar…), RAR chiffrés par l'extension séparée, contrôle de danger, VirusTotal (coupé par défaut), corbeille cachée jamais partagée | CF (lot F) |
 | Notifications et Android | notifications par téléchargement, heures calmes, tuiles rapides, raccourcis, widgets, démarrage au boot, service de premier plan | CF (lot N) |
-| Diagnostic | journal structuré, plantages natifs et ANR, anomalies, rapport nettoyé envoyé avec accord | JR |
+| Diagnostic | journal structuré, plantages natifs et ANR, anomalies, rapport nettoyé envoyé avec accord, page unique et fichier au contenu choisi | JR, JD |
 | Mises à jour | vérification des releases GitHub, signature vérifiée, notes affichées | CF (lot N) |
 | Entre utilisateurs de l'appli | reconnaissance, IPv6, traversée de NAT, réseau local, index partagé | [specs](specs/README.md) |

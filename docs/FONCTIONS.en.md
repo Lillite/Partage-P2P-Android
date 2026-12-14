@@ -74,8 +74,9 @@ Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (upload
 BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
 filter and banned peers, RSS feeds, wish list and series, seedbox, create a torrent, file hashes,
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
-opening tab, tab order, battery optimisation), keep the app alive, log and diagnostics, app health,
-crash reports, report a bug, updates, what's new, help and glossary, replay the start-up assistant.
+opening tab, tab order, battery optimisation), keep the app alive, log, crashes and reports (a single
+page: diagnostic file with chosen contents, saved to Downloads or shared, crash reports, app health,
+bug report, live log), updates, what's new, help and glossary, replay the start-up assistant.
 
 ## Cross-cutting functions
 
@@ -83,6 +84,6 @@ crash reports, report a bug, updates, what's new, help and glossary, replay the 
 |---|---|---|
 | Finished files | name cleaning, sorting into folders, archive extraction (zip, 7z, tar…), encrypted RAR through the separate extension, danger check, VirusTotal (off by default), hidden trash never shared | CF (lot F) |
 | Notifications and Android | per-download notifications, quiet hours, quick tiles, shortcuts, widgets, start at boot, foreground service | CF (lot N) |
-| Diagnostics | structured log, native crashes and ANRs, anomalies, scrubbed report sent with consent | JR |
+| Diagnostics | structured log, native crashes and ANRs, anomalies, scrubbed report sent with consent, single page and file with chosen contents | JR, JD |
 | Updates | check of GitHub releases, signature verified, notes shown | CF (lot N) |
 | Between app users | recognition, IPv6, NAT traversal, local network, shared index | [specs](specs/README.en.md) |
