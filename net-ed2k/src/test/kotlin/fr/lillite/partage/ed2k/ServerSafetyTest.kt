@@ -179,15 +179,69 @@ class ServerSafetyTest {
         assertEquals(ServerSafety.RISKY, list.safetyOfAll()["8.8.4.4:4661"]!!.level)
     }
 
-    @Test fun userBlockStillWinsAndExportKeepsEverything() = withList { list, _ ->
+    @Test fun userBlockStillWinsAndExportLeavesUnchosenRiskyOut() = withList { list, _ ->
         list.load()
-        list.merge(listOf(ServerEntry("Razorback 2.9", "4.4.4.4", 4661)), ServerOrigin.SERVER)
+        list.merge(listOf(ServerEntry("Razorback 2.9", "4.4.4.4", 4661), ServerEntry("eMule Sunrise", "176.123.5.89", 4725)), ServerOrigin.DIRECTORY)
+        list.add(ServerEntry("Razorback 3.3", "5.5.5.6", 4661))
+        // SV-10: eMule and aMule have no quarantine: only what the user chose leaves with the file.
         val exported = ServerMet.read(list.export(), ServerOrigin.DIRECTORY).map { it.id }.toSet()
-        assertTrue("4.4.4.4:4661" in exported)
-        assertTrue(RiskyServers.ALL.all { it.id in exported })
+        assertTrue("176.123.5.89:4725" in exported)
+        assertTrue("5.5.5.6:4661" in exported)
+        assertFalse("4.4.4.4:4661" in exported)
+        assertTrue(RiskyServers.ALL.none { it.id in exported })
+        val all = ServerMet.read(list.export(withRisky = true), ServerOrigin.DIRECTORY).map { it.id }.toSet()
+        assertTrue("4.4.4.4:4661" in all && RiskyServers.ALL.all { it.id in all })
         list.blocked = { it.host == "4.4.4.4" }
         assertNull(list.get("4.4.4.4:4661"))
         assertEquals(0, list.merge(listOf(ServerEntry("Razorback 2.9", "4.4.4.4", 4661)), ServerOrigin.SERVER))
+    }
+
+    @Test fun removedCatalogueServerStaysRemoved() {
+        val dir = Files.createTempDirectory("removed").toFile()
+        try {
+            val f = File(dir, "server.met")
+            val a = ServerList(f, { emptyList() }, now = { clock })
+            a.load()
+            val id = RiskyServers.ALL.first().id
+            a.remove(id)
+            a.save()
+            val b = ServerList(f, { emptyList() }, now = { clock })
+            b.load()
+            assertNull(b.get(id))
+            assertNotNull(b.get(RiskyServers.ALL.last().id))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anEntryDroppedFromTheCatalogueStaysLessSafe() = withList { list, f ->
+        f.writeBytes(ServerMet.write(listOf(ServerEntry("Ancien", "6.6.6.6", 4661, origin = ServerOrigin.RISKY, answers = 5, users = 100, files = 1000))))
+        list.load()
+        val e = list.get("6.6.6.6:4661")!!
+        assertEquals(ServerTrust.OLD_CATALOGUE, list.safety(e).reason)
+        assertEquals(ServerSafety.RISKY, list.safety(e).level)
+        assertTrue(list.candidates().none { it.id == e.id })
+    }
+
+    @Test fun accentedReassuringWords() {
+        for (n in listOf("Serveur sécurisé", "Serveur vérifié", "Officiel", "No-Fakes", "fake free"))
+            assertTrue(n, ServerTrust.signals(ServerEntry(n, "8.8.4.4", 4661), emptyList()).any { it.contains("nom rassurant") })
+        assertTrue(ServerTrust.signals(ServerEntry("Safeguard Nordic", "8.8.4.4", 4661), emptyList()).none { it.contains("nom rassurant") })
+    }
+
+    @Test fun keptExcludedServersAreCapped() = withList { list, _ ->
+        val many = (1..ServerList.MAX_KEPT_EXCLUDED + 20).map { ServerEntry("Razorback 2.$it", "7.7.${it / 250}.${it % 250 + 1}", 4661) }
+        many.forEach { list.merge(listOf(it), ServerOrigin.SERVER) }
+        assertEquals(ServerList.MAX_KEPT_EXCLUDED, list.servers.value.count { it.origin == ServerOrigin.SERVER })
+    }
+
+    @Test fun chosenRiskyServersAreNotOneOffs() = withList { list, _ ->
+        list.load()
+        val cat = RiskyServers.ALL.first().id
+        assertTrue(list.isRiskyForAuto(cat))
+        list.setForced(cat, true)
+        assertFalse(list.isRiskyForAuto(cat))
+        list.add(ServerEntry("Razorback 3.3", "5.5.5.6", 4661))
+        assertFalse(list.isRiskyForAuto("5.5.5.6:4661"))
+        assertTrue(list.isRisky("5.5.5.6:4661"))
     }
 
     @Test fun isRiskyFollowsTheLevel() = withList { list, _ ->

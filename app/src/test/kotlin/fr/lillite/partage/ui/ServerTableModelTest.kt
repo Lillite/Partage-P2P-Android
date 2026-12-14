@@ -43,15 +43,15 @@ class ServerTableModelTest {
     }
 
     @Test fun sortByUsersBothWaysKeepsUnknownLast() {
-        val desc = ServerTableModel.arrange(rows, "", TrustFilter.ALL, true, ServerColumn.USERS, descending = true).map { it.entry.name }
+        val desc = ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.ALL, true, ServerColumn.USERS, true)).map { it.entry.name }
         assertEquals(listOf("Gros", "Douteux", "Petit", "Nouveau", "Inconnu"), desc)
-        val asc = ServerTableModel.arrange(rows, "", TrustFilter.ALL, true, ServerColumn.USERS, descending = false).map { it.entry.name }
+        val asc = ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.ALL, true, ServerColumn.USERS, false)).map { it.entry.name }
         assertEquals(listOf("Nouveau", "Petit", "Douteux", "Gros", "Inconnu"), asc)
     }
 
     @Test fun sortByPingAndByTrust() {
-        assertEquals(listOf("Petit", "Gros"), ServerTableModel.arrange(rows, "", TrustFilter.ALL, true, ServerColumn.PING, false).map { it.entry.name }.take(2))
-        val trust = ServerTableModel.arrange(rows, "", TrustFilter.ALL, true, ServerColumn.TRUST, false).map { it.safety.level }
+        assertEquals(listOf("Petit", "Gros"), ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.ALL, true, ServerColumn.PING, false)).map { it.entry.name }.take(2))
+        val trust = ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.ALL, true, ServerColumn.TRUST, false)).map { it.safety.level }
         assertEquals(listOf(ServerSafety.SAFE, ServerSafety.SAFE, ServerSafety.SAFE, ServerSafety.CHECKING, ServerSafety.RISKY), trust)
         // numbers start from the biggest, words and ping from the smallest
         assertTrue(ServerTableModel.defaultDescending(ServerColumn.FILES))
@@ -61,14 +61,14 @@ class ServerTableModelTest {
 
     @Test fun filters() {
         // SV-23
-        assertEquals(listOf("Douteux"), ServerTableModel.arrange(rows, "", TrustFilter.RISKY, true, ServerColumn.NAME, false).map { it.entry.name })
-        assertEquals(listOf("Nouveau"), ServerTableModel.arrange(rows, "", TrustFilter.CHECKING, true, ServerColumn.NAME, false).map { it.entry.name })
+        assertEquals(listOf("Douteux"), ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.RISKY, true, ServerColumn.NAME, false)).map { it.entry.name })
+        assertEquals(listOf("Nouveau"), ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.CHECKING, true, ServerColumn.NAME, false)).map { it.entry.name })
         // SV-24: hidden on request, unless in use
-        assertTrue(ServerTableModel.arrange(rows, "", TrustFilter.ALL, false, ServerColumn.NAME, false).none { it.entry.name == "Douteux" })
+        assertTrue(ServerTableModel.arrange(rows, ServerTableModel.Query("", TrustFilter.ALL, false, ServerColumn.NAME, false)).none { it.entry.name == "Douteux" })
         val inUse = rows.map { if (it.entry.name == "Douteux") it.copy(use = "principal") else it }
-        assertTrue(ServerTableModel.arrange(inUse, "", TrustFilter.ALL, false, ServerColumn.NAME, false).any { it.entry.name == "Douteux" })
+        assertTrue(ServerTableModel.arrange(inUse, ServerTableModel.Query("", TrustFilter.ALL, false, ServerColumn.NAME, false)).any { it.entry.name == "Douteux" })
         // text filter on name and address
-        assertEquals(listOf("Petit"), ServerTableModel.arrange(rows, "2.2.2", TrustFilter.ALL, true, ServerColumn.NAME, false).map { it.entry.name })
+        assertEquals(listOf("Petit"), ServerTableModel.arrange(rows, ServerTableModel.Query("2.2.2", TrustFilter.ALL, true, ServerColumn.NAME, false)).map { it.entry.name })
     }
 
     @Test fun totals() {

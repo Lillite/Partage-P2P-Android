@@ -79,7 +79,9 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     val computed by produceState(emptyMap<String, SafetyVerdict>(), servers, e.filterServers) {
         value = withContext(Dispatchers.Default) { runCatching { vm.ed2kServerSafety() }.getOrDefault(emptyMap()) }
     }
-    val verdict: (ServerEntry) -> SafetyVerdict = { s -> computed[s.id] ?: ServerTrust.safety(s, servers) }
+    // until then, the same levels without the IP filter (one pass, file counts indexed)
+    val quick = remember(servers) { ServerTrust.safetyOfAll(servers) }
+    val verdict: (ServerEntry) -> SafetyVerdict = { s -> computed[s.id] ?: quick[s.id] ?: ServerTrust.safety(s, servers) }
     val ctx = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -111,6 +113,11 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             },
         )
 
+    val tableRows = if (!e.serversTable) emptyList() else ServerTableModel.arrange(
+        shown.map { ServerRow(it, verdict(it), inUse[it.id]) },
+        ServerTableModel.Query(sort = column, descending = descending),
+    )
+
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Card(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -141,7 +148,8 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                             if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text("Se déconnecter") }
                             else {
                                 // never a less safe or unchecked server on its own (SV-11)
-                                val first = shown.firstOrNull { ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
+                                val first = (if (e.serversTable) tableRows.map { it.entry } else shown)
+                                    .firstOrNull { ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
                                 TextButton({ first?.let { vm.connectEd2k(it) } }, enabled = first != null) { Text("Se connecter") }
                             }
                             if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text("Messages (${state.messages.size})") }
@@ -161,10 +169,12 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 FilterChip(e.showRiskyServers, { vm.updateEmule { it.copy(showRiskyServers = !it.showRiskyServers) } }, label = { Text("Moins sûrs visibles") })
             }
             val alive = servers.count { it.lastSeen > 0 && it.fails == 0 }
-            val waiting = servers.count { fr.lillite.partage.ed2k.ServerTrust.quarantine(it, servers) != null }
+            val riskyAll = servers.count { verdict(it).level == ServerSafety.RISKY }
+            val waiting = servers.count { verdict(it).level != ServerSafety.RISKY && ServerTrust.quarantine(it, servers) != null }
             Text(
                 "${servers.size} serveurs · $alive répondent" +
                     (if (waiting > 0) " · $waiting en quarantaine" else "") +
+                    (if (riskyAll > 0) " · $riskyAll moins sûrs" else "") +
                     (if (e.lastListUpdate > 0) " · liste mise à jour le " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.lastListUpdate)) else "") +
                     (if (e.globalSearch) " · recherche globale active" else ""),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -185,11 +195,8 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             if (riskyShown > 0) RiskyServersWarning(riskyShown)
         }
         if (e.serversTable) {
-            val rows = ServerTableModel.arrange(
-                shown.map { ServerRow(it, verdict(it), inUse[it.id]) }, "", TrustFilter.ALL, showRisky = true, sort = column, descending = descending,
-            )
             serverTable(
-                rows, tableScroll, column, descending,
+                tableRows, tableScroll, ServerTableModel.Query(sort = column, descending = descending),
                 flag = { vm.flag(it) },
                 date = { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it * 1000)) },
                 onSort = { c -> if (c == column) descending = !descending else { column = c; descending = ServerTableModel.defaultDescending(c) } },
@@ -336,7 +343,10 @@ private fun ServerDialog(
                 }
                 // SV-16: users and files now, whatever the level
                 TextButton({ vm.askServerStatus(s.id); vm.copyMessage("Statut demandé à ${s.name}") }) { Text("Actualiser le statut") }
-                if (isRisky && !s.forced) {
+                val chosen = s.origin == fr.lillite.partage.ed2k.ServerOrigin.USER || s.static
+                if (isRisky && chosen) {
+                    Text("Tu l'as choisi : il est utilisé comme tes autres serveurs.", style = MaterialTheme.typography.bodySmall)
+                } else if (isRisky && !s.forced) {
                     TextButton({ risky = RiskyAction.FORCE }) { Text(RiskyAction.FORCE.button, color = MaterialTheme.colorScheme.error) }
                 } else if (isRisky) {
                     TextButton({ vm.setServerForced(s.id, false) }) { Text("Ne plus l'utiliser automatiquement") }

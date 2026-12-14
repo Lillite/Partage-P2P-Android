@@ -32,36 +32,53 @@ class RiskyServerOfferTest {
         }
     }
 
-    private fun run(protect: Boolean): Pair<FakeEd2kServer, FakeEd2kServer> {
+    /**
+     * A clone of a seized name on [risky], learnt from a list (not chosen), reached by the user's
+     * one-off connection; a server the user added on [safe]. [chosen]: the user added the clone.
+     */
+    private fun run(protect: Boolean, chosen: Boolean = false): Pair<FakeEd2kServer, FakeEd2kServer> {
         val risky = FakeEd2kServer("R").also { fakes += it }
         val safe = FakeEd2kServer("S").also { fakes += it }
-        val list = ServerList(File(root, "data$protect/server.met"), { emptyList() })
+        val data = File(root, "data$protect$chosen").apply { mkdirs() }
+        val clone = ServerEntry("Razorback 2", "127.0.0.1", risky.port, origin = if (chosen) ServerOrigin.USER else ServerOrigin.DIRECTORY)
+        // saved as if learnt from a list (lists never give a loopback address, the file can)
+        File(data, "server.met").writeBytes(ServerMet.write(listOf(clone)))
+        val list = ServerList(File(data, "server.met"), { emptyList() })
         list.load()
-        // A clone of a seized name, added by the user: used, but shown as less safe.
-        list.add(ServerEntry("Razorback 2", "127.0.0.1", risky.port, priority = ServerPriority.HIGH))
         list.add(ServerEntry("Sûr", "127.0.0.1", safe.port))
         list.rules = ServerListRules(protectSharesOnRisky = protect)
-        assertTrue(list.isRisky("127.0.0.1:${risky.port}"))
+        assertTrue(list.isRisky(clone.id))
+        assertEquals(!chosen, list.isRiskyForAuto(clone.id))
         val e = Ed2kEngine(
-            File(root, "data$protect"), File(root, "dl$protect"), serverList = list, bundledNodes = { null },
+            data, File(root, "dl$protect$chosen"), serverList = list, bundledNodes = { null },
             options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
             serverPolicy = { ServerPolicy(secondary = 1, udpSources = false) },
         )
         engine = e
         e.start()
-        waitFor(what = "connexion aux deux serveurs") { e.state.value.server != null && e.state.value.secondary.isNotEmpty() }
+        // chosen by the user, the clone is used on its own; otherwise only by the user's connection
+        if (!chosen) e.connect(list.get(clone.id)!!)
+        waitFor(what = "connexion aux deux serveurs") {
+            e.state.value.server?.let { chosen || it.server.name == "Razorback 2" } == true && e.state.value.secondary.isNotEmpty()
+        }
         return risky to safe
     }
 
     @Test fun sharedFilesAreNotPublishedOnALessSafeServer() {
         val (risky, safe) = run(protect = true)
         waitFor(what = "publication sur le serveur sûr") { safe.offered >= 0 }
-        Thread.sleep(1_500)
+        Thread.sleep(2_000)
         assertEquals(-1, risky.offered)
     }
 
     @Test fun withoutTheProtectionBothServersGetTheList() {
         val (risky, safe) = run(protect = false)
+        waitFor(what = "publication sur les deux serveurs") { safe.offered >= 0 && risky.offered >= 0 }
+    }
+
+    @Test fun aServerTheUserChoseStillGetsTheList() {
+        // SV-5: nothing changes for a server the user added, even a less safe one.
+        val (risky, safe) = run(protect = true, chosen = true)
         waitFor(what = "publication sur les deux serveurs") { safe.offered >= 0 && risky.offered >= 0 }
     }
 }

@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,11 +87,11 @@ fun RiskyServersWarning(count: Int) {
  * top, one line per server, all sharing one horizontal scroll, then the totals line.
  */
 @OptIn(ExperimentalFoundationApi::class)
+@Suppress("LongParameterList") // the rows, their scroll and sort, two formatters and two actions
 fun LazyListScope.serverTable(
     rows: List<ServerRow>,
     scroll: ScrollState,
-    sort: ServerColumn,
-    descending: Boolean,
+    q: ServerTableModel.Query,
     flag: (String) -> String,
     date: (Long) -> String,
     onSort: (ServerColumn) -> Unit,
@@ -103,7 +103,8 @@ fun LazyListScope.serverTable(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerColumn.entries.forEach { c ->
-                val mark = if (c == sort) (if (descending) " ▼" else " ▲") else ""
+                val sort = q.sort
+                val mark = if (c == sort) (if (q.descending) " ▼" else " ▲") else ""
                 Text(
                     c.title + mark,
                     Modifier.width(c.width.dp).clickable(onClickLabel = "Trier par ${c.title}") { onSort(c) }.padding(horizontal = 8.dp, vertical = 10.dp),

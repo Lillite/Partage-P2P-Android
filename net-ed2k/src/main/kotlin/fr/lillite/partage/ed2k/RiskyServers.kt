@@ -49,4 +49,6 @@ object RiskyServers {
     fun servers(): List<ServerEntry> = ALL.map { it.toServer() }
 
     fun of(e: ServerEntry): Entry? = byId[e.id]
+
+    fun isListed(id: String): Boolean = id in byId
 }

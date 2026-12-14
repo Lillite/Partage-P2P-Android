@@ -49,6 +49,7 @@ object ServerTableModel {
     private fun yes(b: Boolean) = if (b) "oui" else "non"
 
     /** The text of a cell; [flag] is the country flag of the address, [date] formats a Unix time (s). */
+    @Suppress("CyclomaticComplexMethod") // one branch per column, nothing else
     fun cell(c: ServerColumn, r: ServerRow, flag: String = "", date: (Long) -> String = { it.toString() }): String {
         val e = r.entry
         val checked = e.lastSeen > 0
@@ -79,6 +80,7 @@ object ServerTableModel {
     private fun trustRank(l: ServerSafety) = when (l) { ServerSafety.SAFE -> 0; ServerSafety.CHECKING -> 1; ServerSafety.RISKY -> 2 }
 
     /** SV-20: the ascending order of a column; unknown figures always go last. */
+    @Suppress("CyclomaticComplexMethod") // one branch per column, nothing else
     fun comparator(c: ServerColumn): Comparator<ServerRow> {
         fun num(f: (ServerEntry) -> Long?): Comparator<ServerRow> = compareBy { f(it.entry)?.takeIf { v -> v > 0 } ?: Long.MAX_VALUE }
         val byName = compareBy<ServerRow> { it.entry.name.lowercase() }
@@ -110,20 +112,31 @@ object ServerTableModel {
     /** Numbers are first sorted from the biggest, words from A. */
     fun defaultDescending(c: ServerColumn): Boolean = c.numeric && c != ServerColumn.PING && c != ServerColumn.FAILS && c != ServerColumn.LAST_SEEN
 
+    /** What the table shows: text and trust filters, less safe servers or not, sort. */
+    data class Query(
+        val text: String = "",
+        val trust: TrustFilter = TrustFilter.ALL,
+        val showRisky: Boolean = true,
+        val sort: ServerColumn = ServerColumn.USERS,
+        val descending: Boolean = true,
+    )
+
     /**
-     * SV-20, SV-23, SV-24: the rows shown. [descending] reverses the known values only: unknown
-     * figures ("—") stay last both ways.
+     * SV-20, SV-23, SV-24: the rows shown. [Query.descending] reverses the known values only:
+     * unknown figures ("—") stay last both ways.
      */
-    fun arrange(
-        rows: List<ServerRow>, text: String, trust: TrustFilter, showRisky: Boolean, sort: ServerColumn, descending: Boolean,
-    ): List<ServerRow> {
+    fun arrange(rows: List<ServerRow>, q: Query): List<ServerRow> {
+        val text = q.text
+        val trust = q.trust
+        val showRisky = q.showRisky
+        val sort = q.sort
         val kept = rows.filter { r ->
             (showRisky || r.safety.level != ServerSafety.RISKY || r.use != null) &&
                 (trust.level == null || r.safety.level == trust.level) &&
                 (text.isBlank() || r.entry.name.contains(text, true) || r.entry.id.contains(text, true) || r.entry.description.contains(text, true))
         }
         val asc = comparator(sort)
-        if (!descending) return kept.sortedWith(asc)
+        if (!q.descending) return kept.sortedWith(asc)
         val (known, unknown) = kept.partition { known(sort, it.entry) }
         return known.sortedWith(asc.reversed()) + unknown.sortedWith(asc)
     }

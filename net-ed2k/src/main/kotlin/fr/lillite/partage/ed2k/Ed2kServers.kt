@@ -183,6 +183,8 @@ internal class Ed2kServers(
             if (r.id !in busy) { openPrimary(r); return }
         }
         val c = tcpCandidates()
+        // SV-13: a less safe server the user picked served for that link only (drop, restart).
+        if (preferred?.let { list.isRiskyForAuto(it.id) } == true) preferred = null
         val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
             ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
             ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
@@ -253,8 +255,6 @@ internal class Ed2kServers(
         Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
         if (slot.primary) {
             if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
-            // SV-13: a server the user picked despite its level served for that link only.
-            if (preferred?.id == slot.entry.id && list.quarantine(list.get(slot.entry.id) ?: slot.entry) != null) preferred = null
             promoteOrReconnect()
         }
     }
@@ -422,8 +422,8 @@ internal class Ed2kServers(
                     val last = lastPing[it.id] ?: 0
                     val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
                     val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
-                    // SV-16: less safe ones only when the user wants their figures.
-                    ServerTrust.excluded(it).let { x -> x == null || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky } &&
+                    // SV-16: less safe ones (excluded, IP filter) only when the user wants their figures.
+                    (ServerTrust.excluded(it) == null && !list.ipFiltered(it) || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky) &&
                         kotlin.math.abs(last) < t - every
                 },
             )

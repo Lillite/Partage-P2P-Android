@@ -75,8 +75,9 @@ class ServerList(
         _servers.value = sorted(base ?: app)
         // New servers of an app update are added to an existing list.
         if (base != null) merge(app, ServerOrigin.BUNDLED)
-        // The known less safe servers, shown and never used on their own (SV-8).
-        merge(RiskyServers.servers(), ServerOrigin.RISKY)
+        // The known less safe servers, shown and never used on their own (SV-8), except those the user removed.
+        val gone = removedRisky()
+        merge(RiskyServers.servers().filter { it.id !in gone }, ServerOrigin.RISKY)
         dirty = base == null
         save()
     }
@@ -135,9 +136,28 @@ class ServerList(
 
     fun add(e: ServerEntry): Boolean = merge(listOf(e.copy(origin = ServerOrigin.USER)), ServerOrigin.USER) > 0
 
-    fun remove(id: String) = edit { list -> list.filterNot { it.id == id } }
+    fun remove(id: String) = removeAll(setOf(id))
 
-    fun removeAll(ids: Set<String>) = edit { list -> list.filterNot { it.id in ids } }
+    fun removeAll(ids: Set<String>) {
+        // A catalogue server the user removes stays removed (it is merged again at each start).
+        val risky = ids.filter { RiskyServers.isListed(it) }
+        if (risky.isNotEmpty()) rememberRemovedRisky(risky)
+        edit { list -> list.filterNot { it.id in ids } }
+    }
+
+    /** Catalogue servers the user removed (one id per line, next to server.met). */
+    private val removedRiskyFile: File get() = File(file.parentFile ?: File("."), "serveurs-moins-surs-retires.txt")
+
+    private fun removedRisky(): Set<String> =
+        runCatching { if (removedRiskyFile.isFile) removedRiskyFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet() else emptySet() }
+            .getOrDefault(emptySet())
+
+    private fun rememberRemovedRisky(ids: List<String>) {
+        runCatching {
+            removedRiskyFile.parentFile?.mkdirs()
+            removedRiskyFile.writeText((removedRisky() + ids).sorted().joinToString("\n", postfix = "\n"))
+        }.onFailure { Journal.w(TAG, "Serveurs retirés non mémorisés : ${it.message}") }
+    }
 
     fun setPriority(id: String, p: ServerPriority) = change(id) { it.copy(priority = p) }
 
@@ -166,12 +186,19 @@ class ServerList(
     fun safety(e: ServerEntry): SafetyVerdict = ServerTrust.safety(e, _servers.value, ipFiltered(e))
 
     /** SV-1: every server's level, by id, computed once for the whole list. */
-    fun safetyOfAll(): Map<String, SafetyVerdict> = _servers.value.let { all ->
-        all.associate { it.id to ServerTrust.safety(it, all, ipFiltered(it)) }
-    }
+    fun safetyOfAll(): Map<String, SafetyVerdict> = _servers.value.let { all -> ServerTrust.safetyOfAll(all) { ipFiltered(it) } }
 
-    /** SV-15: the server must not get our list of shared files. */
+    /** Whether the server is shown as less safe. */
     fun isRisky(id: String): Boolean = get(id)?.let { safety(it).level == ServerSafety.RISKY } ?: false
+
+    /** The user chose this server (added it, made it static or forced it): used as before (SV-5). */
+    private fun chosen(e: ServerEntry) = e.origin == ServerOrigin.USER || e.static || e.forced
+
+    /**
+     * SV-13, SV-15: less safe and not chosen by the user: reached only by a one-off connection,
+     * never reconnected on its own and never given our list of shared files.
+     */
+    fun isRiskyForAuto(id: String): Boolean = get(id)?.let { !chosen(it) && safety(it).level == ServerSafety.RISKY } ?: false
 
     /** The user uses a server despite the quarantine (or stops forcing it). */
     fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
@@ -248,14 +275,24 @@ class ServerList(
     /** Reads a list picked by the user: server.met, server.met.gz, servers.json or text. */
     fun import(bytes: ByteArray): Int = merge(ServerSources.read(bytes, ServerOrigin.USER), ServerOrigin.USER)
 
-    fun export(): ByteArray { ensureLoaded(); return ServerMet.write(_servers.value) }
+    /**
+     * The list as a server.met for eMule or aMule. SV-10: less safe servers the user did not
+     * choose stay out unless [withRisky] (those clients have no quarantine and would use them).
+     */
+    fun export(withRisky: Boolean = false): ByteArray {
+        ensureLoaded()
+        val all = _servers.value
+        return ServerMet.write(if (withRisky) all else all.filterNot { !chosen(it) && ServerTrust.safety(it, all, ipFiltered(it)).level == ServerSafety.RISKY })
+    }
 
     private fun acceptable(e: ServerEntry, origin: ServerOrigin): Boolean {
         if (e.port !in 1..65535 || e.host.isBlank() || e.host.length > 253) return false
         if (blocked(e)) return false
-        // An excluded server is kept, shown as less safe and never used on its own (SV-6).
-        if (origin != ServerOrigin.USER && origin != ServerOrigin.RISKY) ServerTrust.excluded(e)?.let { why ->
-            if (get(e.id) == null) Journal.i(TAG, "Serveur ${e.name} (${e.id}) gardé comme moins sûr : $why")
+        // An excluded server is kept, shown as less safe and never used on its own (SV-6), up to
+        // MAX_KEPT_EXCLUDED of them (they are never asked, so never pruned as dead).
+        if (origin != ServerOrigin.USER && origin != ServerOrigin.RISKY && get(e.id) == null) ServerTrust.excluded(e)?.let { why ->
+            if (_servers.value.count { it.origin != ServerOrigin.RISKY && !chosen(it) && ServerTrust.excluded(it) != null } >= MAX_KEPT_EXCLUDED) return false
+            Journal.i(TAG, "Serveur ${e.name} (${e.id}) gardé comme moins sûr : $why")
         }
         if (e.host.all { it.isDigit() || it == '.' }) {
             val a = runCatching { InetAddress.getByName(e.host) as? Inet4Address }.getOrNull() ?: return false
@@ -297,6 +334,8 @@ class ServerList(
 
     companion object {
         private const val TAG = "eMule serveur"
+        /** Excluded servers learnt from lists, servers or links kept at most (SV-6). */
+        const val MAX_KEPT_EXCLUDED = 300
         private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
 
         /**

@@ -82,7 +82,7 @@ object ServerTrust {
     /** The quarantine checks, whatever the user chose (so that the level stays shown, SV-2). */
     private fun checks(e: ServerEntry, all: List<ServerEntry>): String? {
         excluded(e)?.let { return it }
-        if (e.origin == ServerOrigin.RISKY) RiskyServers.of(e)?.let { return it.reason }
+        if (e.origin == ServerOrigin.RISKY) return RiskyServers.of(e)?.reason ?: OLD_CATALOGUE
         if (e.origin !in QUARANTINED) return null
         if (e.answers < ANSWERS_NEEDED) return "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
         return failedCheck(e, all)
@@ -108,10 +108,23 @@ object ServerTrust {
      * server is, not whether it is used: a server the user added, made static or forced keeps its
      * level (and stays used, SV-5).
      */
-    fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean = false): SafetyVerdict {
-        val signals = signals(e, all)
+    fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean = false): SafetyVerdict =
+        safety(e, all, ipFiltered, all.groupBy { it.files })
+
+    /** SV-1 for a whole list: the file-count index is built once (no O(n²) on big lists). */
+    fun safetyOfAll(all: List<ServerEntry>, ipFiltered: (ServerEntry) -> Boolean = { false }): Map<String, SafetyVerdict> {
+        val byFiles = all.groupBy { it.files }
+        return all.associate { it.id to safety(it, all, ipFiltered(it), byFiles) }
+    }
+
+    /** Reason of an entry saved from an older catalogue whose address is no longer in it. */
+    const val OLD_CATALOGUE = "ancienne entrée du catalogue des serveurs moins sûrs"
+
+    private fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, byFiles: Map<Long, List<ServerEntry>>): SafetyVerdict {
+        val signals = signals(e, byFiles)
         RiskyServers.of(e)?.let { return SafetyVerdict(ServerSafety.RISKY, it.reason, signals, it.source) }
         excluded(e)?.let { return SafetyVerdict(ServerSafety.RISKY, it, signals) }
+        if (e.origin == ServerOrigin.RISKY) return SafetyVerdict(ServerSafety.RISKY, OLD_CATALOGUE, signals)
         if (ipFiltered) return SafetyVerdict(ServerSafety.RISKY, IP_FILTER_REASON, signals)
         if (e.origin in QUARANTINED && e.answers >= ANSWERS_NEEDED) {
             failedCheck(e, all)?.let { return SafetyVerdict(ServerSafety.RISKY, it, signals) }
@@ -126,8 +139,9 @@ object ServerTrust {
     private val FAMOUS_NAME = Regex("""razorback|e-?mule\W*security|lugdunum""", RegexOption.IGNORE_CASE)
 
     /** Words that reassure without proving anything. */
+    // Word edges by lookarounds: \b is ASCII-only on the JVM and would miss « sécurisé ».
     private val REASSURING = Regex(
-        """\b(security|secure|s[eé]curis[eé]|official|officiel|safe|trusted|legal|l[eé]gal|verified|v[eé]rifi[eé])\b|fake[\s-]*free|no[\s-]*fakes?\b""",
+        """(?<![\p{L}\p{N}])(security|secure|s[eé]curis[eé]|official|officiel|safe|trusted|legal|l[eé]gal|verified|v[eé]rifi[eé]|fake[\s-]*free|no[\s-]*fakes?)(?![\p{L}\p{N}])""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -138,7 +152,9 @@ object ServerTrust {
     private const val MIRROR_MIN_FILES = 10_000L
 
     /** SV-4: cautious signals; they never keep a server out (SV-5). */
-    fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = buildList {
+    fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = signals(e, all.groupBy { it.files })
+
+    private fun signals(e: ServerEntry, byFiles: Map<Long, List<ServerEntry>>): List<String> = buildList {
         if (FAMOUS_NAME.containsMatchIn(e.name)) add("reprend un nom célèbre : un nom ne prouve rien")
         if (REASSURING.containsMatchIn(e.name)) add("nom rassurant (« sûr », « officiel »…) : un nom n'est pas une garantie")
         if (e.lastSeen > 0 && !e.supportsObfuscation) add("ne gère pas l'obfuscation (aucun faux serveur connu ne la gérait)")
@@ -147,7 +163,7 @@ object ServerTrust {
             add("beaucoup d'utilisateurs pour peu de fichiers (${e.files / maxOf(1, e.users)} par utilisateur)")
         }
         if (e.files >= MIRROR_MIN_FILES) {
-            all.firstOrNull { o -> o.host != e.host && o.files == e.files }
+            byFiles[e.files]?.firstOrNull { o -> o.host != e.host }
                 ?.let { add("exactement autant de fichiers que ${it.name} (${it.id}) : copie ou miroir d'un autre index") }
         }
     }
