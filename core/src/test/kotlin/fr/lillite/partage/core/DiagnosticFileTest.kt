@@ -6,7 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 
@@ -106,7 +105,8 @@ class DiagnosticFileTest {
 
     /** JD-12 : copie compressée relue à l'identique, copie simple identique. */
     @Test fun gzipCopyRoundTrips() {
-        val f = File.createTempFile("diag", ".txt").apply { writeText("bonjour\n".repeat(5000)); deleteOnExit() }
+        // java.nio: the file is readable by its owner only
+        val f = java.nio.file.Files.createTempFile("diag", ".txt").toFile().apply { writeText("bonjour\n".repeat(5000)); deleteOnExit() }
         val z = ByteArrayOutputStream().also { DiagnosticFile.copy(f, it, gzip = true) }
         assertTrue(z.size() < f.length())
         assertEquals(f.readText(), GZIPInputStream(z.toByteArray().inputStream()).readBytes().toString(Charsets.UTF_8))

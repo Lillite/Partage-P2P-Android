@@ -100,7 +100,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
     }
 
     private fun writeAndroidLog(w: (String) -> Unit) {
-        val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "5000", "--pid=${android.os.Process.myPid()}")
+        // the system's own logcat, by its full path (never one found in PATH)
+        val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "5000", "--pid=${android.os.Process.myPid()}")
             .redirectErrorStream(true).start()
         p.inputStream.bufferedReader().use { r -> r.lineSequence().forEach { w(Journal.redact(it)) } }
         p.waitFor()
