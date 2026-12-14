@@ -95,8 +95,15 @@ corriger dans la PR, mais une PR simplement en retard sur `main` est testée à 
 Les étapes réservées à `main` (pré-release, listes eMule fraîches, graphe de dépendances,
 déploiement du relais, veille DHT) ne tournent jamais dans la file.
 
+Dans la file, les robots tournent avec les secrets du dépôt (clé de signature comprise), comme sur
+`main`. Une PR venue d'un fork n'y entre donc qu'après relecture complète de son code par le
+mainteneur (jamais d'auto-fusion pour un contributeur extérieur) : sur sa PR, elle n'avait aucun
+secret. Le fuzzing, l'audit de l'APK et l'interopérabilité eMuleAI, qui sur une PR ne tournent que
+si elle touche leur domaine, tournent et bloquent dans la file comme les autres tests.
+
 Réglage du dépôt (une fois, par le mainteneur) : dans la règle « Protection de main », cocher
-« Require merge queue » et ajouter « Tous les robots » aux contrôles exigés.
+« Require merge queue » (méthode Squash, délai des contrôles 360 minutes, les tests lourds
+dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux contrôles exigés.
 
 Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou

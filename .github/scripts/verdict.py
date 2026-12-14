@@ -9,11 +9,13 @@ compris, et pas seulement les trois contrôles requis historiques.
 
 - Un robot encore en cours ou en file : statut « en attente ».
 - Un robot en échec depuis moins de DELAI secondes et pas encore relancé deux fois : on attend
-  (relance.yml décide en une à deux minutes s'il s'agit d'une panne passagère) puis on relit.
+  (relance.yml décide en général en une à deux minutes, davantage s'il attend une machine, s'il
+  s'agit d'une panne passagère) puis on relit.
   Une relance remet l'exécution « en file » : le statut reste « en attente », et la fin de la
   relance redéclenche ce verdict.
 - Dans la file de fusion, chaque robot déclaré pour « merge_group » doit avoir tourné : un robot
   absent est un échec (jamais un succès par oubli).
+- Pour une PR, les contrôles lancés par « pull_request_target » (textes de la PR) comptent aussi.
 - Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
 """
 import datetime
@@ -22,10 +24,11 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 CONTEXTE = "Tous les robots"
-DELAI = 180
+DELAI = 600
 IGNORES = {"Étiquettes des PR", "Dependabot auto-fusion", "Relance des robots", "Verdict des robots"}
 VERTS = {"success", "skipped", "neutral"}
 
@@ -81,7 +84,21 @@ def decider(runs, attendus, maintenant):
     return "success", "%d robots verts" % len(par), 0
 
 
-def api(methode, chemin, corps=None):
+def api(methode, chemin, corps=None, essais=4):
+    """Appel de l'API, réessayé (2, 4, 8 s) sur une panne réseau ou une erreur 5xx/429."""
+    for n in range(essais):
+        try:
+            return appel(methode, chemin, corps)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429 or n == essais - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if n == essais - 1:
+                raise
+        time.sleep(2 ** (n + 1))
+
+
+def appel(methode, chemin, corps=None):
     req = urllib.request.Request(
         "https://api.github.com/" + chemin, method=methode,
         data=json.dumps(corps).encode() if corps is not None else None,
@@ -92,22 +109,30 @@ def api(methode, chemin, corps=None):
 
 
 def executions(depot, sha, evenement):
-    runs, page = [], 1
-    while True:
-        lot = api("GET", "repos/%s/actions/runs?head_sha=%s&event=%s&per_page=100&page=%d" % (depot, sha, evenement, page))["workflow_runs"]
-        runs += lot
-        if len(lot) < 100:
-            return runs
-        page += 1
+    runs = []
+    for ev in (("pull_request", "pull_request_target") if evenement == "pull_request" else (evenement,)):
+        page = 1
+        while True:
+            lot = api("GET", "repos/%s/actions/runs?head_sha=%s&event=%s&per_page=100&page=%d" % (depot, sha, ev, page))["workflow_runs"]
+            for r in lot:
+                if ev == "pull_request_target":
+                    r = dict(r, name=r["name"] + " (textes de la PR)")
+                runs.append(r)
+            if len(lot) < 100:
+                break
+            page += 1
+    return runs
 
 
 def principal():
     depot, sha, evenement = os.environ["DEPOT"], os.environ["SHA"], os.environ["EVENEMENT"]
+    if evenement == "pull_request_target":
+        evenement = "pull_request"
     if evenement not in ("pull_request", "merge_group"):
         print("Événement %s : pas de verdict (seulement les PR et la file de fusion)." % evenement)
         return 0
     attendus = attendus_file(os.path.join(os.path.dirname(__file__), "..", "workflows")) if evenement == "merge_group" else set()
-    for _ in range(4):
+    for _ in range(6):
         etat, description, attente = decider(executions(depot, sha, evenement), attendus,
                                               datetime.datetime.now(datetime.timezone.utc))
         if not attente:

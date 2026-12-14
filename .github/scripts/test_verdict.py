@@ -14,7 +14,7 @@ spec.loader.exec_module(verdict)
 MAINTENANT = datetime.datetime(2026, 12, 15, 12, 0, 0, tzinfo=datetime.timezone.utc)
 
 
-def run(nom, status="completed", conclusion="success", tentative=1, fini_il_y_a=600, cree="2026-12-15T10:00:00Z"):
+def run(nom, status="completed", conclusion="success", tentative=1, fini_il_y_a=900, cree="2026-12-15T10:00:00Z"):
     fin = (MAINTENANT - datetime.timedelta(seconds=fini_il_y_a)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"name": nom, "status": status, "conclusion": conclusion if status == "completed" else None,
             "run_attempt": tentative, "updated_at": fin, "created_at": cree}
@@ -38,7 +38,7 @@ class TestVerdict(unittest.TestCase):
 
     def test_echec_recent_attend_la_relance(self):
         _, _, attente = verdict.decider([run("A", conclusion="failure", fini_il_y_a=30)], set(), MAINTENANT)
-        self.assertGreater(attente, 140)
+        self.assertGreater(attente, 500)
 
     def test_echec_recent_deja_relance_deux_fois_est_final(self):
         etat, _, attente = verdict.decider([run("A", conclusion="failure", tentative=3, fini_il_y_a=10)], set(), MAINTENANT)
@@ -72,6 +72,37 @@ class TestVerdict(unittest.TestCase):
                 with open(os.path.join(d, nom), "w", encoding="utf-8") as fh:
                     fh.write(texte)
             self.assertEqual(verdict.attendus_file(d), {"Robot A"})
+
+    def test_textes_de_la_pr_comptent_avec_la_pr(self):
+        vu = []
+
+        def faux(methode, chemin, corps=None):
+            vu.append(chemin)
+            ev = "pull_request_target" if "event=pull_request_target" in chemin else "pull_request"
+            return {"workflow_runs": [dict(run("Données personnelles"), event=ev)]}
+        ancien, verdict.api = verdict.api, faux
+        try:
+            runs = verdict.executions("o/d", "abc", "pull_request")
+        finally:
+            verdict.api = ancien
+        self.assertEqual(sorted(r["name"] for r in runs), ["Données personnelles", "Données personnelles (textes de la PR)"])
+        self.assertEqual(len(vu), 2)
+
+    def test_panne_passagere_de_l_api_reessayee(self):
+        essais = []
+
+        def appel(methode, chemin, corps=None):
+            essais.append(1)
+            if len(essais) < 3:
+                raise verdict.urllib.error.URLError("coupure")
+            return {"ok": True}
+        ancien, verdict.appel = verdict.appel, appel
+        ancien_sleep, verdict.time.sleep = verdict.time.sleep, lambda s: None
+        try:
+            self.assertEqual(verdict.api("GET", "x"), {"ok": True})
+        finally:
+            verdict.appel, verdict.time.sleep = ancien, ancien_sleep
+        self.assertEqual(len(essais), 3)
 
     def test_vrais_workflows_de_la_file(self):
         attendus = verdict.attendus_file(os.path.join(ICI, "..", "workflows"))

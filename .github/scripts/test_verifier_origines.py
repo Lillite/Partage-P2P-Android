@@ -468,6 +468,16 @@ class TestResumeOrigines(unittest.TestCase):
         orpheline = self.DOC.replace("| [BU](#bu) | Inventaire BU |", "| [BU](#bu) | Inventaire BU |\n| [ZZ](#zz) | Rien |")
         self.assertTrue(any("ZZ" in e for e in origines.resume_incoherent(orpheline)))
 
+    def test_statut_inconnu_bloque(self):
+        doc = self.DOC.replace("| CF-1 | a | Fait, PR 3 |", "| CF-1 | a | Fiat, PR 3 |")
+        self.assertTrue(any("Fiat" in e and "inconnu" in e for e in origines.resume_incoherent(doc)))
+
+    def test_ecartees_comptees_et_jamais_ecrites(self):
+        doc = self.DOC.replace("## Fonctions écartées\n\nrien\n", "## Fonctions écartées\n\n| Fonction | Raison |\n|---|---|\n| x | y |\n| z | w |\n")
+        self.assertIn("Plus 2 fonctions écartées", origines.resume_markdown(doc))
+        ecrit = doc.replace("## CF\n", "Plus 2 fonctions écartées volontairement.\n\n## CF\n")
+        self.assertTrue(any("écartées" in e for e in origines.resume_incoherent(ecrit)))
+
     def test_vrai_document_coherent(self):
         with open(os.path.join(ICI, "..", "..", "docs", "ORIGINES.md"), encoding="utf-8") as fh:
             self.assertEqual(origines.resume_incoherent(fh.read()), [])

@@ -95,8 +95,15 @@ by hand: a real conflict still has to be fixed in the PR, but a PR that is merel
 tested up to date by the queue. Steps reserved for `main` (pre-release, fresh eMule lists,
 dependency graph, relay deployment, DHT watch) never run in the queue.
 
+In the queue, robots run with the repository secrets (signing key included), as on `main`. A PR
+from a fork therefore only enters it after the maintainer has fully reviewed its code (never
+auto-merge for an outside contributor): on its PR it had no secret. Fuzzing, the APK audit and
+eMuleAI interoperability, which on a PR only run when it touches their area, run and block in the
+queue like the other tests.
+
 Repository setting (once, by the maintainer): in the "Protection de main" rule, tick "Require
-merge queue" and add "Tous les robots" to the required checks.
+merge queue" (Squash method, checks timeout 360 minutes, since the heavy tests exceed the default
+60 minutes) and add "Tous les robots" to the required checks.
 
 Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
 check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in

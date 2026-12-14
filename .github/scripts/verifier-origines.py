@@ -348,13 +348,13 @@ def liens_internes_casses(racine):
     return erreurs
 
 
-# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après le premier mot.
-# Tout statut qui ne commence par aucun de ces mots compte dans « Autres » (écarté, reporté, non fait,
-# couvert par une autre fonction).
+# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après ses premiers mots.
+# Un statut qui ne commence par aucun d'eux est une erreur (faute de frappe ou mot nouveau à classer ici).
 CATEGORIES = (
     ("faites", ("fait", "mesuré")),
     ("en_cours", ("en cours", "partiel", "à afficher", "caché", "compilé", "dans le moteur")),
     ("prevues", ("prévu", "validé", "à faire", "proposé")),
+    ("autres", ("écarté", "reporté", "non fait", "couvert par")),
 )
 LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
 
@@ -364,7 +364,7 @@ def categorie(statut):
     for nom, debuts in CATEGORIES:
         if bas.startswith(debuts):
             return nom
-    return "autres"
+    return None
 
 
 def sections_familles(origines):
@@ -395,7 +395,7 @@ def comptes(origines):
     for fam, statuts in sections_familles(origines).items():
         n = {"faites": 0, "en_cours": 0, "prevues": 0, "autres": 0}
         for st in statuts:
-            n[categorie(st)] += 1
+            n[categorie(st) or "autres"] += 1
         lignes.append((fam, len(statuts), n["faites"], n["en_cours"], n["prevues"], n["autres"]))
     total = tuple(sum(l[i] for l in lignes) for i in range(1, 6))
     return lignes, total
@@ -407,6 +407,11 @@ def resume_markdown(origines):
          "|---|---|---|---|---|---|"]
     o += ["| %s | %d | %d | %d | %d | %d |" % l for l in lignes]
     o.append("| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** |" % total)
+    m = re.search(r"^## Fonctions écartées\n(.*?)(?=^## |\Z)", origines, flags=re.M | re.S)
+    if m:
+        ecartees = [l for l in m.group(1).splitlines() if l.startswith("|")][2:]
+        o.append("")
+        o.append("Plus %d fonctions écartées volontairement (section « Fonctions écartées »)." % len(ecartees))
     return "\n".join(o) + "\n"
 
 
@@ -420,7 +425,16 @@ def resume_incoherent(origines):
             erreurs.append("Résumé de ORIGINES.md : la ligne « %s » doit avoir deux colonnes (Famille, Source) ; "
                            "les comptes sont calculés par le robot, jamais écrits à la main" % " | ".join(cellules))
     dans_resume = [re.sub(r"\[([A-Z]+)\]\(#[a-z]+\)", r"\1", c[0]) for c in tableau if c]
-    sections = list(sections_familles(origines))
+    familles = sections_familles(origines)
+    sections = list(familles)
+    for fam, statuts in familles.items():
+        for st in statuts:
+            if categorie(st) is None:
+                erreurs.append("ORIGINES.md, famille %s : statut « %s » inconnu (mots reconnus : %s)"
+                               % (fam, st[:60], ", ".join(d for _, ds in CATEGORIES for d in ds)))
+    m = re.search(r"^## Fonctions écartées\n(.*?)(?=^## |\Z)", origines, flags=re.M | re.S)
+    if m and re.search(r"Plus \d+ fonctions écartées", origines):
+        erreurs.append("Résumé de ORIGINES.md : le nombre de fonctions écartées n'est plus écrit à la main (calculé par le contrôle)")
     for fam in sections:
         if fam not in dans_resume:
             erreurs.append("Résumé de ORIGINES.md : la famille %s (section « ## %s ») manque au tableau" % (fam, fam))
