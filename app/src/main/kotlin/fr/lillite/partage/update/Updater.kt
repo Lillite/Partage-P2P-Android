@@ -136,12 +136,17 @@ class Updater(private val app: PartageApp) {
      * Never more than the daily request otherwise.
      */
     suspend fun checkOnOpen() {
-        val ask = UpdatePolicy.checkOnOpen(
+        // Its preferences file is read off the main thread (PF-C15, StrictMode at each opening).
+        val ask = withContext(Dispatchers.IO) { askOnOpen() }
+        if (ask) check(auto = true)
+    }
+
+    private fun askOnOpen(): Boolean {
+        return UpdatePolicy.checkOnOpen(
             enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
             due = due(),
             announced = prefs.getString("annoncee", null).let { UpdatePolicy.announcedNewer(it, versionCode(installed())) && it != null && offered(it) },
         )
-        if (ask) check(auto = true)
     }
 
     /** One download or installation at a time: a second touch on the button waits, then finds it done. */

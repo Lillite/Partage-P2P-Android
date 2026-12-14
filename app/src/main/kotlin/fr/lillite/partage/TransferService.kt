@@ -130,6 +130,8 @@ class TransferService : LifecycleService() {
 
     private fun screenOn(): Boolean = runCatching { (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
 
+    private val summarizing = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun update(app: PartageApp) {
         val list = app.engines.transfers.value
         val active = list.filter { it.state in ACTIVE }
@@ -193,7 +195,10 @@ class TransferService : LifecycleService() {
         }
         // One notification per download (CF-32, 69), rebuilt only when it changes; quiet hours' summary (CF-70).
         runCatching { TransferNotifications.update(this, list, prefs) }
-        runCatching { QuietHours.summaryIfDue(this, prefs) }
+        // Off the main thread (PF-C15): it reads its preferences file; one at a time, never two summaries.
+        if (summarizing.compareAndSet(false, true)) app.io.launch {
+            try { runCatching { QuietHours.summaryIfDue(this@TransferService, prefs) } } finally { summarizing.set(false) }
+        }
         // Rebuilding the notification every 2 s wakes the system UI for nothing: only on change.
         if (text != lastText) {
             lastText = text

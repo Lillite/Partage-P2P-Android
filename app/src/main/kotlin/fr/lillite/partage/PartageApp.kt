@@ -82,6 +82,8 @@ class PartageApp : Application() {
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
+        // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
+        io.launch { runCatching { engines.sites.warm() } }
         // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.
         io.launch {
             kotlinx.coroutines.delay(60_000)
