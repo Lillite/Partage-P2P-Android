@@ -91,7 +91,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "display" -> AppearanceScreen(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
-            "trackers" -> PublicTrackersScreen(vm)
+            SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
@@ -104,7 +104,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
             // Private trackers: the sites list, those with an account first; closing it goes back.
-            "trackers" -> SitesDialog(vm, accountsFirst = true) { page = null }
+            // own key: « trackers » is the public trackers page, which used to win both entries
+            SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
@@ -129,12 +130,19 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     }
 }
 
-private fun pageTitle(p: String) = when (p) {
+/** Keys of the settings pages that other screens open by name; each key leads to one page only. */
+internal object SettingsPages {
+    /** Kept as it was: a page opened by its old key still finds the public trackers. */
+    const val PUBLIC_TRACKERS = "trackers"
+    const val PRIVATE_TRACKERS = "privatetrackers"
+}
+
+internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
-    "trackers" -> "Trackers privés"
+    SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
@@ -150,7 +158,7 @@ private fun pageTitle(p: String) = when (p) {
     "display" -> "Apparence et affichage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
-    "trackers" -> "Trackers publics"
+    SettingsPages.PUBLIC_TRACKERS -> "Trackers publics"
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
@@ -195,10 +203,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
-            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
+            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
-            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
+            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
