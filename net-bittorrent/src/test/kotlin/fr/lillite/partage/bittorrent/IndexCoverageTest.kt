@@ -63,6 +63,21 @@ class IndexCoverageTest {
         assertNull("réglage coupé : pas d'entrée par le nom", off.dhtIndex.get(h(11)))
     }
 
+    /** RS-79 and RS-80: a torrent kept by its name reaches the live feed, and says it was seen outside the DHT. */
+    @Test fun rs79rs80NameOnlyReachesTheFeedWithItsOrigin() {
+        val e = engine()
+        val found = ArrayList<DhtEntry>()
+        e.onDhtFound = { found += it }
+        assertTrue(e.noteSeen(h(20), "Big Buck Bunny", 0))
+        assertTrue(e.foundElsewhere(h(20).uppercase()))
+        assertFalse("jamais vu ailleurs", e.foundElsewhere(h(21)))
+        e.keepByName(h(20))
+        assertEquals(listOf(h(20)), found.map { it.hash })
+        assertTrue(found.single().toHit("DHT")!!.title.endsWith(NAME_ONLY))
+        e.keepByName(h(20))
+        assertEquals("une seule fois", 1, found.size)
+    }
+
     private fun torrent(name: String, private: Boolean): ByteArray {
         val src = File(root, "src-$name").apply { mkdirs() }
         val file = File(src, "$name.bin").apply { writeBytes(Random(name.hashCode()).nextBytes(256 * 1024)) }

@@ -42,7 +42,13 @@ interface RecentSource {
  * nodes come across, and what the sites list as just published. No network shows everything
  * that is added in the world: only what reaches this phone.
  */
-class LiveFeed(private val max: Int = 3_000) {
+/** RS-79: ends the title of a torrent known by its name alone (its file list not read yet). */
+const val NAME_ONLY_MARK = " (nom seulement)"
+
+/** RS-82: files the live feed keeps (it was 3 000: the DHT alone brings thousands an hour). */
+const val LIVE_FEED_MAX = 20_000
+
+class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
     private val keys = HashSet<String>()
     private val order = ArrayDeque<FeedItem>()
     private val _items = MutableStateFlow<List<FeedItem>>(emptyList())
@@ -71,16 +77,30 @@ class LiveFeed(private val max: Int = 3_000) {
 
     fun addAll(origin: FeedOrigin, hits: List<SearchHit>, at: Long = System.currentTimeMillis()): Int = synchronized(this) {
         var n = 0
+        var changed = false
         for (hit in hits) {
             if (hit.title.isBlank() || Classifier.classify(hit.title).banned) continue
             val key = hit.id?.key ?: hit.link
-            if (!keys.add(key)) continue
+            if (!keys.add(key)) {
+                // RS-79: a file shown by its name alone is completed in place when its file list comes.
+                if (upgrade(key, hit)) changed = true
+                continue
+            }
             order.addFirst(FeedItem(origin, hit, at))
             n++
             while (order.size > max) order.removeLast().let { keys.remove(it.hit.id?.key ?: it.hit.link) }
         }
-        if (n > 0) _items.value = order.toList()
+        if (n > 0 || changed) _items.value = order.toList()
         n
+    }
+
+    /** RS-79: replaces a « name only » item of [key] by [hit] when [hit] is complete; keeps its place and origin. */
+    private fun upgrade(key: String, hit: SearchHit): Boolean {
+        if (hit.title.endsWith(NAME_ONLY_MARK)) return false
+        val i = order.indexOfFirst { (it.hit.id?.key ?: it.hit.link) == key }
+        if (i < 0 || !order[i].hit.title.endsWith(NAME_ONLY_MARK)) return false
+        order[i] = order[i].copy(hit = hit)
+        return true
     }
 
     fun clear() = synchronized(this) { keys.clear(); order.clear(); _items.value = emptyList() }

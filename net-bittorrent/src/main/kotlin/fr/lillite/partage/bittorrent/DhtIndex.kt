@@ -30,7 +30,7 @@ fun DhtEntry.toHit(origin: String): SearchHit? {
 }
 
 /** RS-58: added to the title of a torrent known by its name only. */
-const val NAME_ONLY = " (nom seulement)"
+const val NAME_ONLY = fr.lillite.partage.core.NAME_ONLY_MARK
 
 /** One torrent discovered on the DHT, with what its metadata says. */
 @Serializable

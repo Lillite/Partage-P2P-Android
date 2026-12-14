@@ -1075,7 +1075,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     init {
         scope.launch { feed.pump() }
-        torrent.onDhtFound = { e -> e.toHit("DHT")?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) } }
+        // RS-80: a torrent first seen on a public site, feed or shared index says so.
+        torrent.onDhtFound = { e ->
+            val from = if (torrent.foundElsewhere(e.hash)) "DHT (vu sur un site, un flux ou un index partagé)" else "DHT"
+            e.toHit(from)?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) }
+        }
         ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
     }
 

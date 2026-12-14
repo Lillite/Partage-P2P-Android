@@ -49,4 +49,24 @@ class LiveFeedTest {
         assertEquals(n, calls)
         job.cancel()
     }
+
+    @Test fun rs79NameOnlyIsCompletedInPlace() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film$NAME_ONLY_MARK"), hit(2)))
+        assertEquals(listOf("fichier 2", "film$NAME_ONLY_MARK"), feed.items.value.map { it.hit.title })
+        // the file list came: same place, complete title, not counted as a new file
+        assertEquals(0, feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film"))))
+        assertEquals(listOf("fichier 2", "film"), feed.items.value.map { it.hit.title })
+        // a complete item is never turned back into « name only », nor replaced by another complete one
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film$NAME_ONLY_MARK"), hit(2, "autre")))
+        assertEquals(listOf("fichier 2", "film"), feed.items.value.map { it.hit.title })
+    }
+
+    @Test fun rs82KeepsTwentyThousand() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, (1..LIVE_FEED_MAX + 500).map { hit(it) })
+        assertEquals(LIVE_FEED_MAX, feed.items.value.size)
+        assertEquals("fichier ${LIVE_FEED_MAX + 500}", feed.items.value.first().hit.title)
+        assertTrue(LIVE_FEED_MAX >= 20_000)
+    }
 }

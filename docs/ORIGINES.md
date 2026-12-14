@@ -55,8 +55,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-17 (accepté d'avance le 10 déc. 2026) | 17 | 17 | 0 | 0 | 0 |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 5 | 22 | 44 | 2 |
-| **Total** | | **905** | **596** | **48** | **214** | **47** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-84 (accepté d'avance le 10 déc. 2026, étendu les 11 et 14 déc.) | 85 | 5 | 25 | 52 | 3 |
+| **Total** | | **917** | **596** | **51** | **222** | **48** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1074,7 +1074,7 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 
 ## RS
 
-Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-84 (accepté d'avance le 10 déc. 2026, étendu les 11 et 14 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1151,6 +1151,18 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accept
 | RS-70 |Capacité de l'index par espace disque (plusieurs millions par défaut) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | En cours, lot 12 (IndexTextTest.rs70, DhtIndexStoreTest.rs70) |
 | RS-71 |Sauvegarde, export et import du fichier d'index | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
 | RS-72 |Écran Index : statistiques, entonnoir, nouveautés, parcours par catégorie | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
+| RS-73 |Flux Kad nourri aussi par les réponses des recherches Kad (« vu en cherchant ») | Cahier RS | — | — | — | eD2k/Kad | net-ed2k + core | — | Réimplémentation | Prévu, lot 15 |
+| RS-74 |Moisson Kad par mots fréquents, au plus 1 recherche toutes les 10 s, sous les limites anti-inondation d'eMule | Cahier RS | — | — | — | KADEMLIA2_SEARCH_KEY_REQ | net-ed2k | — | Réimplémentation | Prévu, lot 15 |
+| RS-75 |Origine « eD2k (serveurs) » au Flux, nourrie par les réponses des serveurs | Cahier RS | — | — | — | eD2k | core + net-ed2k + app | — | Réimplémentation | Prévu, lot 15 |
+| RS-76 |Moisson douce sur les serveurs connectés (1 recherche par serveur et par minute au plus, arrêt au premier refus) | Cahier RS | — | — | — | OP_SEARCHREQUEST, OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 15 |
+| RS-77 |Statut pare-feu Kad montré dans le Flux et le Diagnostic | Cahier RS | — | — | — | KADEMLIA_FIREWALLED_REQ | net-ed2k + app | — | Réimplémentation | Prévu, lot 15 |
+| RS-78 |Publications de sources Kad reçues gardées « à nommer », nom cherché par les notes Kad | Cahier RS | — | — | — | KADEMLIA2_PUBLISH_SOURCE_REQ, KADEMLIA2_SEARCH_NOTES_REQ | net-ed2k | — | Réimplémentation | Prévu, lot 15 |
+| RS-79 |Flux DHT : torrents « nom seulement » montrés avec la mention, complétés sur place | Cahier RS | — | — | — | DHT | core + net-bittorrent | — | Réimplémentation | En cours, lot 13 (LiveFeedTest.rs79, IndexCoverageTest.rs79rs80) |
+| RS-80 |Flux DHT : origine « vu sur un site, un flux ou un index partagé » | Cahier RS | — | — | — | DHT | net-bittorrent + app | — | Réimplémentation | En cours, lot 13 (IndexCoverageTest.rs79rs80) |
+| RS-81 |Compteurs du Flux par réseau et raison d'un réseau bas | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 15 |
+| RS-82 |Flux en direct de 20 000 éléments (3 000 avant) | Cahier RS | — | — | — | — | core | — | Réimplémentation | En cours, lot 13 (LiveFeedTest.rs82) |
+| RS-83 |Banc Kad et eD2k dans mesures-sources.yml | Cahier RS | — | — | — | Kad, eD2k | net-ed2k (tests) + .github | — | Réimplémentation | Prévu, lot 15 |
+| RS-84 |Identifiants Kad ou DHT multiples, inondation des serveurs, recherches Kad au-delà des limites d'eMule | Cahier RS | — | — | — | — | — | — | Réimplémentation | Écarté (triche ou bannissement) |
 
 ## Fonctions écartées
 

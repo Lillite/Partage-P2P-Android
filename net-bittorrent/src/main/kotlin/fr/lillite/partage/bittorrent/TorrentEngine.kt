@@ -1153,8 +1153,21 @@ class TorrentEngine(
     internal fun keepByName(h: String) {
         if (!settings.dhtNames) return
         val (name, size) = nameHints.take(h) ?: return
-        if (dhtIndex.addNameOnly(h, name, size)) funnel.nameOnly.incrementAndGet()
+        if (!dhtIndex.addNameOnly(h, name, size)) return
+        funnel.nameOnly.incrementAndGet()
+        // RS-79: shown in the live feed with its mark; completed in place if its file list comes later.
+        dhtIndex.get(h)?.let { e -> onDhtFound?.let { f -> runCatching { f(e) } } }
     }
+
+    /** RS-80: hashes the app saw on a public site, feed or shared index (not on the DHT), most recent kept. */
+    private val elsewhere: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>(1024, 0.75f, false) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > ELSEWHERE_MAX
+        }),
+    )
+
+    /** RS-80: true when the live feed should say the torrent was first seen outside the DHT. */
+    fun foundElsewhere(hash: String): Boolean = hash.lowercase() in elsewhere
 
     /**
      * RS-56: a public torrent the app saw elsewhere (a public site's result, a public feed's entry,
@@ -1174,6 +1187,7 @@ class TorrentEngine(
         }
         funnel.seenElsewhere.incrementAndGet()
         funnel.queued.incrementAndGet()
+        elsewhere += h
         return true
     }
 
@@ -2979,6 +2993,9 @@ private const val FAST_PEERS_TRIED = 9
 
 /** RS-50: full DHT peer searches at once (about 20 questions each), so the crawler keeps its DHT share. */
 private const val FULL_SEARCHES_MAX = 12
+
+/** RS-80: hashes remembered as seen outside the DHT. */
+private const val ELSEWHERE_MAX = 20_000
 
 /** RS-57: trackers asked for their full scrape per round (every 6 h), torrents kept from each, bytes read at most. */
 private const val FULL_SCRAPE_TRACKERS = 10
