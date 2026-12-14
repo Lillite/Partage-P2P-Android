@@ -60,6 +60,14 @@ data class TorrentMeta(
     val ratioTarget: Float? = null,
     /** Minutes to share this torrent once complete (LB-5); null = the general setting. */
     val seedMinutes: Int? = null,
+    /** LC-2, LC-3: folder the files move to once complete (download in the incomplete folder); empty = they stay. */
+    val finalPath: String = "",
+    /** LC-11: when this torrent stops by itself after the add; NONE once it did. */
+    val stopCondition: StopCondition = StopCondition.NONE,
+    /** LC-8: what happens once complete; null = the general setting. */
+    val endAction: EndAction? = null,
+    /** LC-5: the « .!pp » suffix was given to its files. */
+    val partSuffix: Boolean = false,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

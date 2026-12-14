@@ -270,19 +270,31 @@ object AllDone {
 }
 
 /** LC-9: rules applied at the add, by tracker, tag, category or name. */
+@kotlinx.serialization.Serializable
 data class BtRule(
+    /** Name shown in the list of rules. */
     val name: String,
+    /** Condition: a tracker of the torrent has this text in its host name (empty = any). */
     val trackerContains: String = "",
+    /** Condition: the torrent's name has this text (empty = any). */
     val nameContains: String = "",
+    /** Condition: the torrent has this tag (empty = any). */
     val tag: String = "",
+    /** Condition: the torrent is in this category (empty = any). */
     val category: String = "",
-    // what it does
+    /** Action: puts the torrent in this category. */
     val setCategory: String = "",
+    /** Action: adds these tags. */
     val addTags: Set<String> = emptySet(),
+    /** Action: downloads into this folder. */
     val folder: String = "",
+    /** Action: download limit of the torrent in Kio/s (0 = none of its own). */
     val downloadLimitKib: Int = 0,
+    /** Action: upload limit of the torrent in Kio/s (0 = none of its own). */
     val uploadLimitKib: Int = 0,
+    /** Action: what happens once complete (null = the general setting). */
     val endAction: EndAction? = null,
+    /** The rule is applied. */
     val enabled: Boolean = true,
 ) {
     fun matches(trackers: List<String>, torrentName: String, tags: Set<String>, cat: String): Boolean {
@@ -309,7 +321,7 @@ data class BtRule(
                 if (r.folder.isNotBlank()) o = o.copy(savePath = r.folder)
                 if (r.downloadLimitKib > 0) o = o.copy(downloadLimit = r.downloadLimitKib.coerceAtMost(Int.MAX_VALUE / 1024) * 1024)
                 if (r.uploadLimitKib > 0) o = o.copy(uploadLimit = r.uploadLimitKib.coerceAtMost(Int.MAX_VALUE / 1024) * 1024)
-                r.endAction?.let { end = it }
+                r.endAction?.let { end = it; o = o.copy(endAction = it) }
             }
             return o to end
         }

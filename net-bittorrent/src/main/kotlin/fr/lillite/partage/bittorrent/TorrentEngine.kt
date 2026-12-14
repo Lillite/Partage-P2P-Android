@@ -174,6 +174,9 @@ class TorrentEngine(
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.METADATA_RECEIVED.swig(),
             AlertType.TORRENT_REMOVED.swig(),
+            AlertType.FILE_COMPLETED.swig(),
+            AlertType.STORAGE_MOVED.swig(),
+            AlertType.TORRENT_CHECKED.swig(),
             AlertType.DHT_DIRECT_RESPONSE.swig(),
             AlertType.TRACKER_REPLY.swig(),
             AlertType.TRACKER_ERROR.swig(),
@@ -217,6 +220,8 @@ class TorrentEngine(
                         if (h.torrentFile() != null) applyFirstLast(h)
                         // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
+                        // LC-11: « stop at metadata » for a .torrent: it already has them
+                        if (h.torrentFile() != null && meta[idOf(h)].stopCondition == StopCondition.METADATA) stopNow(h, idOf(h), "Arrêt demandé à la réception des métadonnées")
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -224,17 +229,26 @@ class TorrentEngine(
                     val h = alert.handle()
                     if (!h.isValid) return
                     val id = idOf(h)
+                    // LC-8: the end action is for a first completion only, not a restart or a later recheck
+                    val before = if (id in fetching) 1L else history[id]?.finishedAt ?: 0L
                     if (id !in fetching) history.recordFinished(id)
                     // One check per completion: the finished alert comes again when that check ends.
                     if (settings.recheckOnCompletion && id !in fetching && rechecked.add(id)) {
+                        if (before == 0L) firstFinish += id
                         Journal.i(TAG, "Téléchargement terminé, revérification de $id")
                         h.swig().force_recheck()
                     } else {
                         rechecked.remove(id)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
-                        // finished-file processing (lot F): once the data is complete and checked
-                        if (id !in fetching) onTorrentFinished?.let { cb -> Thread({ runCatching { cb(id) }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) } }, "fin-torrent").start() }
+                        // finished-file processing (lot F) and lot 3a: once the data is complete and checked
+                        if (id !in fetching) organizeFinished(h, id, firstFinish.remove(id) || before == 0L)
                     }
+                }
+                is org.libtorrent4j.alerts.FileCompletedAlert -> if (alert.handle().isValid) onFileCompleted(alert.handle(), alert.index())
+                is org.libtorrent4j.alerts.StorageMovedAlert -> if (alert.handle().isValid) onStorageMoved(alert.handle())
+                is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
+                    val h = alert.handle()
+                    if (h.isValid && idOf(h) !in fetching && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
                 }
                 is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onPingAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
@@ -250,6 +264,7 @@ class TorrentEngine(
                         if (idOf(h) !in fetching) {
                             applyFirstLast(h)
                             rememberMetadata(h)
+                            organizeMetadata(h)
                         }
                     }
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
@@ -750,7 +765,26 @@ class TorrentEngine(
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
+        // LC-14: the .torrent named by « xs= », when it really is this torrent, spares the metadata wait
+        exactSource(uri, atp)?.let { bytes -> return@withContext addTorrentBytesEx(bytes, opts) }
+        if (settings.organize.magnetWebSeeds && !isPrivate(atp)) MagnetSources.of(uri).acceptable.forEach { atp.url_seeds.add(it) }
         addParams(atp, opts).also { Journal.i(TAG, "Magnet ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "") }
+    }
+
+    /** LC-14, LC-22: the magnet's « xs= » .torrent (HTTPS, 10 Mo at most), only if its hash is the magnet's; a private one only from its tracker's host. */
+    private fun exactSource(uri: String, atp: add_torrent_params): ByteArray? {
+        if (!settings.organize.magnetExactSource) return null
+        val trackers = trackerUrls(atp)
+        val private = trackers.any { t -> PrivateTrackers.hostOf(t)?.let { PrivateTrackers.isKnownPrivateHost(it) } == true }
+        val want = atp.info_hashes.get_best().to_hex()
+        for (url in MagnetSources.of(uri).exact) {
+            if (!MagnetSources.allowed(url, private, trackers)) continue
+            val bytes = runCatching { fetchTorrent(url) }.getOrNull()?.takeIf { it.size <= EXACT_SOURCE_MAX } ?: continue
+            val got = runCatching { TorrentInfo(bytes).swig().info_hashes().get_best().to_hex() }.getOrNull()
+            if (got == want) return bytes
+            Journal.w(TAG, "Lien xs= ignoré : ce n'est pas le même torrent")
+        }
+        return null
     }
 
     private fun trackerUrls(atp: add_torrent_params): List<String> = atp.trackers.let { v -> (0 until v.size).map { v.get(it) } }
@@ -1041,7 +1075,9 @@ class TorrentEngine(
         return atp
     }
 
-    private fun addParams(atp: add_torrent_params, opts: AddOptions = AddOptions(), torrentBytes: ByteArray? = null): AddResult {
+    private fun addParams(atp: add_torrent_params, opts0: AddOptions = AddOptions(), torrentBytes: ByteArray? = null): AddResult {
+        // LC-2, LC-3, LC-4, LC-5, LC-9: rules, category folder, incomplete folder, exclusions and suffix
+        val (opts, finalPath, suffix) = organizeAdd(atp, opts0)
         // taken before the add: the history keeps the torrent's own trackers, not the ones we add
         val entry = runCatching { historyEntry(atp.info_hashes.get_best().to_hex(), atp, opts) }.getOrNull()
         return addParamsRaw(atp, opts).also { r ->
@@ -1049,8 +1085,11 @@ class TorrentEngine(
                 it.copy(
                     category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
                     firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
+                    finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
+                    endAction = opts.endAction, partSuffix = suffix,
                 )
             }
+            if (!r.duplicate) copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
             runCatching { history.recordAdd(entry?.copy(id = r.id) ?: historyEntry(r.id, atp, opts), torrentBytes) }
                 .onFailure { Journal.w(TAG, "Historique : ajout de ${r.id} non noté : ${it.message}") }
         }
@@ -1170,6 +1209,187 @@ class TorrentEngine(
         }
         val seeds = atp.url_seeds
         for (i in 0 until seeds.size) h.swig().add_url_seed(seeds.get(i))
+    }
+
+    // ---- Lot 3a: organisation (LC-1 to LC-22) ----
+
+    /** What [organizeAdd] decided: the options to add with, the final folder (empty = no move) and the « .!pp » suffix. */
+    private data class Organized(val opts: AddOptions, val finalPath: String, val suffix: Boolean)
+
+    /**
+     * Rules (LC-9), category folder (LC-3), incomplete folder (LC-2), exclusions (LC-4) and the
+     * « .!pp » suffix (LC-5), applied before any byte is written. Files already on disk keep their
+     * place: no incomplete folder and no suffix then, so nothing is downloaded twice.
+     */
+    private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
+        val cfg = settings.organize
+        val ti = atp.ti_ptr()
+        val name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty()
+        var o = BtRule.apply(cfg.rules, given, trackerUrls(atp), name).first
+        val final = o.savePath ?: CategoryFolders.folderFor(o.category, cfg.categoryFolders) ?: downloadDir.absolutePath
+        val paths = ti?.let { t -> val fs = t.layout(); (0 until fs.num_files()).map { fs.file_path(it) } }.orEmpty()
+        val onDisk = paths.any { File(final, it).exists() } || o.skipHashCheck
+        val incomplete = cfg.incompleteFolder.takeIf { it.isNotBlank() && !onDisk && File(it).absolutePath != File(final).absolutePath }
+        o = o.copy(savePath = incomplete ?: final)
+        if (ti != null && cfg.excludePatterns.isNotEmpty()) {
+            val current = o.filePriorities ?: List(paths.size) { FilePriority.NORMAL }
+            o = o.copy(filePriorities = ExcludePatterns.apply(paths, current, cfg.excludePatterns))
+        }
+        val suffix = cfg.partSuffix && !onDisk
+        if (ti != null && suffix) {
+            val pad = ti.layout().let { fs -> (0 until fs.num_files()).filter { fs.pad_file_at(it) }.toSet() }
+            o = o.copy(renames = paths.indices.filter { it !in pad }.associateWith { PartSuffix.add(o.renames[it] ?: paths[it]) })
+        }
+        return Organized(o, if (incomplete != null) final else "", suffix)
+    }
+
+    /** LC-4, LC-5, LC-11: a magnet's file list arrived: exclusions, suffix and « stop at metadata ». */
+    private fun organizeMetadata(h: TorrentHandle) {
+        val id = idOf(h)
+        val m = meta[id]
+        val fs = h.torrentFile()?.files() ?: return
+        val paths = (0 until fs.numFiles()).map { fs.filePath(it) }
+        val patterns = settings.organize.excludePatterns
+        if (patterns.isNotEmpty()) {
+            val current = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+            val next = ExcludePatterns.apply(paths, current, patterns)
+            if (next != current) {
+                h.prioritizeFiles(next.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+                torrentLog.add(id, "Fichiers exclus par motif : ${next.count { it == FilePriority.SKIP } - current.count { it == FilePriority.SKIP }}")
+            }
+        }
+        if (m.partSuffix) paths.forEachIndexed { i, p -> if (!fs.padFileAt(i) && !p.endsWith(PartSuffix.SUFFIX)) h.renameFile(i, PartSuffix.add(p)) }
+        if (m.stopCondition == StopCondition.METADATA) stopNow(h, id, "Arrêt demandé à la réception des métadonnées")
+    }
+
+    /** LC-11: the torrent stops by itself, once. */
+    private fun stopNow(h: TorrentHandle, id: String, why: String) {
+        h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.pause()
+        meta.update(id) { it.copy(stopCondition = StopCondition.NONE) }
+        torrentLog.add(id, why)
+    }
+
+    /** LC-5: a file is complete: it gets its own name back. */
+    private fun onFileCompleted(h: TorrentHandle, index: Int) {
+        if (!meta[idOf(h)].partSuffix) return
+        val path = h.torrentFile()?.files()?.filePath(index) ?: return
+        if (path.endsWith(PartSuffix.SUFFIX)) h.renameFile(index, PartSuffix.remove(path))
+    }
+
+    /** LC-5: every complete file loses its suffix (also those completed before a restart). */
+    private fun dropSuffixes(h: TorrentHandle) {
+        val fs = h.torrentFile()?.files() ?: return
+        val done = h.fileProgress()
+        for (i in 0 until fs.numFiles()) {
+            val p = fs.filePath(i)
+            if (p.endsWith(PartSuffix.SUFFIX) && i < done.size && done[i] >= fs.fileSize(i)) h.renameFile(i, PartSuffix.remove(p))
+        }
+    }
+
+    /** Torrents whose end (pipeline + end action) waits for their move to the final folder. */
+    private val endAfterMove = ConcurrentHashMap<String, Boolean>()
+
+    /** Torrents whose first completion waits for the recheck on completion. */
+    private val firstFinish = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * LC-2, LC-5, LC-6, LC-8: a download is complete: suffixes dropped, .torrent copied, files
+     * moved to their final folder, then the finished-file processing and the end action.
+     * [first] is false when the torrent had already finished before (restart, recheck): only
+     * the pending move is done then.
+     */
+    private fun organizeFinished(h: TorrentHandle, id: String, first: Boolean) {
+        if (meta[id].partSuffix) dropSuffixes(h)
+        if (first) copyTorrentTo(settings.organize.copyTorrentOnFinish, id, null)
+        val final = meta[id].finalPath
+        if (final.isNotBlank() && File(final).absolutePath != File(h.savePath()).absolutePath) {
+            File(final).mkdirs()
+            endAfterMove[id] = first
+            torrentLog.add(id, "Déplacement vers le dossier final : $final")
+            h.moveStorage(final, org.libtorrent4j.MoveFlags.DONT_REPLACE)
+            return
+        }
+        endOf(id, first)
+    }
+
+    /** LC-2: the move to the final folder is done. */
+    private fun onStorageMoved(h: TorrentHandle) {
+        val id = idOf(h)
+        if (meta[id].finalPath.isNotBlank() && File(meta[id].finalPath).absolutePath == File(h.savePath()).absolutePath) {
+            meta.update(id) { it.copy(finalPath = "") }
+        }
+        endAfterMove.remove(id)?.let { endOf(id, it) }
+    }
+
+    /** The finished-file processing (lot F) as before, then the end action (LC-8) on a first completion, off the alert thread. */
+    private fun endOf(id: String, first: Boolean) {
+        Thread({
+            runCatching { onTorrentFinished?.invoke(id) }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) }
+            if (first) runCatching { endAction(id, meta[id].endAction ?: settings.organize.finishAction, "téléchargement terminé") }
+                .onFailure { Journal.w(TAG, "Action de fin de $id", it) }
+        }, "fin-torrent").start()
+    }
+
+    /** LC-8, LC-20: runs an end action on a torrent. */
+    internal fun endAction(id: String, action: EndAction, why: String) {
+        when (action) {
+            EndAction.NOTHING -> return
+            EndAction.PAUSE -> pause(id)
+            EndAction.REMOVE -> remove(id, false)
+            EndAction.REMOVE_FILES -> remove(id, true)
+            EndAction.SUPER_SEED -> setSuperSeeding(id, true)
+        }
+        Journal.i(TAG, "Action « ${action.label} » sur $id ($why)")
+        if (action != EndAction.REMOVE && action != EndAction.REMOVE_FILES) torrentLog.add(id, "${action.label} : $why")
+    }
+
+    /** LC-6: a copy of the torrent's .torrent in [dir], named after the torrent. */
+    private fun copyTorrentTo(dir: String, id: String, bytes: ByteArray?) {
+        if (dir.isBlank()) return
+        runCatching {
+            val data = bytes ?: File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.readBytes() ?: return
+            val name = BtRename.clean(names[id] ?: runCatching { TorrentInfo(data).name() }.getOrDefault(id)).ifBlank { id }
+            File(dir).mkdirs()
+            File(dir, "$name.torrent").writeBytes(data)
+        }.onFailure { Journal.w(TAG, "Copie du .torrent de $id non écrite : ${it.message}") }
+    }
+
+    /** LC-3: the torrent's category changes; its files follow to that category's folder when asked. */
+    fun setCategoryAndMove(id: String, category: String) {
+        setCategory(id, category)
+        val cfg = settings.organize
+        if (!cfg.moveOnCategoryChange) return
+        val folder = CategoryFolders.folderFor(category.trim(), cfg.categoryFolders) ?: return
+        if (meta[id].finalPath.isNotBlank()) { meta.update(id) { it.copy(finalPath = folder) }; return }
+        withHandle(id) { h -> if (File(h.savePath()).absolutePath != File(folder).absolutePath) { File(folder).mkdirs(); h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE) } }
+    }
+
+    /** LC-15: one file of the torrent moves to another folder (absolute path), the others stay. */
+    fun moveFile(id: String, index: Int, folder: String): Boolean = withHandle(id) { h ->
+        val fs = h.torrentFile()?.files() ?: return@withHandle false
+        if (index !in 0 until fs.numFiles()) return@withHandle false
+        File(folder).mkdirs()
+        h.renameFile(index, File(folder, File(fs.filePath(index)).name).absolutePath)
+        torrentLog.add(id, "Fichier ${index + 1} déplacé vers $folder")
+        true
+    } ?: false
+
+    /** LC-15: the data is already elsewhere: the torrent points there and checks it, nothing is moved. */
+    fun relocate(id: String, folder: String) {
+        withHandle(id) { h ->
+            h.moveStorage(folder, org.libtorrent4j.MoveFlags.RESET_SAVE_PATH)
+            h.swig().force_recheck()
+            torrentLog.add(id, "Données cherchées dans $folder, vérification lancée")
+        }
+    }
+
+    /** LC-19: files downloaded one after the other in [order] (file indexes). */
+    fun setFileOrder(id: String, order: List<Int>) {
+        withHandle(id) { h ->
+            val current = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+            h.prioritizeFiles(FileOrder.priorities(current, order).map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+            torrentLog.add(id, "Ordre de téléchargement des fichiers choisi")
+        }
     }
 
     // ---- Detail screen ----
@@ -1557,21 +1777,33 @@ class TorrentEngine(
      * A torrent with its own ratio or sharing time stops sharing once it reaches it, as the
      * general limits do in libtorrent (which has no per-torrent limit).
      */
-    @Suppress("CyclomaticComplexMethod") // ratio and time, own value or general setting, each checked
+    @Suppress("CyclomaticComplexMethod") // ratio, time and inactivity, own value or general setting, each checked
     private fun checkShareLimits() {
+        val now = System.currentTimeMillis()
+        val cfg = settings.organize
         for (t in _torrents.value) {
-            val m = meta[t.id]
-            if (m.ratioTarget == null && m.seedMinutes == null) continue
+            // LC-20: time without upload, counted by us (libtorrent's clock is not the wall clock)
+            if (t.upRate > 0 || !idleSince.containsKey(t.id)) idleSince[t.id] = now
             // a paused complete torrent shows FINISHED: only one that still shares is stopped, once
             if (t.state != fr.lillite.partage.core.TransferState.SEEDING) continue
-            val ratioDone = m.ratioTarget?.let { t.ratio >= it } ?: false
-            val timeDone = m.seedMinutes?.let { t.seedingSeconds >= it * 60L } ?: false
-            if (ratioDone || timeDone) {
-                pause(t.id)
-                torrentLog.add(t.id, if (ratioDone) "Ratio de ${m.ratioTarget} atteint : partage arrêté" else "Durée de partage atteinte : partage arrêté")
-            }
+            val m = meta[t.id]
+            // another action than a pause: the general limits are ours (libtorrent's are then off, see BtSettings)
+            val custom = cfg.customLimitAction
+            if (m.ratioTarget == null && m.seedMinutes == null && !custom && cfg.inactiveSeedMinutes <= 0) continue
+            val limits = ShareLimits.Limits(
+                ratio = m.ratioTarget ?: settings.shareRatioLimit.takeIf { it > 0f && custom },
+                seedMinutes = m.seedMinutes ?: settings.seedTimeLimitMinutes.takeIf { it > 0 && custom },
+                inactiveMinutes = cfg.inactiveSeedMinutes.takeIf { it > 0 },
+            )
+            val why = ShareLimits.reached(limits, t.ratio, t.seedingSeconds, (now - (idleSince[t.id] ?: now)) / 1000) ?: continue
+            val action = cfg.limitAction.takeIf { it != EndAction.NOTHING } ?: EndAction.PAUSE
+            idleSince.remove(t.id)
+            endAction(t.id, action, why)
         }
     }
+
+    /** LC-20: when each torrent last uploaded, as seen by [checkShareLimits]. */
+    private val idleSince = ConcurrentHashMap<String, Long>()
 
     /** Renames a folder of the torrent (LB-16): every file below it. */
     fun renameFolder(id: String, folder: String, newName: String): Int = withHandle(id) { h ->
@@ -2612,6 +2844,9 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
+private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
