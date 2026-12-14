@@ -71,6 +71,13 @@ class PeerSpeedMemory(
     /** Writes the memory when it changed since the last save. */
     fun save() {
         val f = file ?: return
+        // one save at a time: an older snapshot never lands after a newer one
+        synchronized(saveLock) { saveLocked(f) }
+    }
+
+    private val saveLock = Any()
+
+    private fun saveLocked(f: File) {
         val text = synchronized(map) {
             if (!dirty) return
             dirty = false
@@ -78,7 +85,6 @@ class PeerSpeedMemory(
         }
         runCatching { f.writeTextAtomically(text) }.onFailure { synchronized(map) { dirty = true } }
     }
-
 
     private fun load(lines: List<String>) {
         synchronized(map) {

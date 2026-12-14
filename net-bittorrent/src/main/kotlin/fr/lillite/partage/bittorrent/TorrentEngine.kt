@@ -1542,6 +1542,7 @@ class TorrentEngine(
                     }
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 30 == 20) runCatching { recordPeerSpeeds() }
+                    if (n % 600 == 320) runCatching { peerSpeeds.save() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
@@ -2124,22 +2125,28 @@ class TorrentEngine(
     private val tempBans = ConcurrentHashMap<String, Long>()
 
     /**
-     * Careful anti-leech rule (PeerBanHelper's "excessive download"): a peer that has taken from us
-     * more than 1.5 times the whole torrent while it still claims less than half of it is lying
-     * about its progress or throwing the data away. It is banned for 3 hours. A peer that ever sent
-     * us anything is never touched: it is a source, and losing a source costs more than an upload.
+     * CX-22: notes how fast each peer sends each public torrent that is still downloading (payload
+     * only). A magnet whose file list is not in yet is skipped: it might still turn out private.
      */
-    /** CX-22: notes how fast each peer sends each public torrent, and saves the memory when it changed. */
     private fun recordPeerSpeeds() {
         forEachHandle { h ->
-            if (isPrivate(h)) return@forEachHandle
+            if (h.torrentFile() == null || isPrivate(h) || runCatching { h.status().isFinished }.getOrDefault(true)) return@forEachHandle
             val id = idOf(h)
-            for (p in runCatching { h.peerInfo() }.getOrDefault(emptyList())) {
-                if (p.connectionType() != org.libtorrent4j.PeerInfo.ConnectionType.STANDARD_BITTORRENT) continue
-                if (p.downSpeed() > 0) peerSpeeds.record(id, p.ip(), p.downSpeed().toLong())
+            val v = org.libtorrent4j.swig.peer_info_vector()
+            h.swig().get_peer_info(v)
+            for (i in 0 until v.size) {
+                val p = v.get(i)
+                if (org.libtorrent4j.PeerInfo(p).connectionType() != org.libtorrent4j.PeerInfo.ConnectionType.STANDARD_BITTORRENT) continue
+                val speed = p.getPayload_down_speed().toLong()
+                if (speed > 0) peerSpeeds.record(id, peerKey(p.remote_endpoint()), speed)
             }
         }
-        peerSpeeds.save()
+    }
+
+    /** « 1.2.3.4:6881 » or « [2001:db8::1]:6881 »: the key of a peer in [peerSpeeds]. */
+    private fun peerKey(e: org.libtorrent4j.swig.tcp_endpoint): String {
+        val a = e.address()
+        return (if (a.is_v4()) a.to_string() else "[" + a.to_string() + "]") + ":" + e.port()
     }
 
     /**
@@ -2164,6 +2171,12 @@ class TorrentEngine(
         }
     }
 
+    /**
+     * Careful anti-leech rule (PeerBanHelper's "excessive download"): a peer that has taken from us
+     * more than 1.5 times the whole torrent while it still claims less than half of it is lying
+     * about its progress or throwing the data away. It is banned for 3 hours. A peer that ever sent
+     * us anything is never touched: it is a source, and losing a source costs more than an upload.
+     */
     private fun checkOverDownloaders() {
         val now = System.currentTimeMillis()
         var changed = tempBans.entries.removeIf { it.value < now }
@@ -2189,10 +2202,13 @@ class TorrentEngine(
     /** Peers banned for a while by the anti-leech rule, with the end of their ban (ms). */
     fun temporaryBans(): Map<String, Long> = tempBans.toMap()
 
-    private fun hostOf(endpoint: String): String = when {
-        endpoint.startsWith("[") -> endpoint.substringAfter('[').substringBefore(']')
-        endpoint.count { it == ':' } == 1 -> endpoint.substringBefore(':')
-        else -> endpoint
+    // libtorrent4j writes endpoints as « tcp://1.2.3.4:6881 »: the scheme goes first
+    private fun hostOf(endpoint: String): String = endpoint.removePrefix("tcp://").let { e ->
+        when {
+            e.startsWith("[") -> e.substringAfter('[').substringBefore(']')
+            e.count { it == ':' } == 1 -> e.substringBefore(':')
+            else -> e
+        }
     }
 
     /** Bytes free where [savePath] (default: the download folder) is, for the warning before an add. */

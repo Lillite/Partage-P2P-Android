@@ -63,7 +63,10 @@ class HistoriquePairsBtTest {
             try {
                 leecher.start()
                 val dead = BtSettings().connectionsPerTorrent + 10
-                val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:$seedPort"
+                // without the memory the seed comes last behind the dead peers; with it, the seed is
+                // known only from the memory, so reaching it proves the remembered peer was contacted
+                val deadPeers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" }
+                val peers = if (remembered) deadPeers else deadPeers + "127.0.0.1:$seedPort"
                 val t0 = System.nanoTime()
                 leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + peers.joinToString("") { "&x.pe=$it" })!!)
                 waitFor(120, "premières données") { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
@@ -79,7 +82,7 @@ class HistoriquePairsBtTest {
     @Test fun fastPeerOfLastTimeComesFirst() {
         val before = (1..3).map { timeToFirstData(remembered = false) }.sorted()
         val after = (1..3).map { timeToFirstData(remembered = true) }.sorted()
-        println("Mesure CX-23 : ${BtSettings().connectionsPerTorrent + 10} pairs morts, premières données après $after ms avec l'historique (sans : $before ms)")
+        println("Mesure CX-23 : ${BtSettings().connectionsPerTorrent + 10} pairs morts, premières données après $after ms par le pair retenu (sans historique, graine en dernier : $before ms)")
         assertTrue("premières données en ${after.last()} ms au pire ($after)", after.last() < 2_500)
         assertTrue("pas plus lent que sans historique", after.average() <= before.average())
     }
