@@ -309,7 +309,7 @@ private fun MetClientRow(vm: MainViewModel, c: fr.lillite.partage.ed2k.MetClient
             }
             Row {
                 TextButton(onChat) { Text("Message") }
-                TextButton({ vm.askShared(c.host, c.port, c.name) }) { Text("Ses fichiers") }
+                TextButton({ vm.askShared(c.host, c.port, c.name, c.key) }) { Text("Ses fichiers") }
                 TextButton({ vm.addFriend(c.name.ifBlank { c.host }, c.host, c.port) }) { Text("Ami") }
                 TextButton(onNote) { Text("Note") }
             }
@@ -364,7 +364,7 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onEdit: 
         }
         if (menu) Row {
             TextButton(onChat) { Text("Message") }
-            TextButton({ vm.askShared(f.host, f.port, f.name) }) { Text("Ses fichiers") }
+            TextButton({ vm.askShared(f.host, f.port, f.name, f.userHash) }) { Text("Ses fichiers") }
             TextButton(onCopy) { Text("Lien") }
             TextButton(onEdit) { Text("Modifier") }
             TextButton({ vm.removeFriend(f.key) }) { Text("Retirer") }
@@ -477,27 +477,83 @@ internal fun ChatDialog(
     )
 }
 
+/**
+ * A client's shared files (ED-66): where the request is and for how long (VF-14), why it
+ * failed (VF-4 to VF-7), the list kept in memory while a fresh one comes (VF-13), ask again
+ * (VF-15), and a lazy list with a filter and a sort for thousands of files (VF-16, VF-17).
+ */
 @Composable
 internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> Unit) {
+    var filter by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    // the time shown while it waits: one tick a second, only while it waits
+    var clock by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(b.state, b.askedAt) {
+        while (b.state == RemoteFiles.State.ASKING) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) }
+    }
+    val q = filter.trim().lowercase()
+    val shown = remember(b.files, q, sort) {
+        val l = if (q.isEmpty()) b.files else b.files.filter { it.name.lowercase().contains(q) }
+        when (sort) {
+            1 -> l.sortedByDescending { it.size }
+            2 -> l.sortedBy { it.size }
+            else -> l
+        }
+    }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Fichiers de ${b.name}") },
+        title = { Text("Fichiers de ${b.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text(if (b.state == RemoteFiles.State.DONE) "${b.files.size} fichier(s)" else b.state.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall)
-                b.files.forEach { f ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(Format.size(f.size), style = MaterialTheme.typography.bodySmall)
+            Column {
+                Text(remoteFilesStatus(b, clock), style = MaterialTheme.typography.bodySmall)
+                b.reason?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (b.state == RemoteFiles.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
+                }
+                if (b.files.size > 8) {
+                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text("Chercher dans sa liste") }, singleLine = true)
+                    TextButton({ sort = (sort + 1) % FILE_SORTS.size }) { Text("Tri : " + FILE_SORTS[sort]) }
+                }
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    items(shown) { f ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(Format.size(f.size), style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton({ vm.download(Links.ed2kLink(f.name, f.size, f.md4), f.name) }) { Text("Télécharger") }
                         }
-                        TextButton({ vm.download(Links.ed2kLink(f.name, f.size, f.md4), f.name) }) { Text("Télécharger") }
                     }
                 }
             }
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
+        dismissButton = when (b.state) {
+            RemoteFiles.State.FAILED, RemoteFiles.State.DENIED -> ({ TextButton({ vm.retryRemoteFiles() }) { Text("Réessayer") } })
+            RemoteFiles.State.DONE -> ({ TextButton({ vm.retryRemoteFiles() }) { Text("Actualiser") } })
+            else -> null
+        },
     )
+}
+
+private val FILE_SORTS = listOf("nom", "plus gros", "plus petits")
+
+/** One line on the request: its step and time, or how many files and how old the list is. */
+internal fun remoteFilesStatus(b: RemoteFiles, now: Long): String {
+    val age = if (b.receivedAt > 0) " (liste reçue il y a " + ago(now - b.receivedAt) + ")" else ""
+    return when (b.state) {
+        RemoteFiles.State.ASKING -> {
+            val step = b.phase.label.replaceFirstChar { it.uppercase() } + if (b.askedAt > 0) " depuis ${((now - b.askedAt).coerceAtLeast(0) / 1000)} s" else ""
+            if (b.refreshing) "${b.files.size} fichier(s)$age. Mise à jour : " + step.replaceFirstChar { it.lowercase() } else step
+        }
+        RemoteFiles.State.DONE -> "${b.files.size} fichier(s)"
+        RemoteFiles.State.DENIED -> "Refusé par le client : il ne montre pas sa liste" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+        RemoteFiles.State.FAILED -> "Échec de la demande" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+    }
+}
+
+private fun ago(ms: Long): String {
+    val m = (ms.coerceAtLeast(0) / 60_000).toInt()
+    return if (m < 1) "moins d'une minute" else "$m min"
 }
 
 private fun copy(ctx: Context, text: String) =

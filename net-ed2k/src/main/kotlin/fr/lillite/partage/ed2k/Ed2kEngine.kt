@@ -282,7 +282,7 @@ class Ed2kEngine(
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
     /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
-    private val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
     /** Our recent keyword and notes searches, for the Kad screen. */
     private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
     /** Contacts once a minute over 24 h. */
@@ -451,7 +451,7 @@ class Ed2kEngine(
 
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
-    val directory = Directory({ kad }, ::directoryMe)
+    val directory = Directory({ kad }, ::directoryMe, file = File(dataDir, "annuaire.tsv"))
 
     /** Searches between users of the app in their shared DHT indexes (core SharedIndex). */
     val indexExchange = IndexExchange({ session })
@@ -815,11 +815,20 @@ class Ed2kEngine(
     }
 
     /** Runs one Kad search and waits for its answers (40 s at most). */
-    private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
+    private suspend fun kadAsk(
+        onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
+        start: (org.dkf.jed2k.kad.Listener) -> Unit,
+    ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
+        // VF-20: each node's answer can be shown as it comes, the full list still ends the search
+        val listener: org.dkf.jed2k.kad.Listener = if (onPartial == null) org.dkf.jed2k.kad.Listener { data -> done.complete(data?.toList() ?: emptyList()) }
+        else object : org.dkf.jed2k.kad.PartialListener {
+            override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
+            override fun partial(data: List<KadSearchEntry>?) { if (!done.isCompleted && data != null) runCatching { onPartial(data) } }
+        }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
-        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
@@ -1583,6 +1592,8 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
+                // VF-23: the directory is searched once in the background as soon as Kad is ready
+                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh() } }
                 if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -1599,6 +1610,7 @@ class Ed2kEngine(
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 5 == 0) community.browseTick() // VF-4, VF-5: a list request always ends
                 if (tick % 25 == 6) {
                     community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
                     community.reportedByMembers = Directory.reported(directory.members.value)
@@ -2339,12 +2351,21 @@ class Ed2kEngine(
         return DirectoryMe(userHash(), host, options.tcpPort, shared.files.value.size, !kadTcpOpen())
     }
 
-    /** Lists the Partage P2P directory members on Kad (40 s at most). */
+    /**
+     * Lists the Partage P2P directory members on Kad (40 s at most). Members show as each Kad
+     * node answers (VF-20); the search has its own slot instead of queueing behind the
+     * background Kad searches (VF-22), and one directory search runs at a time.
+     */
     suspend fun directoryRefresh(): List<DirectoryEntry> {
         awaitSession()
         val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
-        return directory.refresh({ key -> kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(key, l) } } }, KadId(userHash()).toString().lowercase())
+        return directorySlot.withPermit {
+            directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
+        }
     }
+
+    /** One directory search at a time, apart from the background Kad searches (VF-22). */
+    private val directorySlot = kotlinx.coroutines.sync.Semaphore(1)
 
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable

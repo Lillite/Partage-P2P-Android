@@ -1052,6 +1052,33 @@ public class Session extends Thread {
     }
 
     /**
+     * A connection to this client that finished its Hello, whichever side opened it (VF-10):
+     * by the endpoint we dialled, then by the address and listen port of its Hello (a client
+     * that connected to us, a low ID one included), then by its user hash. Session thread.
+     */
+    public PeerConnection findLivePeer(Endpoint listen, Hash userHash) {
+        if (listen != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && p.hasEndpoint() && listen.compareTo(p.getEndpoint()) == 0) return p;
+            }
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && listen.compareTo(p.remoteListenEndpoint()) == 0) return p;
+            }
+        }
+        if (userHash != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && userHash.equals(p.remote().userHash)) return p;
+            }
+        }
+        return null;
+    }
+
+    /** Peer connections open now, both directions (tests, diagnosis). Session thread. */
+    public int peerConnectionCount() {
+        return connections.size();
+    }
+
+    /**
      *
      * @param s contains configuration parameters for session
      */

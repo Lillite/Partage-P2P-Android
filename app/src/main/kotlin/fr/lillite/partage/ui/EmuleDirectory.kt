@@ -44,6 +44,11 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
     var picked by remember { mutableStateOf<DirectoryEntry?>(null) }
     var sort by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
+    // VF-23: opening the directory refreshes it in the background when the last search is old
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val st0 = vm.directoryState.value
+        if (!st0.searching && System.currentTimeMillis() - st0.lastSearch > AUTO_REFRESH_MS) vm.directoryRefresh(quiet = true)
+    }
 
     Column(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -64,7 +69,8 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
         }
         Row {
             TextButton({ editing = true }) { Text(if (e.directoryEnabled) "Ma fiche" else "M'inscrire") }
-            TextButton({ vm.directoryRefresh() }, enabled = !st.searching) { Text(if (st.searching) "Recherche…" else "Actualiser") }
+            // VF-24: the members found so far show on the button while it searches
+            TextButton({ vm.directoryRefresh() }, enabled = !st.searching) { Text(if (st.searching) "Recherche… ${st.found} trouvé(s)" else "Actualiser") }
             TextButton({ picked = vm.directoryRandom() ?: run { vm.copyMessage("Actualise d'abord la liste"); null } }, enabled = members.isNotEmpty()) { Text("Au hasard") }
         }
         if (members.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Pseudo, pays, intérêt ou présentation") }, singleLine = true)
@@ -76,23 +82,29 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
         }
     }
     val q = filter.trim().lowercase()
-    val hidden = e.directoryHidden.toSet()
-    // CF-28 to CF-30: search in the profile too, sorted as asked, hidden members left out unless asked
-    val shown = members
-        .filter { q.isEmpty() || it.pseudo.lowercase().contains(q) || (it.country ?: "").lowercase() == q || it.bio.lowercase().contains(q) || it.interests.any { i -> i.contains(q) } }
-        .filter { showHidden || it.userHash !in hidden }
-        .let { l ->
-            when (sort) {
-                1 -> l.sortedBy { it.pseudo.lowercase() }
-                2 -> l.sortedByDescending { it.fileCount ?: -1 }
-                3 -> l.sortedBy { it.country ?: "zz" }
-                4 -> {
-                    val mine = e.directoryInterests.toSet()
-                    l.sortedByDescending { it.interests.count { i -> i in mine } }
+    val hiddenList = e.directoryHidden
+    val mineList = e.directoryInterests
+    // CF-28 to CF-30: search in the profile too, sorted as asked, hidden members left out unless asked;
+    // computed once per change, not at each frame (VF-26)
+    val shown = remember(members, q, sort, showHidden, hiddenList, mineList) {
+        val hidden = hiddenList.toSet()
+        members
+            .filter { q.isEmpty() || it.pseudo.lowercase().contains(q) || (it.country ?: "").lowercase() == q || it.bio.lowercase().contains(q) || it.interests.any { i -> i.contains(q) } }
+            .filter { showHidden || it.userHash !in hidden }
+            .let { l ->
+                when (sort) {
+                    1 -> l.sortedBy { it.pseudo.lowercase() }
+                    2 -> l.sortedByDescending { it.fileCount ?: -1 }
+                    3 -> l.sortedBy { it.country ?: "zz" }
+                    4 -> {
+                        val mine = mineList.toSet()
+                        l.sortedByDescending { it.interests.count { i -> i in mine } }
+                    }
+                    5 -> l.sortedByDescending { it.lastSeen }
+                    else -> l
                 }
-                else -> l
             }
-        }
+    }
     shown.take(SHOWN).forEach { m -> MemberRow(vm, m) { picked = m } }
     if (shown.size > SHOWN) Text("… et ${shown.size - SHOWN} autres : affine la recherche.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
     if (members.isEmpty() && st.lastSearch > 0) Text("Personne trouvé à la dernière recherche.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
@@ -103,7 +115,9 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
 }
 
 private const val SHOWN = 200
-private val SORTS = listOf("trouvés", "pseudo", "fichiers", "pays", "intérêts communs")
+private val SORTS = listOf("trouvés", "pseudo", "fichiers", "pays", "intérêts communs", "vus récemment")
+/** The directory refreshes itself on opening when its last search is older than this (VF-23). */
+private const val AUTO_REFRESH_MS = 10 * 60_000L
 
 @Composable
 private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
@@ -114,6 +128,8 @@ private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
                 m.fileCount?.let { "$it fichier(s)" },
                 if (m.openList) "liste ouverte" else null,
                 if (m.firewalled) "derrière un pare-feu" else null,
+                // VF-25: how fresh the profile is
+                if (m.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(m.lastSeen) else null,
             ).joinToString(" · ").ifEmpty { "fiche discrète" },
             style = MaterialTheme.typography.bodySmall,
         )
@@ -125,7 +141,6 @@ private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
 
 @Composable
 private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Unit, close: () -> Unit) {
-    val browse by vm.remoteFiles.collectAsState()
     AlertDialog(
         onDismissRequest = close,
         title = { Text(vm.flagOf(m.country) + m.pseudo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -143,7 +158,7 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
                     TextButton({ close(); vm.joinRoom(m.rooms.first()) }) { Text("Rejoindre") }
                 }
                 TextButton(onChat) { Text("Envoyer un message") }
-                TextButton({ vm.askShared(m.host, m.port, m.pseudo) }) { Text("Voir ses fichiers") }
+                TextButton({ vm.askShared(m.host, m.port, m.pseudo, m.userHash) }) { Text("Voir ses fichiers") }
                 TextButton({ vm.addFriend(m.pseudo, m.host, m.port); vm.copyMessage("${m.pseudo} ajouté à tes amis") }) { Text("Ajouter en ami") }
                 val hiddenNow = m.userHash in vm.settings.collectAsState().value.emule.directoryHidden
                 Row {
@@ -154,7 +169,7 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
     )
-    browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
+    // the list itself opens from the Clients tab around this card (it was drawn twice, one window over the other)
 }
 
 /** The profile: each field is shown only if the user wants it (default: nickname and number of files). */
