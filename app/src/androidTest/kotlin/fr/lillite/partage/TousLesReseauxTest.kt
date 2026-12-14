@@ -1,0 +1,103 @@
+package fr.lillite.partage
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/**
+ * RX-1, RX-3, RX-9, RX-20: Réglages › Tous les réseaux opens from the settings search on a real
+ * Android, a switch there writes the setting, every switch row is a « bascule » for TalkBack, and
+ * its captures (light and dark) go with the CI reports (connected_android_test_additional_output/…/captures/).
+ */
+@RunWith(AndroidJUnit4::class)
+class TousLesReseauxTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain
+        .outerRule(AutorisationsAccordees())
+        .around(AssistantDejaVu())
+        .around(compose)
+
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+
+    private fun ouvrir() {
+        compose.onNode(hasText("Plus") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Réglages").onLast().performClick()
+        compose.waitForIdle()
+        // RX-1: « i2pd » in the settings search leads to the page
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasScrollToIndexAction())).performTextInput("i2pd")
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Tous les réseaux").onLast().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Routeur I2P intégré (i2pd)").onFirst().assertExists()
+    }
+
+    private fun capturer(nom: String) {
+        compose.waitForIdle()
+        val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
+        TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun pageCapturesEtInterrupteur() {
+        val avant = app.prefs.settings.value
+        try {
+            app.prefs.update { it.copy(theme = "light") }
+            ouvrir()
+            capturer("tous-les-reseaux-clair")
+            app.prefs.update { it.copy(theme = "dark") }
+            capturer("tous-les-reseaux-sombre")
+
+            // RX-20: the row of a switch is one « bascule » for TalkBack
+            val list = compose.onNode(hasTestTag("tous-les-reseaux"))
+            list.performScrollToNode(hasText("PEX"))
+            val pex = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and hasAnyDescendant(hasText("PEX")))
+            pex.assertExists()
+
+            // RX-9: the switch writes BtSettings.pex, as Réglages › Découverte de pairs does
+            val pexAvant = (app.prefs.settings.value.bt ?: app.engines.btSettings()).pex
+            pex.performClick()
+            compose.waitUntil(5_000) { app.prefs.settings.value.bt?.pex == !pexAvant }
+            assertEquals(!pexAvant, app.prefs.settings.value.bt!!.pex)
+
+            // RX-3: a family folds and unfolds
+            list.performScrollToNode(hasText("Communauté"))
+            compose.onAllNodesWithText("Communauté").onFirst().performClick()
+            compose.waitForIdle()
+            list.performScrollToNode(hasText("IRC"))
+            capturer("tous-les-reseaux-communaute-sombre")
+        } finally {
+            app.prefs.update { avant }
+        }
+    }
+}

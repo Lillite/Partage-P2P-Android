@@ -71,7 +71,7 @@ Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (upload
 
 ### Réglages (Settings)
 
-BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
+all networks (every network and sub-network: BitTorrent, I2P and the i2pd router, eMule, Kad, IRC, directory…, on or off, its real state and a check for each, family RX), BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
 filter and banned peers, RSS feeds, wish list and series, seedbox, create a torrent, file hashes,
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
 opening tab, tab order, battery optimisation), keep the app alive, log and diagnostics, app health,

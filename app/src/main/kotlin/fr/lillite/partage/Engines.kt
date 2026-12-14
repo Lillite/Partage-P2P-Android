@@ -767,6 +767,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
             runCatching { context.unbindService(i2pConnection!!) }
             i2pConnection = null
+            i2pBinder = null
             i2pStoppedAt = System.currentTimeMillis()
         }
         // i2pd starts once per process: a new router waits for the old process to end (it saves
@@ -785,8 +786,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 .putExtra(I2pService.EXTRA_SHARE, config.second)
                 .putExtra(I2pService.EXTRA_TRANSIT, config.third)
             val conn = object : android.content.ServiceConnection {
-                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
-                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) { i2pBinder = service }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { i2pBinder = null; Journal.w("I2P", "Processus du routeur I2P arrêté") }
             }
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
@@ -804,6 +805,31 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val am = context.getSystemService(android.app.ActivityManager::class.java)
         am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
     }.getOrDefault(false)
+
+    /** The built-in router's process, while bound (RX: its state for Réglages › Tous les réseaux). */
+    @Volatile private var i2pBinder: android.os.IBinder? = null
+
+    /**
+     * State of the built-in I2P router, asked to its own process through the binder; null when
+     * it is not wanted. A blocking binder call: never on the main thread.
+     */
+    fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
+        if (i2pConnection == null) return null
+        val b = i2pBinder ?: return fr.lillite.partage.networks.I2pRouterState(bound = false)
+        val data = android.os.Parcel.obtain()
+        val reply = android.os.Parcel.obtain()
+        return try {
+            if (!b.transact(I2pService.CODE_STATUS, data, reply, 0)) return fr.lillite.partage.networks.I2pRouterState(bound = false)
+            val error = reply.readString()
+            val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
+            fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+        } catch (e: android.os.RemoteException) {
+            Journal.w("I2P", "État du routeur illisible : ${e.message}")
+            fr.lillite.partage.networks.I2pRouterState(bound = false)
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
 
     /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
     fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)

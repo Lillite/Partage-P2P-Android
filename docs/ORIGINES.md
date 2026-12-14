@@ -57,7 +57,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **900** | **637** | **32** | **186** | **45** |
+| [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) | 22 | 22 | 0 | 0 | 0 |
+| **Total** | | **922** | **659** | **32** | **186** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1154,6 +1155,35 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
+
+## RX
+
+Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026, demande du mainteneur).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RX-1 |Entrée « Tous les réseaux » en tête des Réglages, bouton en haut de « Réseaux et sources », trouvée par la recherche des Réglages (i2p, i2pd, dht, kad, irc…) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/SettingsScreen.kt, ui/NetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-2 |Bandeau : éléments activés sur le total, lien actuel, VPN, réseaux démarrés ; « Démarrer les réseaux » | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-3 |Une carte dépliable par famille (BitTorrent, I2P, eMule, Entre applis, Communauté, Connexion, Démarrage, Recherche, Flux, Services) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-4 |Chaque élément : nom, phrase d'aide, interrupteur ou choix, valeur par défaut du code (profil BitTorrent compris), marque « modifié », état effectif | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-5 |Filtre sans accents sur les noms, aides et clés des réglages | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-6 |États écrits en toutes lettres : en marche, activé, en attente, sans effet (avec la raison), coupé, erreur | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkStates.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-7 |Dépendances calculées (parents, l'un ou l'autre parent, réseau local, Wi-Fi uniquement, réseaux arrêtés), en cascade | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkStates.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-8 |États relus toutes les 2 s, seulement quand la page est à l'écran | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt, ui/WhileVisible.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-9 |Chaque interrupteur écrit le réglage existant (même clé) puis applique les réglages | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-10 |« Appliquer maintenant » : redémarre les réseaux quand BitTorrent change, après confirmation | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt, Engines) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-11 |Choix à plusieurs valeurs (IPv4/IPv6, chiffrement, obfuscation, lecture en direct du Flux) avec l'aide de chaque valeur | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-12 |Lien « Tous les réglages de … » vers la page existante de chaque famille | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-13 |Avertissement avant d'allumer le routeur I2P intégré | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-14 |« Vérifier » par élément, par famille et « Tout vérifier » ; mesures hors du fil de l'interface, 15 s au plus ; état du routeur i2pd lu dans son processus par le binder | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt, networks/EnginesProbe.kt, I2pService.kt, Engines.i2pRouterState) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-15 |Résultat en clair : réussi, à surveiller, échoué ; chiffres mesurés ; quoi faire ; bouton vers l'action | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/Verdicts.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-16 |Un élément coupé ou sans effet n'est pas testé, la raison est donnée | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-17 |« Tout vérifier » au plus une fois toutes les 30 s ; aucune reconnexion de serveur, connexion à un site ni recherche | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt, networks/EnginesProbe.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-18 |« Copier le rapport » sans adresse IP ni nom privé | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt) + core (ReportScrubber) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-19 |Chaque changement et chaque vérification dans le Journal | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) + core (Journal) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-20 |TalkBack : une ligne par élément avec nom, valeur et état, rôle bascule ; échelle et mode compact de la page Apparence | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-21 |Un futur réseau s'ajoute par une entrée du catalogue, sans toucher l'écran | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR @PR@) |
+| RX-22 |Aucune valeur par défaut changée, aucun réglage retiré ni déplacé | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR @PR@) |
 
 ## Fonctions écartées
 
