@@ -90,6 +90,22 @@ namespace libtorrent {
     {
         $self->delete_port_mapping(libtorrent::port_mapping_t{handle});
     }
+
+    // Partage P2P lot 3b (LD-11): peer classes of our own (µTP limits).
+    int create_peer_class_ex(char const* name)
+    {
+        return static_cast<int>($self->create_peer_class(name));
+    }
+
+    void set_peer_class_ex(int cid, peer_class_info const& pci)
+    {
+        $self->set_peer_class(libtorrent::peer_class_t{static_cast<std::uint32_t>(cid)}, pci);
+    }
+
+    peer_class_info get_peer_class_ex(int cid)
+    {
+        return $self->get_peer_class(libtorrent::peer_class_t{static_cast<std::uint32_t>(cid)});
+    }
 }
 
 }

@@ -4541,6 +4541,12 @@ SWIGINTERN std::vector< std::int8_t > libtorrent_settings_pack_get_bytes(libtorr
 SWIGINTERN void libtorrent_settings_pack_set_bytes(libtorrent::settings_pack *self,int name,std::vector< std::int8_t > v){
         self->set_str(name, std::string(v.begin(), v.end()));
     }
+SWIGINTERN void libtorrent_peer_class_type_filter_add_ex(libtorrent::peer_class_type_filter *self,libtorrent::peer_class_type_filter::socket_type_t const st,int peer_class){
+        self->add(st, libtorrent::peer_class_t{static_cast<std::uint32_t>(peer_class)});
+    }
+SWIGINTERN void libtorrent_peer_class_type_filter_remove_ex(libtorrent::peer_class_type_filter *self,libtorrent::peer_class_type_filter::socket_type_t const st,int peer_class){
+        self->remove(st, libtorrent::peer_class_t{static_cast<std::uint32_t>(peer_class)});
+    }
 SWIGINTERN bool libtorrent_flags_bitfield_flag_Sl_std_uint8_t_Sc_libtorrent_remove_flags_tag_Sg__non_zero(libtorrent::flags::bitfield_flag< std::uint8_t,libtorrent::remove_flags_tag > *self){
             return self->operator bool();
         }
@@ -4709,6 +4715,15 @@ SWIGINTERN std::vector< int > libtorrent_session_handle_add_port_mapping_ex(libt
     }
 SWIGINTERN void libtorrent_session_handle_delete_port_mapping_ex(libtorrent::session_handle *self,int handle){
         self->delete_port_mapping(libtorrent::port_mapping_t{handle});
+    }
+SWIGINTERN int libtorrent_session_handle_create_peer_class_ex(libtorrent::session_handle *self,char const *name){
+        return static_cast<int>(self->create_peer_class(name));
+    }
+SWIGINTERN void libtorrent_session_handle_set_peer_class_ex(libtorrent::session_handle *self,int cid,libtorrent::peer_class_info const &pci){
+        self->set_peer_class(libtorrent::peer_class_t{static_cast<std::uint32_t>(cid)}, pci);
+    }
+SWIGINTERN libtorrent::peer_class_info libtorrent_session_handle_get_peer_class_ex(libtorrent::session_handle *self,int cid){
+        return self->get_peer_class(libtorrent::peer_class_t{static_cast<std::uint32_t>(cid)});
     }
 SWIGINTERN void libtorrent_create_torrent_add_url_seed(libtorrent::create_torrent *self,std::string const &url){
         self->add_url_seed(url);
@@ -76753,6 +76768,56 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_peer_1class_
 }
 
 
+SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_peer_1class_1type_1filter_1add_1ex(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jint jarg2, jint jarg3) {
+  libtorrent::peer_class_type_filter *arg1 = 0 ;
+  libtorrent::peer_class_type_filter::socket_type_t arg2 ;
+  int arg3 ;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::peer_class_type_filter **)&jarg1; 
+  arg2 = (libtorrent::peer_class_type_filter::socket_type_t)jarg2; 
+  arg3 = (int)jarg3; 
+  {
+    try {
+      libtorrent_peer_class_type_filter_add_ex(arg1,arg2,arg3);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return ;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return ;
+    }
+  }
+}
+
+
+SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_peer_1class_1type_1filter_1remove_1ex(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jint jarg2, jint jarg3) {
+  libtorrent::peer_class_type_filter *arg1 = 0 ;
+  libtorrent::peer_class_type_filter::socket_type_t arg2 ;
+  int arg3 ;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::peer_class_type_filter **)&jarg1; 
+  arg2 = (libtorrent::peer_class_type_filter::socket_type_t)jarg2; 
+  arg3 = (int)jarg3; 
+  {
+    try {
+      libtorrent_peer_class_type_filter_remove_ex(arg1,arg2,arg3);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return ;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return ;
+    }
+  }
+}
+
+
 SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_delete_1peer_1class_1type_1filter(JNIEnv *jenv, jclass jcls, jlong jarg1) {
   libtorrent::peer_class_type_filter *arg1 = 0 ;
   
@@ -80660,6 +80725,95 @@ SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_session_1hand
       return ;
     }
   }
+}
+
+
+SWIGEXPORT jint JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_session_1handle_1create_1peer_1class_1ex(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jstring jarg2) {
+  jint jresult = 0 ;
+  libtorrent::session_handle *arg1 = 0 ;
+  char *arg2 = 0 ;
+  int result;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::session_handle **)&jarg1; 
+  arg2 = 0;
+  if (jarg2) {
+    arg2 = (char *)jenv->GetStringUTFChars(jarg2, 0);
+    if (!arg2) return 0;
+  }
+  {
+    try {
+      result = (int)libtorrent_session_handle_create_peer_class_ex(arg1,(char const *)arg2);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return 0;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return 0;
+    }
+  }
+  jresult = (jint)result; 
+  if (arg2) jenv->ReleaseStringUTFChars(jarg2, (const char *)arg2);
+  return jresult;
+}
+
+
+SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_session_1handle_1set_1peer_1class_1ex(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jint jarg2, jlong jarg3, jobject jarg3_) {
+  libtorrent::session_handle *arg1 = 0 ;
+  int arg2 ;
+  libtorrent::peer_class_info *arg3 = 0 ;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  (void)jarg3_;
+  arg1 = *(libtorrent::session_handle **)&jarg1; 
+  arg2 = (int)jarg2; 
+  arg3 = *(libtorrent::peer_class_info **)&jarg3;
+  if (!arg3) {
+    SWIG_JavaThrowException(jenv, SWIG_JavaNullPointerException, "libtorrent::peer_class_info const & is null");
+    return ;
+  } 
+  {
+    try {
+      libtorrent_session_handle_set_peer_class_ex(arg1,arg2,(libtorrent::peer_class_info const &)*arg3);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return ;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return ;
+    }
+  }
+}
+
+
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_session_1handle_1get_1peer_1class_1ex(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jint jarg2) {
+  jlong jresult = 0 ;
+  libtorrent::session_handle *arg1 = 0 ;
+  int arg2 ;
+  libtorrent::peer_class_info result;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::session_handle **)&jarg1; 
+  arg2 = (int)jarg2; 
+  {
+    try {
+      result = libtorrent_session_handle_get_peer_class_ex(arg1,arg2);
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return 0;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return 0;
+    }
+  }
+  *(libtorrent::peer_class_info **)&jresult = new libtorrent::peer_class_info(result); 
+  return jresult;
 }
 
 
