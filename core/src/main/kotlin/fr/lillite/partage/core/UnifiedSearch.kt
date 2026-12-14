@@ -217,26 +217,32 @@ class UnifiedSearch(
             }
             // OE-2: the other titles of the work, one after the other on this source (never two at once),
             // only when it answered the main title (a site down or asking for a check would only fail again).
+            // A title that fails (check asked, settings, error) stops the others: the site would only refuse again.
             if (first is SourceState.Done) for ((i, other) in others.withIndex()) {
                 if (lock.withLock { merger.full }) break
                 lock.withLock { states[source.name] = SourceState.Fetching(count, i + 2, titles); publish() }
+                kotlinx.coroutines.delay(SearchSource.TITLE_GAP_MS)
                 val vq = forSource(other)
                 val before = count
-                try {
+                val failed = try {
                     withTimeout(timeoutMillis) {
                         val p = if (demand != null) (source as? PagedSearchSource)?.pager(vq) else null
                         val take = acceptFor(other)
-                        if (p != null) { if (p.next(take)) pagers.addLast(p to take) }
+                        if (p != null) { if (p.next(take) && source.variantPages) pagers.addLast(p to take) }
                         else source.search(vq).collect { take(it) }
                     }
                     Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${count - before} résultats")
+                    false
                 } catch (e: CancellationException) {
                     if (e !is TimeoutCancellationException) throw e
                     Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », délai dépassé")
+                    false
                 } catch (e: Exception) {
                     Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${e.message ?: e.javaClass.simpleName}")
+                    true
                 }
                 end = SourceState.Done(count, pagers.isNotEmpty())
+                if (failed) break
             }
             if (first is SourceState.Done && others.isNotEmpty()) lock.withLock { states[source.name] = end; publish() }
             // Further pages, one at a time, whenever the list is shorter than what the screen wants.
@@ -256,6 +262,7 @@ class UnifiedSearch(
                 val current = pagers.removeFirst()
                 try {
                     if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
+                    note = null
                 } catch (_: TimeoutCancellationException) {
                     note = "page $page : délai dépassé"
                 } catch (e: CancellationException) {

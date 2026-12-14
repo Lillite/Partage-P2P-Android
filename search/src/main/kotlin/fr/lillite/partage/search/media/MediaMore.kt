@@ -288,7 +288,7 @@ class SimklDb(private val clientId: String, private val client: OkHttpClient = H
     /** The titles of a work Simkl knows, found by its title and checked against its numbers. */
     override suspend fun titles(work: Work): List<LangTitle> {
         val i = work.ids
-        if (i.simkl == null && i.tmdb == null && i.imdb == null && i.mal == null) return emptyList()
+        if (listOf(i.simkl, i.tmdb, i.imdb, i.mal).all { it == null }) return emptyList()
         val raw = parse(call(work.title)).arr().mapNotNull { it.obj() }
         val hit = raw.firstOrNull { o ->
             val ids = o.o("ids")

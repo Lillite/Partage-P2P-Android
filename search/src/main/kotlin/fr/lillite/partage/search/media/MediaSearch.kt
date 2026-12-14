@@ -57,7 +57,8 @@ object MediaCatalog {
                 "Pour lever la limite : dans la console Google Cloud, crée un projet, active « Books API », puis crée une clé API.",
                 "Colle-la ici. Elle reste chiffrée sur ton téléphone.",
                 links = listOf("Ouvrir la console Google Cloud" to "https://console.cloud.google.com/apis/credentials"))),
-        MediaDbInfo("wikidata", "Wikidata", "Relie les numéros IMDb, TMDB, TVDB, AniDB, MusicBrainz… d'une même œuvre ; cherche aussi films, séries, livres et jeux en français, en anglais et dans toutes les langues, et donne tous les titres d'une œuvre",
+        MediaDbInfo("wikidata", "Wikidata", "Relie les numéros IMDb, TMDB, TVDB, AniDB, MusicBrainz… d'une même œuvre ; " +
+            "cherche aussi films, séries, livres et jeux en français, en anglais et dans toutes les langues, et donne tous les titres d'une œuvre",
             setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME, WorkKind.MUSIC, WorkKind.BOOK, WorkKind.GAME),
             home = "https://www.wikidata.org/", credit = "Données Wikidata (CC0)"),
         // OE-29 to OE-34: databases without a key, on from the start
@@ -139,10 +140,12 @@ object MediaCatalog {
                 "Copie le « Client ID » de l'application et colle-le ici. Il reste chiffré sur ton téléphone.",
                 links = listOf("Ouvrir la page Développeurs de Simkl" to "https://simkl.com/settings/developer/"))),
         // OE-36, OE-25: options downloaded on Wi-Fi only, turned on in « Bases »
-        MediaDbInfo("animeoffline", "Base hors ligne des animés", "Environ 41 000 animés et tous leurs synonymes (MyAnimeList, AniList, AniDB, Kitsu, Anime-Planet…), cherchés sur le téléphone. Option : téléchargée en Wi-Fi seulement, une fois par semaine au plus",
+        MediaDbInfo("animeoffline", "Base hors ligne des animés", "Environ 41 000 animés et tous leurs synonymes (MyAnimeList, AniList, AniDB, Kitsu, Anime-Planet…), cherchés sur le téléphone. " +
+            "Option : téléchargée en Wi-Fi seulement, une fois par semaine au plus",
             setOf(WorkKind.ANIME), defaultOn = false, home = "https://github.com/manami-project/anime-offline-database",
             credit = "Données animés : anime-offline-database (manami-project), sous licence ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"),
-        MediaDbInfo("imdbakas", "IMDb (titres dans toutes les langues)", "Tous les titres des films et séries d'IMDb, dans chaque pays et chaque langue. Option : demande les fichiers IMDb ; plusieurs centaines de Mo en Wi-Fi seulement, une fois par mois au plus",
+        MediaDbInfo("imdbakas", "IMDb (titres dans toutes les langues)", "Tous les titres des films et séries d'IMDb, dans chaque pays et chaque langue. " +
+            "Option : demande les fichiers IMDb ; plusieurs centaines de Mo en Wi-Fi seulement, une fois par mois au plus",
             setOf(WorkKind.MOVIE, WorkKind.SERIES), defaultOn = false, home = "https://www.imdb.com/"),
         MediaDbInfo("imdbfiles", "IMDb (fichiers)", "Tous les films et séries d'IMDb, cherchés sur le téléphone. Option : environ 200 Mo téléchargés en Wi-Fi seulement, une fois par semaine au plus",
             setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.GAME), defaultOn = false, home = "https://www.imdb.com/",

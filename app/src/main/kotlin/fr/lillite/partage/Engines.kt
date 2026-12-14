@@ -1438,7 +1438,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         var any = false
         if (st.animeOffline && (force || animeOffline.needsRefresh()))
             any = runCatching { animeOffline.refresh(force) }.onFailure { Journal.w("Médias", "Base des animés : ${it.message}") }.getOrDefault(false) || any
-        if (st.imdbAkas && st.imdbFiles && imdbFiles.ready && (force || imdbAkas.needsRefresh()))
+        val akasWanted = st.imdbAkas && st.imdbFiles && imdbFiles.ready
+        if (akasWanted && (force || imdbAkas.needsRefresh()))
             any = runCatching { imdbAkas.refresh(force) }.onFailure { Journal.w("Médias", "Titres IMDb : ${it.message}") }.getOrDefault(false) || any
         return any
     }

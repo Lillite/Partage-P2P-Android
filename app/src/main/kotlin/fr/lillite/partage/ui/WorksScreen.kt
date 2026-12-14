@@ -140,7 +140,7 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     val choices = remember(w, collected) { vm.titleChoices(w, collected) }
     /** The titles the user ticked or unticked; null until they touch one (then the setting decides). */
     var picked by remember(w) { mutableStateOf<Set<String>?>(null) }
-    val defaults = choices.take(settings.workTitles.coerceIn(1, MainViewModel.MAX_WORK_TITLES)).toSet()
+    val defaults = choices.take(settings.workTitles.coerceIn(1, fr.lillite.partage.MAX_WORK_TITLES)).toSet()
     val ticked = picked ?: defaults
     fun go(title: String) {
         vm.searchFilesFor(w, title, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
@@ -257,8 +257,8 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 Text("Titres d'une œuvre cherchés ensemble : ${settings.workTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
                 Text("Chaque site reçoit ces titres l'un après l'autre (trackers privés : 3 au plus). Plus de titres, plus de fichiers trouvés, un peu plus long.",
                     style = MaterialTheme.typography.bodySmall)
-                androidx.compose.material3.Slider(settings.workTitles.toFloat(), { vm.setWorkTitles(it.toInt()) },
-                    valueRange = 1f..MainViewModel.MAX_WORK_TITLES.toFloat(), steps = MainViewModel.MAX_WORK_TITLES - 2)
+                androidx.compose.material3.Slider(settings.workTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.workTitles) vm.setWorkTitles(n) },
+                    valueRange = 1f..fr.lillite.partage.MAX_WORK_TITLES.toFloat(), steps = fr.lillite.partage.MAX_WORK_TITLES - 2)
                 for (i in MediaCatalog.ALL.filter { it.id != "imdbfiles" && it.id != "imdbakas" && it.id != "animeoffline" }) {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     DbBlock(i, on = i.id !in settings.mediaDbsOff, keys = keys, setOn = { vm.setMediaDb(i.id, it) },

@@ -41,16 +41,19 @@ class AnimeOfflineDb(
 
     val ready: Boolean get() = compact.exists()
     val updatedAt: Long get() = if (compact.exists()) compact.lastModified() else 0L
-    fun needsRefresh(): Boolean = now() - updatedAt > REFRESH_MS
+    /** Last try, kept so that a failed download is not tried again at every search (once a day at most). */
+    private val tried get() = File(dir, "animes.essai")
+    fun needsRefresh(): Boolean = now() - updatedAt > REFRESH_MS && now() - tried.lastModified() > RETRY_MS
 
     /** Fetches and shrinks the database when a week old. Call only on Wi-Fi. */
     suspend fun refresh(force: Boolean = false): Boolean = lock.withLock {
         if (!force && !needsRefresh()) return@withLock false
         val raw = File(dir, "anime-offline-database.jsonl")
+        val tmp = File(dir, "animes.tsv.gz.part")
+        withContext(Dispatchers.IO) { dir.mkdirs(); tried.writeText(now().toString()); tried.setLastModified(now()) }
         try {
             Http.download(client, url, raw, mapOf("User-Agent" to APP_UA), maxBytes = 1L shl 30)
             withContext(Dispatchers.IO) {
-                val tmp = File(dir, "animes.tsv.gz.part")
                 raw.bufferedReader().use { input ->
                     GZIPOutputStream(tmp.outputStream().buffered()).bufferedWriter().use { out -> shrink(input) { out.write(it); out.newLine() } }
                 }
@@ -60,10 +63,11 @@ class AnimeOfflineDb(
             true
         } finally {
             raw.delete()
+            tmp.delete()
         }
     }
 
-    fun delete() { compact.delete() }
+    fun delete() { compact.delete(); tried.delete() }
 
     private suspend fun <T> lines(block: suspend (BufferedReader) -> T): T? {
         if (!compact.exists()) return null
@@ -74,7 +78,7 @@ class AnimeOfflineDb(
 
     override suspend fun titles(work: Work): List<LangTitle> {
         val i = work.ids
-        if (i.mal == null && i.anilist == null && i.anidb == null && i.kitsu == null) return emptyList()
+        if (listOf(i.mal, i.anilist, i.anidb, i.kitsu).all { it == null }) return emptyList()
         return lines { r ->
             for (line in r.lineSequence()) {
                 val f = line.split('\t')
@@ -122,6 +126,7 @@ class AnimeOfflineDb(
 
     companion object {
         const val REFRESH_MS = 7L * 24 * 3600 * 1000
+        const val RETRY_MS = 24L * 3600 * 1000
         private const val COLS = 12
         private const val SEP = "\u001f"
         private val NUMBER = Regex("/anime/(\\d+)")
@@ -172,13 +177,17 @@ class ImdbAkas(
 
     val ready: Boolean get() = stamp.exists()
     val updatedAt: Long get() = if (stamp.exists()) stamp.lastModified() else 0L
-    fun needsRefresh(): Boolean = basics.ready && now() - updatedAt > REFRESH_MS
+    /** Last try, kept so that a failed download is not tried again at every search (once a day at most). */
+    private val tried get() = File(dir, "akas.essai")
+    fun needsRefresh(): Boolean = basics.ready && now() - updatedAt > REFRESH_MS && now() - tried.lastModified() > RETRY_MS
 
     private fun bucket(n: Int) = File(dir, "akas-%02d.tsv.gz".format(n))
 
     suspend fun refresh(force: Boolean = false): Boolean = lock.withLock {
         if (!basics.ready || (!force && !needsRefresh())) return@withLock false
         val raw = File(dir, "title.akas.tsv.gz")
+        val parts = (0 until BUCKETS).map { File(dir, "akas-%02d.tsv.gz.part".format(it)) }
+        withContext(Dispatchers.IO) { dir.mkdirs(); tried.writeText(now().toString()); tried.setLastModified(now()) }
         try {
             Http.download(client, url, raw, mapOf("User-Agent" to APP_UA), maxBytes = 3L shl 30)
             withContext(Dispatchers.IO) {
@@ -188,7 +197,6 @@ class ImdbAkas(
                 GZIPInputStream(basics.compactFile.inputStream(), 1 shl 16).bufferedReader().use { r ->
                     for (line in r.lineSequence()) number(line.substringBefore('\t'))?.let { kept.set(it) }
                 }
-                val parts = (0 until BUCKETS).map { File(dir, "akas-%02d.tsv.gz.part".format(it)) }
                 val outs: List<BufferedWriter> = parts.map { GZIPOutputStream(it.outputStream().buffered(1 shl 14)).bufferedWriter() }
                 try {
                     GZIPInputStream(raw.inputStream(), 1 shl 16).bufferedReader().use { input -> shrink(input, kept) { id, row -> outs[id % BUCKETS].apply { write(row); newLine() } } }
@@ -202,10 +210,11 @@ class ImdbAkas(
             true
         } finally {
             raw.delete()
+            parts.forEach { it.delete() }
         }
     }
 
-    fun delete() { (0 until BUCKETS).forEach { bucket(it).delete() }; stamp.delete() }
+    fun delete() { (0 until BUCKETS).forEach { bucket(it).delete() }; stamp.delete(); tried.delete() }
 
     override suspend fun titles(work: Work): List<LangTitle> {
         val id = work.ids.imdb ?: return emptyList()
@@ -224,6 +233,7 @@ class ImdbAkas(
 
     companion object {
         const val REFRESH_MS = 30L * 24 * 3600 * 1000
+        const val RETRY_MS = 24L * 3600 * 1000
         const val BUCKETS = 64
 
         fun number(tconst: String): Int? = tconst.takeIf { it.startsWith("tt") }?.substring(2)?.toIntOrNull()

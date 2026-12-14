@@ -20,14 +20,25 @@ interface SearchSource {
 
     /**
      * How many titles of a work this source is asked at most, main title included, one after the
-     * other (OE-7). Sites with accounts (private trackers, careful sites) get 3: their care budget
-     * is for the user's own searches.
+     * other (OE-7). Sites with accounts (private trackers, careful sites) and heavy network
+     * searches get 3: their budget is for the user's own searches. Other sites get 12 at most,
+     * whatever the setting says, so that no public site gets a burst of requests.
      */
-    val maxTitles: Int get() = if (liveEveryMillis == LiveSearch.CAREFUL_MS) CAREFUL_TITLES else Int.MAX_VALUE
+    val maxTitles: Int get() = when (liveEveryMillis) {
+        LiveSearch.CAREFUL_MS, LiveSearch.HEAVY_MS -> CAREFUL_TITLES
+        else -> PUBLIC_TITLES
+    }
+
+    /** Whether the other titles of a work also get their further pages (OE-6); never on careful sites. */
+    val variantPages: Boolean get() = liveEveryMillis != LiveSearch.CAREFUL_MS && liveEveryMillis != LiveSearch.HEAVY_MS
 
     companion object {
         /** Titles of a work asked of a site with an account, main title included (OE-7). */
         const val CAREFUL_TITLES = 3
+        /** Titles of a work asked of any other source at most, main title included (OE-7). */
+        const val PUBLIC_TITLES = 12
+        /** Pause between two titles of a work on the same source (anti-flood). */
+        const val TITLE_GAP_MS = 1_000L
     }
 }
 

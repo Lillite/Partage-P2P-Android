@@ -78,7 +78,7 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
         SitePolicy.pace("api.tvmaze.com", name, careful = false, delayMs = 500)
         val url = "$base/lookup/shows".toHttpUrl().newBuilder().addQueryParameter(k, v).build().toString()
         // no show: TVmaze answers 404, which is « not known » here, not a failure
-        return runCatching { parse(Http.get(client, url, APP_UA)).obj().i("id") }.getOrNull()
+        return notFoundAsNull { parse(Http.get(client, url, APP_UA)).obj().i("id") }
     }
 
     /** TVmaze's AKAs: a name and the country it is used in (none for the show's own country). */
@@ -251,8 +251,9 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
             found?.get(if (tv) "tv_results" else "movie_results").arr().firstOrNull()?.obj().i("id")
         } ?: return emptyList()
         val kind = if (tv) "tv" else "movie"
-        val alt = runCatching { parseAlternative(call("/$kind/$id/alternative_titles")) }.getOrDefault(emptyList())
-        val tr = runCatching { parseTranslations(call("/$kind/$id/translations")) }.getOrDefault(emptyList())
+        // a 404 is « none known »; any other failure is passed on, so that it is not kept as « no titles »
+        val alt = notFoundAsNull { parseAlternative(call("/$kind/$id/alternative_titles")) }.orEmpty()
+        val tr = notFoundAsNull { parseTranslations(call("/$kind/$id/translations")) }.orEmpty()
         return alt + tr
     }
 
@@ -294,4 +295,11 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
             rating = r.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 && (r.i("vote_count") ?: 1) > 0 },
         )
     }
+}
+
+/** « HTTP 404 » means the site does not know it: null. Any other failure (network, cancel) is passed on. */
+internal inline fun <T> notFoundAsNull(block: () -> T): T? = try {
+    block()
+} catch (e: java.io.IOException) {
+    if (e.message?.startsWith("HTTP 404") == true) null else throw e
 }

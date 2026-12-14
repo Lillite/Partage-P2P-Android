@@ -29,6 +29,9 @@ class TorznabSource(
     private val client: OkHttpClient = Http.client,
 ) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
+    // Jackett and Prowlarr often front private trackers: as careful as a site with an account (OE-8).
+    override val maxTitles = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES
+    override val variantPages = false
 
     override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
         val url = apiUrl.toHttpUrl().newBuilder()

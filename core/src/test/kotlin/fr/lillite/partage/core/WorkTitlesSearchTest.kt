@@ -142,6 +142,32 @@ class WorkTitlesSearchTest {
         assertEquals(11, open.asked.size)
     }
 
+    @Test fun publicSitesTwelveTitlesHeavySearchesThree() = runTest {
+        val heavy = Recorder("Tous", liveEveryMillis = LiveSearch.HEAVY_MS) { emptyList() }
+        val open = Recorder("Public") { emptyList() }
+        val q = SearchQuery("a title", variants = (1..29).map { "title $it" })
+        UnifiedSearch(listOf(heavy, open)).run(q).last()
+        assertEquals(SearchSource.CAREFUL_TITLES, heavy.asked.size)
+        assertEquals(SearchSource.PUBLIC_TITLES, open.asked.size)
+    }
+
+    @Test fun noFurtherPagesForOtherTitlesWhenTheSourceSaysSo() = kotlinx.coroutines.runBlocking {
+        val asked = CopyOnWriteArrayList<String>()
+        val paged = object : PagedSearchSource {
+            override val name = "S"
+            override val network = NetworkId.ED2K
+            override val variantPages = false
+            override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
+                asked += "${query.text}:$page"
+                val base = if (query.text == "main") 0 else 1000
+                if (page >= 2) emptyList() else (0 until 10).map { i -> hit("S", "${query.text} $page $i", base + page * 10 + i) }
+            }
+        }
+        val demand = kotlinx.coroutines.flow.MutableStateFlow(Int.MAX_VALUE)
+        UnifiedSearch(listOf(paged)).run(SearchQuery("main", variants = listOf("other")), demand).last()
+        assertEquals(listOf("main:0", "other:0", "main:1", "main:2"), asked.toList())
+    }
+
     @Test fun aFailedSourceIsNotAskedTheOtherTitles() = runTest {
         val calls = AtomicInteger()
         val broken = object : SearchSource {
@@ -154,12 +180,21 @@ class WorkTitlesSearchTest {
         assertEquals(SourceState.Failed("hors ligne"), last.sources["B"])
     }
 
-    @Test fun aFailingTitleDoesNotStopTheOthers() = runTest {
+    @Test fun aFailingTitleStopsTheOthersButKeepsWhatWasFound() = runTest {
         val s = Recorder("A") { t -> if (t == "bad") error("oups") else listOf(hit("A", t, t.length)) }
-        val last = UnifiedSearch(listOf(s)).run(SearchQuery("good one", variants = listOf("bad", "fine title"))).last()
-        assertEquals(3, s.asked.size)
+        val last = UnifiedSearch(listOf(s)).run(SearchQuery("good one", variants = listOf("fine title", "bad", "never"))).last()
+        // the site refused once: it is not asked again (anti-ban), the results already found stay
+        assertEquals(listOf("good one", "fine title", "bad"), s.asked.map { it.text })
         assertEquals(setOf("good one", "fine title"), last.hits.map { it.title }.toSet())
+        assertEquals(SourceState.Done(2), last.sources["A"])
         assertTrue(last.finished)
+    }
+
+    @Test fun titlesOfTheSameSourceAreSpacedOut() = kotlinx.coroutines.runBlocking {
+        val s = Recorder("A") { emptyList() }
+        val t0 = System.currentTimeMillis()
+        UnifiedSearch(listOf(s)).run(SearchQuery("one", variants = listOf("two", "three"))).last()
+        assertTrue(System.currentTimeMillis() - t0 >= 2 * SearchSource.TITLE_GAP_MS)
     }
 
     // ---- OE-8: which title is being asked ----

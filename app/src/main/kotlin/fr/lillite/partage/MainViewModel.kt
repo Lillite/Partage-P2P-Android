@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
+/** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
+const val MAX_WORK_TITLES = 30
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
@@ -1242,7 +1245,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             engines.refreshMediaFiles(onWifi = true, force = force)
             val df = java.text.DateFormat.getDateInstance()
             _mediaFilesState.value = listOfNotNull(
-                engines.animeOffline.takeIf { settings.value.animeOffline }?.let { if (it.ready) "Base des animés à jour du " + df.format(java.util.Date(it.updatedAt)) + "." else "Base des animés : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)." },
+                engines.animeOffline.takeIf { settings.value.animeOffline }?.let {
+                    if (it.ready) "Base des animés à jour du " + df.format(java.util.Date(it.updatedAt)) + "."
+                    else "Base des animés : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)."
+                },
                 engines.imdbAkas.takeIf { settings.value.imdbAkas }?.let {
                     if (!settings.value.imdbFiles || !engines.imdbFiles.ready) "Titres IMDb : active d'abord « IMDb (fichiers) »."
                     else if (it.ready) "Titres IMDb à jour du " + df.format(java.util.Date(it.updatedAt)) + "." else "Titres IMDb : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)."
@@ -2130,8 +2136,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         val CLIP_LINK = Regex("(magnet:\\?[^\\s<>\"]+|ed2k://\\|[^\\s<>\"]+)", RegexOption.IGNORE_CASE)
         const val MAX_SEARCH_TABS = 8
-        /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
-        const val MAX_WORK_TITLES = 30
         /** Longest wait for titles still coming in, once « Chercher les fichiers » is touched (OE-26). */
         const val TITLES_WAIT_MS = 3_000L
         /** Results loaded before the user moves through the pages: three pages of 20, the sources' first pages give more. */
