@@ -31,6 +31,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | fonction : test C++ `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | fonction : `PublicTrackersEngineTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
+| i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
 `…/bittorrent/i2p/` pour I2P) ; ils tournent à chaque pull request contre la bibliothèque native
@@ -141,6 +142,21 @@ compilée pour `linux-x86_64`.
   (`SendDatagramTo` avec une version explicite).
 - **Vérification.** Non testable hors du réseau I2P (pas de tunnels sans réseau) : vérifié par
   relecture du code d'i2pd. Le correctif libtorrent 0004 et ses tests couvrent l'usage côté appli.
+- **Amont.** Non proposé.
+
+### 0002-reseed-answer-timeout
+
+- **Problème.** Au démarrage, i2pd refait un reseed quand il connaît trop peu de routeurs, sur le
+  fil qui le démarre. Un serveur de reseed qui accepte la connexion sans jamais répondre bloquait
+  la poignée de main TLS et les lectures (aucune limite de temps), donc le démarrage du routeur et
+  tout arrêt demandé ensuite.
+- **Correctif.** Un chien de garde par échange avec un serveur de reseed (HTTPS et Yggdrasil) :
+  sans fin de l'échange en 60 secondes, il ferme la connexion, ce qui réveille l'appel bloqué avec
+  une erreur ; i2pd passe alors au serveur suivant ou abandonne comme d'habitude. Côté appli, le
+  démarrage tourne aussi sur son propre fil et un arrêt demandé pendant le démarrage n'attend plus
+  (`I2pRouter.start`, `I2pRouter.stop`).
+- **Vérification.** `I2pReseedTimeoutTest` (module `:net-i2p`) : vrai routeur, serveur local muet,
+  le démarrage rend la main, l'arrêt aussi, et le démarrage finit seul.
 - **Amont.** Non proposé.
 
 ## Ajouter un correctif

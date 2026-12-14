@@ -3,6 +3,9 @@ package fr.lillite.partage.i2p
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** Router choices. Bandwidth in KB/s; [sharePercent] of it may carry other people's tunnels. */
 data class I2pConfig(
@@ -17,6 +20,11 @@ data class I2pConfig(
     val logLevel: String = "warn",
     /** Fetch the first router list from the reseed servers when the local one is too short. */
     val reseed: Boolean = true,
+    /**
+     * Reseed from this .su3 file or https:// address instead of the reseed servers (when [reseed]
+     * is on). Null: the reseed servers built into i2pd.
+     */
+    val reseedFile: String? = null,
 ) {
     companion object {
         /** Never created: the reseed asked for when reseeding is off, which fails at once. */
@@ -43,6 +51,7 @@ data class I2pConfig(
         // answered). A reseed file that does not exist is tried first and nothing else: no network.
         // Never an empty value (« --reseed.urls= »): Boost rejects it and i2pd exits the process.
         if (!reseed) "--reseed.file=${File(dataDir, NO_RESEED_FILE).absolutePath}" else null,
+        reseedFile?.takeIf { reseed && it.isNotBlank() }?.let { "--reseed.file=$it" },
     ).toTypedArray()
 }
 
@@ -78,27 +87,88 @@ data class I2pStatus(
 
 /** Starts the built-in router (once per process) and reads its state. */
 object I2pRouter {
+    /** Returned by [start] while i2pd is still starting (a reseed server that is slow to answer). */
+    const val STARTING = "démarrage en cours"
+
+    /** Default wait of [start] before it returns [STARTING] and lets the start finish alone. */
+    const val START_WAIT_MS = 30_000L
+
     @Volatile var running = false
         private set
-    private var initialized = false
 
-    /** Null when started, else the reason. */
-    @Synchronized
-    fun start(dataDir: File, config: I2pConfig = I2pConfig()): String? {
-        if (running) return null
+    /** True while i2pd starts on its own thread (it may reseed there, for up to a minute per server). */
+    @Volatile var starting = false
+        private set
+
+    /** Reason of the last start that failed, null after a good one. */
+    @Volatile var lastError: String? = null
+        private set
+
+    private val lock = Any()
+    private var initialized = false
+    private var stopWhenStarted = false
+
+    /**
+     * Null when started, [STARTING] when i2pd is still starting after [waitMs] (it goes on alone,
+     * [onDone] says how it ended), else the reason. The start runs on a thread of its own: i2pd may
+     * reseed on it, and before the 0002 fix a reseed server that never answered held it, and with
+     * it every [stop], forever.
+     */
+    fun start(
+        dataDir: File,
+        config: I2pConfig = I2pConfig(),
+        waitMs: Long = START_WAIT_MS,
+        onDone: (String?) -> Unit = {},
+    ): String? {
+        val done = CountDownLatch(1)
+        var result: String? = null
+        synchronized(lock) {
+            if (running) return null
+            if (starting) return STARTING
+            starting = true
+            stopWhenStarted = false
+            thread(name = "i2pd-native-start", isDaemon = true) {
+                val r = runCatching { nativeStart(dataDir, config) }.getOrElse { it.message ?: it.toString() }
+                synchronized(lock) {
+                    starting = false
+                    lastError = r
+                    if (r == null) {
+                        running = true
+                        // a stop asked while starting is done now
+                        if (stopWhenStarted) stopLocked()
+                    }
+                }
+                result = r
+                done.countDown()
+                runCatching { onDone(r) }
+            }
+        }
+        return if (done.await(waitMs, TimeUnit.MILLISECONDS)) result else STARTING
+    }
+
+    /** Called on the start thread only, one at a time. */
+    private fun nativeStart(dataDir: File, config: I2pConfig): String? {
         dataDir.mkdirs()
         // i2pd initialises once per process: after a start that failed, only the start is tried again
         if (!initialized) {
             I2pdNative.init(dataDir.absolutePath, config.args(dataDir))?.let { return it }
             initialized = true
         }
-        I2pdNative.start()?.let { return it }
-        running = true
-        return null
+        return I2pdNative.start()
     }
 
-    @Synchronized
+    /** Stops the router; while it is still starting, returns at once and stops it once started. */
     fun stop() {
+        synchronized(lock) {
+            if (starting) {
+                stopWhenStarted = true
+                return
+            }
+            stopLocked()
+        }
+    }
+
+    private fun stopLocked() {
         if (!running) return
         I2pdNative.stop()
         running = false

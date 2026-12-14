@@ -33,6 +33,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | function: C++ test `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
+| i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
 `…/bittorrent/i2p/` for I2P); they run on every pull request against the native library built for
@@ -140,6 +141,20 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   with an explicit version).
 - **Check.** Not testable outside the I2P network (no tunnels without the network): checked by
   reviewing i2pd's code. libtorrent patch 0004 and its tests cover the app-side use.
+- **Upstream.** Not proposed.
+
+### 0002-reseed-answer-timeout
+
+- **Problem.** At start, i2pd reseeds when it knows too few routers, on the thread that starts it.
+  A reseed server that accepts the connection and never answers held the TLS handshake and the
+  reads (no time limit), hence the router start and any stop asked after it.
+- **Fix.** A watchdog per exchange with a reseed server (HTTPS and Yggdrasil): when the exchange
+  has not ended in 60 seconds, it shuts the connection down, which wakes the blocked call with an
+  error; i2pd then tries the next server or gives up as usual. In the app, the start also runs on
+  a thread of its own and a stop asked while starting no longer waits (`I2pRouter.start`,
+  `I2pRouter.stop`).
+- **Check.** `I2pReseedTimeoutTest` (`:net-i2p` module): real router, silent local server, the
+  start returns, so does the stop, and the start ends alone.
 - **Upstream.** Not proposed.
 
 ## Adding a patch
