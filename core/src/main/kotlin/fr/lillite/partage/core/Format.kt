@@ -7,8 +7,7 @@ import java.util.Locale
 object Format {
     private val unitKeys = arrayOf("format.byte", "format.kilo", "format.mega", "format.giga", "format.tera")
 
-    /** The language the numbers are written in: French separators unless the app speaks another language. */
-    private fun numbers(): Locale = if (Texts.language == Texts.BASE) Locale.FRANCE else Texts.locale
+    private fun numbers(): Locale = Texts.numbers()
 
     fun size(bytes: Long): String {
         if (bytes < 0) return "?"
@@ -23,7 +22,7 @@ object Format {
     /** A count with the language's digit grouping; in French a narrow no-break space: 12 345 678. */
     fun count(n: Long): String {
         val s = String.format(numbers(), "%,d", n)
-        return if (Texts.language == Texts.BASE) s.replace(' ', ' ').replace(' ', ' ') else s
+        return if (Texts.language == Texts.BASE) s.replace('\u00A0', '\u202F').replace(' ', '\u202F') else s
     }
 
     fun eta(seconds: Long?): String {

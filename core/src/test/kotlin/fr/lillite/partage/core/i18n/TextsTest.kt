@@ -38,6 +38,8 @@ class TextsTest {
     @Test
     fun aMessageFormatsItsValues() {
         assertEquals("2 h 5 min", Msg("format.hoursMinutes", 2, 5).text())
+        // A whole number goes in as written: a port is never « 6 881 ».
+        assertEquals("6881 s", Msg("format.seconds", 6881).text())
         assertEquals(setOf(0, 1), Texts.placeholders("{0} et {1,number}"))
     }
 }

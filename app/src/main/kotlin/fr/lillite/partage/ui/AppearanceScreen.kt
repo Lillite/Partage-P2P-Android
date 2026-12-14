@@ -133,13 +133,17 @@ fun AppearanceScreen(vm: MainViewModel) {
                 val activity = remember(ctx) {
                     generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? android.app.Activity }
                 }
-                val language = remember { fr.lillite.partage.i18n.AppLanguage.chosen(ctx) }
+                var language by remember { mutableStateOf(fr.lillite.partage.i18n.AppLanguage.chosen(ctx)) }
                 Chips(fr.lillite.partage.i18n.AppLanguage.CHOICES, language, enabled = activity != null) { tag ->
-                    if (tag != language && activity != null) fr.lillite.partage.i18n.AppLanguage.choose(activity, tag)
+                    if (tag != language && activity != null) {
+                        language = tag
+                        fr.lillite.partage.i18n.AppLanguage.choose(activity, tag)
+                    }
                 }
                 Text(
                     "« Automatique » suit la langue du téléphone dès que sa traduction est complète, le français sinon. " +
-                        "La traduction anglaise est en cours : certains textes restent en français.",
+                        "La traduction anglaise est en cours : certains textes restent en français. " +
+                        "Les notifications et les widgets changent de langue au prochain démarrage de l'appli.",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -32,6 +32,9 @@ object Texts {
     /** The language really used: one that has a table, French otherwise. */
     val language: String get() = current.language.takeIf { it in LANGUAGES } ?: BASE
 
+    /** The language numbers are written in: French separators unless the app speaks another language with a table. */
+    fun numbers(): Locale = if (language == BASE) Locale.FRANCE else current
+
     /** The table of [language], loaded once (empty when the file does not exist). */
     fun table(language: String): Map<String, String> = tables.getOrPut(language) {
         val name = if (language == BASE) "$PATH.properties" else "${PATH}_$language.properties"
@@ -49,8 +52,11 @@ object Texts {
     fun get(key: String, vararg args: Any?): String {
         val pattern = raw(key)
         if (args.isEmpty()) return pattern
-        // An apostrophe is a quote for MessageFormat: doubled, so that « l'appli » stays as written.
-        return runCatching { MessageFormat(pattern.replace("'", "''"), current).format(args) }.getOrDefault(pattern)
+        // Whole numbers go in as written (a port, a year, an id: never « 6 881 »); sizes and rates come
+        // already written by Format. An apostrophe is a quote for MessageFormat: doubled, so that
+        // « l'appli » stays as written (a text of these tables never needs a literal brace).
+        val values = args.map { if (it is Int || it is Long) it.toString() else it }.toTypedArray()
+        return runCatching { MessageFormat(pattern.replace("'", "''"), numbers()).format(values) }.getOrDefault(pattern)
     }
 
     /** The `{n}` placeholders a text uses, to check that a translation keeps all of them. */

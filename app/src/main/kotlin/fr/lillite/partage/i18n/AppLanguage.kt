@@ -16,6 +16,9 @@ import java.util.Locale
  * `locales_config.xml`); before, it is kept here and applied by [wrap] to the app and to every screen.
  * « Automatique » follows the phone, but only into a language whose translation is complete ([READY]):
  * until then the app stays in French rather than mixing two languages.
+ *
+ * The screens change at once. Texts written by the app's background parts (notifications, widgets) take the
+ * new language at the next start of the app: their context is made once, when the app starts.
  */
 object AppLanguage {
     /** Languages whose every text is translated: « Automatique » goes only to these. */
@@ -32,12 +35,20 @@ object AppLanguage {
     private const val KEY = "langue"
 
     /** The tag chosen by the user, empty for « Automatique ». */
-    fun chosen(context: Context): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.getSystemService(LocaleManager::class.java)?.applicationLocales?.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
-        } else {
-            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
+    fun chosen(context: Context): String {
+        val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val kept = saved.getString(KEY, "").orEmpty()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return kept
+        val manager = context.getSystemService(LocaleManager::class.java) ?: return kept
+        val system = manager.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
+        // A choice made before the phone moved to Android 13: handed over to Android once.
+        if (system.isEmpty() && kept.isNotEmpty()) {
+            manager.applicationLocales = LocaleList.forLanguageTags(kept)
+            saved.edit().remove(KEY).apply()
+            return kept
         }
+        return system
+    }
 
     /** The language the app really speaks for [chosen] and the phone's [system] language. */
     fun resolve(chosen: String, system: Locale): Locale = when {
@@ -72,7 +83,8 @@ object AppLanguage {
         val target = resolve(choice, systemLocale())
         val current = base.resources.configuration.locales[0]
         if (current != null && current.language == target.language) return base
-        val config = Configuration(base.resources.configuration)
+        // A blank configuration overrides the language only: dark mode, font size, density still follow the phone.
+        val config = Configuration()
         config.setLocales(LocaleList(target))
         return base.createConfigurationContext(config)
     }
