@@ -33,6 +33,7 @@ CLASSES = [
     ("BtOrganizeSettings", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Organisation des torrents (dossiers, règles, actions de fin)", "Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings"),
     ("BtAddPreset", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Préréglages d'ajout de torrents", "Réglages › BitTorrent › Organisation › Préréglages"),
     ("BtRule", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt", "Règles d'ajout de torrents", "Réglages › BitTorrent › Organisation › Règles"),
+    ("BtAutomationSettings", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtAutomationSettings.kt", "Automatisation, débits avancés et sécurité BitTorrent", "Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité ; champ `automation` de BtSettings"),
     ("AddPreset", PREFS, "Préréglages d'ajout de liens ed2k", "Réglages › eMule › Préréglages d'ajout"),
     ("NameRule", PREFS, "Règles de nettoyage des noms", "Réglages › Fichiers › Noms"),
     ("Indexer", PREFS, "Indexeurs Torznab ou flux de recherche ajoutés", "Réglages › Recherche › Indexeurs"),

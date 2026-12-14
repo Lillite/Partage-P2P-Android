@@ -23,6 +23,10 @@ data class RssFeed(
     val autoDownload: Boolean? = null,
     /** A private feed is read while the app is closed only when the user chose it. */
     val background: Boolean = false,
+    /** LD-33: headers sent with the feed (Cookie, Authorization…), each value a sealed « scelle:… » reference. */
+    val headers: Map<String, String> = emptyMap(),
+    /** LD-34: page address to .torrent address rules, for feeds that link to a page. */
+    val rewrites: List<LinkRewrite> = emptyList(),
 )
 
 /**
@@ -142,6 +146,20 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     /** The address to fetch: the sealed one for a private feed; null when it is lost (to paste again). */
     fun realUrl(f: RssFeed): String? = if (f.url.startsWith(SEALED)) secrets[f.url] else f.url
+
+    /** LD-33: keeps [value] sealed and gives the reference to store in [RssFeed.headers]. */
+    @Synchronized
+    fun sealValue(value: String): String {
+        val ref = SEALED + java.util.UUID.randomUUID().toString()
+        secrets[ref] = value
+        saveSecrets()
+        return ref
+    }
+
+    /** LD-33: the headers of [f] in clear, for the request only (a lost value is left out). */
+    fun headersOf(f: RssFeed): Map<String, String> = f.headers.mapNotNull { (k, ref) ->
+        (if (ref.startsWith(SEALED)) secrets[ref] else ref)?.let { k to it }
+    }.toMap()
 
     /** Whether the address is kept (always, except a sealed one lost with its key). */
     fun hasAddress(f: RssFeed): Boolean = realUrl(f) != null
@@ -284,10 +302,10 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         // A private tracker: one reading at a time, paced, paused after « slow down » (429, 503).
         val xml = SitePolicy.exclusive(key, private) {
             SitePolicy.pace(key, feed.name, private)
-            try { Http.get(client, url).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
+            try { Http.getWith(client, url, headersOf(feed)).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
-        return feedItems(xml, private || looksPrivate(url))
+        return feedItems(xml, private || looksPrivate(url)).map { LinkRewrite.applyTo(it, feed.rewrites) }
     }
 
     /** DG-27: the items of [xml]; a page that is not a feed is an error, never a silent « 0 élément ». */

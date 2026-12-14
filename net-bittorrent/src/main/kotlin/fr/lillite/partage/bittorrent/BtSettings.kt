@@ -327,6 +327,8 @@ data class BtSettings(
     val rawOverrides: Map<String, String> = emptyMap(),
     /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
     val organize: BtOrganizeSettings = BtOrganizeSettings(),
+    /** Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). */
+    val automation: BtAutomationSettings = BtAutomationSettings(),
 ) {
     /** Same settings with the connection and queue values of [p], keeping the user's other choices. */
     fun withProfile(p: BtProfile): BtSettings = preset(p).let { base ->

@@ -70,6 +70,12 @@ data class TorrentMeta(
     val partSuffix: Boolean = false,
     /** LC-8: the end action of its last completion ran. */
     val endDone: Boolean = false,
+    /** LD-8: its share of the bandwidth against the other torrents. */
+    val priority: BandwidthPriority = BandwidthPriority.NORMAL,
+    /** LD-7: why it seems replaced by a newer version (tracker message or feed), empty = it is not. */
+    val superseded: String = "",
+    /** LD-23: last time it was checked again (ms), 0 = never. */
+    val lastRecheck: Long = 0,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
