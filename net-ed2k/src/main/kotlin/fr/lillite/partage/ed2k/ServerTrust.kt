@@ -125,18 +125,23 @@ object ServerTrust {
         val signals = signals(e, byFiles)
         val learnt = e.origin in QUARANTINED
         val answered = e.answers >= ANSWERS_NEEDED
-        // reason and source of a less safe server, first match wins
-        val risky: Pair<String, String?>? = RiskyServers.of(e)?.let { it.reason to it.source }
-            ?: excluded(e)?.let { it to null }
-            ?: OLD_CATALOGUE.takeIf { e.origin == ServerOrigin.RISKY }?.let { it to null }
-            ?: IP_FILTER_REASON.takeIf { ipFiltered }?.let { it to null }
-            ?: (if (learnt && answered) failedCheck(e, all) else null)?.let { it to null }
+        val risky = riskyReason(e, all, ipFiltered, learnt && answered)
         val chosen = e.static || e.forced
         return when {
             risky != null -> SafetyVerdict(ServerSafety.RISKY, risky.first, signals, risky.second)
             learnt && !answered && !chosen -> SafetyVerdict(ServerSafety.CHECKING, checkingReason(e), signals)
             else -> SafetyVerdict(ServerSafety.SAFE, null, signals)
         }
+    }
+
+    /** Reason and source of a less safe server, or null; the first match wins. */
+    private fun riskyReason(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, checked: Boolean): Pair<String, String?>? {
+        RiskyServers.of(e)?.let { return it.reason to it.source }
+        val reason = excluded(e)
+            ?: OLD_CATALOGUE.takeIf { e.origin == ServerOrigin.RISKY }
+            ?: IP_FILTER_REASON.takeIf { ipFiltered }
+            ?: if (checked) failedCheck(e, all) else null
+        return reason?.let { it to null }
     }
 
     /** A famous name taken again: it gives no trust (Razorback 4, see the sources report). */
