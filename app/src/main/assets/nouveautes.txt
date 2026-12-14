@@ -141,3 +141,12 @@
 - Pairs triés et filtrés, fiche de chaque pair avec ses drapeaux expliqués et son nom d'hôte à la demande ; vue de l'essaim et priorité d'une plage de pièces dans l'onglet Pièces.
 - Infos : commentaire, auteur, date et source du torrent, temps restant avant le ratio visé, DHT, PEX et découverte locale par torrent (grisés pour un torrent privé), I2P seulement, super-seeding, rapport à copier ou partager.
 - Code QR du lien magnet, plus de valeurs à copier, et « Déplacer… » pour plusieurs torrents sélectionnés à la fois.
+
+# Organisation des téléchargements BitTorrent
+- Nouvelle page Réglages › BitTorrent › Organisation : dossier des téléchargements en cours (les fichiers rejoignent leur dossier final une fois complets), dossier par catégorie et sous-catégorie, copie des .torrent à l'ajout et à la fin.
+- Fichiers à ne pas télécharger par motif (« *.exe », « *sample* »…), suffixe « .!pp » sur les fichiers incomplets, fichiers terminés annoncés à la galerie, contrôle automatique des .sfv et .md5.
+- Dossiers surveillés : un .torrent ou un .magnet déposé dedans est ajouté tout seul.
+- Règles d'ajout (par tracker, nom, étiquette ou catégorie) et préréglages proposés dans la fenêtre d'ajout, qui prévient aussi des faux probables.
+- Action à la fin d'un téléchargement, à une limite de partage (dont une limite d'inactivité) et quand tout est terminé ; arrêt automatique à la réception des métadonnées ou après la vérification.
+- Onglet Fichiers : texte d'un .nfo, contenu d'une archive .zip encore en téléchargement, déplacer un seul fichier, données déjà ailleurs, ordre de téléchargement des fichiers.
+- Liens magnet « xs= » et « as= » pris en compte (jamais hors de son tracker pour un torrent privé), vitesse d'écriture des dossiers mesurée (aussi dans Santé de l'appli), cartes mémoire et clés USB dans le sélecteur de dossiers.
