@@ -53,11 +53,11 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) | 30 | 30 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
-| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 23 | 0 | 4 | 3 |
+| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 26 | 0 | 1 | 3 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **900** | **647** | **32** | **173** | **48** |
+| **Total** | | **900** | **650** | **32** | **170** | **48** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1076,9 +1076,9 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Écarté : aucun gain possible ; le DNS chiffré de repli garde déjà ses réponses selon leur durée de vie, le résolveur d'Android aussi, et l'API système ne donne pas la durée de vie (un 3e cache servirait des adresses périmées après un changement de réseau) |
 | CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Écarté : aucun effet sur le premier octet (cache vide au démarrage) ; les résolutions suivantes passent par le cache du résolveur d'Android |
 | CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Écarté : pré-connexion TLS impossible par l'API publique d'OkHttp 5.5.1 (AddressPolicy interne) ; le DNS seul gagnerait une résolution, au prix de requêtes DNS pour tous les sites activés à la simple ouverture de l'écran (vie privée, coupe-circuit VPN) |
-| CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Prévu (lot 4) |
-| CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 4) |
-| CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 4) |
+| CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Fait, lot 4 (PeerSpeedMemoryTest, HistoriqueSourcesTest) : 10 000 entrées au plus pour BitTorrent (vitesses-pairs.tsv, écriture atomique) ; eMule garde vitesse et place en file dans ses sources enregistrées |
+| CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 4 (HistoriquePairsBtTest) : pairs rapides de la dernière fois contactés en premier, torrents publics seulement, aucun pair retiré |
+| CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Fait, lot 4 (HistoriqueSourcesTest) : source rapide de la dernière fois demandée en 1re position au lieu de la 13e sur 50 ; toutes les sources toujours demandées, envois inchangés |
 | CX-25 |Chronomètres de connexion dans le journal et le diagnostic | Partage P2P | — | — | — | — | core/Chrono + app | — | Réimplémentation | Fait, PR 55 |
 | CX-26 |Mesures de connexion publiées dans le tableau de performances | Partage P2P | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu (lot 5) |
 | CX-27 |eMule démarre avec les options du réseau réel ; ouverture des ports changée sans redémarrer | rapport de diagnostic du mainteneur (build 514) | eMule | — | — | — | net-ed2k + app | — | Réimplémentation | Fait, PR 55 |
