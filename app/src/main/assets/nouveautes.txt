@@ -132,3 +132,12 @@
 - Police, texte plus gras et coins carrés ou arrondis.
 - Après un changement de taille, « Garder cet affichage ? » : sans réponse, l'affichage d'avant revient en 15 secondes.
 - « Annuler les changements », « Réinitialiser l'affichage », et en secours l'appui long sur l'icône : « Affichage par défaut ».
+
+# Ajout et détail d'un torrent
+- Fenêtre d'ajout : les fichiers en arbre de dossiers (case d'un dossier pour tout son contenu, filtre par nom ou par type, tri), le nom du torrent modifiable et la disposition du contenu (original, sous-dossier ou sans sous-dossier) avec le chemin final affiché.
+- Toujours à l'ajout : espace libre face à la taille choisie, premiers et derniers morceaux d'abord, et limites propres au torrent (débits, connexions, envois, ratio et durée de partage).
+- Le détail d'un torrent passe à huit onglets : Graphique (débits sur deux minutes et sur une heure), Journal (ce qui arrive à ce torrent) et Avancé (données gaspillées, pièces ratées, derniers échanges) s'ajoutent.
+- Onglet Fichiers en arbre : priorité ou renommage d'un dossier entier, renommage en lot (texte ou expression régulière, numérotation, aperçu), disponibilité de chaque fichier, ouvrir ou partager un fichier terminé. La liste à plat reste à un geste.
+- Pairs triés et filtrés, fiche de chaque pair avec ses drapeaux expliqués et son nom d'hôte à la demande ; vue de l'essaim et priorité d'une plage de pièces dans l'onglet Pièces.
+- Infos : commentaire, auteur, date et source du torrent, temps restant avant le ratio visé, DHT, PEX et découverte locale par torrent (grisés pour un torrent privé), I2P seulement, super-seeding, rapport à copier ou partager.
+- Code QR du lien magnet, plus de valeurs à copier, et « Déplacer… » pour plusieurs torrents sélectionnés à la fois.
