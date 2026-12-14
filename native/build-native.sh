@@ -126,7 +126,10 @@ so=$WORK/bin/$target/libtorrent4j.so
 # undefined means a compiled Boost library is missing, and the app would only crash at launch
 # (seen with Boost 1.93, Boost.JSON needing Boost.Charconv).
 manque_boost() {
-  local m; m=$("$NM" -D --undefined-only "$1" | grep -E ' _ZN5boost' || true)
+  local u m
+  u=$("$NM" -D --undefined-only "$1") || { echo "nm a échoué sur $(basename "$1")" >&2; exit 1; }
+  # Fonctions (_ZN), fonctions membres const (_ZNK), vtables et typeinfo (_ZTV, _ZTI, _ZTS).
+  m=$(printf '%s\n' "$u" | grep -E ' _Z(NK?|T[VIS]N)5boost' || true)
   [ -z "$m" ] || { echo "Symboles Boost non définis dans $(basename "$1") (bibliothèque Boost compilée manquante) :" >&2; echo "$m" >&2; exit 1; }
 }
 manque_boost "$so"
