@@ -103,6 +103,16 @@
 - Once created: hashes, pieces, save or share the .torrent, copy the magnet, send to your seedbox. Your last choices are kept for next time.
 - A private torrent never gets a public tracker or a DHT node.
 
+# The BitTorrent tab, as complete as the eMule one
+- An always visible banner: speeds, peers, DHT, port, free space, turtle mode, and whether others can reach you. Tap it for the Connection window: ports, router, port test, advice.
+- Six sub-tabs: Torrents (the usual list), Peers and uploads, Statistics, Log, DHT and Tools.
+- Peers and uploads: every peer of all your torrents, with country and client, filters and sorting; long press to ban.
+- Statistics: charts over 1 hour, 24 hours and 30 days, volumes per day and per month (Wi-Fi and mobile data apart), per tracker and per category, engine counters explained.
+- Notifications: download finished, torrent in error, disk almost full.
+- The list your way: Comfortable, Compact or Detailed (pieces bar), information of your choice, colours by state, swipe to pause, "Remove finished from the list".
+- Public, I2P or I2P + public badge on torrents and search results (when I2P is on).
+- Units of your choice (KB, KiB, kB; Mbit/s) and icon shortcuts "Add a magnet", "Pause all", "Resume all".
+
 # Protection and privacy
 - App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
 - Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
