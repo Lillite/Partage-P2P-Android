@@ -40,7 +40,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) | 20 | 19 | 1 | 0 | 0 |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
-| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 82 | 1 | 92 | 1 |
+| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 81 | 2 | 92 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
@@ -59,7 +59,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **962** | **741** | **31** | **145** | **45** |
+| **Total** | | **962** | **740** | **32** | **145** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -430,7 +430,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-32 |Journal du torrent (annonces, erreurs, pairs bannis, pièces ratées) | Tixati, BiglyBT | — | BiglyBT, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + Tixati | Réimplémentation | Fait, PR 91 (lot 1b, LB-13) |
 | BU-33 |Options du torrent : débits, connexions | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-34 |Options du torrent : envois simultanés | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 91 (lot 1b, LB-14) |
-| BU-35 |Options du torrent : ratio, durée de partage, inactivité, et action à la limite | qBittorrent, Transmission | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
+| BU-35 |Options du torrent : ratio, durée de partage, inactivité, et action à la limite | qBittorrent, Transmission | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Partiel, PR 91 (lot 1b, LB-5 : ratio et durée par torrent ; inactivité et action au choix au lot 3) |
 | BU-36 |Priorité de bande passante (haute, normale, basse) | Tixati, µTorrent, BiglyBT | — | BiglyBT, µTorrent, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + µTorrent + Tixati | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-37 |Priorité par fichier, renommer, lire pendant le téléchargement | qBittorrent, Flud | — | qBittorrent, Flud | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Flud | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-38 |Arbre de dossiers : priorité et renommage d'un dossier entier | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 91 (lot 1b, LB-15, LB-16) |
@@ -506,7 +506,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-108 |Relancer seul un torrent bloqué (aucun pair depuis X min) | BiglyBT (Stopped Torrent Auto-starter) | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-109 |Condition d'arrêt : s'arrêter après réception des métadonnées ou après la vérification | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-110 |Revérifier automatiquement un torrent terminé | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
-| BU-111 |Ordre de téléchargement des fichiers (fichier 1, puis 2…), séquentiel par fichier | KTorrent (Download Order) | — | KTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 91 (lot 1b, LB-20) |
+| BU-111 |Ordre de téléchargement des fichiers (fichier 1, puis 2…), séquentiel par fichier | KTorrent (Download Order) | — | KTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire ; le tri de l'affichage est fait, PR 91, LB-20) |
 | BU-112 |Voir et régler la priorité pièce par pièce | Deluge (Pieces), Tixati | — | Deluge, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Deluge + Tixati | Réimplémentation | Fait, PR 91 (lot 1b, LB-21) |
 | BU-113 |Temps restant pour atteindre le ratio cible | ruTorrent (UploadETA) | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 91 (lot 1b, LB-22) |
 | BU-114 |Détection des faux et des pièges : exécutable dans un « film », archive protégée par mot de passe, raccourci .lnk, taille incohérente ; alerte avant et après l'ajout | eMule de l'appli, Flud | eMule | Flud | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : eMule + Flud | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
@@ -971,14 +971,14 @@ Cahier du lot 1b de l'inventaire BitTorrent : la fenêtre d'ajout et le détail 
 | LB-9 | Déplacer plusieurs torrents avec un seul sélecteur de dossier | qBittorrent | — | qBittorrent | — | — | net-bittorrent (moveMany), app (ui/TorrentsScreen.kt) | — | Réimplémentation | Fait (PR 91) |
 | LB-10 | Super-seeding après l'ajout, seulement sur un torrent complet | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT, libtorrent | — | — | net-bittorrent (setSuperSeedingChecked) | — | Réimplémentation | Fait (PR 91) |
 | LB-11 | Commentaire (liens ouvrables), créé avec, créé le, source | qBittorrent | — | qBittorrent | — | BEP 3 | net-bittorrent (TorrentFields) | — | Réimplémentation | Fait (PR 91) |
-| LB-12 | Graphique de débit du torrent (2 min à la seconde, 1 h à la minute) | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent (TorrentRates), app (ui/TorrentDetailExtras.kt) | — | Réimplémentation | Fait (PR 91) |
+| LB-12 | Graphique de débit du torrent (2 min à la seconde, 1 h à la minute) | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent (TorrentRates), app (ui/TorrentDetailTabs.kt) | — | Réimplémentation | Fait (PR 91) |
 | LB-13 | Journal du torrent, 500 lignes, filtre erreurs | BiglyBT, Deluge | — | BiglyBT, Deluge, libtorrent (alertes) | — | — | net-bittorrent (TorrentLog, TorrentLogListener) | — | Réimplémentation | Fait (PR 91) |
 | LB-14 | Envois simultanés max. dans les limites du torrent | qBittorrent | — | qBittorrent, libtorrent | — | — | app (ui/TorrentDetailScreen.kt), net-bittorrent (setLimits) | — | Réimplémentation | Fait (PR 91) |
 | LB-15 | Priorité d'un dossier | qBittorrent | — | qBittorrent | — | — | net-bittorrent (BtFileTree.withFolderPriority) | — | Réimplémentation | Fait (PR 91) |
 | LB-16 | Renommer un dossier | qBittorrent | — | qBittorrent | — | — | net-bittorrent (BtRename.folder, renameFolder) | — | Réimplémentation | Fait (PR 91) |
-| LB-17 | Ouvrir ou partager un fichier terminé depuis l'onglet Fichiers | Flud, LibreTorrent | — | Flud, LibreTorrent | Android (FileProvider) | — | app (ui/TorrentDetailExtras.kt, FinishedFiles) | — | Réimplémentation | Fait (PR 91) |
-| LB-18 | Tri, filtre et fiche des pairs, drapeaux expliqués | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent (PeerSort), app (ui/TorrentDetailExtras.kt) | — | Réimplémentation | Fait (PR 91) |
-| LB-19 | Nom d'hôte d'un pair à la demande, en cache, jamais pour I2P | qBittorrent (résolution des pays et des noms) | — | qBittorrent | — | DNS inverse | app (ui/TorrentDetailExtras.kt) | — | Réimplémentation | Fait (PR 91) |
+| LB-17 | Ouvrir ou partager un fichier terminé depuis l'onglet Fichiers | Flud, LibreTorrent | — | Flud, LibreTorrent | Android (FileProvider) | — | app (ui/TorrentDetailFiles.kt, FinishedFiles) | — | Réimplémentation | Fait (PR 91) |
+| LB-18 | Tri, filtre et fiche des pairs, drapeaux expliqués | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent (PeerSort), app (ui/TorrentDetailFiles.kt) | — | Réimplémentation | Fait (PR 91) |
+| LB-19 | Nom d'hôte d'un pair à la demande, en cache, jamais pour I2P | qBittorrent (résolution des pays et des noms) | — | qBittorrent | — | DNS inverse | app (ui/TorrentDetailFiles.kt) | — | Réimplémentation | Fait (PR 91) |
 | LB-20 | Ordre des fichiers : nom, taille, progression, priorité, ordre du torrent | qBittorrent | — | qBittorrent | — | — | net-bittorrent (BtFileTree.Sort) | — | Réimplémentation | Fait (PR 91) |
 | LB-21 | Priorité d'une plage de pièces et carte des priorités | BiglyBT | — | BiglyBT, libtorrent | — | — | net-bittorrent (setPieceRange, piecePriorities) | — | Réimplémentation | Fait (PR 91) |
 | LB-22 | Temps restant avant le ratio visé | BiglyBT | — | BiglyBT | — | — | net-bittorrent (secondsToRatio) | — | Réimplémentation | Fait (PR 91) |
@@ -986,11 +986,11 @@ Cahier du lot 1b de l'inventaire BitTorrent : la fenêtre d'ajout et le détail 
 | LB-24 | Rapport texte d'un torrent, adresses masquées | BiglyBT | — | BiglyBT | — | — | net-bittorrent (TorrentReport) | — | Réimplémentation | Fait (PR 91) |
 | LB-25 | Onglet Avancé : gaspillage, pièces ratées, temps depuis envoi et réception, candidats | qBittorrent, Deluge | — | qBittorrent, Deluge, libtorrent | — | — | net-bittorrent (TorrentAdvanced) | — | Réimplémentation | Fait (PR 91) |
 | LB-26 | Vue essaim : pièces de chaque pair connecté | BiglyBT (vue essaim) | — | BiglyBT | — | — | net-bittorrent (SwarmView, swarm) | — | Réimplémentation | Fait (PR 91) |
-| LB-27 | I2P seulement pour un torrent | BiglyBT (réseaux par torrent) | — | BiglyBT, libtorrent | I2P | — | net-bittorrent (setI2pOnly) | — | Réimplémentation | Fait (PR 91) |
+| LB-27 | Marquer un torrent comme torrent I2P (I2P seul, ou mixte selon le réglage) | BiglyBT (réseaux par torrent) | — | BiglyBT, libtorrent | I2P | — | net-bittorrent (setI2pOnly) | — | Réimplémentation | Fait (PR 91) |
 | LB-28 | Disponibilité par fichier | qBittorrent | — | qBittorrent | — | — | net-bittorrent (BtFileTree.fileAvailability) | — | Réimplémentation | Fait (PR 91) |
 | LB-29 | DHT, PEX, LSD par torrent et pairs par source, grisés sur un torrent privé | BiglyBT, Deluge | — | BiglyBT, Deluge, libtorrent | — | BEP 5, BEP 11, BEP 14 | net-bittorrent (setSources, PeerSources, TorrentSourceFlags) | — | Réimplémentation | Fait (PR 91) |
 | LB-30 | Détail à huit onglets : Graphique, Journal, Avancé ajoutés | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | app (ui/TorrentDetailScreen.kt) | — | Réimplémentation | Fait (PR 91) |
-| LB-31 | Accessibilité de l'arbre, des cases, des cartes et du graphique | Android (TalkBack) | — | — | Android | — | app (ui/BtFileTreeUi.kt, ui/TorrentDetailExtras.kt) | — | Réimplémentation | Fait (PR 91) |
+| LB-31 | Accessibilité de l'arbre, des cases, des cartes et du graphique | Android (TalkBack) | — | — | Android | — | app (ui/BtFileTreeUi.kt, ui/TorrentDetailTabs.kt, ui/TorrentDetailFiles.kt) | — | Réimplémentation | Fait (PR 91) |
 | LB-32 | Arbre de 10 000 fichiers fluide (test automatique) | Règles du projet | — | — | — | — | app (androidTest DetailTorrentTest) | — | Réimplémentation | Fait (PR 91) |
 | LB-33 | Torrent privé : aucune fonction maison, interrupteurs grisés | Règles du projet | — | — | — | — | net-bittorrent (TorrentSourceFlags.canChange, setSources) | — | Réimplémentation | Fait (PR 91) |
 | LB-34 | Captures clair et sombre de l'ajout et du détail | Règles du projet | — | — | — | — | app (androidTest DetailTorrentTest) et CI | — | Réimplémentation | Fait (PR 91) |

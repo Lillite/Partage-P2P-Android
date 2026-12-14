@@ -3,11 +3,17 @@ package fr.lillite.partage.ui
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
@@ -19,8 +25,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,8 +36,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtFileTree
@@ -39,6 +49,7 @@ import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.PeerRow
 import fr.lillite.partage.bittorrent.PeerSort
 import fr.lillite.partage.bittorrent.StreamServer
+import fr.lillite.partage.bittorrent.TorrentReport
 import fr.lillite.partage.core.Format
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -98,8 +109,14 @@ internal fun PeerCard(vm: MainViewModel, p: PeerRow, close: () -> Unit) {
                 // LB-19: the lookup is only made on request (it tells the peer's DNS that we look)
                 when {
                     host != null -> l("Nom d'hôte", host!!)
+
                     looking -> Text("Recherche du nom…", style = MaterialTheme.typography.bodySmall)
+
                     !canLookUpHost(p) -> Unit
+
+                    // through a proxy or I2P, the phone's own DNS would tell who we look at
+                    (vm.settings.value.bt ?: vm.btSettings()).proxyType != fr.lillite.partage.bittorrent.ProxyType.NONE -> Unit
+
                     else -> TextButton({ looking = true }) { Text("Chercher le nom d'hôte") }
                 }
             }
@@ -119,7 +136,11 @@ internal fun PiecesExtras(vm: MainViewModel, id: String, d: BtDetail) {
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
     Text("Priorité d'une plage de pièces", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-    Text("Pièces 0 à ${d.pieces - 1}. Utile pour avoir tôt un passage précis d'une vidéo.", style = MaterialTheme.typography.bodySmall)
+    Text(
+        "Pièces 0 à ${d.pieces - 1}. Utile pour avoir tôt un passage précis d'une vidéo. " +
+            "Changer la priorité d'un fichier remet ses pièces à la priorité du fichier.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
         OutlinedTextField(first, { first = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("De") }, singleLine = true, keyboardOptions = digits)
@@ -183,9 +204,9 @@ internal fun PiecesExtras(vm: MainViewModel, id: String, d: BtDetail) {
 @Composable
 internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDetail, tree: FileTreeState, flat: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val root = remember(d.files) {
-        BtFileTree.build(d.files.map { BtFileTree.Leaf(it.index, it.path, it.size, it.done, it.priority, it.availability) })
-    }
+    val leaves = remember(d.files) { d.files.map { BtFileTree.Leaf(it.index, it.path, it.size, it.done, it.priority, it.availability) } }
+    val built = rememberTreeRows(leaves, tree)
+    val root = built?.first
     var renamingFolder by remember { mutableStateOf<String?>(null) }
     var batch by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -194,7 +215,7 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
         if (!tree.asTree) { flat(); return@Column }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             fileTreeRows(
-                BtFileTree.rows(root, tree.expanded, tree.sort, tree.query, tree.kinds), tree,
+                built?.second.orEmpty(), tree,
                 FileTreeActions(
                     check = { folder, file, wanted ->
                         vm.background {
@@ -269,7 +290,7 @@ private fun BatchRenameDialog(vm: MainViewModel, id: String, d: BtDetail, close:
     var numbering by remember { mutableStateOf("") }
     val paths = remember(d.files) { d.files.associate { it.index to it.path } }
     val plan = remember(find, replace, regex, numbering, paths) {
-        if (find.isEmpty()) BtRename.Plan(emptyList(), null) else BtRename.batch(paths, find, replace, regex, numbering)
+        if (find.isEmpty() && '#' !in numbering) BtRename.Plan(emptyList(), null) else BtRename.batch(paths, find, replace, regex, numbering)
     }
     AlertDialog(
         onDismissRequest = close,

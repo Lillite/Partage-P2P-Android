@@ -10,18 +10,19 @@ import java.util.concurrent.ConcurrentHashMap
  * (LB-24). Pure, except the two small per-torrent stores fed by the engine.
  */
 
-/** One line of a torrent's own log. */
-data class TorrentLogLine(val time: Long, val error: Boolean, val text: String)
+/** One line of a torrent's own log; [seq] is unique in the app run, so a list can key on it. */
+data class TorrentLogLine(val time: Long, val error: Boolean, val text: String, val seq: Long = 0)
 
 /** The last [max] lines of each torrent (LB-13), kept while the app runs. */
 class TorrentLog(private val max: Int = 500) {
     private val lines = ConcurrentHashMap<String, ArrayDeque<TorrentLogLine>>()
+    private val counter = java.util.concurrent.atomic.AtomicLong()
 
     fun add(id: String, text: String, error: Boolean = false, time: Long = System.currentTimeMillis()) {
         if (id.isEmpty()) return
         val q = lines.getOrPut(id) { ArrayDeque() }
         synchronized(q) {
-            q.addLast(TorrentLogLine(time, error, text))
+            q.addLast(TorrentLogLine(time, error, text, counter.incrementAndGet()))
             while (q.size > max) q.removeFirst()
         }
     }
@@ -76,6 +77,13 @@ class TorrentRates {
     /** Drops torrents no longer in the list. */
     fun keepOnly(ids: Set<String>) { all.keys.retainAll(ids) }
 
+    /** Average upload rate over the last hour (minutes), else the last seconds; for LB-22. */
+    fun averageUp(id: String): Long {
+        val m = minutes(id)
+        val pts = m.ifEmpty { seconds(id) }
+        return if (pts.isEmpty()) 0L else pts.sumOf { it.up } / pts.size
+    }
+
     companion object {
         const val SECONDS = 120
         const val MINUTES = 60
@@ -85,7 +93,7 @@ class TorrentRates {
 
 /** Sorting and filtering of a torrent's peers (LB-18). */
 object PeerSort {
-    enum class By(val label: String) { RATE("Débit"), DOWN("Réception"), UP("Envoi"), CLIENT("Client"), PROGRESS("Progression"), TRANSPORT("Transport"), ADDRESS("Adresse") }
+    enum class By(val label: String) { ORIGINAL("Ordre d'origine"), RATE("Débit"), DOWN("Réception"), UP("Envoi"), CLIENT("Client"), PROGRESS("Progression"), TRANSPORT("Transport"), ADDRESS("Adresse") }
 
     fun apply(peers: List<PeerRow>, by: By, query: String = "", country: (PeerRow) -> String = { "" }): List<PeerRow> {
         val q = query.trim()
@@ -94,6 +102,7 @@ object PeerSort {
                 p.source.contains(q, true) || country(p).contains(q, true)
         }
         return when (by) {
+            By.ORIGINAL -> kept
             By.RATE -> kept.sortedByDescending { it.downRate.toLong() + it.upRate }
             By.DOWN -> kept.sortedByDescending { it.downRate }
             By.UP -> kept.sortedByDescending { it.upRate }
@@ -122,7 +131,18 @@ data class PeerSources(val tracker: Int, val dht: Int, val pex: Int, val lsd: In
 }
 
 /** Per-torrent switches of the peer sources (LB-29) and I2P (LB-27). */
-data class TorrentSourceFlags(val dht: Boolean, val pex: Boolean, val lsd: Boolean, val i2pOnly: Boolean, val isPrivate: Boolean) {
+data class TorrentSourceFlags(
+    /** This torrent's own choice (not disabled); the DHT also needs [dhtGeneral]. */
+    val dht: Boolean,
+    val pex: Boolean,
+    val lsd: Boolean,
+    val i2pOnly: Boolean,
+    val isPrivate: Boolean,
+    /** The general DHT setting. */
+    val dhtGeneral: Boolean = true,
+    /** Every tracker is on I2P: the I2P mark cannot be taken off. */
+    val i2pTrackersOnly: Boolean = false,
+) {
     /** On a private torrent the three stay off whatever is asked (LB-33). */
     val canChange: Boolean get() = !isPrivate
 }
@@ -214,13 +234,20 @@ object TorrentReport {
         d.files.forEach { appendLine("- ${it.path} · ${size(it.size)} · ${(it.progress * 100).toInt()} % · ${it.priority.label}") }
         appendLine()
         appendLine("Trackers (${d.trackers.size}) :")
-        d.trackers.forEach { appendLine("- ${it.url} · ${if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas"}${if (it.message.isNotBlank()) " · " + it.message else ""}") }
+        // a tracker address may carry a passkey: only its host, and nothing of a private one
+        d.trackers.forEach { appendLine("- ${trackerShown(it.url, t.isPrivate, withAddresses)} · ${if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas"}${if (it.message.isNotBlank()) " · " + it.message else ""}") }
         appendLine()
         appendLine("Pairs (${d.peers.size}) :")
         d.peers.forEach { p ->
             val who = if (withAddresses) p.address else maskAddress(p.address)
             appendLine("- $who · ${p.client} · ${p.connection} · ${(p.progress * 100).toInt()} % · ${p.flags}")
         }
+    }
+
+    fun trackerShown(url: String, isPrivate: Boolean, full: Boolean): String = when {
+        full -> url
+        isPrivate -> "tracker privé"
+        else -> url.substringBefore("://", "").let { if (it.isEmpty()) "" else "$it://" } + NetBadge.host(url)
     }
 
     /** « 203.0.113.45:6881 » → « 203.0.x.x » ; IPv6 keeps its first two groups. */

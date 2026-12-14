@@ -1185,9 +1185,10 @@ class TorrentEngine(
         val cells = minOf(BtDetail.MAP_CELLS, nPieces)
         val map = FloatArray(cells)
         val avail = IntArray(cells) { Int.MAX_VALUE }
+        // read once: the pieces map and the files' availability (LB-28) both use it
+        val availability = runCatching { h.pieceAvailability() }.getOrDefault(IntArray(0))
         if (cells > 0) {
             val have = st.pieces()
-            val availability = runCatching { h.pieceAvailability() }.getOrDefault(IntArray(0))
             val counts = IntArray(cells)
             for (p in 0 until nPieces) {
                 val c = (p.toLong() * cells / nPieces).toInt()
@@ -1208,7 +1209,7 @@ class TorrentEngine(
             val have = st.pieces()
             val spans = (0 until fs.numFiles()).map { FileSpan(fs.fileOffset(it), fs.fileSize(it), fs.padFileAt(it)) }
             val fileAvail = runCatching {
-                BtFileTree.fileAvailability(spans, fs.pieceLength(), h.pieceAvailability()) { p -> p < have.size() && have.getBit(p) }
+                BtFileTree.fileAvailability(spans, fs.pieceLength(), availability) { p -> p < have.size() && have.getBit(p) }
             }.getOrDefault(FloatArray(0))
             (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { i ->
                 FileRow(
@@ -1423,6 +1424,7 @@ class TorrentEngine(
         File(resumeDir, "$id.resume").delete()
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
+        torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
@@ -1439,13 +1441,17 @@ class TorrentEngine(
     // ---- Torrent detail (lot 1b) ----
 
     /** Counters, options and the .torrent's own fields of one torrent (LB-11, LB-25, LB-27, LB-29). */
-    fun advanced(id: String): TorrentAdvanced? = withHandle(id) { h ->
+    fun advanced(id: String): TorrentAdvanced? {
+        val info = torrentFields(id)
+        return withHandle(id) { h -> advancedOf(id, h, info) }
+    }
+
+    private fun advancedOf(id: String, h: TorrentHandle, info: TorrentFields): TorrentAdvanced {
         val st = h.status().swig()
         val flags = h.flags
         val now = System.currentTimeMillis() / 1000
         fun since(t: Long) = if (t <= 0) -1L else (now - t).coerceAtLeast(0)
-        val info = torrentFields(id)
-        TorrentAdvanced(
+        return TorrentAdvanced(
             failedBytes = st.getTotal_failed_bytes(),
             redundantBytes = st.getTotal_redundant_bytes(),
             wastedBytes = st.getTotal_failed_bytes() + st.getTotal_redundant_bytes(),
@@ -1460,11 +1466,13 @@ class TorrentEngine(
             superSeeding = flags.and_(TorrentFlags.SUPER_SEEDING).non_zero(),
             firstLast = meta[id].firstLast ?: settings.firstLastPiecesFirst,
             sources = TorrentSourceFlags(
-                dht = !flags.and_(TorrentFlags.DISABLE_DHT).non_zero() && settings.dht,
+                dht = !flags.and_(TorrentFlags.DISABLE_DHT).non_zero(),
                 pex = !flags.and_(TorrentFlags.DISABLE_PEX).non_zero(),
                 lsd = !flags.and_(TorrentFlags.DISABLE_LSD).non_zero(),
                 i2pOnly = flags.and_(TorrentFlags.I2P_TORRENT).non_zero(),
                 isPrivate = isPrivate(h),
+                dhtGeneral = settings.dht,
+                i2pTrackersOnly = h.trackers().let { tr -> tr.isNotEmpty() && tr.all { NetBadge.host(it.url()).endsWith(".i2p") } },
             ),
             comment = info.comment,
             creator = info.creator,
@@ -1475,9 +1483,13 @@ class TorrentEngine(
 
     private val fieldsCache = ConcurrentHashMap<String, TorrentFields>()
 
-    /** Comment, creator, date and source of the .torrent (LB-11), read once from the file we keep. */
+    /**
+     * Comment, creator, date and source of the .torrent (LB-11), read once from the file we keep,
+     * outside the session lock. A magnet without its metadata yet is asked again later.
+     */
     private fun torrentFields(id: String): TorrentFields = fieldsCache[id] ?: run {
-        val bytes = File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.readBytes() ?: exportTorrent(id)
+        val file = File(torrentsDir, "$id.torrent")
+        val bytes = if (file.isFile) runCatching { file.readBytes() }.getOrNull() else null
         val f = bytes?.let { TorrentFields.of(it) } ?: return TorrentFields()
         fieldsCache[id] = f
         f
@@ -1492,11 +1504,35 @@ class TorrentEngine(
         true
     } ?: false
 
-    /** I2P only for this torrent (LB-27): its peers come only from I2P. */
-    fun setI2pOnly(id: String, on: Boolean) {
-        withHandle(id) { h -> if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT) }
-        torrentLog.add(id, if (on) "I2P seulement" else "Réseaux du réglage général")
-    }
+    enum class Source { DHT, PEX, LSD }
+
+    /** One source of this torrent (LB-29), the others left as they are; refused on a private torrent (LB-33). */
+    fun setSource(id: String, source: Source, on: Boolean): Boolean = withHandle(id) { h ->
+        if (isPrivate(h)) return@withHandle false
+        val f = when (source) {
+            Source.DHT -> TorrentFlags.DISABLE_DHT
+            Source.PEX -> TorrentFlags.DISABLE_PEX
+            Source.LSD -> TorrentFlags.DISABLE_LSD
+        }
+        if (on) h.unsetFlags(f) else h.setFlags(f)
+        torrentLog.add(id, "Source ${source.name} : ${if (on) "oui" else "non"}")
+        true
+    } ?: false
+
+    /**
+     * Marks this torrent as an I2P torrent (LB-27, libtorrent's i2p_torrent flag): it then finds
+     * its peers on I2P only, or on I2P and the public network when the « mixte » setting is on.
+     * A torrent whose trackers are all on I2P keeps the mark. Peers already connected stay.
+     */
+    fun setI2pOnly(id: String, on: Boolean): Boolean = withHandle(id) { h ->
+        val was = h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()
+        if (was == on) return@withHandle true
+        val allI2p = h.trackers().let { tr -> tr.isNotEmpty() && tr.all { NetBadge.host(it.url()).endsWith(".i2p") } }
+        if (!on && allI2p) return@withHandle false
+        if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT)
+        torrentLog.add(id, if (on) "Marqué torrent I2P" else "Réseaux du réglage général")
+        true
+    } ?: false
 
     /** First and last pieces first for this torrent (LB-4); off puts the pieces back as the files ask. */
     fun setFirstLast(id: String, on: Boolean) {
@@ -1511,6 +1547,9 @@ class TorrentEngine(
         meta.update(id) { it.copy(ratioTarget = ratio?.takeIf { r -> r > 0f }, seedMinutes = minutes?.takeIf { m -> m > 0 }) }
     }
 
+    /** This torrent's own ratio and sharing time, null = the general setting. */
+    fun shareLimits(id: String): Pair<Float?, Int?> = meta[id].let { it.ratioTarget to it.seedMinutes }
+
     /** The ratio this torrent aims at: its own, else the general one, 0 = none. */
     fun ratioTarget(id: String): Float = meta[id].ratioTarget ?: settings.shareRatioLimit
 
@@ -1523,11 +1562,12 @@ class TorrentEngine(
         for (t in _torrents.value) {
             val m = meta[t.id]
             if (m.ratioTarget == null && m.seedMinutes == null) continue
-            if (t.state != fr.lillite.partage.core.TransferState.FINISHED && t.state != fr.lillite.partage.core.TransferState.SEEDING) continue
+            // a paused complete torrent shows FINISHED: only one that still shares is stopped, once
+            if (t.state != fr.lillite.partage.core.TransferState.SEEDING) continue
             val ratioDone = m.ratioTarget?.let { t.ratio >= it } ?: false
             val timeDone = m.seedMinutes?.let { t.seedingSeconds >= it * 60L } ?: false
             if (ratioDone || timeDone) {
-                handle(t.id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause() }
+                pause(t.id)
                 torrentLog.add(t.id, if (ratioDone) "Ratio de ${m.ratioTarget} atteint : partage arrêté" else "Durée de partage atteinte : partage arrêté")
             }
         }
@@ -1548,12 +1588,6 @@ class TorrentEngine(
         return withHandle(id) { h -> plan.changes.forEach { c -> BtRename.safePath(c.after)?.let { h.renameFile(c.index, it) } }; plan.changes.size } ?: 0
     }
 
-    /** Paths of the torrent's files, pad files left out. */
-    fun filePaths(id: String): Map<Int, String> = withHandle(id) { h ->
-        val fs = h.torrentFile()?.files() ?: return@withHandle emptyMap()
-        (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.associateWith { fs.filePath(it) }
-    } ?: emptyMap()
-
     /** Piece priorities (LB-21), libtorrent's 0..7. */
     fun piecePriorities(id: String): IntArray = withHandle(id) { h -> h.piecePriorities().map { it.swig().toInt() }.toIntArray() } ?: IntArray(0)
 
@@ -1565,7 +1599,7 @@ class TorrentEngine(
             val a = first.coerceIn(0, prios.size - 1); val b = last.coerceIn(a, prios.size - 1)
             for (p in a..b) prios[p] = org.libtorrent4j.Priority.fromSwig(priority.value)
             h.prioritizePieces(prios)
-            torrentLog.add(id, "Pièces ${a + 1} à ${b + 1} : priorité ${priority.label.lowercase()}")
+            torrentLog.add(id, "Pièces $a à $b : priorité ${priority.label.lowercase()}")
         }
     }
 

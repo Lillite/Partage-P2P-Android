@@ -72,7 +72,8 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
     var firstLast by remember { mutableStateOf(vm.btSettings().firstLastPiecesFirst) }
     var limits by remember { mutableStateOf(AddLimits()) }
     val tree = remember(preview?.id) { FileTreeState() }
-    val treeRoot = treeRoot(files, priorities)
+    val treeBuilt = rememberTreeRows(leavesOf(files, priorities), tree)
+    val treeRoot = treeBuilt?.first
 
     Dialog(onDismissRequest = { vm.cancelAdd() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -181,7 +182,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     }
                     if (preview != null && tree.asTree) {
                         fileTreeRows(
-                            BtFileTree.rows(treeRoot, tree.expanded, tree.sort, tree.query, tree.kinds), tree,
+                            treeBuilt?.second.orEmpty(), tree,
                             FileTreeActions(
                                 check = { folder, file, wanted ->
                                     if (folder != null) {
@@ -252,12 +253,6 @@ private fun Option(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 internal fun leavesOf(files: List<TorrentFileEntry>, priorities: List<FilePriority>): List<BtFileTree.Leaf> =
     files.filter { !it.padding }.map { BtFileTree.Leaf(it.index, it.path, it.size, priority = priorities.getOrElse(it.index) { FilePriority.NORMAL }) }
 
-@Composable
-private fun treeRoot(files: List<TorrentFileEntry>, priorities: List<FilePriority>): BtFileTree.Folder {
-    val root by remember(files) { androidx.compose.runtime.derivedStateOf { BtFileTree.build(leavesOf(files, priorities)) } }
-    return root
-}
-
 /** Limits typed on the add window (LB-5); blank = the general setting. */
 data class AddLimits(
     val down: String = "",
@@ -267,12 +262,17 @@ data class AddLimits(
     val ratioText: String = "",
     val minutes: String = "",
 ) {
-    fun downKb() = down.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
-    fun upKb() = up.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+    fun downKb() = down.trim().toIntOrNull()?.coerceIn(0, MAX_KIB) ?: 0
+    fun upKb() = up.trim().toIntOrNull()?.coerceIn(0, MAX_KIB) ?: 0
     fun connections() = conns.trim().toIntOrNull()?.takeIf { it > 0 }
     fun uploads() = slots.trim().toIntOrNull()?.takeIf { it > 0 }
     fun ratio() = ratioText.trim().replace(',', '.').toFloatOrNull()?.takeIf { it > 0f }
     fun seedMinutes() = minutes.trim().toIntOrNull()?.takeIf { it > 0 }
+
+    companion object {
+        /** KiB/s that still fit in libtorrent's int of bytes per second once multiplied. */
+        const val MAX_KIB = Int.MAX_VALUE / 1024
+    }
 }
 
 @Composable

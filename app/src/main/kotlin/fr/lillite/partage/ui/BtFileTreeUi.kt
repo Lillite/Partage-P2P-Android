@@ -45,8 +45,8 @@ import fr.lillite.partage.core.Format
 
 /**
  * The files of a torrent as a tree (lot 1b, LB-1, LB-15, LB-20, LB-28, LB-31), shared by the add
- * window and the detail's Files tab. The screen keeps the state ([FileTreeState]); the rows come
- * from [BtFileTree.rows], computed by the caller off the main thread when the torrent is large.
+ * window and the detail's Files tab. The screen keeps the state ([FileTreeState]); the tree and
+ * its rows are computed off the main thread by [rememberTreeRows] (LB-32).
  */
 class FileTreeState {
     var expanded by mutableStateOf(setOf<String>())
@@ -87,6 +87,20 @@ fun FileTreeTools(state: FileTreeState, root: BtFileTree.Folder?, modifier: Modi
             }
         }
     }
+}
+
+/** The tree of [leaves] and its visible rows, built on a background thread; null until ready. */
+@Composable
+fun rememberTreeRows(leaves: List<BtFileTree.Leaf>, state: FileTreeState): Pair<BtFileTree.Folder, List<BtFileTree.Row>>? {
+    val result by androidx.compose.runtime.produceState<Pair<BtFileTree.Folder, List<BtFileTree.Row>>?>(
+        null, leaves, state.expanded, state.sort, state.query, state.kinds,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val root = BtFileTree.build(leaves)
+            root to BtFileTree.rows(root, state.expanded, state.sort, state.query, state.kinds)
+        }
+    }
+    return result
 }
 
 /** What a line of the tree can do; null actions are not offered. */
@@ -186,7 +200,7 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
 
 /** LB-18, LB-19: sort and filter of the peers, and a card per peer with its host name on demand. */
 class PeerViewState {
-    var by by mutableStateOf(PeerSort.By.RATE)
+    var by by mutableStateOf(PeerSort.By.ORIGINAL)
     var query by mutableStateOf("")
     var card by mutableStateOf<String?>(null)
 }

@@ -233,6 +233,9 @@ object BtLayout {
 
     /** Where the data will land, for the preview under the choice. */
     fun preview(savePath: String, paths: List<String>, pad: List<Boolean>, originalName: String, name: String, mode: Mode): String {
+        val real = paths.filterIndexed { i, _ -> !pad.getOrElse(i) { false } }
+        // without its top folder the files land straight in the folder chosen
+        if (mode == Mode.NO_SUBFOLDER && real.size > 1 && rootFolder(real) != null) return savePath.trimEnd('/') + "/"
         val first = paths.indices.firstOrNull { !pad.getOrElse(it) { false } } ?: return savePath
         val p = renames(paths, pad, originalName, name, mode)[first] ?: paths[first]
         val top = if ('/' in p) p.substringBefore('/') + "/" else p
@@ -242,11 +245,16 @@ object BtLayout {
 
 /** Renaming files and folders inside a torrent (LB-16, LB-23): checks and batch plans. */
 object BtRename {
-    /** A name typed by the user, made safe: no slash, no control character, no « . » or « .. ». */
+    /**
+     * A name typed by the user, made safe: no slash, no control character, no « . » or « .. »,
+     * none of the characters a FAT or exFAT memory card refuses, no dot or space at the end.
+     */
     fun clean(name: String): String {
-        val n = name.trim().filter { it >= ' ' && it != '/' && it != '\\' }
+        val n = name.trim().filter { it >= ' ' && it !in FORBIDDEN }.trimEnd('.', ' ')
         return if (n == "." || n == "..") "" else n
     }
+
+    private const val FORBIDDEN = "/\\:*?\"<>|"
 
     /** A path inside the torrent: each part cleaned, none empty, nothing that climbs out. */
     fun safePath(path: String): String? {
@@ -273,7 +281,10 @@ object BtRename {
     /**
      * Replaces [find] by [replace] in the file NAMES (never the folders), as text or as a regular
      * expression, then numbers them when [numbering] holds « # » (# → 1, 2… padded to the count).
-     * Refused: an invalid expression, an empty name, two files given the same path.
+     * With [find], only the names it matches change (and are numbered); without it, numbering
+     * applies to every file. Refused: an invalid expression, an empty name, two files given the
+     * same path, and a file given the present path of another one (libtorrent renames one file at
+     * a time, so the other would still be in the way).
      */
     @Suppress("CyclomaticComplexMethod", "ReturnCount") // each refusal returns its own reason
     fun batch(paths: Map<Int, String>, find: String, replace: String, regex: Boolean, numbering: String = ""): Plan {
@@ -281,10 +292,12 @@ object BtRename {
         val sorted = paths.entries.sortedBy { it.key }
         val width = sorted.size.toString().length
         val changes = ArrayList<Change>()
-        for ((n, e) in sorted.withIndex()) {
-            val (i, p) = e
+        var n = 0
+        for ((i, p) in sorted) {
             val dir = p.substringBeforeLast('/', "")
             val name = p.substringAfterLast('/')
+            val matches = find.isEmpty() || (pattern?.containsMatchIn(name) ?: name.contains(find))
+            if (!matches) continue
             var after = when {
                 find.isEmpty() -> name
                 pattern != null -> runCatching { pattern.replace(name, replace) }.getOrElse { return Plan(emptyList(), "Remplacement invalide : ${it.message}") }
@@ -292,7 +305,8 @@ object BtRename {
             }
             if (numbering.contains('#')) {
                 val ext = after.substringAfterLast('.', "")
-                after = numbering.replace("#", (n + 1).toString().padStart(width, '0')) + if (ext.isNotEmpty() && '.' in after) ".$ext" else ""
+                n++
+                after = numbering.replace("#", n.toString().padStart(width, '0')) + if (ext.isNotEmpty() && '.' in after) ".$ext" else ""
             }
             after = clean(after)
             if (after.isEmpty()) return Plan(emptyList(), "Un nom deviendrait vide : $name")
@@ -302,6 +316,9 @@ object BtRename {
         val finals = paths.toMutableMap().apply { changes.forEach { put(it.index, it.after) } }
         val twice = finals.values.groupingBy { it.lowercase() }.eachCount().filterValues { it > 1 }.keys
         if (twice.isNotEmpty()) return Plan(changes, "Deux fichiers auraient le même nom : ${twice.first()}")
+        val present = paths.entries.associate { it.value.lowercase() to it.key }
+        val blocked = changes.firstOrNull { c -> present[c.after.lowercase()]?.let { it != c.index } == true }
+        if (blocked != null) return Plan(changes, "« ${blocked.after.substringAfterLast('/')} » est déjà le nom d'un autre fichier : renomme en deux fois")
         return Plan(changes, null)
     }
 }

@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package fr.lillite.partage.ui
 
@@ -7,7 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,8 +182,10 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
             var up by remember { mutableStateOf("") }
             var conns by remember { mutableStateOf("") }
             var slots by remember { mutableStateOf("") }
-            var ratio by remember { mutableStateOf("") }
-            var minutes by remember { mutableStateOf("") }
+            // this torrent's own ratio and time, shown so that they can be kept, changed or emptied
+            val own = remember(id) { vm.bt.shareLimits(id) }
+            var ratio by remember { mutableStateOf(own.first?.toString().orEmpty()) }
+            var minutes by remember { mutableStateOf(own.second?.toString().orEmpty()) }
             AlertDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text("Limites de ce torrent") },
@@ -192,17 +198,18 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                         OutlinedTextField(slots, { slots = it.filter(Char::isDigit) }, label = { Text("Envois simultanés max. (vide = réglage général)") }, singleLine = true)
                         OutlinedTextField(ratio, { ratio = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, label = { Text("Ratio puis pause (vide = réglage général)") }, singleLine = true)
                         OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Partage max. en minutes (vide = réglage général)") }, singleLine = true)
+                        Text("Un ratio ou une durée générale plus basse arrête aussi ce torrent.", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
                     TextButton({
-                        val d = (down.toIntOrNull() ?: 0) * 1024; val u = (up.toIntOrNull() ?: 0) * 1024; val c = conns.toIntOrNull()
+                        val d = (down.toIntOrNull() ?: 0).coerceIn(0, AddLimits.MAX_KIB) * 1024; val u = (up.toIntOrNull() ?: 0).coerceIn(0, AddLimits.MAX_KIB) * 1024; val c = conns.toIntOrNull()
                         val sl = slots.toIntOrNull()
                         val r = ratio.replace(',', '.').toFloatOrNull()?.takeIf { it > 0f }
                         val m = minutes.toIntOrNull()?.takeIf { it > 0 }
                         vm.background {
                             vm.bt.setLimits(id, d, u, c, sl)
-                            if (r != null || m != null) vm.bt.setShareLimits(id, r, m)
+                            vm.bt.setShareLimits(id, r, m)
                         }
                         dialog = null
                     }) { Text("Appliquer") }
@@ -210,7 +217,10 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
             )
         }
-        "qr" -> detail?.let { MagnetQrDialog(it) { dialog = null } } ?: run { dialog = null }
+        "qr" -> {
+            val d = detail
+            if (d != null) MagnetQrDialog(d) { dialog = null } else LaunchedEffect(Unit) { dialog = null }
+        }
         "move" -> {
             FolderBrowserDialog(
                 vm = vm,
@@ -227,10 +237,16 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
 private fun Line(label: String, value: String) {
     // LB-8: a long press copies the value
     val ctx = LocalContext.current
+    val copy = {
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, value))
+        android.widget.Toast.makeText(ctx, "$label copié", android.widget.Toast.LENGTH_SHORT).show()
+    }
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
-            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, value))
-        }).padding(vertical = 3.dp),
+        Modifier.fillMaxWidth()
+            .pointerInput(label, value) { detectTapGestures(onLongPress = { copy() }) }
+            // TalkBack: a « Copier » action instead of a button on every line
+            .semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction("Copier") { copy(); true }) }
+            .padding(vertical = 3.dp),
     ) {
         Text(label, Modifier.width(150.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)

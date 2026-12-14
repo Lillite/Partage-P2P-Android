@@ -3,7 +3,12 @@ package fr.lillite.partage.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
@@ -11,8 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +27,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.TorrentAdvanced
 import fr.lillite.partage.bittorrent.TorrentRates
@@ -101,7 +110,7 @@ internal fun JournalTab(vm: MainViewModel, id: String) {
             }
         }
         if (lines.isEmpty()) item { Text("Rien encore pour ce torrent depuis le démarrage de l'appli.", Modifier.padding(16.dp)) }
-        items(lines, key = { "${it.time}:${it.text.hashCode()}:${it.error}" }) { l ->
+        items(lines, key = { it.seq }) { l ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(l.time)), style = MaterialTheme.typography.labelSmall)
                 Text(l.text, style = MaterialTheme.typography.bodySmall, color = if (l.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)

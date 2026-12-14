@@ -61,7 +61,7 @@ class BtDetailLot1bTest {
 
     @Test fun lb20SortsFilesAndFolders() {
         assertEquals(listOf(2, 0, 1, 3), BtFileTree.flat(leaves, BtFileTree.Sort.SIZE).map { it.index })
-        assertEquals(listOf(3, 0, 1, 2), BtFileTree.flat(leaves, BtFileTree.Sort.PRIORITY).map { it.index }.let { listOf(it[0]) + it.drop(1).sorted() })
+        assertEquals(listOf(3, 0, 1, 2), BtFileTree.flat(leaves, BtFileTree.Sort.PRIORITY).map { it.index })
         val byName = BtFileTree.flat(leaves, BtFileTree.Sort.NAME).map { it.name }
         assertEquals(byName.sortedWith(String.CASE_INSENSITIVE_ORDER), byName)
         val root = BtFileTree.build(leaves)
@@ -85,7 +85,11 @@ class BtDetailLot1bTest {
         assertEquals(mapOf(0 to "Lot/a.txt", 1 to "Lot/b.txt"), BtLayout.renames(listOf("a.txt", "b.txt"), pad, "Lot", "", BtLayout.Mode.SUBFOLDER))
         assertEquals("/sd/Download/Mon album/", BtLayout.preview("/sd/Download", multi, pad, "Album", "Mon album", BtLayout.Mode.ORIGINAL))
         // a name cannot climb out of the folder
-        assertEquals(mapOf(0 to "x/01.flac", 1 to "x/02.flac"), BtLayout.renames(multi, pad, "Album", "../x", BtLayout.Mode.ORIGINAL).mapValues { it.value.replace("..", "") })
+        assertEquals(mapOf(0 to "x/01.flac", 1 to "x/02.flac"), BtLayout.renames(multi, pad, "Album", "x", BtLayout.Mode.ORIGINAL))
+        // a typed « ../x » cannot climb out: the slash goes, the name stays inside the torrent
+        assertEquals(mapOf(0 to "..x/01.flac", 1 to "..x/02.flac"), BtLayout.renames(multi, pad, "Album", "../x", BtLayout.Mode.ORIGINAL))
+        // without a sub-folder the files land straight in the folder chosen
+        assertEquals("/sd/", BtLayout.preview("/sd", multi, pad, "Album", "", BtLayout.Mode.NO_SUBFOLDER))
         assertEquals("", BtRename.clean(".."))
     }
 
@@ -111,6 +115,45 @@ class BtDetailLot1bTest {
         assertNotNull(BtRename.batch(paths, "ep\\.\\d", "x", regex = true).problem) // both become x.mkv
         assertNotNull(BtRename.batch(paths, "(", "x", regex = true).problem)
         assertNotNull(BtRename.batch(mapOf(0 to "a.mkv"), "a.mkv", "", regex = false).problem)
+    }
+
+    @Test fun lb23OnlyMatchedFilesChangeAndChainsAreRefused() {
+        val paths = mapOf(0 to "S/ep.1.mkv", 1 to "S/ep.1.srt", 2 to "S/info.nfo")
+        // numbering follows the matched files only, the .nfo is left alone
+        val plan = BtRename.batch(paths, ".mkv", ".mkv", regex = false, numbering = "Épisode #")
+        assertEquals(listOf(0), plan.changes.map { it.index })
+        // numbering alone, without « Chercher »
+        assertEquals(3, BtRename.batch(paths, "", "", regex = false, numbering = "F#").changes.size)
+        // a file given the present name of another one is refused (libtorrent renames one at a time)
+        val chain = mapOf(0 to "a/1.mkv", 1 to "a/2.mkv")
+        assertNotNull(BtRename.batch(chain, "1", "2", regex = false).problem)
+        // characters a FAT or exFAT card refuses, and a final dot, are taken out
+        assertEquals("ab c", BtRename.clean("a:b* c?."))
+    }
+
+    @Test fun lb24ReportNeverShowsAPasskey() {
+        assertEquals("udp://t.example", TorrentReport.trackerShown("udp://t.example:80/announce", false, false))
+        assertEquals("https://t.example", TorrentReport.trackerShown("https://t.example/announce?passkey=abc123", false, false))
+        assertEquals("tracker privé", TorrentReport.trackerShown("https://t.example/abc123/announce", true, false))
+        assertTrue("abc123" in TorrentReport.trackerShown("https://t.example/announce?passkey=abc123", false, true))
+    }
+
+    @Test fun lb13LogLinesHaveUniqueKeys() {
+        val log = TorrentLog()
+        repeat(3) { log.add("a", "Tracker t : 5 pair(s)", time = 7) }
+        assertEquals(3, log.of("a").map { it.seq }.toSet().size)
+    }
+
+    @Test fun lb18OriginalOrderIsKept() {
+        val peers = listOf(peer("b:1", "x", 0, 0, 0f, ""), peer("a:1", "y", 9, 9, 0f, ""))
+        assertEquals(listOf("b:1", "a:1"), PeerSort.apply(peers, PeerSort.By.ORIGINAL).map { it.address })
+    }
+
+    @Test fun lb22AverageUploadOverTheLastSamples() {
+        val r = TorrentRates()
+        r.sample("a", 0, 100, 0); r.sample("a", 0, 300, 1000)
+        assertEquals(200L, r.averageUp("a"))
+        assertEquals(0L, r.averageUp("absent"))
     }
 
     @Test fun lb28FileAvailabilityIsTheLowestOverItsPieces() {

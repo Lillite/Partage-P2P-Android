@@ -4,9 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -15,13 +19,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
@@ -109,7 +118,7 @@ internal fun InfoExtras(vm: MainViewModel, t: BtTorrent, d: BtDetail, adv: Torre
     // LB-22: when the sharing goal will be reached at the present average
     val target = remember(t.id) { vm.bt.ratioTarget(t.id) }
     if (target > 0 && t.progress >= 1f) {
-        val eta = secondsToRatio(t.uploadedTotal, t.downloadedTotal, t.totalWanted, target, t.upRate)
+        val eta = secondsToRatio(t.uploadedTotal, t.downloadedTotal, t.totalWanted, target, vm.bt.torrentRates.averageUp(t.id))
         CopyLine(
             vm, "Ratio visé",
             "%.2f · ".format(target) + when (eta) {
@@ -128,12 +137,24 @@ internal fun InfoExtras(vm: MainViewModel, t: BtTorrent, d: BtDetail, adv: Torre
             if (src.canChange) "Sources de ce torrent" else "Torrent privé : seulement ses trackers (DHT, PEX et LSD interdits)",
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,
         )
-        SwitchLine("DHT", src.dht, src.canChange) { on -> vm.background { vm.bt.setSources(t.id, on, src.pex, src.lsd) } }
-        SwitchLine("Échange de pairs (PEX)", src.pex, src.canChange) { on -> vm.background { vm.bt.setSources(t.id, src.dht, on, src.lsd) } }
-        SwitchLine("Découverte locale (LSD)", src.lsd, src.canChange) { on -> vm.background { vm.bt.setSources(t.id, src.dht, src.pex, on) } }
+        // each switch changes its own source only (LB-29)
+        SwitchLine("DHT", src.dht && src.isPrivate.not(), src.canChange) { on -> vm.background { vm.bt.setSource(t.id, fr.lillite.partage.bittorrent.TorrentEngine.Source.DHT, on) } }
+        if (src.canChange && !src.dhtGeneral) {
+            Text("La DHT est coupée dans les réglages : ce choix vaudra quand elle sera rallumée.", style = MaterialTheme.typography.bodySmall)
+        }
+        SwitchLine("Échange de pairs (PEX)", src.pex && src.isPrivate.not(), src.canChange) { on -> vm.background { vm.bt.setSource(t.id, fr.lillite.partage.bittorrent.TorrentEngine.Source.PEX, on) } }
+        SwitchLine("Découverte locale (LSD)", src.lsd && src.isPrivate.not(), src.canChange) { on -> vm.background { vm.bt.setSource(t.id, fr.lillite.partage.bittorrent.TorrentEngine.Source.LSD, on) } }
         // LB-27: only offered when I2P is on
-        if (btBadgeShown(vm.settings.value) && src.canChange) {
-            SwitchLine("I2P seulement (anonyme, plus lent)", src.i2pOnly, true) { on -> vm.background { vm.bt.setI2pOnly(t.id, on) } }
+        val bt = vm.settings.value.bt ?: vm.btSettings()
+        if (vm.i2pOn() && src.canChange) {
+            SwitchLine("Torrent I2P", src.i2pOnly, !(src.i2pOnly && src.i2pTrackersOnly)) { on ->
+                vm.background { if (!vm.bt.setI2pOnly(t.id, on)) vm.copyMessage("Tous ses trackers sont sur I2P : il reste un torrent I2P") }
+            }
+            Text(
+                if (bt.i2pMixed) "Pairs I2P et du réseau public (réglage « mixte » allumé), les pairs déjà connectés restent."
+                else "Pairs I2P seulement (anonyme, plus lent) ; les pairs déjà connectés restent jusqu'à leur départ.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         SwitchLine("Premiers et derniers morceaux d'abord", adv.firstLast, true) { on -> vm.background { vm.bt.setFirstLast(t.id, on) } }
         // LB-10: only a complete torrent can super-seed

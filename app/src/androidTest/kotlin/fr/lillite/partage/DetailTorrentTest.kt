@@ -94,11 +94,18 @@ class DetailTorrentTest {
                 onglet(o).performScrollTo().performClick()
                 compose.waitForIdle()
                 onglet(o).assertIsSelected()
+                if (o == "Fichiers") {
+                    compose.waitUntil(20_000) { compose.onAllNodesWithText("Série de test").fetchSemanticsNodes().isNotEmpty() }
+                }
                 capturer("detail-torrent-${i + 1}-$o-$nom")
                 // LB-31: what TalkBack reads on the drawings and the tree
                 when (o) {
                     "Graphique" -> compose.onNode(hasContentDescription("Débits de ce torrent sur deux minutes")).assertExists()
-                    "Fichiers" -> compose.onAllNodes(hasContentDescription("Dossier ", substring = true), useUnmergedTree = true).onFirst().assertExists()
+
+                    "Fichiers" -> compose.waitUntil(20_000) {
+                        compose.onAllNodes(hasContentDescription("Dossier ", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+
                     else -> Unit
                 }
             }
@@ -139,7 +146,7 @@ class DetailTorrentTest {
             compose.onNodeWithText("Disposition du contenu").assertExists()
             compose.onNodeWithText("Espace", substring = true).assertExists()
             compose.onNodeWithText("Arrivera dans", substring = true).assertExists()
-            compose.onNodeWithText("Créer un sous-dossier").performClick()
+            compose.onNodeWithText("Créer un sous-dossier").performScrollTo().performClick()
             compose.onNodeWithText("Arrivera dans", substring = true).assertExists()
             capturer("ajout-torrent-$nom")
         }
@@ -154,8 +161,8 @@ class DetailTorrentTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Tout ouvrir").fetchSemanticsNodes().isNotEmpty() }
         val debut = System.nanoTime()
         compose.onNodeWithText("Tout ouvrir").performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText("Fichier 0000.bin", substring = true).onFirst().assertExists()
+        // the tree is built on a background thread: wait for its first file
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Fichier 0000.bin", substring = true).fetchSemanticsNodes().isNotEmpty() }
         val ms = (System.nanoTime() - debut) / 1_000_000
         // large margin for an emulator without graphics acceleration; a freeze counts in tens of seconds
         assertTrue("ouverture de 10 000 fichiers : $ms ms", ms < 20_000)
