@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.ed2k.ServerList
 import kotlin.math.roundToInt
@@ -920,12 +921,13 @@ private fun Heading(text: String) {
 private fun Switch2(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val help = settingHelp(title)
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             TitleWithMark(title, help.marked)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // AF-10: « Masquer les descriptions » (the help button keeps the whole text)
+            Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
         Switch(value, onChange)
@@ -936,12 +938,12 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
     val help = settingHelp(title)
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = help.open).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = help.open).rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             TitleWithMark(title, help.marked)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        HelpButton(title)
+        HelpButton("$title $summary")
     }
 }
 
