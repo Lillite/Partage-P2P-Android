@@ -527,10 +527,9 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
             }
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
-        dismissButton = when (b.state) {
-            RemoteFiles.State.FAILED, RemoteFiles.State.DENIED -> ({ TextButton({ vm.retryRemoteFiles() }) { Text("Réessayer") } })
-            RemoteFiles.State.DONE -> ({ TextButton({ vm.retryRemoteFiles() }) { Text("Actualiser") } })
-            else -> null
+        dismissButton = {
+            // VF-15: ask again after a failure or a refusal, or refresh a list received
+            if (b.state != RemoteFiles.State.ASKING) TextButton({ vm.retryRemoteFiles() }) { Text(if (b.state == RemoteFiles.State.DONE) "Actualiser" else "Réessayer") }
         },
     )
 }

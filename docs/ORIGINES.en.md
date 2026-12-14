@@ -77,6 +77,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
+| VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |
 
 The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
 
