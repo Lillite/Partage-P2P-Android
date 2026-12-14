@@ -27,7 +27,12 @@ class IndexCoverageTest {
         root.deleteRecursively()
     }
 
-    private fun h(i: Int) = "%040x".format(i)
+    /**
+     * A realistic hash for [i]: info-hashes are random, and the queue's memory of tried hashes
+     * (RecentHashes, a Bloom filter) reads its positions from their first 32 hex digits, which
+     * "%040x" leaves at zero for every small number (all of them would look already tried).
+     */
+    private fun h(i: Int) = java.security.MessageDigest.getInstance("SHA-1").digest("rs13-$i".toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** RS-56: a public torrent seen elsewhere is queued once; never when the option or the index is off, never an invalid hash. */
     @Test fun rs56TorrentsSeenElsewhereAreQueuedOnce() {
@@ -125,7 +130,7 @@ class IndexCoverageTest {
     /** RS-57: the full scrape's torrents wait in a backlog and enter the queue only while it has room. */
     @Test fun rs57TheBacklogNeverFloodsTheQueue() {
         val e = engine()
-        repeat(META_QUEUE_MAX) { i -> assertTrue(e.keepScraped(FullScrape.Torrent("%040x".format(1000 + i), seeds = i + 1, peers = 0))) }
+        repeat(META_QUEUE_MAX) { i -> assertTrue(e.keepScraped(FullScrape.Torrent(h(1000 + i), seeds = i + 1, peers = 0))) }
         assertEquals(META_QUEUE_MAX / 2, e.drainScrapeBacklog())
         assertEquals("rien de plus tant que la file est à moitié pleine", 0, e.drainScrapeBacklog())
         assertTrue(e.noteSeen(h(999_999)))
