@@ -99,7 +99,10 @@ private enum class SortKey(val label: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
-    val torrents by vm.torrents.collectAsState()
+    // LA-14/LA-21: display choices of the BitTorrent tab, list refreshed at the chosen pace
+    val btTab = vm.settings.collectAsState().value.btTab
+    val torrents by collectSampled(vm.torrents, btTab.refreshSeconds)
+    val i2p = vm.i2pOn()
     val ctx = LocalContext.current
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -118,6 +121,11 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var sortMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
+    var listMenu by remember { mutableStateOf(false) }
+    var display by rememberSaveable { mutableStateOf(false) }
+    var removeDone by remember { mutableStateOf<List<String>?>(null) }
+    val pasteAsked by fr.lillite.partage.BtRequests.paste.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(pasteAsked) { if (pasteAsked) { pasteLink = true; fr.lillite.partage.BtRequests.paste.value = false } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -192,6 +200,15 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             }
                         }
                     }
+                    Box {
+                        IconButton({ listMenu = true }) { Icon(Icons.Default.MoreVert, "Plus d'options de la liste") }
+                        DropdownMenu(listMenu, { listMenu = false }) {
+                            DropdownMenuItem({ Text("Affichage de la liste…") }, { display = true; listMenu = false })
+                            DropdownMenuItem({ Text("Retirer les terminés de la liste…") }, { removeDone = btFinished(torrents); listMenu = false })
+                            DropdownMenuItem({ Text("Tout mettre en pause") }, { vm.background { vm.bt.pauseAll() }; listMenu = false })
+                            DropdownMenuItem({ Text("Tout reprendre") }, { vm.background { vm.bt.resumeAll() }; listMenu = false })
+                        }
+                    }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StateFilter.entries.forEach { f ->
@@ -224,7 +241,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                                 onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsFor = t },
                                 onLongClick = { selected = selected + t.id },
                             ),
-                    ) { TorrentRow(t, vm) }
+                    ) { BtListRow(t, vm, btTab, i2p) { TorrentRow(t, vm) } }
                     HorizontalDivider()
                 }
             }
@@ -250,6 +267,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     }
 
     if (history) BtHistoryScreen(vm) { history = false }
+    if (display) BtDisplayDialog(vm) { display = false }
+    removeDone?.let { RemoveFinishedDialog(vm, it) { removeDone = null } }
 
     actionsFor?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
 

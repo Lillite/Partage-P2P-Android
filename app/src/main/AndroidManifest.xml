@@ -92,6 +92,15 @@
 
         <!-- « Télécharger avec Partage P2P » in any app's Share menu (CF-75): a text holding magnet or ed2k
              links, a .torrent file or an eMule collection. The menu entry « Envoyer à un ami » stays as it is. -->
+        <!-- LA-20: target of the BitTorrent icon shortcuts, never started by other apps -->
+        <activity
+            android:name=".BtShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <activity-alias
             android:name=".TelechargerPartage"
             android:exported="true"
