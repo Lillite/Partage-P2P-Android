@@ -4,6 +4,9 @@
 # Sur une PR qui touche ce robot ou son script, seul l'auto-test hors réseau tourne.
 name: Veille nœuds DHT
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '41 5 * * 1'
   workflow_dispatch:
@@ -25,7 +28,7 @@ jobs:
       - name: Auto-test du script (sans réseau)
         run: python3 -I .github/scripts/dht_amorcage.py selftest
   veille:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     needs: autotest
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -82,6 +82,21 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
+| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+
+### Merge queue
+
+A PR no longer merges directly: it enters GitHub's merge queue (auto-merge enabled), which
+recombines it with up-to-date `main` and reruns **all** robots declared for `merge_group` (build
+and tests, emulators, quality, performance, CodeQL, Lint, CI security, origins, personal data,
+fuzzing, eMuleAI, relay, DHT nodes, APK audit, releases). The queue only merges when the "Tous les
+robots" status is green on that recombined commit. So `main` no longer has to be merged into a PR
+by hand: a real conflict still has to be fixed in the PR, but a PR that is merely behind `main` is
+tested up to date by the queue. Steps reserved for `main` (pre-release, fresh eMule lists,
+dependency graph, relay deployment, DHT watch) never run in the queue.
+
+Repository setting (once, by the maintainer): in the "Protection de main" rule, tick "Require
+merge queue" and add "Tous les robots" to the required checks.
 
 Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
 check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in

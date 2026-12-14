@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Verdict unique des robots d'un commit : statut « Tous les robots » (succès, en attente, échec).
+
+Lancé par .github/workflows/verdict.yml chaque fois qu'un robot finit sur une pull request ou dans
+la file de fusion. Il lit toutes les exécutions du même commit et du même événement, puis pose
+le statut « Tous les robots » sur ce commit. Ce statut est celui que la règle de main exige : une
+PR n'entre dans la file, et la file ne fusionne, que si TOUS les robots sont verts, tests lourds
+compris, et pas seulement les trois contrôles requis historiques.
+
+- Un robot encore en cours ou en file : statut « en attente ».
+- Un robot en échec depuis moins de DELAI secondes et pas encore relancé deux fois : on attend
+  (relance.yml décide en une à deux minutes s'il s'agit d'une panne passagère) puis on relit.
+  Une relance remet l'exécution « en file » : le statut reste « en attente », et la fin de la
+  relance redéclenche ce verdict.
+- Dans la file de fusion, chaque robot déclaré pour « merge_group » doit avoir tourné : un robot
+  absent est un échec (jamais un succès par oubli).
+- Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
+"""
+import datetime
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+
+CONTEXTE = "Tous les robots"
+DELAI = 180
+IGNORES = {"Étiquettes des PR", "Dependabot auto-fusion", "Relance des robots", "Verdict des robots"}
+VERTS = {"success", "skipped", "neutral"}
+
+
+def attendus_file(dossier):
+    """Noms des robots déclarés pour la file de fusion (« merge_group: » dans leur « on: »)."""
+    noms = set()
+    for f in sorted(os.listdir(dossier)):
+        if not f.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        m = re.search(r"^name:\s*(.+?)\s*$", texte, flags=re.M)
+        if m and re.search(r"^  merge_group:", texte, flags=re.M):
+            noms.add(m.group(1).strip("'\""))
+    return noms - IGNORES
+
+
+def derniers(runs):
+    """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit)."""
+    par = {}
+    for r in runs:
+        if r["name"] in IGNORES:
+            continue
+        if r["name"] not in par or r["created_at"] > par[r["name"]]["created_at"]:
+            par[r["name"]] = r
+    return par
+
+
+def age(r, maintenant):
+    fin = datetime.datetime.strptime(r["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    return (maintenant - fin).total_seconds()
+
+
+def decider(runs, attendus, maintenant):
+    """(état, description, secondes à attendre avant de relire ; 0 = verdict final)."""
+    par = derniers(runs)
+    manquants = sorted(attendus - set(par))
+    en_cours = sorted(n for n, r in par.items() if r["status"] != "completed")
+    rouges = [r for n, r in sorted(par.items()) if r["status"] == "completed" and r["conclusion"] not in VERTS]
+    if en_cours:
+        return "pending", "%d robot(s) en cours : %s" % (len(en_cours), ", ".join(en_cours)), 0
+    recents = [r for r in rouges if r["run_attempt"] < 3 and age(r, maintenant) < DELAI]
+    if recents:
+        return "pending", "relance possible : %s" % ", ".join(r["name"] for r in recents), \
+            max(1, int(DELAI - min(age(r, maintenant) for r in recents)) + 5)
+    if rouges:
+        return "failure", "en échec : %s" % ", ".join("%s (%s)" % (r["name"], r["conclusion"]) for r in rouges), 0
+    if manquants:
+        return "failure", "robot(s) absent(s) de la file : %s" % ", ".join(manquants), 0
+    if not par:
+        return "pending", "aucun robot lancé pour l'instant", 0
+    return "success", "%d robots verts" % len(par), 0
+
+
+def api(methode, chemin, corps=None):
+    req = urllib.request.Request(
+        "https://api.github.com/" + chemin, method=methode,
+        data=json.dumps(corps).encode() if corps is not None else None,
+        headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "partage-p2p-verdict"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def executions(depot, sha, evenement):
+    runs, page = [], 1
+    while True:
+        lot = api("GET", "repos/%s/actions/runs?head_sha=%s&event=%s&per_page=100&page=%d" % (depot, sha, evenement, page))["workflow_runs"]
+        runs += lot
+        if len(lot) < 100:
+            return runs
+        page += 1
+
+
+def principal():
+    depot, sha, evenement = os.environ["DEPOT"], os.environ["SHA"], os.environ["EVENEMENT"]
+    if evenement not in ("pull_request", "merge_group"):
+        print("Événement %s : pas de verdict (seulement les PR et la file de fusion)." % evenement)
+        return 0
+    attendus = attendus_file(os.path.join(os.path.dirname(__file__), "..", "workflows")) if evenement == "merge_group" else set()
+    for _ in range(4):
+        etat, description, attente = decider(executions(depot, sha, evenement), attendus,
+                                              datetime.datetime.now(datetime.timezone.utc))
+        if not attente:
+            break
+        print("%s : nouvelle lecture dans %d s." % (description, attente))
+        time.sleep(attente)
+    print("Verdict %s : %s" % (etat, description))
+    api("POST", "repos/%s/statuses/%s" % (depot, sha), {
+        "state": etat, "context": CONTEXTE, "description": description[:139],
+        "target_url": "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), depot, os.environ.get("GITHUB_RUN_ID", "")),
+    })
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(principal())

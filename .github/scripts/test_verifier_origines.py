@@ -445,6 +445,34 @@ class TestConfidentialite(DepotFactice):
         self.assertEqual(code, 1)
 
 
+class TestResumeOrigines(unittest.TestCase):
+    DOC = ("# O\n\n## Résumé\n\n| Famille | Source |\n|---|---|\n| [CF](#cf) | Cahier CF |\n| [BU](#bu) | Inventaire BU |\n\n"
+           "## CF\n\n| ID | Fonction | Statut |\n|---|---|---|\n| CF-1 | a | Fait, PR 3 |\n| CF-2 | b | Partiel (x) |\n"
+           "| CF-3 | c | Prévu, lot 2 |\n| CF-4 | d | Écarté |\n\n## BU\n\n| ID | Fonction | Statut |\n|---|---|---|\n"
+           "| BU-1 | e | À faire (BU-2) |\n| BU-2 | f | Mesuré, PR 20 |\n\n## Fonctions écartées\n\nrien\n")
+
+    def test_comptes_calcules_depuis_le_statut(self):
+        lignes, total = origines.comptes(self.DOC)
+        self.assertEqual(lignes, [("CF", 4, 1, 1, 1, 1), ("BU", 2, 1, 0, 1, 0)])
+        self.assertEqual(total, (6, 2, 1, 2, 1))
+        self.assertIn("| **Total** | **6** | **2** | **1** | **2** | **1** |", origines.resume_markdown(self.DOC))
+        self.assertEqual(origines.resume_incoherent(self.DOC), [])
+
+    def test_nombre_ecrit_a_la_main_bloque(self):
+        doc = self.DOC.replace("| [CF](#cf) | Cahier CF |", "| [CF](#cf) | Cahier CF | 4 |")
+        self.assertTrue(any("deux colonnes" in e for e in origines.resume_incoherent(doc)))
+
+    def test_famille_absente_du_resume_ou_sans_section_bloque(self):
+        sans = self.DOC.replace("| [BU](#bu) | Inventaire BU |\n", "")
+        self.assertTrue(any("BU" in e and "manque" in e for e in origines.resume_incoherent(sans)))
+        orpheline = self.DOC.replace("| [BU](#bu) | Inventaire BU |", "| [BU](#bu) | Inventaire BU |\n| [ZZ](#zz) | Rien |")
+        self.assertTrue(any("ZZ" in e for e in origines.resume_incoherent(orpheline)))
+
+    def test_vrai_document_coherent(self):
+        with open(os.path.join(ICI, "..", "..", "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+            self.assertEqual(origines.resume_incoherent(fh.read()), [])
+
+
 reglages = charger("reglages", "reglages.py")
 
 
@@ -503,6 +531,16 @@ data class Exemple(
         ecrire(self.tmp.name, "B.kt", "data class B(\n    var x: Int = 1,\n)\n")
         with self.assertRaises(SystemExit):
             reglages.champs("B", "B.kt")
+
+    def test_aucun_compte_ecrit_dans_le_document(self):
+        # Les nombres de réglages (titres et total) se heurtaient entre PR : ils restent hors du fichier.
+        reglages.RACINE = self.ancienne
+        del reglages.COMPTES[:]
+        texte = reglages.generer()
+        self.assertNotRegex(texte, r"(?m)^## .*\d+ réglages\)")
+        self.assertNotIn("Total :", texte)
+        self.assertEqual(reglages.COMPTES[-1][0], "Total")
+        self.assertEqual(reglages.COMPTES[-1][2], sum(n for _, nom, n in reglages.COMPTES if nom is not None))
 
     def test_titres_de_section(self):
         self.assertEqual(reglages.titre_de_section("Lot S (socle)"), "Socle")

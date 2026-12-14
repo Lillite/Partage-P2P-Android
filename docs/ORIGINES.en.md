@@ -78,13 +78,13 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
-The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
+The counts per family (done, in progress, planned, other) and the total are never written by hand: the `verifier-origines` check computes them from the Status column on every pull request and every merge, and shows them in the summary of its run ([latest runs on main](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/origines.yml?query=branch%3Amain)). Locally: `python3 .github/scripts/verifier-origines.py --resume`. A hand-written total caused a conflict between every pull request that added a feature.
 
 ## Sections of ORIGINES.md
 
 | French heading | English |
 |---|---|
-| Résumé | Summary per family |
+| Résumé | List of the families and their source (counts computed by the check) |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
 | ED, MOD, SE, … CT, OUT, PR | One table per family |

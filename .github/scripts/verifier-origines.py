@@ -19,6 +19,11 @@
    français. Exceptions : DOCS_SANS_TRADUCTION.
 8. Chaque lien relatif d'un document de docs/ mène à un fichier ou un dossier qui existe, et son
    ancre (« #titre ») à un titre de ce document tel que GitHub le transforme en ancre.
+9. Le tableau « Résumé » de ORIGINES.md liste exactement les familles qui ont leur section
+   « ## FAMILLE », sans aucun nombre écrit à la main : les comptes (fonctions, faites, en cours,
+   prévues, autres, total) sont calculés ici depuis la colonne Statut, affichés dans le journal et
+   le résumé du robot (option --resume pour les afficher seuls). Un total écrit à la main dans
+   un fichier que tous les fils modifient créait un conflit à chaque fusion.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -343,6 +348,88 @@ def liens_internes_casses(racine):
     return erreurs
 
 
+# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après le premier mot.
+# Tout statut qui ne commence par aucun de ces mots compte dans « Autres » (écarté, reporté, non fait,
+# couvert par une autre fonction).
+CATEGORIES = (
+    ("faites", ("fait", "mesuré")),
+    ("en_cours", ("en cours", "partiel", "à afficher", "caché", "compilé", "dans le moteur")),
+    ("prevues", ("prévu", "validé", "à faire", "proposé")),
+)
+LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
+
+
+def categorie(statut):
+    bas = statut.strip().lower()
+    for nom, debuts in CATEGORIES:
+        if bas.startswith(debuts):
+            return nom
+    return "autres"
+
+
+def sections_familles(origines):
+    """{famille: [statuts]} pour chaque section « ## FAMILLE » (titre en majuscules seules)."""
+    familles = {}
+    for bloc in re.split(r"^## ", origines, flags=re.M)[1:]:
+        titre, _, corps = bloc.partition("\n")
+        titre = titre.strip()
+        if not re.fullmatch(r"[A-Z]+", titre):
+            continue
+        familles[titre] = [ligne.strip().strip("|").split("|")[-1].strip()
+                           for ligne in corps.splitlines() if LIGNE_FONCTION.match(ligne)]
+    return familles
+
+
+def tableau_resume(origines):
+    """Lignes (famille, source) du tableau « ## Résumé », ou None s'il n'y en a pas."""
+    m = re.search(r"^## Résumé\n(.*?)(?=^## )", origines, flags=re.M | re.S)
+    if not m:
+        return None
+    lignes = [l for l in m.group(1).splitlines() if l.startswith("|")]
+    return [[c.strip() for c in l.strip().strip("|").split("|")] for l in lignes[2:]]
+
+
+def comptes(origines):
+    """[(famille, total, faites, en_cours, prevues, autres)] dans l'ordre du document, puis le total."""
+    lignes = []
+    for fam, statuts in sections_familles(origines).items():
+        n = {"faites": 0, "en_cours": 0, "prevues": 0, "autres": 0}
+        for st in statuts:
+            n[categorie(st)] += 1
+        lignes.append((fam, len(statuts), n["faites"], n["en_cours"], n["prevues"], n["autres"]))
+    total = tuple(sum(l[i] for l in lignes) for i in range(1, 6))
+    return lignes, total
+
+
+def resume_markdown(origines):
+    lignes, total = comptes(origines)
+    o = ["| Famille | Fonctions | Faites | En cours ou partielles | Prévues | Autres (écartées, reportées, non faites) |",
+         "|---|---|---|---|---|---|"]
+    o += ["| %s | %d | %d | %d | %d | %d |" % l for l in lignes]
+    o.append("| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** |" % total)
+    return "\n".join(o) + "\n"
+
+
+def resume_incoherent(origines):
+    tableau = tableau_resume(origines)
+    if tableau is None:
+        return []
+    erreurs = []
+    for cellules in tableau:
+        if len(cellules) != 2:
+            erreurs.append("Résumé de ORIGINES.md : la ligne « %s » doit avoir deux colonnes (Famille, Source) ; "
+                           "les comptes sont calculés par le robot, jamais écrits à la main" % " | ".join(cellules))
+    dans_resume = [re.sub(r"\[([A-Z]+)\]\(#[a-z]+\)", r"\1", c[0]) for c in tableau if c]
+    sections = list(sections_familles(origines))
+    for fam in sections:
+        if fam not in dans_resume:
+            erreurs.append("Résumé de ORIGINES.md : la famille %s (section « ## %s ») manque au tableau" % (fam, fam))
+    for fam in dans_resume:
+        if fam not in sections:
+            erreurs.append("Résumé de ORIGINES.md : la famille %s du tableau n'a pas de section « ## %s »" % (fam, fam))
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -362,6 +449,7 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs += specs_manquantes(racine)
     erreurs += versions_anglaises_manquantes(racine)
     erreurs += liens_internes_casses(racine)
+    erreurs += resume_incoherent(origines)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):
@@ -383,6 +471,12 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
                 erreurs.append("Lien en erreur %d : %s" % (code, url))
     for e in erreurs:
         print("::error::" + e if os.environ.get("GITHUB_ACTIONS") else e, file=sortie)
+    if tableau_resume(origines) is not None:
+        resume = resume_markdown(origines)
+        print("Comptes de docs/ORIGINES.md (calculés depuis la colonne Statut) :\n" + resume, file=sortie)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                fh.write("## Comptes de docs/ORIGINES.md\n\n" + resume)
     if not erreurs:
         print("Origines et projets à jour : %d identifiants documentés, %d dépendances citées, %d liens." % (len(connus), len(dependances(racine)), len(tous)), file=sortie)
     return 1 if erreurs else 0
@@ -390,4 +484,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
 
 if __name__ == "__main__":
     racine = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if "--resume" in sys.argv:
+        with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+            print(resume_markdown(fh.read()), end="")
+        sys.exit(0)
     sys.exit(verifier(racine, tester_liens="--liens" in sys.argv))

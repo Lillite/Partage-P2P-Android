@@ -4,6 +4,9 @@ name: Interopérabilité eMuleAI
 # Trop long pour chaque envoi : chaque semaine, à la main, et sur une PR qui touche à la
 # traversée NAT d'eMuleAI, à uTP ou au Kad de jed2k.
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '13 2 * * 2'
   workflow_dispatch:

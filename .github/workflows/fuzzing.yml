@@ -9,6 +9,9 @@
 # dans fuzz/src/test/resources la rejoue ensuite à chaque `./gradlew test`.
 name: Fuzzing
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '41 3 * * 1'
   workflow_dispatch:
