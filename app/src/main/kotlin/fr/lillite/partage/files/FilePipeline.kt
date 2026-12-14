@@ -147,6 +147,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 check(f)
                 if (s.extract) extractQuietly(f)
             }
+            runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
+                .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }
+                .getOrNull()?.forEach { (title, text) -> notify(title, text, t.name) }
         }
     }
 

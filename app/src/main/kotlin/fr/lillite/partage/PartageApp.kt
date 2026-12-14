@@ -33,6 +33,7 @@ class PartageApp : Application() {
 
     /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
     lateinit var btMonitor: BtMonitor
+    lateinit var btOrganizer: BtOrganizer
         private set
 
     private val _link = MutableStateFlow(Link.NONE)
@@ -71,6 +72,9 @@ class PartageApp : Application() {
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
         btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
+        // Watched folders and « everything is done » (lot 3a).
+        btOrganizer = BtOrganizer(this, engines)
+        btOrganizer.start()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)

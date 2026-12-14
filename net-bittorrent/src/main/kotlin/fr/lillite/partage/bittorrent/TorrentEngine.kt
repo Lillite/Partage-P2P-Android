@@ -114,6 +114,9 @@ class TorrentEngine(
     /** Port libtorrent listens on (TCP and UDP, IPv4 and IPv6), or 0 while stopped. */
     val listenPort: Int get() = if (session.isRunning) sessionPort else 0
 
+    /** The session runs (lot 3a: the watched folders wait for it). */
+    val isRunning: Boolean get() = session.isRunning
+
     private val _status = MutableStateFlow(EngineStatus(false, "BitTorrent arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
     val meta = MetaStore(File(dataDir, "meta.json"))
@@ -1221,6 +1224,7 @@ class TorrentEngine(
      * « .!pp » suffix (LC-5), applied before any byte is written. Files already on disk keep their
      * place: no incomplete folder and no suffix then, so nothing is downloaded twice.
      */
+    @Suppress("CyclomaticComplexMethod") // each step only applies when its setting is on
     private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
         val cfg = settings.organize
         val ti = atp.ti_ptr()
@@ -1789,7 +1793,8 @@ class TorrentEngine(
             val m = meta[t.id]
             // another action than a pause: the general limits are ours (libtorrent's are then off, see BtSettings)
             val custom = cfg.customLimitAction
-            if (m.ratioTarget == null && m.seedMinutes == null && !custom && cfg.inactiveSeedMinutes <= 0) continue
+            val own = m.ratioTarget != null || m.seedMinutes != null
+            if (!own && !custom && cfg.inactiveSeedMinutes <= 0) continue
             val limits = ShareLimits.Limits(
                 ratio = m.ratioTarget ?: settings.shareRatioLimit.takeIf { it > 0f && custom },
                 seedMinutes = m.seedMinutes ?: settings.seedTimeLimitMinutes.takeIf { it > 0 && custom },

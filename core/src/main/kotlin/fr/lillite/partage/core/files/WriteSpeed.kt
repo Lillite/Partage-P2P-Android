@@ -33,9 +33,12 @@ object WriteSpeed {
     /** The advice shown next to the result, against the internal storage measured the same way. */
     fun advice(folder: Result, internal: Result?): String? = when {
         folder.error != null -> "Ce dossier refuse l'écriture : ${folder.error}"
+
         internal == null || internal.bytesPerSecond <= 0 -> null
+
         folder.bytesPerSecond * 2 < internal.bytesPerSecond ->
             "Ce dossier écrit plus de deux fois moins vite que la mémoire interne : un dossier de la mémoire interne téléchargera plus vite."
+
         else -> null
     }
 }

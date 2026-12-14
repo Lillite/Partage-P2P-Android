@@ -39,7 +39,7 @@ class BtOrganizeTest {
         File(dir, "a.bin").writeBytes("bonjour".toByteArray())
         val crc = ChecksumFiles.crc32(File(dir, "a.bin"))
         val md5 = ChecksumFiles.md5(File(dir, "a.bin"))
-        val sfv = ChecksumFiles.parseSfv("; commentaire\na.bin $crc\nabsent.bin 00000000\n")
+        val sfv = ChecksumFiles.parseSfv(listOf("; commentaire", "a.bin $crc", "absent.bin 00000000", "").joinToString("\n"))
         val r = ChecksumFiles.verify(dir, sfv)
         assertEquals(listOf(true, null), r.map { it.ok })
         val bad = ChecksumFiles.verify(dir, ChecksumFiles.parseMd5("${"0".repeat(32)} *a.bin\n$md5  a.bin"))
@@ -122,7 +122,7 @@ class BtOrganizeTest {
         val a = mapOf("a.torrent" to (100L to 1L), "b.torrent" to (50L to 1L), "c.txt" to (5L to 1L))
         val b = mapOf("a.torrent" to (100L to 1L), "b.torrent" to (80L to 2L), "c.txt" to (5L to 1L))
         assertEquals(listOf("a.torrent"), WatchFolder.stable(a, b))
-        assertEquals(listOf("magnet:?xt=urn:btih:x"), WatchFolder.magnets("# lien\nmagnet:?xt=urn:btih:x\n\n"))
+        assertEquals(listOf("magnet:?xt=urn:btih:x"), WatchFolder.magnets(listOf("# lien", "magnet:?xt=urn:btih:x", "", "").joinToString("\n")))
     }
 
     @Test fun lc3SubCategoryFolders() {
@@ -136,6 +136,46 @@ class BtOrganizeTest {
         assertEquals("a/b.mkv.!pp", PartSuffix.add("a/b.mkv"))
         assertEquals("a/b.mkv.!pp", PartSuffix.add("a/b.mkv.!pp"))
         assertEquals("a/b.mkv", PartSuffix.remove("a/b.mkv.!pp"))
+    }
+
+    @Test fun lc13PresetFillsTheAddOptions() {
+        val p = BtAddPreset("Films", folder = "/x/Films", category = "Films", tags = setOf("hd"), startPaused = true, downloadLimitKib = 100, ratioTarget = 2f, stopCondition = StopCondition.CHECKED, endAction = EndAction.PAUSE)
+        val o = p.applyTo(AddOptions(tags = setOf("a")))
+        assertEquals("/x/Films", o.savePath)
+        assertEquals("Films", o.category)
+        assertEquals(setOf("a", "hd"), o.tags)
+        assertTrue(o.startPaused)
+        assertEquals(100 * 1024, o.downloadLimit)
+        assertEquals(2f, o.ratioTarget)
+        assertEquals(StopCondition.CHECKED, o.stopCondition)
+        assertEquals(EndAction.PAUSE, o.endAction)
+        // an empty preset changes nothing
+        assertEquals(AddOptions(category = "c"), BtAddPreset("vide").applyTo(AddOptions(category = "c")))
+    }
+
+    @Test fun lc8RuleEndActionReachesTheTorrent() {
+        val (o, end) = BtRule.apply(listOf(BtRule("fin", nameContains = "Linux", endAction = EndAction.SUPER_SEED)), AddOptions(), emptyList(), "Linux ISO")
+        assertEquals(EndAction.SUPER_SEED, end)
+        assertEquals(EndAction.SUPER_SEED, o.endAction)
+    }
+
+    @Test fun lc20OnlyAnotherActionThanPauseTakesOverTheGeneralLimits() {
+        assertFalse(BtOrganizeSettings().customLimitAction)
+        assertFalse(BtOrganizeSettings(limitAction = EndAction.NOTHING).customLimitAction)
+        assertTrue(BtOrganizeSettings(limitAction = EndAction.REMOVE).customLimitAction)
+    }
+
+    @Test fun lc23SettingsAreKeptAndOldOnesStillRead() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val org = BtOrganizeSettings(
+            incompleteFolder = "/inc", excludePatterns = listOf("*.exe"), partSuffix = true, finishAction = EndAction.REMOVE,
+            allDone = AllDone.Mode.QUIT, watchFolders = listOf("/w"), categoryFolders = mapOf("Films" to "/f"),
+            rules = listOf(BtRule("r", tag = "t", endAction = EndAction.PAUSE)), presets = listOf(BtAddPreset("p", stopCondition = StopCondition.METADATA)),
+        )
+        val bt = BtSettings(organize = org)
+        assertEquals(org, json.decodeFromString(BtSettings.serializer(), json.encodeToString(BtSettings.serializer(), bt)).organize)
+        // settings saved before the lot 3a: everything off, as before
+        assertEquals(BtOrganizeSettings(), json.decodeFromString(BtSettings.serializer(), "{}").organize)
     }
 
     private fun createTempDirectory(): File = kotlin.io.path.createTempDirectory("lc").toFile().apply { deleteOnExit() }

@@ -1407,6 +1407,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
 
+    /** The BitTorrent download folder in use (the chosen one, or the default). */
+    fun btFolderPath(): String = engines.btFolder().absolutePath
+
+    /** LC-18: write speed of [dir] and advice compared with the internal memory, measured off the main thread. */
+    suspend fun writeSpeed(dir: java.io.File): Pair<fr.lillite.partage.core.files.WriteSpeed.Result, String?> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val folder = fr.lillite.partage.core.files.WriteSpeed.measure(dir)
+            val internal = fr.lillite.partage.core.files.WriteSpeed.measure(app.filesDir)
+            folder to fr.lillite.partage.core.files.WriteSpeed.advice(folder, internal)
+        }
+
     fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 

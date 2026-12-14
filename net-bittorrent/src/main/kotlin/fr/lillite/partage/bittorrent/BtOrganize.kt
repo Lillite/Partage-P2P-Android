@@ -49,6 +49,7 @@ object FakeCheck {
     private val VIDEO_WORDS = Regex("""(?i)\b(1080p|2160p|720p|4k|uhd|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|hdtv|x264|x265|hevc|remux|dvdrip)\b""")
     private val VIDEO_EXT = setOf("mkv", "mp4", "avi", "m4v", "mov", "wmv", "ts", "m2ts", "webm")
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition") // one test per kind of fake, each independent
     fun check(name: String, files: List<Pair<String, Long>>): List<Warning> {
         val out = ArrayList<Warning>()
         val total = files.sumOf { it.second }
@@ -147,6 +148,7 @@ object PartialZip {
      * Reads the end of central directory and the central directory from [tail] (the last
      * bytes of a zip of [fileSize] bytes). Null when the directory is not entirely in [tail].
      */
+    @Suppress("ReturnCount") // each malformed part of the zip ends the reading
     fun list(tail: ByteArray, fileSize: Long): List<Entry>? {
         val eocd = (tail.size - 22 downTo maxOf(0, tail.size - 22 - 65_535)).firstOrNull { i ->
             i >= 0 && le32(tail, i) == 0x06054b50L

@@ -54,7 +54,7 @@ class OrganizeEngineTest {
             val r = leecher.addMagnet("magnet:?xt=urn:btih:$id&dn=pack&x.pe=127.0.0.1:$seedPort")
             assertEquals(inc.absolutePath, File(leecher.torrents.value.firstOrNull { it.id == r.id }?.savePath ?: inc.absolutePath).absolutePath)
             waitFor(120) { File(dl, "pack/a.bin").isFile && File(dl, "pack/b.bin").isFile }
-            waitFor(30) { leecher.transfers.value.any { it.id == id && it.state == TransferState.PAUSED || it.id == id && it.state == TransferState.FINISHED } }
+            waitFor(30) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
             assertArrayEquals(pack.a, File(dl, "pack/a.bin").readBytes())
             assertArrayEquals(pack.b, File(dl, "pack/b.bin").readBytes())
             assertFalse("exclu", File(dl, "pack/notes.txt").let { it.isFile && it.length() == 9L })
