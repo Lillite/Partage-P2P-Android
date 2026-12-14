@@ -18,6 +18,11 @@ data class I2pConfig(
     /** Fetch the first router list from the reseed servers when the local one is too short. */
     val reseed: Boolean = true,
 ) {
+    companion object {
+        /** Never created: the reseed asked for when reseeding is off, which fails at once. */
+        const val NO_RESEED_FILE = "aucun-reseed.su3"
+    }
+
     /** i2pd command-line options. Only local services, nothing reachable from outside but I2P itself. */
     fun args(dataDir: File): Array<String> = listOfNotNull(
         "--datadir=${dataDir.absolutePath}",
@@ -33,6 +38,11 @@ data class I2pConfig(
         if (ipv6) "--ipv6" else null,
         "--reseed.verify=true",
         if (!reseed) "--reseed.threshold=0" else null,
+        // i2pd also reseeds at start when it knows too few floodfills, whatever the threshold, and
+        // does so on the calling thread (the CI test hung an hour on a reseed server that never
+        // answered). A reseed file that does not exist is tried first and nothing else: no network.
+        // Never an empty value (« --reseed.urls= »): Boost rejects it and i2pd exits the process.
+        if (!reseed) "--reseed.file=${File(dataDir, NO_RESEED_FILE).absolutePath}" else null,
     ).toTypedArray()
 }
 

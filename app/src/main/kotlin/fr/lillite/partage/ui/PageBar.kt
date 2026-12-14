@@ -57,10 +57,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.Display
 import fr.lillite.partage.Tabs
 
 /** The icon of a page, in the bar, the rail and the « Plus » panel. */
@@ -82,6 +85,16 @@ private fun PageIcon(id: String, badge: Int) {
 
 private fun badgeText(n: Int) = if (n > 99) "99+" else n.toString()
 
+/** AF-9: the label of a bar item, or none when « Libellés de la barre du bas » is « Jamais ». */
+@Composable
+private fun barLabel(text: String): (@Composable () -> Unit)? =
+    if (Display.showLabel(LocalDisplay.current, selected = true)) { { Text(text, maxLines = 1) } } else null
+
+/** AF-9, AF-26: without a label, TalkBack still says the page's name. */
+@Composable
+private fun Modifier.barLabelSemantics(text: String): Modifier =
+    if (Display.showLabel(LocalDisplay.current, selected = true)) this else semantics { contentDescription = text }
+
 /**
  * The bottom bar (BB-1): the five chosen pages, then the fixed « Plus » button, whose badge
  * adds up the badges of the pages it holds. « Plus » looks selected while one of its pages is shown.
@@ -90,14 +103,19 @@ private fun badgeText(n: Int) = if (n > 99) "99+" else n.toString()
 fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, openMore: () -> Unit) {
     val bar = Tabs.bar(order)
     val more = Tabs.more(order)
+    val look = LocalDisplay.current
     NavigationBar(Modifier.testTag("navigation")) {
         bar.forEach { id ->
-            NavigationBarItem(current == id, { open(id) }, { PageIcon(id, badge(id)) }, label = { Text(Tabs.label(id), maxLines = 1) })
+            NavigationBarItem(
+                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
+                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
+            )
         }
         NavigationBarItem(
             current in more, openMore,
             { BadgedBox(badge = { Tabs.moreBadge(order, badge).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
-            label = { Text("Plus", maxLines = 1) },
+            Modifier.barLabelSemantics("Plus"),
+            label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
 }
@@ -107,9 +125,15 @@ fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: 
 fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit) {
     NavigationRail(Modifier.testTag("navigation").verticalScroll(rememberScrollState())) {
         Tabs.order(order).forEach { id ->
-            NavigationRailItem(current == id, { open(id) }, { PageIcon(id, badge(id)) }, label = { Text(Tabs.label(id), maxLines = 1) })
+            NavigationRailItem(
+                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
+                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
+            )
         }
-        NavigationRailItem(false, customize, { Icon(Icons.Default.DragHandle, null) }, label = { Text("Ordre") })
+        NavigationRailItem(
+            false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics("Ordre"),
+            label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
+        )
     }
 }
 

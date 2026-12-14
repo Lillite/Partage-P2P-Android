@@ -76,6 +76,8 @@ jobs:
           # jamais : jeton à grain fin facultatif JETON_RELEASES (Contents + Workflows en écriture).
           # Ses étiquettes « -build. » ne relancent pas build.yml (motif négatif dans build.yml).
           GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
+          # Si JETON_RELEASES a expiré : repli automatique sur le jeton d'Actions.
+          GH_TOKEN_SECOURS: ${{ github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
         run: |
           mkdir -p sauvegarde
@@ -92,6 +94,8 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
+          # Si JETON_RELEASES a expiré : repli automatique sur le jeton d'Actions.
+          GH_TOKEN_SECOURS: ${{ github.token }}
           ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai && '--essai' || '' }}
           # Noms privés à ne jamais publier (secret facultatif, séparés par des virgules).
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
