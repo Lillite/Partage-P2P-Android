@@ -65,8 +65,8 @@ object AppLanguage {
             activity.getSystemService(LocaleManager::class.java)?.applicationLocales =
                 if (tag.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
-            // Written at once: the screen is rebuilt right after and reads it.
-            activity.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit(commit = true) { putString(KEY, tag) }
+            // apply() changes the value in memory at once: the rebuilt screen already reads it.
+            activity.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putString(KEY, tag) }
             activity.recreate()
         }
     }

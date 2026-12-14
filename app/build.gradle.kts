@@ -89,6 +89,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // CF-62: the language is chosen inside the app, so every language stays in an App Bundle too.
+    bundle { language { enableSplit = false } }
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
