@@ -116,6 +116,7 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
 
 private const val SHOWN = 200
 private val SORTS = listOf("trouvés", "pseudo", "fichiers", "pays", "intérêts communs", "vus récemment")
+
 /** The directory refreshes itself on opening when its last search is older than this (VF-23). */
 private const val AUTO_REFRESH_MS = 10 * 60_000L
 

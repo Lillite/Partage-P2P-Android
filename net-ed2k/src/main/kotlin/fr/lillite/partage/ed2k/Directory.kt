@@ -260,6 +260,7 @@ class Directory(
         const val MAX_PSEUDO = 40
         const val MAX_MEMBERS = 5000
         const val REPUBLISH = 4 * 3600_000L
+
         /** A member not seen by a search for this long is forgotten (VF-21). */
         const val KEEP_MS = 7L * 86_400_000L
         private const val RETRY = 30 * 60_000L

@@ -350,8 +350,9 @@ class Community(
                 if (isListRequest(it)) c.expectingList = true
                 c.send(it)
                 if (isListRequest(it)) listAsked(c)
+            } else {
+                Journal.debug(TAG) { "Message Partage P2P non envoyé : ce client n'est pas Partage P2P" }
             }
-            else Journal.debug(TAG) { "Message Partage P2P non envoyé : ce client n'est pas Partage P2P" }
         }
         // messages waiting for it: by address, and by user hash wherever it connects from now
         val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
@@ -997,11 +998,16 @@ class Community(
     ) {
         /** The packet this request queued, taken back when the request ends (session thread). */
         @Volatile var packet: RawPacket? = null
+
         @Volatile var conn: PeerConnection? = null
+
         @Volatile var connectedAt = 0L
+
         @Volatile var cryptTried = false
+
         /** The window was closed: the answer only goes to memory (VF-13). */
         @Volatile var dismissed = false
+
         @Volatile var finished = false
     }
 
@@ -1056,33 +1062,41 @@ class Community(
             key, name, RemoteFiles.State.ASKING, old?.files.orEmpty(), RemoteFiles.Phase.CONNECTING, t,
             receivedAt = old?.receivedAt ?: 0, refreshing = old != null, unreadable = old?.unreadable ?: 0, host = h, port = port,
         )
+        startBrowse(r)
+    }
+
+    /** Sends the request of [askShared], or says at once why it cannot leave (VF-7). */
+    private fun startBrowse(r: BrowseRequest) {
         val s = session() ?: return fail(r, "eMule n'est pas démarré")
-        if (port !in 1..65535) return fail(r, "Port invalide : $port")
-        if (point == null) return fail(r, "Adresse introuvable : $h")
+        if (r.port !in 1..65535) return fail(r, "Port invalide : ${r.port}")
+        val point = r.point ?: return fail(r, "Adresse introuvable : ${r.host}")
         val packet = RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0))
         r.packet = packet
-        val hashObj = known?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
-        s.post {
-            if (request !== r || r.finished) return@post
-            val live = s.findLivePeer(point, hashObj)
-            if (live != null) {
-                Journal.debug(TAG) { "Liste de fichiers demandée sur la connexion déjà ouverte avec ${live.remoteName() ?: ip}" }
-                live.expectingList = true
-                live.send(packet)
-                listAsked(live)
-                return@post
-            }
-            // a low ID cannot be dialled: the request waits for the client to reach us (VF-11)
-            if (r.lowId && known == null) { fail(r, LOW_ID_UNREACHABLE); return@post }
-            if (known != null) pendingByUser.getOrPut(known) { ArrayList() }.add(packet)
-            if (!r.lowId) {
-                pending.getOrPut("$ip:$port") { ArrayList() }.add(packet)
-                if (pending.size > 50) pending.remove(pending.keys.first())
-                Journal.debug(TAG) { "Liste de fichiers : connexion à $ip:$port" }
-                s.connectForUpload(point)
-            }
-            if (pendingByUser.size > 50) pendingByUser.remove(pendingByUser.keys.first())
+        val hashObj = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
+        s.post { if (request === r && !r.finished) sendBrowse(s, r, point, packet, hashObj) }
+    }
+
+    /** On the session thread: over the open connection (VF-10), else queued and dialled (VF-11). */
+    private fun sendBrowse(s: Session, r: BrowseRequest, point: Endpoint, packet: RawPacket, hashObj: org.dkf.jed2k.protocol.Hash?) {
+        val live = s.findLivePeer(point, hashObj)
+        if (live != null) {
+            Journal.debug(TAG) { "Liste de fichiers demandée sur la connexion déjà ouverte avec ${live.remoteName() ?: r.ip}" }
+            live.expectingList = true
+            live.send(packet)
+            listAsked(live)
+            return
         }
+        val known = r.userHash
+        // a low ID cannot be dialled: the request waits for the client to reach us (VF-11)
+        if (r.lowId && known == null) return fail(r, LOW_ID_UNREACHABLE)
+        if (known != null) pendingByUser.getOrPut(known) { ArrayList() }.add(packet)
+        if (!r.lowId) {
+            pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }.add(packet)
+            if (pending.size > 50) pending.remove(pending.keys.first())
+            Journal.debug(TAG) { "Liste de fichiers : connexion à ${r.ip}:${r.port}" }
+            s.connectForUpload(point)
+        }
+        if (pendingByUser.size > 50) pendingByUser.remove(pendingByUser.keys.first())
     }
 
     /** Takes back what an ended request still had waiting for a connection (no stray list request later). */
@@ -1159,25 +1173,32 @@ class Community(
 
     /** A connection closes (VF-6): the one the request waited on, or the attempt to reach it. */
     override fun onDisconnect(c: PeerConnection) {
-        val r = request ?: return
-        if (r.finished) return
-        if (r.conn === c) { fail(r, "Connexion coupée par le client avant sa réponse"); return }
-        if (r.connectedAt != 0L || !c.hasEndpoint()) return
-        val point = r.point ?: return
-        if (point.compareTo(c.getEndpoint()) != 0) return
-        val s = session() ?: return
-        val hash = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
-        // some clients only take encrypted connections: one more try, encrypted, when we know its hash (VF-12)
-        if (hash != null && !r.cryptTried && !c.isObfuscated) {
-            r.cryptTried = true
-            Journal.debug(TAG) { "Liste de fichiers : nouvel essai chiffré vers ${r.host}:${r.port}" }
-            val p = r.packet ?: RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)).also { r.packet = it }
-            val l = pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }
-            if (l.none { it === p }) l.add(p)
-            s.post { s.connectForUpload(point, hash.getValue()) }
-            return
+        val r = request?.takeIf { !it.finished } ?: return
+        when {
+            r.conn === c -> fail(r, "Connexion coupée par le client avant sa réponse")
+            isOurAttempt(r, c) && !retryEncrypted(r, c) -> fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
         }
-        fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
+    }
+
+    /** [c] is the connection we opened to reach the client of [r], closed before it answered. */
+    private fun isOurAttempt(r: BrowseRequest, c: PeerConnection): Boolean {
+        val point = r.point
+        return r.connectedAt == 0L && c.hasEndpoint() && point != null && point.compareTo(c.getEndpoint()) == 0
+    }
+
+    /** Some clients only take encrypted connections: one more try, encrypted, when we know its hash (VF-12). */
+    private fun retryEncrypted(r: BrowseRequest, c: PeerConnection): Boolean {
+        val s = session()
+        val point = r.point
+        val hash = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
+        if (s == null || point == null || hash == null || r.cryptTried || c.isObfuscated) return false
+        r.cryptTried = true
+        Journal.debug(TAG) { "Liste de fichiers : nouvel essai chiffré vers ${r.host}:${r.port}" }
+        val p = r.packet ?: RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)).also { r.packet = it }
+        val l = pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }
+        if (l.none { it === p }) l.add(p)
+        s.post { s.connectForUpload(point, hash.getValue()) }
+        return true
     }
 
     private fun onSharedDenied(c: PeerConnection) {
@@ -1200,12 +1221,12 @@ class Community(
         var read = 0
         while (read < n) {
             val e = org.dkf.jed2k.protocol.server.SharedFileEntry()
-            val ok = runCatching { e.get(b) }.isSuccess
-            if (!ok) break
+            if (runCatching { e.get(b) }.isFailure) break
             read++
             val name = runCatching { e.fileName }.getOrNull()
-            if (name.isNullOrEmpty()) continue
-            out += RemoteFile(fr.lillite.partage.core.Links.safeName(name), runCatching { e.fileSize }.getOrDefault(0L), e.hash.getValue().joinToString("") { "%02x".format(it) })
+            if (!name.isNullOrEmpty()) {
+                out += RemoteFile(fr.lillite.partage.core.Links.safeName(name), runCatching { e.fileSize }.getOrDefault(0L), e.hash.getValue().joinToString("") { "%02x".format(it) })
+            }
         }
         return out to (n - read).coerceAtLeast(0)
     }
@@ -1313,7 +1334,10 @@ class Community(
             // already talking to it: send now (a second connection would not be opened)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
             if (live != null) {
-                if (mayReceive(live, packet)) { if (isListRequest(packet)) live.expectingList = true; live.send(packet) }
+                if (mayReceive(live, packet)) {
+                    if (isListRequest(packet)) live.expectingList = true
+                    live.send(packet)
+                }
                 return@post
             }
             pending.getOrPut("$ip:$port") { ArrayList() }.add(packet)

@@ -545,8 +545,11 @@ internal fun remoteFilesStatus(b: RemoteFiles, now: Long): String {
             // the words shown before VF stay: « Demande en cours », then the step (VF-14)
             if (b.refreshing) "${b.files.size} fichier(s)$age. Mise à jour en cours : $step" else "Demande en cours : $step"
         }
+
         RemoteFiles.State.DONE -> "${b.files.size} fichier(s)"
+
         RemoteFiles.State.DENIED -> "Refusé par le client : il ne montre pas sa liste" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+
         RemoteFiles.State.FAILED -> (if (unreachable(b.reason)) "Client injoignable" else "Échec de la demande") + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
     }
 }

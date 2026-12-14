@@ -61,7 +61,10 @@ class VueFichiersTest {
 
     private fun waitFor(what: String, timeoutMs: Long, ok: () -> Boolean) {
         val until = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < until) { if (ok()) return; Thread.sleep(100) }
+        while (System.currentTimeMillis() < until) {
+            if (ok()) return
+            Thread.sleep(100)
+        }
         throw AssertionError("$what : délai dépassé" + (engines.firstOrNull()?.let { " (${it.shared.files.value.size} fichier(s) partagé(s) par le premier moteur)" } ?: ""))
     }
 
