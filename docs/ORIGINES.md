@@ -40,7 +40,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) | 20 | 19 | 1 | 0 | 0 |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
-| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 101 | 2 | 72 | 1 |
+| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 103 | 2 | 70 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
@@ -60,7 +60,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **989** | **787** | **32** | **125** | **45** |
+| **Total** | | **989** | **789** | **32** | **123** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -450,8 +450,8 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-51 |Remplacer un tracker dans tous les torrents d'un coup | ruTorrent, Tixati | — | ruTorrent, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : ruTorrent + Tixati | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-52 |Liste de trackers ajoutée d'office à tous les torrents publics | ruTorrent retrackers, qBittorrent | — | qBittorrent, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + ruTorrent | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (Partiel (seulement les torrents pauvres)) |
 | BU-53 |Ratio cible et durée de partage, pour tous les torrents | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
-| BU-54 |Action à la limite : pause, retrait, retrait avec fichiers, super-seeding | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
-| BU-55 |Limite d'inactivité (arrêter un partage que personne ne demande) | Transmission, qBittorrent | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
+| BU-54 |Action à la limite : pause, retrait, retrait avec fichiers, super-seeding | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 99, LC-20) |
+| BU-55 |Limite d'inactivité (arrêter un partage que personne ne demande) | Transmission, qBittorrent | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Fait (PR 99, LC-20) |
 | BU-56 |Limites par catégorie et par étiquette | qBittorrent 5.2, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + BiglyBT | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-57 |Groupes de débit (plusieurs torrents se partagent une limite) | ruTorrent throttle, BiglyBT | — | BiglyBT, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + ruTorrent | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
 | BU-58 |Suppression automatique selon ratio, âge ou espace libre | Deluge AutoRemovePlus, ruTorrent | — | Deluge, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Deluge + ruTorrent | Réimplémentation | Prévu, lot 3 de l'inventaire BitTorrent (À faire) |
