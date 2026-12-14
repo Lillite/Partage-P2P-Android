@@ -57,13 +57,14 @@ object BtFileTree {
         IMAGE("Image", setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "svg", "raw", "cr2", "nef")),
         TEXT("Texte", setOf("txt", "nfo", "srt", "ass", "ssa", "sub", "idx", "vtt", "pdf", "epub", "mobi", "azw3", "cbz", "cbr", "doc", "docx", "odt", "md", "htm", "html", "sfv", "md5", "cue", "log")),
         ARCHIVE("Archive", setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso", "img", "dmg", "cab", "lha", "lzh")),
-        OTHER("Autre", emptySet());
+        OTHER("Autre", emptySet()),
+        ;
 
         companion object {
             fun of(path: String): Kind {
                 val ext = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
                 // split archives: name.r00, name.part01.rar, name.001
-                if (ext.matches(Regex("r\\d\\d|\\d{3}"))) return ARCHIVE
+                if (ext.matches(Regex("""r\d\d|\d{3}"""))) return ARCHIVE
                 return entries.firstOrNull { ext in it.extensions } ?: OTHER
             }
         }
@@ -98,6 +99,7 @@ object BtFileTree {
      * files matching [query] (name, case ignored) and [kinds] (empty = every kind). A folder
      * with no matching file below it is left out while filtering.
      */
+    @Suppress("CyclomaticComplexMethod") // one walk: filter, sort and open folders together
     fun rows(root: Folder, expanded: Set<String>, sort: Sort = Sort.TORRENT, query: String = "", kinds: Set<Kind> = emptySet()): List<Row> {
         val q = query.trim()
         val filtering = q.isNotEmpty() || kinds.isNotEmpty()
@@ -156,8 +158,8 @@ object BtFileTree {
     /** Ticking a folder's box: all its files wanted (keeping a priority already set) or all skipped. */
     fun withFolderChecked(current: List<FilePriority>, folder: Folder, wanted: Boolean): List<FilePriority> {
         val out = current.toMutableList()
-        for (i in folder.indices) if (i in out.indices) {
-            out[i] = if (!wanted) FilePriority.SKIP else if (out[i] == FilePriority.SKIP) FilePriority.NORMAL else out[i]
+        for (i in folder.indices) {
+            if (i in out.indices) out[i] = if (!wanted) FilePriority.SKIP else if (out[i] == FilePriority.SKIP) FilePriority.NORMAL else out[i]
         }
         return out
     }
@@ -171,13 +173,13 @@ object BtFileTree {
         val out = FloatArray(spans.size) { -1f }
         if (pieceLength <= 0 || availability.isEmpty()) return out
         for ((i, f) in spans.withIndex()) {
-            if (f.size <= 0) { out[i] = 0f; continue }
             val first = (f.offset / pieceLength).toInt()
             val last = ((f.offset + f.size - 1) / pieceLength).toInt().coerceAtMost(availability.size - 1)
-            if (first > last) continue
-            var min = Int.MAX_VALUE
-            for (p in first..last) min = minOf(min, availability[p] + if (have(p)) 1 else 0)
-            out[i] = min.toFloat()
+            out[i] = when {
+                f.size <= 0 -> 0f
+                first > last -> -1f
+                else -> (first..last).minOf { p -> availability[p] + if (have(p)) 1 else 0 }.toFloat()
+            }
         }
         return out
     }
@@ -273,6 +275,7 @@ object BtRename {
      * expression, then numbers them when [numbering] holds « # » (# → 1, 2… padded to the count).
      * Refused: an invalid expression, an empty name, two files given the same path.
      */
+    @Suppress("CyclomaticComplexMethod", "ReturnCount") // each refusal returns its own reason
     fun batch(paths: Map<Int, String>, find: String, replace: String, regex: Boolean, numbering: String = ""): Plan {
         val pattern = if (regex) runCatching { Regex(find) }.getOrElse { return Plan(emptyList(), "Expression invalide : ${it.message}") } else null
         val sorted = paths.entries.sortedBy { it.key }

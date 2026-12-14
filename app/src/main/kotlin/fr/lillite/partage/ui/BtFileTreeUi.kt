@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.bittorrent.PeerSort
 import fr.lillite.partage.core.Format
 
 /**
@@ -114,7 +115,9 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
             BtFileTree.Check.NONE -> ToggleableState.Off
             BtFileTree.Check.SOME -> ToggleableState.Indeterminate
         }
+
         file!!.priority == FilePriority.SKIP -> ToggleableState.Off
+
         else -> ToggleableState.On
     }
     val name = folder?.name ?: file!!.name
@@ -179,4 +182,11 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(start = 40.dp, top = 2.dp))
         }
     }
+}
+
+/** LB-18, LB-19: sort and filter of the peers, and a card per peer with its host name on demand. */
+class PeerViewState {
+    var by by mutableStateOf(PeerSort.By.RATE)
+    var query by mutableStateOf("")
+    var card by mutableStateOf<String?>(null)
 }

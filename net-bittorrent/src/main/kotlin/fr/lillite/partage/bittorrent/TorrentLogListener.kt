@@ -40,6 +40,7 @@ class TorrentLogListener(private val log: TorrentLog) : AlertListener {
     }
 
     /** (error, text) for one alert, in French. */
+    @Suppress("CyclomaticComplexMethod") // one branch per alert type
     private fun lineOf(alert: Alert<*>): Pair<Boolean, String>? = when (alert.type()) {
         AlertType.TORRENT_FINISHED -> false to "Téléchargement terminé"
         AlertType.TORRENT_PAUSED -> false to "Mis en pause"

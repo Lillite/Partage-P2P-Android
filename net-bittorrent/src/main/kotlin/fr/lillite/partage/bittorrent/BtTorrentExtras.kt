@@ -3,7 +3,7 @@ package fr.lillite.partage.bittorrent
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 
-/**
+/*
  * What the torrent detail adds in lot 1b besides its files: the torrent's own log (LB-13), its
  * rate graph (LB-12), the peers' sorting and card (LB-18), the swarm view (LB-26), sources per
  * origin (LB-29), advanced counters (LB-25), the time left to the ratio (LB-22) and the report
@@ -175,6 +175,7 @@ data class TorrentAdvanced(
  * Time left before the torrent reaches [targetRatio] (LB-22), at the average upload rate, or null
  * when it never will (nothing sent lately) or no target. Zero when it is reached already.
  */
+@Suppress("ReturnCount") // each case without an answer says why
 fun secondsToRatio(uploaded: Long, downloaded: Long, size: Long, targetRatio: Float, averageUpRate: Long): Long? {
     if (targetRatio <= 0f) return null
     val base = if (downloaded > 0) downloaded else size
@@ -190,6 +191,7 @@ fun secondsToRatio(uploaded: Long, downloaded: Long, size: Long, targetRatio: Fl
  * unless [withAddresses]: the report may be pasted in a forum.
  */
 object TorrentReport {
+    @Suppress("CyclomaticComplexMethod") // one line per optional field
     fun text(t: BtTorrent, d: BtDetail, adv: TorrentAdvanced?, withAddresses: Boolean = false, size: (Long) -> String = { "$it o" }): String = buildString {
         appendLine("Rapport du torrent « ${t.name} »")
         appendLine("État : ${t.state} · ${(t.progress * 100).toInt()} %")
@@ -241,6 +243,7 @@ data class TorrentFields(val comment: String = "", val creator: String = "", val
             val top = fr.lillite.partage.bittorrent.i2p.Bencode.decode(torrent, 64) as Map<String, Any>
             fun text(m: Map<String, Any>?, k: String): String =
                 ((m?.get("$k.utf-8") ?: m?.get(k)) as? ByteArray)?.toString(Charsets.UTF_8)?.trim().orEmpty()
+
             @Suppress("UNCHECKED_CAST")
             val info = top["info"] as? Map<String, Any>
             TorrentFields(

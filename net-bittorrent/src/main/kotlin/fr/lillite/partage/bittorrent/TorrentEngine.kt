@@ -1518,6 +1518,7 @@ class TorrentEngine(
      * A torrent with its own ratio or sharing time stops sharing once it reaches it, as the
      * general limits do in libtorrent (which has no per-torrent limit).
      */
+    @Suppress("CyclomaticComplexMethod") // ratio and time, own value or general setting, each checked
     private fun checkShareLimits() {
         for (t in _torrents.value) {
             val m = meta[t.id]

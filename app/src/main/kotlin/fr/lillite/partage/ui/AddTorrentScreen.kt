@@ -44,9 +44,9 @@ import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.AddOptions
 import fr.lillite.partage.bittorrent.BtFileTree
+import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.TorrentFileEntry
 import fr.lillite.partage.bittorrent.TorrentPreview
-import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.core.Format
 
 /** Full-screen add screen: torrent details, files to download, folder, category and options. */
