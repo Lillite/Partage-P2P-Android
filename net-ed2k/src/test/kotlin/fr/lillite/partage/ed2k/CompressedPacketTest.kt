@@ -5,6 +5,7 @@ import org.dkf.jed2k.protocol.PacketKey
 import org.dkf.jed2k.protocol.UnknownPacket
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -60,5 +61,25 @@ class CompressedPacketTest {
         val p = org.dkf.jed2k.protocol.kad.PacketCombiner().unpack(h, b) as UnknownPacket
         assertEquals(0xE4.toByte(), p.protocol)
         assertArrayEquals(plain, p.payload)
+    }
+
+    @Test fun aServerCompressedPacketIsAnEdonkeyOne() {
+        val plain = ByteArray(50) { 3 }
+        val (h, b) = packed(0x7D, plain)
+        val p = org.dkf.jed2k.protocol.server.PacketCombiner().unpack(h, b) as UnknownPacket
+        assertEquals(PacketHeader.OP_EDONKEYPROT, p.protocol)
+        assertArrayEquals(plain, p.payload)
+    }
+
+    @Test fun aCompressedPacketIsReadWholeWhateverItsOpcode() {
+        // 0x46 is OP_SENDINGPART under 0xE3, whose header has a fixed size: a compressed one is read whole
+        val (h, _) = packed(0x46, ByteArray(300) { it.toByte() })
+        assertEquals(h.sizePacket(), org.dkf.jed2k.protocol.client.PacketCombiner().serviceSize(h))
+    }
+
+    @Test fun aPacketThatInflatesBeyondTheLimitIsRefusedNotCut() {
+        val (h, b) = packed(0x84.toByte(), ByteArray(100_000)) // zeros: far more than 10 times smaller
+        val e = runCatching { org.dkf.jed2k.protocol.client.PacketCombiner().unpack(h, b) }.exceptionOrNull()
+        assertTrue(e is org.dkf.jed2k.exception.JED2KException)
     }
 }
