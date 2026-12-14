@@ -122,3 +122,9 @@
 - Police, texte plus gras et coins carrés ou arrondis.
 - Après un changement de taille, « Garder cet affichage ? » : sans réponse, l'affichage d'avant revient en 15 secondes.
 - « Annuler les changements », « Réinitialiser l'affichage », et en secours l'appui long sur l'icône : « Affichage par défaut ».
+
+## 2026-12-14
+# Langue de l'appli
+- Réglages › Apparence › Langue : la langue de l'appli seule, quelle que soit celle du téléphone (Automatique, Français, English). Sur Android 13 et plus, aussi dans les réglages d'Android de l'appli.
+- Tailles, débits et durées s'écrivent dans la langue choisie.
+- La traduction anglaise est en cours : certains textes restent en français pour l'instant.

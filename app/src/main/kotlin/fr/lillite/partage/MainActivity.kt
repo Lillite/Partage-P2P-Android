@@ -72,7 +72,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
+    // CF-62: the screens in the language chosen for the app (Android before 13 does not do it itself).
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
