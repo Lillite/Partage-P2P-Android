@@ -138,6 +138,7 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     val collected by vm.workTitles.collectAsState()
     val settings by vm.settings.collectAsState()
     val choices = remember(w, collected) { vm.titleChoices(w, collected) }
+
     /** The titles the user ticked or unticked; null until they touch one (then the setting decides). */
     var picked by remember(w) { mutableStateOf<Set<String>?>(null) }
     val defaults = choices.take(settings.workTitles.coerceIn(1, fr.lillite.partage.MAX_WORK_TITLES)).toSet()
@@ -255,10 +256,18 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall)
                 // OE-42: how many titles of a work « Chercher les fichiers » sends
                 Text("Titres d'une œuvre cherchés ensemble : ${settings.workTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
-                Text("Chaque site reçoit ces titres l'un après l'autre (trackers privés : 3 au plus). Plus de titres, plus de fichiers trouvés, un peu plus long.",
+                Text("Chaque site reçoit ces titres l’un après l’autre (trackers privés : réglage ci-dessous). Plus de titres, plus de fichiers trouvés, un peu plus long.",
                     style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.Slider(settings.workTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.workTitles) vm.setWorkTitles(n) },
                     valueRange = 1f..fr.lillite.partage.MAX_WORK_TITLES.toFloat(), steps = fr.lillite.partage.MAX_WORK_TITLES - 2)
+                // OE-45: how many of them a site with an account gets
+                val carefulMax = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES_MAX
+                Text("Titres envoyés aux trackers privés et sites à compte : ${settings.carefulTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text("Le titre suivant n'est envoyé que si les précédents n'ont rien trouvé, avec au moins 5 secondes d'écart, dans la limite " +
+                    "prudente de chaque site : pas de risque d'être banni. $carefulMax au plus.",
+                    style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.Slider(settings.carefulTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.carefulTitles) vm.setCarefulTitles(n) },
+                    valueRange = 1f..carefulMax.toFloat(), steps = carefulMax - 2)
                 for (i in MediaCatalog.ALL.filter { it.id != "imdbfiles" && it.id != "imdbakas" && it.id != "animeoffline" }) {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     DbBlock(i, on = i.id !in settings.mediaDbsOff, keys = keys, setOn = { vm.setMediaDb(i.id, it) },

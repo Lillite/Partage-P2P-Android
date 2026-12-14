@@ -41,6 +41,7 @@ class AnimeOfflineDb(
 
     val ready: Boolean get() = compact.exists()
     val updatedAt: Long get() = if (compact.exists()) compact.lastModified() else 0L
+
     /** Last try, kept so that a failed download is not tried again at every search (once a day at most). */
     private val tried get() = File(dir, "animes.essai")
     fun needsRefresh(): Boolean = now() - updatedAt > REFRESH_MS && now() - tried.lastModified() > RETRY_MS
@@ -100,11 +101,11 @@ class AnimeOfflineDb(
         for (line in lines.lineSequence()) {
             if (++n % 5_000 == 0) yield()
             val f = line.split('\t')
-            if (f.size < COLS) continue
-            val names = f[9].split(" | ")
-            if (names.none { nm -> q.all { nm.contains(it) } }) continue
-            val score = when { names.any { it == whole } -> 100; names.any { it.startsWith(whole) } -> 70; else -> 40 }
-            hits += score to toWork(f)
+            val names = if (f.size < COLS) null else f[9].split(" | ")
+            if (names != null && names.any { nm -> q.all { nm.contains(it) } }) {
+                val score = when { names.any { it == whole } -> 100; names.any { it.startsWith(whole) } -> 70; else -> 40 }
+                hits += score to toWork(f)
+            }
         }
         return hits.sortedWith(compareByDescending<Pair<Int, Work>> { it.first }.thenByDescending { it.second.year ?: 0 }).take(max).map { it.second }
     }
@@ -139,21 +140,23 @@ class AnimeOfflineDb(
          * searchable forms, title, synonyms.
          */
         fun shrink(input: BufferedReader, emit: (String) -> Unit) {
-            for (line in input.lineSequence()) {
-                if (line.isBlank()) continue
-                val o = runCatching { parse(line).obj() }.getOrNull() ?: continue
-                val title = o.s("title") ?: continue
-                val sources = o["sources"].arr().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-                if (sources.isEmpty()) continue
-                fun id(host: String) = sources.firstOrNull { it.contains(host) }?.let { NUMBER.find(it)?.groupValues?.get(1) }.orEmpty()
-                val synonyms = o["synonyms"].arr().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { s -> s.isNotBlank() } }
-                val norm = (listOf(title) + synonyms).map { normalize(it) }.filter { it.isNotEmpty() }.distinct().joinToString(" | ")
-                emit(listOf(
-                    id("myanimelist.net"), id("anilist.co"), id("anidb.net"), id("kitsu."), id("simkl.com"),
-                    o.s("type").orEmpty(), o.o("animeSeason").s("year").orEmpty(), o.s("episodes").orEmpty(),
-                    o.s("thumbnail").orEmpty(), clean(norm), clean(title), synonyms.joinToString(SEP) { it.replace('\t', ' ').replace('\n', ' ') },
-                ).joinToString("\t"))
-            }
+            for (line in input.lineSequence()) row(line)?.let(emit)
+        }
+
+        /** One line of the compact file, or null for the description line and broken lines. */
+        private fun row(line: String): String? {
+            val o = line.takeIf { it.isNotBlank() }?.let { runCatching { parse(it).obj() }.getOrNull() } ?: return null
+            val title = o.s("title") ?: return null
+            val sources = o["sources"].arr().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            if (sources.isEmpty()) return null
+            fun id(host: String) = sources.firstOrNull { it.contains(host) }?.let { NUMBER.find(it)?.groupValues?.get(1) }.orEmpty()
+            val synonyms = o["synonyms"].arr().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { s -> s.isNotBlank() } }
+            val norm = (listOf(title) + synonyms).map { normalize(it) }.filter { it.isNotEmpty() }.distinct().joinToString(" | ")
+            return listOf(
+                id("myanimelist.net"), id("anilist.co"), id("anidb.net"), id("kitsu."), id("simkl.com"),
+                o.s("type").orEmpty(), o.o("animeSeason").s("year").orEmpty(), o.s("episodes").orEmpty(),
+                o.s("thumbnail").orEmpty(), clean(norm), clean(title), synonyms.joinToString(SEP) { it.replace('\t', ' ').replace('\n', ' ') },
+            ).joinToString("\t")
         }
     }
 }
@@ -177,6 +180,7 @@ class ImdbAkas(
 
     val ready: Boolean get() = stamp.exists()
     val updatedAt: Long get() = if (stamp.exists()) stamp.lastModified() else 0L
+
     /** Last try, kept so that a failed download is not tried again at every search (once a day at most). */
     private val tried get() = File(dir, "akas.essai")
     fun needsRefresh(): Boolean = basics.ready && now() - updatedAt > REFRESH_MS && now() - tried.lastModified() > RETRY_MS
@@ -214,7 +218,11 @@ class ImdbAkas(
         }
     }
 
-    fun delete() { (0 until BUCKETS).forEach { bucket(it).delete() }; stamp.delete(); tried.delete() }
+    fun delete() {
+        for (b in 0 until BUCKETS) bucket(b).delete()
+        stamp.delete()
+        tried.delete()
+    }
 
     override suspend fun titles(work: Work): List<LangTitle> {
         val id = work.ids.imdb ?: return emptyList()
@@ -247,15 +255,15 @@ class ImdbAkas(
             val seen = HashSet<String>()
             for (line in input.lineSequence()) {
                 val f = line.split('\t')
-                if (f.size < 5) continue
-                val n = number(f[0]) ?: continue
-                if (!kept.get(n)) continue
+                val n = if (f.size < 5) null else number(f[0])?.takeIf { kept.get(it) }
+                val title = f.getOrNull(2)?.takeIf { it != "\\N" && it.isNotBlank() }
+                if (n == null || title == null) continue
                 if (f[0] != current) { current = f[0]; seen.clear() }
-                val title = f[2].takeIf { it != "\\N" && it.isNotBlank() } ?: continue
-                if (!seen.add(title.lowercase())) continue
-                val lang = f[4].takeIf { it != "\\N" }.orEmpty()
-                val region = f[3].takeIf { it != "\\N" }.orEmpty()
-                emit(n, listOf(f[0], title.replace('\t', ' '), lang, region).joinToString("\t"))
+                if (seen.add(title.lowercase())) {
+                    val lang = f[4].takeIf { it != "\\N" }.orEmpty()
+                    val region = f[3].takeIf { it != "\\N" }.orEmpty()
+                    emit(n, listOf(f[0], title.replace('\t', ' '), lang, region).joinToString("\t"))
+                }
             }
         }
     }

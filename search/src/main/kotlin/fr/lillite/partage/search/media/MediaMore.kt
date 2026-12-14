@@ -48,32 +48,41 @@ class ItunesDb(
         return parseSearch(Http.get(client, url, APP_UA))
     }
 
-    fun parseSearch(json: String): List<Work> = parse(json).obj()?.get("results").arr().mapNotNull { e ->
-        val r = e.obj() ?: return@mapNotNull null
-        val raw = when (media) {
-            Media.MOVIE, Media.EBOOK -> r.s("trackName")
-            Media.SERIES, Media.ALBUM, Media.AUDIOBOOK -> r.s("collectionName")
-        } ?: return@mapNotNull null
+    fun parseSearch(json: String): List<Work> =
+        parse(json).obj()?.get("results").arr().mapNotNull { e -> e.obj()?.let { work(it) } }.distinctBy { it.title.lowercase() + "|" + it.year }
+
+    /** Films and e-books are « tracks », series, albums and audiobooks « collections ». */
+    private val byTrack get() = media == Media.MOVIE || media == Media.EBOOK
+
+    private fun work(r: JsonObject): Work? {
+        val raw = (if (byTrack) r.s("trackName") else r.s("collectionName")) ?: return null
         // a season is « Show, Season 2 » (or « Saison 2 »): the show is the work
-        val title = if (media == Media.SERIES) raw.replace(Regex(",?\\s*(Season|Saison|Staffel|Temporada|Stagione)\\s*\\d+.*$", RegexOption.IGNORE_CASE), "").trim() else raw
+        val title = if (media == Media.SERIES) raw.replace(SEASON, "").trim() else raw
         val creator = r.s("artistName")
-        val id = (if (media == Media.MOVIE || media == Media.EBOOK) r.s("trackId") else r.s("collectionId"))?.toLongOrNull()
-        Work(
+        return Work(
             title = if (media == Media.ALBUM && creator != null) "$creator - $title" else title,
             kind = media.kind,
             year = year(r.s("releaseDate")),
-            altTitles = listOfNotNull(title.takeIf { media == Media.ALBUM }, creator?.let { "$it $title" }.takeIf { media == Media.EBOOK || media == Media.AUDIOBOOK }),
+            altTitles = altTitles(title, creator),
             overview = r.s("longDescription") ?: plain(r.s("description")),
             poster = r.s("artworkUrl100")?.replace("http://", "https://"),
             creator = creator,
-            ids = WorkIds(itunes = id),
+            ids = WorkIds(itunes = (if (byTrack) r.s("trackId") else r.s("collectionId"))?.toLongOrNull()),
             sources = setOf("iTunes"),
             page = (r.s("trackViewUrl") ?: r.s("collectionViewUrl"))?.replace("http://", "https://"),
             runtime = r.s("trackTimeMillis")?.toLongOrNull()?.let { (it / 60_000).toInt() }?.takeIf { it > 0 && media == Media.MOVIE },
         )
-    }.distinctBy { it.title.lowercase() + "|" + it.year }
+    }
+
+    private fun altTitles(title: String, creator: String?): List<String> = when (media) {
+        Media.ALBUM -> listOf(title)
+        Media.EBOOK, Media.AUDIOBOOK -> listOfNotNull(creator?.let { "$it $title" })
+        else -> emptyList()
+    }
 
     companion object {
+        private val SEASON = Regex(""",?\s*(Season|Saison|Staffel|Temporada|Stagione)\s*\d+.*$""", RegexOption.IGNORE_CASE)
+
         /** The country of the store from the app's language (« fr-FR » → FR). */
         fun country(language: String): String = language.substringAfter('-', "").takeIf { it.length == 2 }?.uppercase() ?: "FR"
     }
@@ -315,7 +324,6 @@ class SimklDb(private val clientId: String, private val client: OkHttpClient = H
         val type = o.s("endpoint_type") ?: o.s("type")
         val ids = o.o("ids")
         val kind = when (type) { "movies", "movie" -> WorkKind.MOVIE; "anime" -> WorkKind.ANIME; else -> WorkKind.SERIES }
-        val slug = ids.s("slug")
         val simkl = ids.i("simkl_id") ?: ids.i("simkl")
         Work(
             title = o.s("title_en")?.takeIf { kind == WorkKind.ANIME } ?: title,
@@ -326,8 +334,13 @@ class SimklDb(private val clientId: String, private val client: OkHttpClient = H
             ids = WorkIds(simkl = simkl, tmdb = ids.s("tmdb")?.toIntOrNull(), imdb = ids.s("imdb")?.takeIf { it.startsWith("tt") }, mal = ids.s("mal")?.toIntOrNull()),
             episodes = o.i("ep_count") ?: 0,
             sources = setOf(name),
-            page = o.s("url")?.let { if (it.startsWith("http")) it else "https://simkl.com$it" }
-                ?: simkl?.let { "https://simkl.com/${if (kind == WorkKind.MOVIE) "movies" else if (kind == WorkKind.ANIME) "anime" else "tv"}/$it" + (slug?.let { s -> "/$s" } ?: "") },
+            page = pageOf(o, kind, simkl, ids.s("slug")),
         )
+    }
+
+    private fun pageOf(o: JsonObject, kind: WorkKind, simkl: Int?, slug: String?): String? {
+        o.s("url")?.let { return if (it.startsWith("http")) it else "https://simkl.com$it" }
+        val path = when (kind) { WorkKind.MOVIE -> "movies"; WorkKind.ANIME -> "anime"; else -> "tv" }
+        return simkl?.let { "https://simkl.com/$path/$it" + (slug?.let { s -> "/$s" } ?: "") }
     }
 }

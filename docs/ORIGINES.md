@@ -58,8 +58,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-44 (accepté d'avance le 14 déc. 2026) | 44 | 44 | 0 | 0 | 0 |
-| **Total** | | **970** | **725** | **31** | **169** | **45** |
+| [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) | 45 | 45 | 0 | 0 | 0 |
+| **Total** | | **971** | **726** | **31** | **169** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1192,7 +1192,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 
 ## OE
 
-Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-44 (accepté d'avance le 14 déc. 2026).
+Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1240,6 +1240,7 @@ Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE
 | OE-42 |Réglages : titres par recherche, titres IMDb, base des animés | Cahier OE | — | — | — | — | app (Prefs, WorksScreen) | — | Réimplémentation | Fait, PR 96 |
 | OE-43 |Documentation de la famille OE | Règles du dépôt | — | — | — | — | docs | — | Réimplémentation | Fait, PR 96 |
 | OE-44 |Inventaire des capacités de chaque nouvelle API | Règle « exploitation maximale des composants » | — | — | — | — | docs/PROJETS.md | — | Réimplémentation | Fait, PR 96 |
+| OE-45 |Titres envoyés aux sites à compte réglables (défaut 3, 6 au plus), le suivant seulement si rien trouvé, 5 s d'écart | Demande du mainteneur (14 déc.) | — | — | — | — | core (UnifiedSearch, SearchSource.withAccount), app (Prefs.carefulTitles, WorksScreen) | — | Réimplémentation | Fait, PR 96 |
 
 ## Fonctions écartées
 

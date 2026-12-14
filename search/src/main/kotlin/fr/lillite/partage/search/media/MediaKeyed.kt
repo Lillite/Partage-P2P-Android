@@ -349,7 +349,8 @@ class TvdbDb(private val key: String, private val pin: String? = null, private v
     }
 
     private fun iso2(l: String) = mapOf("fra" to "fr", "eng" to "en", "jpn" to "ja", "deu" to "de", "spa" to "es", "ita" to "it", "por" to "pt",
-        "rus" to "ru", "zho" to "zh", "kor" to "ko", "nld" to "nl", "pol" to "pl", "swe" to "sv", "tur" to "tr", "ara" to "ar")[l]
+        "rus" to "ru", "zho" to "zh", "kor" to "ko", "nld" to "nl", "pol" to "pl", "swe" to "sv", "tur" to "tr", "ara" to "ar",
+    )[l]
 
     fun parseSearch(json: String): List<Work> = parse(json).obj()?.get("data").arr().mapNotNull { e ->
         val d = e.obj() ?: return@mapNotNull null

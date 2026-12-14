@@ -89,7 +89,8 @@ class JikanDb(private val client: OkHttpClient = Http.client, private val base: 
     fun parseTitles(json: String): List<LangTitle> {
         val d = parse(json).obj().o("data") ?: return emptyList()
         val langs = mapOf("default" to "x-jat", "japanese" to "ja", "english" to "en", "french" to "fr", "german" to "de",
-            "spanish" to "es", "italian" to "it", "portuguese" to "pt", "korean" to "ko", "chinese" to "zh", "russian" to "ru")
+            "spanish" to "es", "italian" to "it", "portuguese" to "pt", "korean" to "ko", "chinese" to "zh", "russian" to "ru",
+        )
         return d["titles"].arr().mapNotNull { e ->
             val t = e.obj() ?: return@mapNotNull null
             t.s("title")?.let { LangTitle(it, langs[t.s("type")?.lowercase()], name) }
@@ -203,10 +204,12 @@ class WikidataDb(
         val found = LinkedHashSet<String>()
         // the labels and aliases in each language (as before for French), then the full-text search,
         // which matches a title in any language (OE-28)
-        for (l in searchLanguages) runCatching {
-            parse(call("action" to "wbsearchentities", "search" to text, "language" to l, "uselang" to "fr", "limit" to "10", "type" to "item"))
-                .obj()?.get("search").arr().mapNotNull { it.obj().s("id") }.forEach { found += it }
-        }.onFailure { if (l == "fr") throw it }
+        for (l in searchLanguages) {
+            runCatching {
+                parse(call("action" to "wbsearchentities", "search" to text, "language" to l, "uselang" to "fr", "limit" to "10", "type" to "item"))
+                    .obj()?.get("search").arr().mapNotNull { it.obj().s("id") }.forEach { found += it }
+            }.onFailure { if (l == "fr") throw it }
+        }
         runCatching {
             parse(call("action" to "query", "list" to "search", "srsearch" to text, "srnamespace" to "0", "srlimit" to "10"))
                 .obj().o("query")?.get("search").arr().mapNotNull { it.obj().s("title")?.takeIf { t -> t.startsWith("Q") } }.forEach { found += it }

@@ -30,6 +30,7 @@ class WorkTitlesSearchTest {
         override val network = NetworkId.BITTORRENT
         val asked = CopyOnWriteArrayList<SearchQuery>()
         private val running = AtomicInteger()
+
         @Volatile var overlap = false
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             asked += query
@@ -44,7 +45,7 @@ class WorkTitlesSearchTest {
 
     @Test fun variantQueriesKeepFiltersAndDropNumbers() {
         val q = SearchQuery("Le Voyage S01E02", Category.VIDEO, minSize = 5, ids = WorkIds(imdb = "tt1"), season = 1, episode = 2,
-            variants = listOf("The Journey S01E02", "le voyage s01e02", "  ", "Viaje S01E02"))
+            variants = listOf("The Journey S01E02", "le voyage s01e02", "  ", "Viaje S01E02"),)
         val v = q.variantQueries()
         assertEquals(listOf("The Journey S01E02", "Viaje S01E02"), v.map { it.text })
         assertTrue(v.all { it.ids == WorkIds() && it.variants.isEmpty() && it.minSize == 5L && it.season == 1 && it.episode == 2 && it.category == Category.VIDEO })
@@ -140,6 +141,41 @@ class WorkTitlesSearchTest {
         UnifiedSearch(listOf(careful, open)).run(q).last()
         assertEquals(SearchSource.CAREFUL_TITLES, careful.asked.size)
         assertEquals(11, open.asked.size)
+    }
+
+    // ---- OE-45: titles sent to a site with an account, the user's setting ----
+
+    @Test fun carefulTitlesFollowTheSettingWithinTheSafeCap() = runTest {
+        val q = SearchQuery("a title", variants = (1..10).map { "title $it" })
+        val five = Recorder("Privé", liveEveryMillis = LiveSearch.CAREFUL_MS) { emptyList() }
+        UnifiedSearch(listOf(five), carefulTitles = 5).run(q).last()
+        assertEquals(5, five.asked.size)
+        val tooMany = Recorder("Privé", liveEveryMillis = LiveSearch.CAREFUL_MS) { emptyList() }
+        UnifiedSearch(listOf(tooMany), carefulTitles = 99).run(q).last()
+        assertEquals(SearchSource.CAREFUL_TITLES_MAX, tooMany.asked.size)
+        val one = Recorder("Privé", liveEveryMillis = LiveSearch.CAREFUL_MS) { emptyList() }
+        UnifiedSearch(listOf(one), carefulTitles = 0).run(q).last()
+        assertEquals(1, one.asked.size)
+    }
+
+    @Test fun carefulSitesGetTheNextTitleOnlyWhenNothingWasFound() = runTest {
+        val q = SearchQuery("main", variants = listOf("second", "third", "fourth"))
+        val found = Recorder("Privé", liveEveryMillis = LiveSearch.CAREFUL_MS) { t -> if (t == "second") listOf(hit("Privé", t, 2)) else emptyList() }
+        UnifiedSearch(listOf(found), carefulTitles = 6).run(q).last()
+        // « main » found nothing, « second » found a file: « third » and « fourth » are never sent
+        assertEquals(listOf("main", "second"), found.asked.map { it.text })
+        // a public site still gets every title
+        val open = Recorder("Public") { t -> listOf(hit("Public", t, t.length)) }
+        UnifiedSearch(listOf(open), carefulTitles = 6).run(q).last()
+        assertEquals(4, open.asked.size)
+    }
+
+    @Test fun carefulTitlesAreFiveSecondsApart() = kotlinx.coroutines.runBlocking {
+        val s = Recorder("Privé", liveEveryMillis = LiveSearch.CAREFUL_MS) { emptyList() }
+        val t0 = System.currentTimeMillis()
+        UnifiedSearch(listOf(s), carefulTitles = 2).run(SearchQuery("one", variants = listOf("two"))).last()
+        assertEquals(2, s.asked.size)
+        assertTrue(System.currentTimeMillis() - t0 >= SearchSource.CAREFUL_GAP_MS)
     }
 
     @Test fun publicSitesTwelveTitlesHeavySearchesThree() = runTest {

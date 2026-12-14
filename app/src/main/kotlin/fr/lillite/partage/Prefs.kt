@@ -492,6 +492,11 @@ data class UserSettings(
      * OE-42): each source is asked them one after the other; private trackers 3 at most.
      */
     val workTitles: Int = 12,
+    /**
+     * Titles of a work sent to each site with an account (private trackers, OE-45), the main one
+     * included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least.
+     */
+    val carefulTitles: Int = 3,
     /** IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. */
     val imdbAkas: Boolean = false,
     /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */

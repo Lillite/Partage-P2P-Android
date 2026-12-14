@@ -20,6 +20,7 @@ data class TitleCollection(
     val errors: Map<String, String> = emptyMap(),
 ) {
     val done: Boolean get() = answered.size + errors.size >= asked.size
+
     /** Languages the titles are in, as far as the databases say (OE-27). */
     val languages: Int get() = titles.mapNotNull { it.lang?.lowercase()?.substringBefore('-')?.takeIf { l -> l.isNotEmpty() } }.distinct().size
 }
@@ -49,12 +50,14 @@ class WorkTitles(private val now: () -> Long = System::currentTimeMillis) {
         if (sources.isEmpty()) return@channelFlow
         val inbox = Channel<Pair<String, Result<List<LangTitle>>>>(Channel.UNLIMITED)
         coroutineScope {
-            for (s in sources) launch {
-                val key = s.name + "|" + work.kind + "|" + work.ids + "|" + normalize(work.title)
-                val r = cached(key)?.let { Result.success(it) } ?: runCatching {
-                    withTimeoutOrNull(TIMEOUT_MS) { s.titles(work) } ?: throw java.io.IOException("pas de réponse en ${TIMEOUT_MS / 1000} s")
-                }.onSuccess { keep(key, it) }
-                inbox.send(s.name to r)
+            for (s in sources) {
+                launch {
+                    val key = s.name + "|" + work.kind + "|" + work.ids + "|" + normalize(work.title)
+                    val r = cached(key)?.let { Result.success(it) } ?: runCatching {
+                        withTimeoutOrNull(TIMEOUT_MS) { s.titles(work) } ?: throw java.io.IOException("pas de réponse en ${TIMEOUT_MS / 1000} s")
+                    }.onSuccess { keep(key, it) }
+                    inbox.send(s.name to r)
+                }
             }
             repeat(sources.size) {
                 val (name, r) = inbox.receive()

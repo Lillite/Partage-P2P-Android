@@ -6,7 +6,28 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
-import fr.lillite.partage.search.media.*
+import fr.lillite.partage.search.media.AniDbTitles
+import fr.lillite.partage.search.media.AniListMangaDb
+import fr.lillite.partage.search.media.AnimeOfflineDb
+import fr.lillite.partage.search.media.DeezerDb
+import fr.lillite.partage.search.media.GutendexDb
+import fr.lillite.partage.search.media.ImdbAkas
+import fr.lillite.partage.search.media.ImdbDataset
+import fr.lillite.partage.search.media.ItunesDb
+import fr.lillite.partage.search.media.JikanDb
+import fr.lillite.partage.search.media.MangaDexDb
+import fr.lillite.partage.search.media.MediaCatalog
+import fr.lillite.partage.search.media.MediaSearch
+import fr.lillite.partage.search.media.ShikimoriDb
+import fr.lillite.partage.search.media.SimklDb
+import fr.lillite.partage.search.media.TmdbDb
+import fr.lillite.partage.search.media.TraktDb
+import fr.lillite.partage.search.media.TvMazeDb
+import fr.lillite.partage.search.media.TvdbDb
+import fr.lillite.partage.search.media.WikidataDb
+import fr.lillite.partage.search.media.WorkTitles
+import fr.lillite.partage.search.media.obj
+import fr.lillite.partage.search.media.parse
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -55,11 +76,10 @@ class WorkTitlesDbsTest {
     @Test fun tmdbAlternativeTitlesAndTranslations() {
         val db = TmdbDb("k")
         assertEquals(listOf(LangTitle("El origen", "es", "TMDB")),
-            db.parseAlternative("""{"id":27205,"titles":[{"iso_3166_1":"ES","title":"El origen","type":""}]}"""))
+            db.parseAlternative("""{"id":27205,"titles":[{"iso_3166_1":"ES","title":"El origen","type":""}]}"""),)
         assertEquals(listOf(LangTitle("Juego de tronos", "es", "TMDB")),
-            db.parseAlternative("""{"id":1399,"results":[{"iso_3166_1":"ES","title":"Juego de tronos","type":""}]}"""))
-        assertEquals(listOf(LangTitle("Origine", "it", "TMDB"), LangTitle("Le Trône de fer", "fr", "TMDB")), db.parseTranslations(
-            """{"id":1,"translations":[{"iso_3166_1":"IT","iso_639_1":"it","name":"Italiano","data":{"title":"Origine"}},
+            db.parseAlternative("""{"id":1399,"results":[{"iso_3166_1":"ES","title":"Juego de tronos","type":""}]}"""),)
+        assertEquals(listOf(LangTitle("Origine", "it", "TMDB"), LangTitle("Le Trône de fer", "fr", "TMDB")), db.parseTranslations("""{"id":1,"translations":[{"iso_3166_1":"IT","iso_639_1":"it","name":"Italiano","data":{"title":"Origine"}},
                {"iso_3166_1":"FR","iso_639_1":"fr","data":{"name":"Le Trône de fer"}},{"iso_639_1":"de","data":{"title":""}}]}"""))
     }
 
@@ -283,16 +303,23 @@ class WorkTitlesDbsTest {
         }
     }
 
+    private fun tsv(vararg rows: String) = rows.joinToString("") { it.replace('|', '\t') + "\n" }
+
     @Test fun imdbTitlesInEveryLanguage() = runBlocking {
-        val basics = "tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres\n" +
-            "tt1375666\tmovie\tInception\tInception\t0\t2010\t\\N\t148\tAction\n" +
-            "tt1480055\ttvEpisode\tWinter Is Coming\tWinter Is Coming\t0\t2011\t\\N\t62\tDrama\n"
-        val akas = "titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle\n" +
-            "tt1375666\t1\tInception\t\\N\t\\N\toriginal\t\\N\t1\n" +
-            "tt1375666\t2\tEl origen\tES\tes\timdbDisplay\t\\N\t0\n" +
-            "tt1375666\t3\tНачало\tRU\t\\N\timdbDisplay\t\\N\t0\n" +
-            "tt1375666\t4\tinception\tUS\t\\N\t\\N\t\\N\t0\n" +
-            "tt1480055\t1\tL'hiver vient\tFR\t\\N\t\\N\t\\N\t0\n"
+        // IMDb's files: tab-separated, « \N » for none (written here with « | » for the tabs)
+        val basics = tsv(
+            "tconst|titleType|primaryTitle|originalTitle|isAdult|startYear|endYear|runtimeMinutes|genres",
+            """tt1375666|movie|Inception|Inception|0|2010|\N|148|Action""",
+            """tt1480055|tvEpisode|Winter Is Coming|Winter Is Coming|0|2011|\N|62|Drama""",
+        )
+        val akas = tsv(
+            "titleId|ordering|title|region|language|types|attributes|isOriginalTitle",
+            """tt1375666|1|Inception|\N|\N|original|\N|1""",
+            """tt1375666|2|El origen|ES|es|imdbDisplay|\N|0""",
+            """tt1375666|3|Начало|RU|\N|imdbDisplay|\N|0""",
+            """tt1375666|4|inception|US|\N|\N|\N|0""",
+            """tt1480055|1|L'hiver vient|FR|\N|\N|\N|0""",
+        )
         MockWebServer().use { srv ->
             srv.enqueue(MockResponse.Builder().body(Buffer().write(gz(basics))).build())
             srv.enqueue(MockResponse.Builder().body(Buffer().write(gz(akas))).build())

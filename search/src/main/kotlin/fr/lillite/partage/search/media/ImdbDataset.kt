@@ -32,6 +32,7 @@ class ImdbDataset(
     override val kinds = setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.GAME)
 
     private val compact get() = File(dir, "imdb-titres.tsv.gz")
+
     /** The small file of kept titles (read by the titles in every language, OE-25). */
     internal val compactFile: File get() = compact
     private val lock = Mutex()

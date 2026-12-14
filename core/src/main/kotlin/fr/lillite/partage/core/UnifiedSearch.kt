@@ -97,7 +97,14 @@ class UnifiedSearch(
     private val blockedWords: List<String> = emptyList(),
     /** Results marked fake or suspect are dropped instead of shown in red. */
     private val hideFakes: Boolean = false,
+    /**
+     * Titles of a work sent to a site with an account (OE-45), the main one included: the user's
+     * setting, kept between 1 and [SearchSource.CAREFUL_TITLES_MAX].
+     */
+    carefulTitles: Int = SearchSource.CAREFUL_TITLES,
 ) {
+    private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
+
     /**
      * Runs [query]. Without [demand], each source gives its first page and the flow completes. With
      * one, the flow stays open while some source has more pages, and fetches them as [demand] rises.
@@ -131,11 +138,13 @@ class UnifiedSearch(
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
+
             // catalogues that only take words get the text without operators
             fun forSource(x: SearchQuery) = if (x.advanced && source.network == NetworkId.BITTORRENT) x.copy(text = x.plainText) else x
             val q = forSource(query)
             // OE-2, OE-7: the other titles of the work, asked after the main one, within this source's budget
-            val others = query.variantQueries(maxOf(0, source.maxTitles - 1))
+            val budget = if (source.withAccount) carefulTitles else source.maxTitles
+            val others = query.variantQueries(maxOf(0, budget - 1))
             val titles = 1 + others.size
             val pager = if (demand != null) (source as? PagedSearchSource)?.pager(q) else null
             var more = false
@@ -147,6 +156,7 @@ class UnifiedSearch(
                 }
                 return true
             }
+
             // OE-5: each result is checked against the search that found it
             fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
                 if (!keep(hit, by)) return@accept
@@ -218,18 +228,25 @@ class UnifiedSearch(
             // OE-2: the other titles of the work, one after the other on this source (never two at once),
             // only when it answered the main title (a site down or asking for a check would only fail again).
             // A title that fails (check asked, settings, error) stops the others: the site would only refuse again.
+            var stop = false
             if (first is SourceState.Done) for ((i, other) in others.withIndex()) {
-                if (lock.withLock { merger.full }) break
+                // OE-45: a site with an account gets the next title only when the ones before found nothing
+                val carefulDone = source.withAccount && count > 0
+                if (stop || carefulDone || lock.withLock { merger.full }) break
                 lock.withLock { states[source.name] = SourceState.Fetching(count, i + 2, titles); publish() }
-                kotlinx.coroutines.delay(SearchSource.TITLE_GAP_MS)
+                kotlinx.coroutines.delay(if (source.withAccount) SearchSource.CAREFUL_GAP_MS else SearchSource.TITLE_GAP_MS)
                 val vq = forSource(other)
                 val before = count
                 val failed = try {
                     withTimeout(timeoutMillis) {
                         val p = if (demand != null) (source as? PagedSearchSource)?.pager(vq) else null
                         val take = acceptFor(other)
-                        if (p != null) { if (p.next(take) && source.variantPages) pagers.addLast(p to take) }
-                        else source.search(vq).collect { take(it) }
+                        if (p == null) {
+                            source.search(vq).collect { take(it) }
+                        } else if (p.next(take) && source.variantPages) {
+                            pagers.addLast(p to take)
+                        }
+                        Unit
                     }
                     Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${count - before} résultats")
                     false
@@ -242,7 +259,7 @@ class UnifiedSearch(
                     true
                 }
                 end = SourceState.Done(count, pagers.isNotEmpty())
-                if (failed) break
+                stop = failed
             }
             if (first is SourceState.Done && others.isNotEmpty()) lock.withLock { states[source.name] = end; publish() }
             // Further pages, one at a time, whenever the list is shorter than what the screen wants.

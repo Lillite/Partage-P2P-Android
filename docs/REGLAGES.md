@@ -32,7 +32,7 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
 
-## Réglages généraux (`UserSettings`, 74 réglages)
+## Réglages généraux (`UserSettings`, 75 réglages)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -88,6 +88,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
+| `carefulTitles` | `Int` | `3` | Titles of a work sent to each site with an account (private trackers, OE-45), the main one included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least. |
 | `imdbAkas` | `Boolean` | `false` | IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. |
 | `animeOffline` | `Boolean` | `false` | The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
@@ -662,4 +663,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 487 réglages documentés.
+Total : 488 réglages documentés.

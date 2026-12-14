@@ -170,37 +170,45 @@ object MediaCatalog {
     }
 
     private fun one(i: MediaDbInfo, k: (String, String) -> String?, dir: File, client: OkHttpClient, language: String): MediaDb? =
-            when (i.id) {
-                "tvmaze" -> TvMazeDb(client)
-                "anilist" -> AniListDb(client)
-                "kitsu" -> KitsuDb(client)
-                "jikan" -> JikanDb(client)
-                "musicbrainz" -> MusicBrainzDb(client)
-                "openlibrary" -> OpenLibraryDb(client)
-                "googlebooks" -> GoogleBooksDb(k("googlebooks", "key"), client)
-                // the bridge (MediaSearch completes the cards with it) and, since OE-28, a database searched too
-                "wikidata" -> WikidataDb(client, language = language)
-                "anidb" -> AniDbTitles(File(dir, "anidb"), client)
-                "tmdb" -> k("tmdb", "key")?.let { TmdbDb(it, language, client) }
-                "omdb" -> k("omdb", "key")?.let { OmdbDb(it, client) }
-                "trakt" -> k("trakt", "clientId")?.let { TraktDb(it, client) }
-                "mal" -> k("mal", "clientId")?.let { MalDb(it, client) }
-                "discogs" -> k("discogs", "token")?.let { DiscogsDb(it, client) }
-                "lastfm" -> k("lastfm", "key")?.let { LastFmDb(it, client) }
-                "igdb" -> k("igdb", "clientId")?.let { id -> k("igdb", "secret")?.let { IgdbDb(id, it, client) } }
-                "rawg" -> k("rawg", "key")?.let { RawgDb(it, client) }
-                "comicvine" -> k("comicvine", "key")?.let { ComicVineDb(it, client) }
-                "tvdb" -> k("tvdb", "key")?.let { TvdbDb(it, k("tvdb", "pin"), client) }
-                "imdbfiles" -> ImdbDataset(File(dir, "imdb"), client).takeIf { it.ready }
-                "mangadex" -> MangaDexDb(client)
-                "anilistmanga" -> AniListMangaDb(client)
-                "shikimori" -> ShikimoriDb(client)
-                "deezer" -> DeezerDb(client)
-                "gutendex" -> GutendexDb(client)
-                "simkl" -> k("simkl", "clientId")?.let { SimklDb(it, client) }
-                "animeoffline" -> AnimeOfflineDb(File(dir, "animes"), client).takeIf { it.ready }
-                else -> null // imdbakas: titles only, see [titleSources]
-            }
+        FREE[i.id]?.invoke(client) ?: KEYED[i.id]?.invoke(k, client) ?: when (i.id) {
+            // the bridge (MediaSearch completes the cards with it) and, since OE-28, a database searched too
+            "wikidata" -> WikidataDb(client, language = language)
+            "anidb" -> AniDbTitles(File(dir, "anidb"), client)
+            "tmdb" -> k("tmdb", "key")?.let { TmdbDb(it, language, client) }
+            "imdbfiles" -> ImdbDataset(File(dir, "imdb"), client).takeIf { it.ready }
+            "animeoffline" -> AnimeOfflineDb(File(dir, "animes"), client).takeIf { it.ready }
+            else -> null // imdbakas: titles only, see [titleSources]
+        }
+
+    /** The databases without key or file. */
+    private val FREE: Map<String, (OkHttpClient) -> MediaDb> = mapOf(
+        "tvmaze" to { c -> TvMazeDb(c) },
+        "anilist" to { c -> AniListDb(c) },
+        "kitsu" to { c -> KitsuDb(c) },
+        "jikan" to { c -> JikanDb(c) },
+        "musicbrainz" to { c -> MusicBrainzDb(c) },
+        "openlibrary" to { c -> OpenLibraryDb(c) },
+        "mangadex" to { c -> MangaDexDb(c) },
+        "anilistmanga" to { c -> AniListMangaDb(c) },
+        "shikimori" to { c -> ShikimoriDb(c) },
+        "deezer" to { c -> DeezerDb(c) },
+        "gutendex" to { c -> GutendexDb(c) },
+    )
+
+    /** The databases that need the user's key (none without it), Google Books with or without. */
+    private val KEYED: Map<String, ((String, String) -> String?, OkHttpClient) -> MediaDb?> = mapOf(
+        "googlebooks" to { k, c -> GoogleBooksDb(k("googlebooks", "key"), c) },
+        "omdb" to { k, c -> k("omdb", "key")?.let { OmdbDb(it, c) } },
+        "trakt" to { k, c -> k("trakt", "clientId")?.let { TraktDb(it, c) } },
+        "mal" to { k, c -> k("mal", "clientId")?.let { MalDb(it, c) } },
+        "discogs" to { k, c -> k("discogs", "token")?.let { DiscogsDb(it, c) } },
+        "lastfm" to { k, c -> k("lastfm", "key")?.let { LastFmDb(it, c) } },
+        "igdb" to { k, c -> k("igdb", "clientId")?.let { id -> k("igdb", "secret")?.let { IgdbDb(id, it, c) } } },
+        "rawg" to { k, c -> k("rawg", "key")?.let { RawgDb(it, c) } },
+        "comicvine" to { k, c -> k("comicvine", "key")?.let { ComicVineDb(it, c) } },
+        "tvdb" to { k, c -> k("tvdb", "key")?.let { TvdbDb(it, k("tvdb", "pin"), c) } },
+        "simkl" to { k, c -> k("simkl", "clientId")?.let { SimklDb(it, c) } },
+    )
 
     /**
      * The databases that give every title of a work (OE-16): those of [dbs] that can, and the
@@ -252,6 +260,7 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
         val errors = LinkedHashMap<String, String>()
         var retry: String? = null
         fun merged() = WorkMerger.merge(answers.values.flatten()).filter { kind == null || it.kind == kind }
+
         /** Every chosen database for [q], answers in as they come. */
         suspend fun round(q: String, report: Boolean) = coroutineScope {
             val inbox = Channel<Pair<String, Result<List<Work>>>>(Channel.UNLIMITED)
@@ -302,6 +311,7 @@ class MediaSearch(private val wikidata: WikidataDb? = null, private val now: () 
         const val TTL_MS = 24L * 3600 * 1000
         const val TIMEOUT_MS = 30_000L
         const val ENRICH = 5
+
         /** Other spellings tried at most when nothing was found (OE-38). */
         const val MAX_RETRIES = 3
     }

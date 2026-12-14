@@ -43,9 +43,6 @@ object TitleVariants {
     /** Same words, same accents: one search (accents count: eMule tells « é » from « e »). */
     fun key(t: String): String = t.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
-    /** Letters or digits that count, for the « at least 2 » rule (OE-14). */
-    private fun useful(t: String) = t.count { it.isLetterOrDigit() }
-
     /**
      * True for a title that would bring back mostly unrelated files: one word shorter than 4 letters,
      * or one very common word (OE-15). Asked only when it is the main title.
@@ -56,13 +53,13 @@ object TitleVariants {
         if (words.size > 1) return false
         val w = words[0]
         // a single Japanese, Chinese or Korean word carries far more than four Latin letters
-        if (w.any { Character.UnicodeScript.of(it.code).let { s -> s == Character.UnicodeScript.HAN || s == Character.UnicodeScript.HIRAGANA || s == Character.UnicodeScript.KATAKANA || s == Character.UnicodeScript.HANGUL } }) return false
+        if (w.any { Character.UnicodeScript.of(it.code) in DENSE_SCRIPTS }) return false
         return w.length < 4 || w in VAGUE
     }
 
     /** Without accents, other letters kept (« Amélie » → « Amelie », « 進撃 » stays). */
     fun withoutAccents(t: String): String =
-        java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("""\p{M}+"""), "")
             .replace('ø', 'o').replace('Ø', 'O').replace('ł', 'l').replace('Ł', 'L').replace("ß", "ss").replace('đ', 'd').replace('Đ', 'D')
             .replace("æ", "ae").replace("Æ", "AE").replace("œ", "oe").replace("Œ", "OE")
 
@@ -71,7 +68,7 @@ object TitleVariants {
 
     /** The title before its subtitle (« Mission: Impossible - Fallout » → « Mission »… only when long enough). */
     fun withoutSubtitle(t: String): String? {
-        val cut = Regex("\\s*(:|\\s[-–—]\\s|：)\\s*").find(t) ?: return null
+        val cut = Regex("""\s*(:|\s[-–—]\s|：)\s*""").find(t) ?: return null
         val head = t.substring(0, cut.range.first).trim()
         return head.takeIf { useful(it) >= 2 && it.length < t.length }
     }
@@ -154,31 +151,49 @@ object TitleVariants {
     fun of(chosen: String, original: String?, titles: List<LangTitle>, language: String = "fr", max: Int = 12): List<String> {
         if (max <= 0) return emptyList()
         val lang = language.substringBefore('-').lowercase()
-        fun rank(t: LangTitle): Int {
-            val l = t.lang?.lowercase()?.substringBefore('-')
-            return when {
-                l == lang -> 0
-                l == "en" || l == "us" || l == "gb" -> 1
-                t.lang.equals("x-jat", true) || t.lang.equals("ja-latn", true) || t.lang.equals("romaji", true) -> 2
-                l == null || l.isEmpty() -> 3
-                else -> 4
-            }
-        }
         val base = buildList {
             add(chosen)
             original?.let { add(it) }
-            addAll(titles.withIndex().sortedWith(compareBy({ rank(it.value) }, { it.index })).map { it.value.text })
+            addAll(titles.withIndex().sortedWith(compareBy({ langRank(it.value, lang) }, { it.index })).map { it.value.text })
         }.map { it.trim() }.filter { it.isNotEmpty() }
-        val seen = HashSet<String>()
+        val picked = Picked(max)
+        base.forEachIndexed { i, t -> picked.put(t, i == 0) }
+        for (t in base) for (d in derived(t)) picked.put(d, false)
+        return picked.out
+    }
+
+    /** The titles kept so far: no repeats, no title too short or too vague but the chosen one, [max] at most. */
+    private class Picked(private val max: Int) {
+        private val seen = HashSet<String>()
         val out = ArrayList<String>()
+
         fun put(t: String, first: Boolean) {
             if (out.size >= max) return
-            if (useful(t) < 2 && !first) return
-            if (!first && vague(t)) return
+            if (!first && (useful(t) < 2 || vague(t))) return
             if (seen.add(key(t))) out += t
         }
-        base.forEachIndexed { i, t -> put(t, i == 0) }
-        for (t in base) for (d in derived(t)) put(d, false)
-        return out
     }
 }
+
+/** Letters or digits that count, for the « at least 2 » rule (OE-14). */
+private fun useful(t: String) = t.count { it.isLetterOrDigit() }
+
+/** Scripts where a single word carries far more than four Latin letters (OE-15). */
+private val DENSE_SCRIPTS = setOf(
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL,
+)
+
+/** Order of the languages (OE-14): the app's, English, romaji, unknown, the others. */
+private fun langRank(t: LangTitle, lang: String): Int {
+    val l = t.lang?.lowercase()?.substringBefore('-')
+    return when {
+        l == lang -> 0
+        l in ENGLISH -> 1
+        t.lang?.lowercase() in ROMAJI -> 2
+        l.isNullOrEmpty() -> 3
+        else -> 4
+    }
+}
+
+private val ENGLISH = setOf("en", "us", "gb")
+private val ROMAJI = setOf("x-jat", "ja-latn", "romaji")

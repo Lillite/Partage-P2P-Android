@@ -1158,7 +1158,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         mode: String = prefs.settings.value.emuleSearchMode,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(
+            searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
+            carefulTitles = s.carefulTitles,
+        )
     }
 
     /**
@@ -1316,7 +1319,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun wishSearch(q: fr.lillite.partage.core.SearchQuery, emule: Boolean, bt: Boolean, denied: Set<String>): UnifiedSearch {
         val s = prefs.settings.value
         val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
-        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles)
     }
 
     /** A result's link as the engines take it: details pages and links needing the site's cookies read first. */

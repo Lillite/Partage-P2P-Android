@@ -1197,7 +1197,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The titles proposed for [work] (OE-14): all of them, up to the most a search can take (30). */
     fun titleChoices(work: fr.lillite.partage.core.Work, titles: fr.lillite.partage.search.media.TitleCollection?): List<String> =
         fr.lillite.partage.core.TitleVariants.of(work.title, work.originalTitle, titles?.titles ?: work.knownTitles(),
-            java.util.Locale.getDefault().language.ifEmpty { "fr" }, MAX_WORK_TITLES)
+            java.util.Locale.getDefault().language.ifEmpty { "fr" }, MAX_WORK_TITLES,
+        )
 
     /**
      * « Chercher les fichiers » with every title (OE-26): the titles the user kept ([chosen]), or, when
@@ -1222,6 +1223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWorkTitles(n: Int) = app.prefs.update { it.copy(workTitles = n.coerceIn(1, MAX_WORK_TITLES)) }
+    fun setCarefulTitles(n: Int) = app.prefs.update { it.copy(carefulTitles = n.coerceIn(1, fr.lillite.partage.core.SearchSource.CAREFUL_TITLES_MAX)) }
 
     fun setImdbAkas(on: Boolean) {
         app.prefs.update { it.copy(imdbAkas = on) }

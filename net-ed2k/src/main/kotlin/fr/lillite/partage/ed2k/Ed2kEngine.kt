@@ -634,6 +634,7 @@ class Ed2kEngine(
     val serverSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource {
         override val name = "Serveur eD2k"
         override val network = NetworkId.ED2K
+
         // The server keeps the « more results » of one search only: the other titles of a work
         // get their first page, never further pages (they would replay the main one's), and few
         // of them (server flood limits).
