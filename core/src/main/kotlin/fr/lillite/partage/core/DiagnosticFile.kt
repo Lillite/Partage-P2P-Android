@@ -35,10 +35,13 @@ object DiagnosticFile {
         ANOMALIES("anomalies", "Anomalies détectées", "Ce qui marche mal sans planter"),
         DURATIONS("durees", "Durées mesurées", "Temps des opérations surveillées et nombre de lentes"),
         ACTIONS("actions", "Derniers gestes", "Les derniers écrans ouverts et boutons touchés"),
-        ANDROID("android", "Journal Android de l'appli", "Les 5 000 dernières lignes d'Android pour ce processus");
+        ANDROID("android", "Journal Android de l'appli", "Les 5 000 dernières lignes d'Android pour ce processus"),
+        ;
+
 
         companion object {
             fun byId(id: String): Part? = entries.firstOrNull { it.id == id }
+
             /** Ids read back from the settings; unknown ones (an older or newer version) are ignored. */
             fun parse(ids: Collection<String>): Set<Part> = ids.mapNotNullTo(LinkedHashSet()) { byId(it) }
         }
@@ -47,10 +50,13 @@ object DiagnosticFile {
     /** Ready-made choices (JD-7). */
     enum class Preset(val label: String, val parts: Set<Part>) {
         ALL("Tout", Part.entries.toSet()),
+
         /** What « Signaler un bug » put in its report: the short parts. */
         BUG("Rapport de bug", setOf(Part.DESCRIPTION, Part.CRASHES, Part.CONTEXT, Part.ANOMALIES, Part.ACTIONS, Part.DURATIONS, Part.RECENT)),
         CRASHES("Plantages seulement", setOf(Part.APP, Part.CRASHES)),
-        NONE("Rien", emptySet());
+        NONE("Rien", emptySet()),
+        ;
+
 
         companion object {
             /** The preset that matches exactly this choice, or null for a choice of one's own. */
@@ -92,7 +98,8 @@ object DiagnosticFile {
         val done = ArrayList<Written>()
         header.lineSequence().forEach { w.write(filter(it)); w.write("\n") }
         for (s in sections.filter { it.part in chosen }.sortedBy { it.part.ordinal }) {
-            w.write("\n\n==================== ${s.part.title} ====================\n")
+            w.write("\n\n")
+            w.write("==================== ${s.part.title} ====================\n")
             w.flush()
             val start = counting.count
             val head = StringBuilder()
@@ -144,7 +151,8 @@ class PrivateMask(trackerValues: Collection<String>) {
         .map { it.trim() }.filter { it.length >= 3 }.distinct()
         .sortedByDescending { it.length }
         .chunked(300)
-        .map { chunk -> Regex(chunk.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
+        // whole words only: a short site id (« abc ») must not cut « abcdef » in two
+        .map { chunk -> Regex(WORD_START + chunk.joinToString("|") { Regex.escape(it) } + WORD_END, RegexOption.IGNORE_CASE) }
         .toList()
 
     fun mask(line: String): String {
@@ -156,7 +164,10 @@ class PrivateMask(trackerValues: Collection<String>) {
 
     companion object {
         const val MASK = "[tracker privé]"
+        private const val WORD_START = """(?<![\p{L}\p{N}])(?:"""
+        private const val WORD_END = """)(?![\p{L}\p{N}])"""
+
         /** A host name: two labels or more, the last one letters (so 1.2.3.4 and 1.0.2 are left alone). */
-        private val DOMAIN = Regex("(?<![\\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}(?![\\w-])")
+        private val DOMAIN = Regex("""(?<![\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?![\w-])""")
     }
 }

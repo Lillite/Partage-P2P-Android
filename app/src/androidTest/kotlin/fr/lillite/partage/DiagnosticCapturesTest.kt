@@ -89,11 +89,13 @@ class DiagnosticCapturesTest {
         capturer("diagnostic-clair-fichier-pret")
         compose.onNode(liste).performScrollToNode(hasText("Enregistrer dans Téléchargements"))
         if (Build.VERSION.SDK_INT >= 29) {
+            // seulement un fichier de ce lancement : un ancien ne compte pas
+            val avant = System.currentTimeMillis() / 1000 - 5
             compose.onAllNodesWithText("Enregistrer dans Téléchargements").onFirst().performClick()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("Enregistré : Téléchargements", substring = true).fetchSemanticsNodes().isNotEmpty() }
             val trouve = app.contentResolver.query(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?", arrayOf("diagnostic-partage-%"), null,
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.DATE_ADDED} >= ?", arrayOf("diagnostic-partage-%", avant.toString()), null,
             )?.use { it.count } ?: 0
             assertTrue("fichier absent de Téléchargements", trouve > 0)
         }

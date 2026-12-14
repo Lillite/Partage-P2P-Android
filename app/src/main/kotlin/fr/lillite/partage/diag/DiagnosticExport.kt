@@ -11,7 +11,6 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import fr.lillite.partage.CrashReports
 import fr.lillite.partage.PartageApp
-import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.Journal
@@ -44,12 +43,12 @@ class DiagnosticExport(private val app: PartageApp) {
 
     /** Values that tell a private tracker (JD-11): hosts and ids of sites with an account, added indexers. */
     fun trackerValues(): List<String> = buildList {
-        runCatching { app.prefs.settings.value.indexers.forEach { add(runCatching { it.url.toUri().host }.getOrNull() ?: it.url) } }
+        runCatching { app.prefs.settings.value.indexers.forEach { add(runCatching { it.url.toUri().host }.getOrNull() ?: it.url); add(it.name) } }
         runCatching {
             val st = app.engines.sites.state.value
             st.sites.filter { it.id in st.config.keys }.forEach { site ->
                 site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }
-                add(site.id)
+                add(site.id); add(site.name)
             }
         }
     }.filter { it.isNotBlank() }
@@ -74,98 +73,29 @@ class DiagnosticExport(private val app: PartageApp) {
         Journal.i("Diagnostic", "Fichier demandé : ${c.parts.joinToString(",") { it.id }} · nettoyé ${c.clean} · gz ${c.gzip}")
         Journal.flush()
         val dir = File(app.cacheDir, "partage/journal-unique").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
         val now = System.currentTimeMillis()
+        // Old files go, but not those of the last hour: a share menu may still be reading one.
+        listOfNotNull(dir, dir.parentFile).forEach { d -> d.listFiles()?.filter { it.isFile && now - it.lastModified() > HOUR }?.forEach { it.delete() } }
         val plain = File(dir, DiagnosticFile.fileName(now, false))
         val header = "Diagnostic Partage P2P · " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(now)) +
             "\nParties : " + c.parts.sortedBy { it.ordinal }.joinToString { it.title } +
             "\nNettoyé des données personnelles : " + (if (c.clean) "oui" else "non (secrets et trackers privés masqués)")
         val scrubber = scrubber(c.clean)
-        val result = plain.outputStream().use { DiagnosticFile.write(it, header, sections(c, scrubber), c.parts, filter(scrubber)) }
+        val result = plain.outputStream().use { DiagnosticFile.write(it, header, DiagnosticSections(app).sections(c, scrubber), c.parts, filter(scrubber)) }
         Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt")
         return Ready(plain, DiagnosticFile.fileName(now, c.gzip), c.gzip, result, c.clean)
     }
 
-    /** Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report (BugReport.build). */
-    fun sections(c: Choice, cleaner: ReportScrubber?): List<DiagnosticFile.Section> {
-        val e = app.engines
-        /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
-        fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { CLEANED + it } ?: ev.text()
-        return listOf(
-            DiagnosticFile.Section(Part.DESCRIPTION) { w -> c.description.trim().takeIf { it.isNotEmpty() }?.let(w) },
-            DiagnosticFile.Section(Part.APP) { w ->
-                w(app.crashes.describeApp())
-                val rt = Runtime.getRuntime()
-                w("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio")
-                runCatching { w("Stockage libre : ${android.os.StatFs(e.btDownloadDir.absolutePath).availableBytes / 1048576} Mio") }
-            },
-            DiagnosticFile.Section(Part.NETWORKS) { w ->
-                w("Connexion : ${app.link.value} · démarrés : ${e.started}")
-                listOf("BitTorrent" to e.torrentStatus.value, "eMule" to e.ed2kStatus.value).forEach { (n, s) ->
-                    w("$n : ${s.headline} (en marche : ${s.running})"); s.details.forEach { w("    $it") }
-                }
-                runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
-                runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
-            },
-            DiagnosticFile.Section(Part.TRANSFERS) { w ->
-                e.transfers.value.forEach { t ->
-                    w("${t.network.label} · ${t.state} · ${t.doneBytes}/${t.totalBytes} o · ↓${t.downRate} ↑${t.upRate} · pairs ${t.peers} sources ${t.seeds}" +
-                        (t.error?.let { " · erreur : $it" } ?: "") + " · ${t.name}")
-                }
-            },
-            // DG-22: the Flux in numbers only (an address may hold a key, a name may tell a private tracker)
-            DiagnosticFile.Section(Part.FLUX) { w ->
-                val feeds = e.rss.feeds
-                val now = System.currentTimeMillis()
-                val last = feeds.maxOfOrNull { e.rss.lastRead(it) } ?: 0L
-                w("Flux suivis : ${feeds.size} · actifs ${feeds.count { it.enabled }} · à compte ${feeds.count { e.rss.isPrivate(it) }}" +
-                    " · prêts à l'emploi ${feeds.count { it.url.startsWith(fr.lillite.partage.search.RssAutomation.SITE) }}")
-                w("Dernière lecture : " + (if (last > 0) "il y a ${(now - last) / 60_000} min" else "jamais") +
-                    " · en erreur ${feeds.count { e.rss.health(it).error != null }}")
-                w("Éléments gardés : ${e.flux.store.size} · direct : ${e.flux.book.settings.liveOrigins.ifEmpty { setOf("coupé") }.joinToString()}" +
-                    " · flux prêts à l'emploi proposés : ${if (e.flux.book.settings.recommendedRev > 0) "oui" else "pas encore"}")
-            },
-            DiagnosticFile.Section(Part.SETTINGS) { w ->
-                val json = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }
-                w(Journal.redact(json.encodeToString(UserSettings.serializer(), app.prefs.settings.value)))
-                w("Sources publiques : " + e.publicSources().joinToString { it.name })
-            },
-            DiagnosticFile.Section(Part.CRASHES) { w ->
-                val files = c.crash?.let { listOf(it) } ?: app.crashes.list().take(10)
-                files.filter { it.isFile }.forEach { f -> w("--- ${f.name}"); w(f.readText().take(200_000)) }
-            },
-            DiagnosticFile.Section(Part.JOURNAL) { w ->
-                // Compressed and JSON files are written back as readable lines; cleaned events keep their private fields hidden.
-                Journal.files().forEach { f ->
-                    w("--- ${f.name}")
-                    if (cleaner == null) Journal.readable(f).forEach(w)
-                    else {
-                        val input = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(f.inputStream()) else f.inputStream()
-                        input.bufferedReader(Charsets.UTF_8).use { r ->
-                            r.lineSequence().forEach { line -> w(Journal.Event.parse(line)?.let(::event) ?: line) }
-                        }
-                    }
-                }
-            },
-            DiagnosticFile.Section(Part.RECENT) { w ->
-                Journal.ring().takeLast(1_500).forEach { ev -> w(event(ev)) }
-            },
-            DiagnosticFile.Section(Part.CONTEXT) { w -> w(ReportContext.build(app)) },
-            DiagnosticFile.Section(Part.ANOMALIES) { w ->
-                Journal.anomalies.value.forEach { a -> w("${a.kind} · ${a.key} · ${a.count} fois · ${a.detail}") }
-            },
-            DiagnosticFile.Section(Part.DURATIONS) { w ->
-                Journal.spans().forEach { s -> w("${s.name} : ${s.count} fois, moyenne ${if (s.count > 0) s.totalMs / s.count else 0} ms, max ${s.maxMs} ms, ${s.slow} lentes") }
-            },
-            DiagnosticFile.Section(Part.ACTIONS) { w -> Journal.actions().forEach(w) },
-            DiagnosticFile.Section(Part.ANDROID) { w ->
-                val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "5000", "--pid=${android.os.Process.myPid()}")
-                    .redirectErrorStream(true).start()
-                p.inputStream.bufferedReader().use { r -> r.lineSequence().forEach { w(Journal.redact(it)) } }
-                p.waitFor()
-            },
-        )
+    /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
+    fun crashText(f: File): String {
+        val mask = PrivateMask(trackerValues())
+        return f.readText().lineSequence().joinToString("\n") { mask.mask(it) }
     }
+
+    /** Opens [uri] for writing from the start; some document providers refuse « wt », « w » then. */
+    fun openForWriting(uri: Uri): java.io.OutputStream =
+        runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+            ?: app.contentResolver.openOutputStream(uri, "w") ?: error("écriture refusée")
 
     /** Where a saved file went, in words the user knows (JD-17). */
     data class Saved(val uri: Uri, val where: String)
@@ -194,7 +124,7 @@ class DiagnosticExport(private val app: PartageApp) {
 
     /** To a place picked in Android's picker (JD-16). */
     fun saveTo(r: Ready, uri: Uri): Saved {
-        app.contentResolver.openOutputStream(uri, "wt")?.use { DiagnosticFile.copy(r.plain, it, r.gzip) } ?: error("écriture refusée")
+        openForWriting(uri).use { DiagnosticFile.copy(r.plain, it, r.gzip) }
         Journal.action("diagnostic enregistré à l'endroit choisi")
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -217,7 +147,8 @@ class DiagnosticExport(private val app: PartageApp) {
             Part.ACTIONS to "actions", Part.DURATIONS to "durees", Part.RECENT to "journal",
         )
         val keep = c.parts.intersect(DiagnosticFile.PUBLIC_PARTS).mapNotNull { ids[it] }.toSet()
-        val crash = if (Part.CRASHES in c.parts) c.crash ?: app.crashes.list().firstOrNull() else null
+        // only the report the user picked (or the one of the crash offer): never one joined unasked
+        val crash = if (Part.CRASHES in c.parts) c.crash else null
         val mask = PrivateMask(trackerValues())
         return BugReport(app).build(c.description, crash, withLog = Part.RECENT in c.parts)
             .filter { it.id in keep }
@@ -227,6 +158,7 @@ class DiagnosticExport(private val app: PartageApp) {
     companion object {
         /** Marks a line already cleaned (a control character, never in the app's own text). */
         const val CLEANED = "\u0001"
+        private const val HOUR = 3_600_000L
 
         fun share(ctx: Context, file: File, mime: String, title: String) {
             val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fichiers", file)

@@ -29,9 +29,10 @@ class DiagnosticPageTest {
 
     /** JD-2 : les anciennes pages mènent à la page unique, sur la bonne partie. */
     @Test fun oldPagesLeadToTheSinglePage() {
-        assertTrue(settings.contains("\"diagnostic\", \"crashes\", \"journal\", \"health\", \"bug\" -> DiagnosticHubScreen(vm, p)"))
+        assertTrue(settings.contains(""""diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)"""))
         val focus = hub.substringAfter("fun hubFocus(").substringBefore("\n}")
-        assertTrue(focus.contains("\"crashes\" -> HubPart.CRASHES") && focus.contains("\"health\" -> HubPart.HEALTH"))
+        assertTrue(focus.contains("\"crashes\" -> HubPart.CRASHES") && focus.contains("\"health\" -> HubPart.HEALTH") && focus.contains("\"journal\" -> HubPart.JOURNAL"))
+        assertTrue("défilement une fois les plantages lus", hub.contains("LaunchedEffect(crashes != null) { if (crashes != null) hubFocus(start)"))
         assertTrue("Signaler un bug = préréglage Rapport de bug", hub.contains("if (start == \"bug\") it.parts = Preset.BUG.parts"))
         val vm = src("MainViewModel.kt")
         assertFalse(vm.contains("Réglages › Rapports de plantage"))
@@ -41,8 +42,10 @@ class DiagnosticPageTest {
     /** JD-3 : la recherche trouve la page par ses anciens noms et par des mots courants. */
     @Test fun searchFindsThePage() {
         val u = src("ui/UniversalSearch.kt")
-        listOf("\"Rapports de plantage\" to \"crashes\"", "\"Journal et diagnostic\" to \"journal\"", "DIAGNOSTIC_TITLE to \"diagnostic\"",
-            "\"Santé de l'appli\" to \"health\"", "\"Signaler un bug\" to \"bug\"").forEach { assertTrue(it, u.contains(it)) }
+        listOf(
+            """"Rapports de plantage" to "crashes"""", """"Journal et diagnostic" to "journal"""", """DIAGNOSTIC_TITLE to "diagnostic"""",
+            """"Santé de l'appli" to "health"""", """"Signaler un bug" to "bug"""",
+        ).forEach { assertTrue(it, u.contains(it)) }
         assertTrue(u.contains("diagnosticMatches(q)") && settings.contains("diagnosticMatches(query)"))
         val words = hub.substringAfter("DIAGNOSTIC_WORDS = listOf(").substringBefore(")")
         listOf("journal", "logs", "plantage", "crash", "diagnostic", "bug", "sante", "rapport").forEach { assertTrue(it, words.contains("\"$it\"")) }
@@ -51,8 +54,8 @@ class DiagnosticPageTest {
     /** JD-4, JD-5 : quatre parties dans une seule liste, raccourcis, parties repliables gardées à la rotation. */
     @Test fun fourPartsOnOnePage() {
         val h = hub
-        assertTrue(h.contains("enum class HubPart(val label: String) { CREATE(\"Créer le fichier\"), CRASHES(\"Plantages\"), HEALTH(\"Santé de l'appli\"), JOURNAL(\"Journal en direct\") }"))
-        val screen = h.substringAfter("fun DiagnosticHubScreen(").substringBefore("\nprivate fun crashRows(")
+        assertTrue(h.contains("""enum class HubPart(val label: String) { CREATE("Créer le fichier"), CRASHES("Plantages"), HEALTH("Santé de l'appli"), JOURNAL("Journal en direct") }"""))
+        val screen = h.substringAfter("fun DiagnosticHubScreen(").substringBefore("\n/** Header of a part")
         assertEquals("une seule liste", 1, Regex("LazyColumn\\(").findAll(screen).count())
         assertTrue(screen.contains("FilterChip(false, { go(p) }") && screen.contains("list.animateScrollToItem(indexOf(p))"))
         assertTrue(screen.contains("rememberSaveable { mutableStateOf(HubPart.entries.map { it.name }.toSet()) }"))
@@ -95,10 +98,12 @@ class DiagnosticPageTest {
 
     /** JD-22, JD-23 : plantages lus hors du fil principal, effacement confirmé, signaler un plantage. */
     @Test fun crashPart() {
-        val c = hub.substringAfter("private fun LazyListScope.crashItems(").substringBefore("\n/** « Santé de l'appli »")
+        val c = src("ui/DiagnosticCrashes.kt")
         assertTrue(c.contains("Effacer les rapports de plantage ?") && c.contains("\"Tout partager\""))
         assertTrue(c.contains("\"Enregistrer\"") && c.contains("\"Signaler ce plantage\"") && c.contains("\"Partager\""))
         assertFalse("plus de lecture de fichier dans les lignes", c.contains("f.readLines()"))
+        assertFalse("texte brut jamais partagé ni enregistré", c.contains("row.file.readText()") || c.contains("it.file.readText()"))
+        assertEquals(3, Regex("export\\.crashText\\(").findAll(c).count())
         assertTrue(hub.contains("state.parts = Preset.BUG.parts; state.crash = row.file"))
     }
 
@@ -109,6 +114,25 @@ class DiagnosticPageTest {
         val j = hub.substringAfter("private fun LazyListScope.journalItems(").substringBefore("\n/** The full-screen window")
         listOf("Journal détaillé", "JournalFilters(setFiltered)", "Journal.clear()", "showDetail(e)", "it.copy(detailedLog = v)").forEach { assertTrue(it, j.contains(it)) }
         assertTrue("rafraîchi seulement à l'écran", hub.contains("WhileVisible {"))
+    }
+
+    /** JD-19 : ce qui part en public est montré tel quel, décochable, avant tout envoi ; une erreur n'envoie rien. */
+    @Test fun publicSendingIsPreviewed() {
+        val c = hub.substringAfter("fun DiagnosticComposer(").substringBefore("\nprivate fun size(")
+        assertTrue(c.contains("OutlinedButton({ askPublic(true) }") && c.contains("OutlinedButton({ askPublic(false) }"))
+        assertTrue(c.contains("Rien n'a été envoyé."))
+        assertFalse("plus d'envoi direct", c.contains("getOrDefault(emptyList())"))
+        val d = hub.substringAfter("private fun PublicPreviewDialog(").substringBefore("\n/** The full-screen window")
+        assertTrue(d.contains("Voici exactement ce qui sera public") && d.contains("part.copy(included = v)") && d.contains("confirm(list)"))
+        val pub = src("diag/DiagnosticExport.kt").substringAfter("fun publicParts(").substringBefore("\n    }")
+        assertTrue("aucun plantage joint sans le demander", pub.contains("if (Part.CRASHES in c.parts) c.crash else null"))
+    }
+
+    /** JD-5 : choix et texte gardés à la rotation. */
+    @Test fun choicesSurviveRotation() {
+        assertTrue(hub.contains("rememberSaveable(saver = ComposerState.Saver)"))
+        val saver = hub.substringAfter("val Saver = listSaver<ComposerState, Any>(").substringBefore("\n        )")
+        assertTrue(saver.contains("it.description") && saver.contains("it.clean") && saver.contains("it.gzip") && saver.contains("it.crash?.path"))
     }
 
     /** JD-26 : après un plantage, la même création, en plein écran. */
@@ -129,8 +153,8 @@ class DiagnosticPageTest {
 
     /** Le diagnostic complet d'avant reste disponible : c'est le préréglage « Tout ». */
     @Test fun fullDiagnosticKept() {
-        val d = src("Diagnostic.kt")
-        assertTrue(d.contains("DiagnosticFile.Preset.ALL.parts, clean = false, gzip = false"))
+        assertTrue(hub.contains("state.parts = Preset.ALL.parts"))
+        assertTrue(src("diag/DiagnosticSections.kt").contains("DiagnosticFile.Section(Part.ANDROID, ::writeAndroidLog)"))
     }
 
     private enum class HubPart { CREATE, CRASHES, HEALTH, JOURNAL }

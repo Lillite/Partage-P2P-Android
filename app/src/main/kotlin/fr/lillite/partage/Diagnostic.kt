@@ -6,20 +6,11 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 /**
- * One text file with everything needed to find a bug: app and phone, the state of every
- * network, the settings (secrets masked), the transfers, the crash reports, the whole log
- * and Android's own log for this process (written by [fr.lillite.partage.diag.DiagnosticExport]).
- * Shared through the system share sheet.
+ * Sharing of diagnostic files and crash reports through the system share sheet. The file
+ * itself, with everything needed to find a bug, is written by [fr.lillite.partage.diag.DiagnosticExport]
+ * (preset « Tout » = the whole diagnostic of before).
  */
 object Diagnostic {
-    /**
-     * The whole diagnostic (every part, not cleaned, secrets and private trackers masked): the
-     * preset « Tout » of the single file of « Journal, plantages et rapports » (cahier JD).
-     */
-    fun build(app: PartageApp): File = fr.lillite.partage.diag.DiagnosticExport(app)
-        .prepare(fr.lillite.partage.diag.DiagnosticExport.Choice(fr.lillite.partage.core.DiagnosticFile.Preset.ALL.parts, clean = false, gzip = false))
-        .plain
-
     fun share(ctx: Context, file: File, title: String) {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fichiers", file)
         val i = Intent(Intent.ACTION_SEND).setType("text/plain")

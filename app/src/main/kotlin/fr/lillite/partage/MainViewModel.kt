@@ -530,10 +530,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         background { engines.applySettings() }
     }
 
-    /** Builds the full diagnostic file off the screen's thread. */
-    suspend fun diagnostic(): java.io.File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diagnostic.build(app) }
-
-
     /** A link or file opened from another app, waiting for the user's confirmation. */
     sealed interface Pending {
         val label: String

@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.DiagnosticFile.Preset
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.diag.BugReport
 import fr.lillite.partage.diag.DiagnosticExport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,6 +75,7 @@ enum class HubPart(val label: String) { CREATE("Créer le fichier"), CRASHES("Pl
 fun hubFocus(page: String): HubPart = when (page) {
     "crashes" -> HubPart.CRASHES
     "health" -> HubPart.HEALTH
+    "journal" -> HubPart.JOURNAL
     else -> HubPart.CREATE
 }
 
@@ -89,12 +92,26 @@ class ComposerState(parts: Set<Part>, clean: Boolean, gzip: Boolean, crash: File
     var clean by mutableStateOf(clean)
     var gzip by mutableStateOf(gzip)
     var description by mutableStateOf("")
+
     /** null = every crash report (the last 10). */
     var crash by mutableStateOf(crash)
     var ready by mutableStateOf<DiagnosticExport.Ready?>(null)
     var saved by mutableStateOf<DiagnosticExport.Saved?>(null)
     var message by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
+
+    companion object {
+        /** The choices and the text typed survive a rotation (the file itself is prepared again). */
+        val Saver = listSaver<ComposerState, Any>(
+            save = { listOf(it.parts.joinToString(",") { p -> p.id }, it.clean, it.gzip, it.description, it.crash?.path ?: "") },
+            restore = { v ->
+                ComposerState(
+                    Part.parse((v[0] as String).split(',').filter { it.isNotEmpty() }), v[1] as Boolean, v[2] as Boolean,
+                    (v[4] as String).takeIf { it.isNotEmpty() }?.let(::File),
+                ).also { it.description = v[3] as String }
+            },
+        )
+    }
 }
 
 /**
@@ -105,7 +122,7 @@ class ComposerState(parts: Set<Part>, clean: Boolean, gzip: Boolean, crash: File
 @Composable
 fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
     val settings by vm.settings.collectAsState()
-    val state = remember {
+    val state = rememberSaveable(saver = ComposerState.Saver) {
         ComposerState(DiagnosticFile.Part.parse(settings.diagnosticParts), settings.diagnosticClean, settings.diagnosticGzip).also {
             if (start == "bug") it.parts = Preset.BUG.parts
         }
@@ -140,7 +157,8 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
         return 0
     }
     fun go(p: HubPart) { open = open + p.name; scope.launch { list.animateScrollToItem(indexOf(p)) } }
-    LaunchedEffect(Unit) { hubFocus(start).takeIf { it != HubPart.CREATE }?.let { go(it) } }
+    // once the crash reports are read: their number moves the parts below them
+    LaunchedEffect(crashes != null) { if (crashes != null) hubFocus(start).takeIf { it != HubPart.CREATE }?.let { go(it) } }
 
     Column(Modifier.fillMaxSize().testTag("diagnostic")) {
         FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,8 +178,8 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
             }
 
             hubHeader(HubPart.HEALTH, open) { open = it }
-            if (HubPart.HEALTH.name in open) healthItems(anomalies) {
-                state.parts = Preset.BUG.parts; state.ready = null
+            if (HubPart.HEALTH.name in open) healthContent(anomalies) {
+                state.parts = Preset.BUG.parts; state.crash = null; state.ready = null
                 go(HubPart.CREATE)
             }
 
@@ -173,10 +191,6 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
         }
     }
 }
-
-private fun crashRows(vm: MainViewModel): List<CrashRow> = runCatching {
-    vm.crashes.list().map { f -> CrashRow(f, f.name.removeSuffix(".txt"), runCatching { f.useLines { it.drop(1).firstOrNull().orEmpty() } }.getOrDefault("")) }
-}.getOrDefault(emptyList())
 
 /** Header of a part, touched to fold or unfold it (JD-5). */
 private fun LazyListScope.hubHeader(p: HubPart, open: Set<String>, set: (Set<String>) -> Unit) {
@@ -229,6 +243,34 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     }
     val pickGz = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
         val r = s.ready; if (uri != null && r != null) scope.launch { saved(runCatching { withContext(Dispatchers.IO) { export.saveTo(r, uri) } }) }
+    }
+    var pendingPublic by remember { mutableStateOf<Pair<Boolean, List<BugReport.Part>>?>(null) }
+    fun askPublic(relay: Boolean) {
+        s.busy = true; s.message = null
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { export.publicParts(choice()) } }
+                .onSuccess { if (it.isEmpty()) { s.message = "Rien à envoyer : coche au moins une partie courte." } else { pendingPublic = relay to it } }
+                .onFailure { s.message = "Rapport impossible à préparer : ${it.message ?: it.javaClass.simpleName}. Rien n'a été envoyé." }
+            s.busy = false
+        }
+    }
+    pendingPublic?.let { (relay, parts) ->
+        PublicPreviewDialog(bug, parts, relay, close = { pendingPublic = null }) { chosen ->
+            pendingPublic = null
+            if (relay) {
+                s.busy = true
+                scope.launch {
+                    s.message = bug.send(chosen).fold(
+                        { a -> handled(); if (a.duplicate) "Envoyé : ce bug était déjà connu, ton rapport a été ajouté au ticket ${a.number}. Merci." else "Envoyé : ticket ${a.number}. Merci." },
+                        { "Envoi impossible : ${it.message}. Tu peux ouvrir le ticket toi-même ou partager le fichier." },
+                    )
+                    s.busy = false
+                }
+            } else {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, bug.githubIssueUri(chosen))) }
+                handled()
+            }
+        }
     }
     fun pick(r: DiagnosticExport.Ready) = runCatching { if (r.gzip) pickGz.launch(r.name) else pickPlain.launch(r.name) }
         .onFailure { s.message = "Le sélecteur de fichiers d'Android ne s'ouvre pas sur ce téléphone." }
@@ -288,7 +330,8 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
         } else {
             Text("Fichier prêt : ${r.name}, ${size(r.result.bytes)}${if (r.gzip) " avant compression" else ""}. Touche une partie pour la lire ; décoche ce que tu ne veux pas envoyer.",
-                Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium,
+            )
             r.result.parts.forEachIndexed { i, w ->
                 Row(Modifier.fillMaxWidth().clickable { openPart = if (openPart == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(true, { choose(parts = s.parts - w.part); if (s.parts.isNotEmpty()) prepare() })
@@ -296,8 +339,10 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                     Text(if (openPart == i) "Masquer" else "Lire", color = MaterialTheme.colorScheme.primary)
                 }
                 if (openPart == i) SelectionContainer {
-                    Text(w.head + if (w.head.length >= DiagnosticFile.HEAD_CHARS) "\n…" else "", Modifier.padding(start = 12.dp, bottom = 8.dp),
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        w.head + if (w.head.length >= DiagnosticFile.HEAD_CHARS) "\n…" else "", Modifier.padding(start = 12.dp, bottom = 8.dp),
+                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -316,24 +361,9 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                     }
                 }, enabled = !s.busy) { Text("Partager") }
                 val publicOk = s.parts.any { it in DiagnosticFile.PUBLIC_PARTS }
-                if (bug.relayAvailable()) OutlinedButton({
-                    s.busy = true
-                    scope.launch {
-                        val parts = withContext(Dispatchers.IO) { runCatching { export.publicParts(choice()) }.getOrDefault(emptyList()) }
-                        s.message = bug.send(parts).fold(
-                            { a -> handled(); if (a.duplicate) "Envoyé : ce bug était déjà connu, ton rapport a été ajouté au ticket ${a.number}. Merci." else "Envoyé : ticket ${a.number}. Merci." },
-                            { "Envoi impossible : ${it.message}. Tu peux ouvrir le ticket toi-même ou partager le fichier." },
-                        )
-                        s.busy = false
-                    }
-                }, enabled = !s.busy && publicOk) { Text("Envoyer") }
-                OutlinedButton({
-                    scope.launch {
-                        val parts = withContext(Dispatchers.IO) { runCatching { export.publicParts(choice()) }.getOrDefault(emptyList()) }
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, bug.githubIssueUri(parts))) }
-                        handled()
-                    }
-                }, enabled = !s.busy && publicOk) { Text("Ticket GitHub") }
+                // JD-19: what goes public is shown exactly, before anything leaves (JR-52)
+                if (bug.relayAvailable()) OutlinedButton({ askPublic(true) }, enabled = !s.busy && publicOk) { Text("Envoyer") }
+                OutlinedButton({ askPublic(false) }, enabled = !s.busy && publicOk) { Text("Ticket GitHub") }
                 TextButton({ s.ready = null; s.saved = null; s.message = null }) { Text("Modifier") }
             }
             Text(
@@ -356,86 +386,8 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
 
 private fun size(b: Long) = if (b < 1024 * 1024) "${b / 1024 + 1} Kio" else "%.1f Mio".format(b / 1048576.0)
 
-/** « Plantages » (JD-22, JD-23): the reports, read off the main thread; each can be read, shared, saved or reported. */
-private fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, reload: () -> Unit, report: (CrashRow) -> Unit) {
-    item(key = "crashes-top") {
-        val ctx = LocalContext.current
-        val scope = rememberCoroutineScope()
-        var confirm by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { vm.crashes.markSeen() } }
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                when {
-                    rows == null -> "Lecture des rapports…"
-                    rows.isEmpty() -> "Aucun plantage enregistré."
-                    else -> "Touchez un rapport pour le lire, le partager, l'enregistrer ou le signaler."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (!rows.isNullOrEmpty()) Row {
-                TextButton({
-                    scope.launch {
-                        val text = withContext(Dispatchers.IO) { rows.joinToString("\n\n==========\n\n") { it.file.readText() } }
-                        runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, "rapports-plantage.txt", "Rapport de plantage Partage P2P") }
-                    }
-                }) { Text("Tout partager") }
-                TextButton({ confirm = true }) { Text("Effacer", color = MaterialTheme.colorScheme.error) }
-            }
-        }
-        if (confirm) AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Effacer les rapports de plantage ?") },
-            text = { Text("Les ${rows?.size ?: 0} rapports seront supprimés du téléphone.") },
-            confirmButton = { TextButton({ confirm = false; scope.launch { withContext(Dispatchers.IO) { vm.crashes.clear() }; reload() } }) { Text("Effacer") } },
-            dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } },
-        )
-    }
-    rows?.forEach { row ->
-        item(key = "crash-" + row.file.name) { CrashRowItem(row, report) }
-    }
-}
-
-@Composable
-private fun CrashRowItem(row: CrashRow, report: (CrashRow) -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) scope.launch {
-            message = runCatching {
-                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")?.use { o -> row.file.inputStream().use { it.copyTo(o) } } ?: error("écriture refusée") }
-            }.fold({ Journal.action("rapport de plantage enregistré"); "Rapport enregistré." }, { "Enregistrement impossible : ${it.message}" })
-        }
-    }
-    Column(Modifier.fillMaxWidth().clickable { scope.launch { text = withContext(Dispatchers.IO) { runCatching { row.file.readText() }.getOrDefault("") } } }.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(row.title, style = MaterialTheme.typography.titleSmall)
-        if (row.summary.isNotBlank()) Text(row.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-    }
-    text?.let { t ->
-        AlertDialog(
-            onDismissRequest = { text = null },
-            title = { Text(row.file.name) },
-            text = { SelectionContainer { Text(t.take(20_000), Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } },
-            confirmButton = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, t, row.file.name, "Rapport de plantage Partage P2P") } }) { Text("Partager") }
-                    TextButton({ text = null; runCatching { save.launch(row.file.name) } }) { Text("Enregistrer") }
-                    TextButton({ text = null; report(row) }) { Text("Signaler ce plantage") }
-                    TextButton({ text = null }) { Text("Fermer") }
-                }
-            },
-        )
-    }
-}
-
-/** « Santé de l'appli » (JD-24): the same cards, counters and durations as before. */
-private fun LazyListScope.healthItems(anomalies: List<Journal.Anomaly>, report: () -> Unit) {
-    healthContent(anomalies, report)
-}
-
 /** « Journal en direct » (JD-25): detailed log, filters, detail of a line, clearing. */
+@Suppress("LongParameterList") // the page's state and its callbacks, like a Composable's
 private fun LazyListScope.journalItems(
     vm: MainViewModel,
     lines: List<String>,
@@ -447,6 +399,7 @@ private fun LazyListScope.journalItems(
 ) {
     item(key = "journal-top") {
         val settings by vm.settings.collectAsState()
+        val scope = rememberCoroutineScope()
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
                 "L'appli note tout ce qu'elle fait : démarrage des réseaux, connexions, recherches source par source, " +
@@ -464,7 +417,7 @@ private fun LazyListScope.journalItems(
             }
             Row {
                 Button(createAll) { Text("Créer le fichier de diagnostic") }
-                TextButton({ Journal.clear(); cleared() }) { Text("Effacer") }
+                TextButton({ scope.launch { withContext(Dispatchers.IO) { Journal.clear() }; cleared() } }) { Text("Effacer") }
             }
         }
         JournalFilters(setFiltered)
@@ -493,6 +446,42 @@ private fun LazyListScope.journalItems(
             },
         )
     }
+}
+
+/**
+ * Exactly what « Envoyer » or « Ticket GitHub » makes public (JD-19, JR-52): each part, its size,
+ * readable, and the parts can still be left out. Nothing leaves before the button is pressed.
+ */
+@Composable
+private fun PublicPreviewDialog(bug: BugReport, parts: List<BugReport.Part>, relay: Boolean, close: () -> Unit, confirm: (List<BugReport.Part>) -> Unit) {
+    var list by remember { mutableStateOf(parts) }
+    var open by remember { mutableIntStateOf(-1) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (relay) "Envoyer ce rapport ?" else "Ouvrir le ticket avec ce rapport ?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Voici exactement ce qui sera public (${bug.text(list).toByteArray().size / 1024} Kio), nettoyé de tout ce qui est personnel. Décoche ce que tu ne veux pas envoyer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                list.forEachIndexed { i, part ->
+                    Row(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(part.included, { v -> list = list.toMutableList().also { it[i] = part.copy(included = v) } })
+                        Text("${part.title} (${part.text.length / 1024 + 1} Kio)", Modifier.weight(1f))
+                        Text(if (open == i) "Masquer" else "Lire", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (open == i) SelectionContainer {
+                        Text(
+                            part.text.take(20_000) + if (part.text.length > 20_000) "\n…" else "", Modifier.padding(start = 12.dp, bottom = 8.dp),
+                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ confirm(list) }, enabled = list.any { it.included }) { Text(if (relay) "Envoyer" else "Ouvrir le ticket") } },
+        dismissButton = { TextButton(close) { Text("Annuler") } },
+    )
 }
 
 /** The full-screen window of the same « Créer le fichier » (after a crash, JD-26). */

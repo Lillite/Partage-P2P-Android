@@ -122,6 +122,13 @@ class DiagnosticFileTest {
         assertTrue(out.contains(PrivateMask.MASK))
     }
 
+    /** JD-11 : un identifiant court de site ne coupe pas un mot qui le contient. */
+    @Test fun maskReplacesWholeWordsOnly() {
+        val out = PrivateMask(listOf("bit")).mask("BitTorrent démarre ; site bit ouvert")
+        assertTrue(out.contains("BitTorrent"))
+        assertTrue(out.contains("site ${PrivateMask.MASK} ouvert"))
+    }
+
     /** JD-11 : tout domaine de la liste des trackers privés connus est masqué, sous-domaine compris. */
     @Test fun maskRemovesAnyKnownPrivateTrackerDomain() {
         // pris dans la liste embarquée : aucun nom de tracker privé n'est écrit dans le dépôt
