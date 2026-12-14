@@ -222,8 +222,9 @@ class ServerSafetyTest {
     }
 
     @Test fun accentedReassuringWords() {
-        for (n in listOf("Serveur sécurisé", "Serveur vérifié", "Officiel", "No-Fakes", "fake free"))
+        for (n in listOf("Serveur sécurisé", "Serveur vérifié", "Officiel", "No-Fakes", "fake free")) {
             assertTrue(n, ServerTrust.signals(ServerEntry(n, "8.8.4.4", 4661), emptyList()).any { it.contains("nom rassurant") })
+        }
         assertTrue(ServerTrust.signals(ServerEntry("Safeguard Nordic", "8.8.4.4", 4661), emptyList()).none { it.contains("nom rassurant") })
     }
 

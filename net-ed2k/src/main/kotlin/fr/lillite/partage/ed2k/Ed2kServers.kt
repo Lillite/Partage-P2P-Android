@@ -423,7 +423,7 @@ internal class Ed2kServers(
                     val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
                     val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
                     // SV-16: less safe ones (excluded, IP filter) only when the user wants their figures.
-                    (ServerTrust.excluded(it) == null && !list.ipFiltered(it) || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky) &&
+                    ((ServerTrust.excluded(it) == null && !list.ipFiltered(it)) || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky) &&
                         kotlin.math.abs(last) < t - every
                 },
             )

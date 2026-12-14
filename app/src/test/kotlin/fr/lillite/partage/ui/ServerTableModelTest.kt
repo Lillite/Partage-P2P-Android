@@ -26,9 +26,11 @@ class ServerTableModelTest {
         // SV-19: the twenty columns, in order
         assertEquals(20, ServerColumn.entries.size)
         assertEquals(ServerColumn.TRUST, ServerColumn.entries.first())
-        for (r in rows) for (c in ServerColumn.entries) {
-            assertTrue("${c.name} ${r.entry.name}", ServerTableModel.cell(c, r).isNotEmpty())
-            assertTrue(c.width >= 70)
+        for (r in rows) {
+            for (c in ServerColumn.entries) {
+                assertTrue("${c.name} ${r.entry.name}", ServerTableModel.cell(c, r).isNotEmpty())
+                assertTrue(c.width >= 70)
+            }
         }
         assertEquals("Moins sûr", ServerTableModel.cell(ServerColumn.TRUST, rows[3]))
         assertEquals("—", ServerTableModel.cell(ServerColumn.USERS, rows[2]))

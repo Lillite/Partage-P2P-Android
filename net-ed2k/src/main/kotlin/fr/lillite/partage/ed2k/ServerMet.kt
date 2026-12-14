@@ -18,6 +18,7 @@ enum class ServerOrigin(val label: String) {
     CLIENT("annoncé par un client"), USER("ajouté par toi"), LINK("lien ed2k"),
     /** A list other than the main ones (see [ServerTrust.isMainList]); appended last, the ordinal is saved. */
     SECONDARY("liste secondaire"),
+
     /** The app's catalogue of known less safe servers ([RiskyServers], SV-8); appended last, the ordinal is saved. */
     RISKY("catalogue des serveurs moins sûrs"),
 }

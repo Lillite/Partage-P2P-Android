@@ -334,6 +334,7 @@ class ServerList(
 
     companion object {
         private const val TAG = "eMule serveur"
+
         /** Excluded servers learnt from lists, servers or links kept at most (SV-6). */
         const val MAX_KEPT_EXCLUDED = 300
         private val HOST_NAME = Regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\\.)+[A-Za-z]{2,63}$")
