@@ -28,6 +28,7 @@ class CatalogFetchTest {
     private lateinit var server: HttpsServer
     private lateinit var previous: SSLSocketFactory
     private lateinit var dir: File
+    private val enormeBlocs = (TrackerLists.MAX_BYTES / (64 * 1024) + 2).toInt()
     private val body = "udp://tracker.example:1337/announce\n".toByteArray()
 
     @Before fun start() {
@@ -58,6 +59,19 @@ class CatalogFetchTest {
         server.createContext("/meme-site") { ex ->
             ex.responseHeaders.add("Location", "/liste")
             ex.sendResponseHeaders(302, -1); ex.close()
+        }
+        server.createContext("/vers-http") { ex ->
+            ex.responseHeaders.add("Location", "http://localhost:${server.address.port}/liste")
+            ex.sendResponseHeaders(302, -1); ex.close()
+        }
+        server.createContext("/boucle") { ex ->
+            ex.responseHeaders.add("Location", "/boucle")
+            ex.sendResponseHeaders(302, -1); ex.close()
+        }
+        server.createContext("/enorme") { ex ->
+            // Envoi par morceaux, sans taille annoncée : la limite doit valoir aussi pour le corps lu.
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.use { out -> val bloc = ByteArray(64 * 1024); repeat(enormeBlocs) { out.write(bloc) } }
         }
         server.start()
         previous = HttpsURLConnection.getDefaultSSLSocketFactory()
@@ -99,5 +113,23 @@ class CatalogFetchTest {
         val f = CatalogLoader.fetch("http://localhost:1/liste")
         assertNull(f.body)
         assertEquals("adresse hors HTTPS (http://localhost:1/liste)", f.reason)
+    }
+
+    @Test fun aRedirectionToPlainHttpOnTheSameSiteIsRefused() {
+        val f = CatalogLoader.fetch(url("/vers-http"))
+        assertNull(f.body)
+        assertEquals("adresse hors HTTPS (http://localhost:${server.address.port}/liste)", f.reason)
+    }
+
+    @Test fun endlessRedirectionsStop() {
+        val f = CatalogLoader.fetch(url("/boucle"))
+        assertNull(f.body)
+        assertEquals("trop de redirections", f.reason)
+    }
+
+    @Test fun aTooLargeListIsRefusedEvenWithoutAnnouncedSize() {
+        val f = CatalogLoader.fetch(url("/enorme"))
+        assertNull(f.body)
+        assertEquals("trop grande", f.reason)
     }
 }
