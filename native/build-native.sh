@@ -122,6 +122,14 @@ want=$(grep -c '^SWIGEXPORT .*JNICALL Java_' libtorrent_jni.cpp)
 got=$("$NM" -D --defined-only "$WORK/bin/$target/libtorrent4j.so" | grep -c ' Java_')
 [ "$got" -ge "$want" ] || { echo "Points d'entrée JNI perdus : $got sur $want" >&2; exit 1; }
 so=$WORK/bin/$target/libtorrent4j.so
+# No Boost symbol may be left for the dynamic loader: Boost is linked statically, so one left
+# undefined means a compiled Boost library is missing, and the app would only crash at launch
+# (seen with Boost 1.93, Boost.JSON needing Boost.Charconv).
+manque_boost() {
+  local m; m=$("$NM" -D --undefined-only "$1" | grep -E ' _ZN5boost' || true)
+  [ -z "$m" ] || { echo "Symboles Boost non définis dans $(basename "$1") (bibliothèque Boost compilée manquante) :" >&2; echo "$m" >&2; exit 1; }
+}
+manque_boost "$so"
 "$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
 "$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
 ls -la "$OUT"
@@ -159,6 +167,7 @@ cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "
   -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
 cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
 i2so=$WORK/i2pd-build-$target/libi2pd4j.so
+manque_boost "$i2so"
 "$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"
 "$STRIP" --strip-unneeded -x "$i2so" -o "$OUT/libi2pd4j.so"
 ls -la "$OUT"
