@@ -48,6 +48,12 @@ import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.ServerEntry
 import fr.lillite.partage.ed2k.ServerLink
 import fr.lillite.partage.ed2k.ServerPriority
+import fr.lillite.partage.ed2k.SafetyVerdict
+import fr.lillite.partage.ed2k.ServerSafety
+import fr.lillite.partage.ed2k.ServerTrust
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -64,6 +70,16 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     var selected by remember { mutableStateOf<ServerEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var showMessages by rememberSaveable { mutableStateOf(false) }
+    // SV-20, SV-23: the table's sort and the trust filter.
+    var column by rememberSaveable { mutableStateOf(ServerColumn.USERS) }
+    var descending by rememberSaveable { mutableStateOf(true) }
+    var trust by rememberSaveable { mutableStateOf(TrustFilter.ALL) }
+    val tableScroll = rememberScrollState()
+    // SV-1: every server's level, off the main thread (the IP filter is asked for each address).
+    val computed by produceState(emptyMap<String, SafetyVerdict>(), servers, e.filterServers) {
+        value = withContext(Dispatchers.Default) { runCatching { vm.ed2kServerSafety() }.getOrDefault(emptyMap()) }
+    }
+    val verdict: (ServerEntry) -> SafetyVerdict = { s -> computed[s.id] ?: ServerTrust.safety(s, servers) }
     val ctx = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -83,6 +99,8 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     }
     val shown = servers
         .filter { filter.isBlank() || it.name.contains(filter, true) || it.id.contains(filter, true) || it.description.contains(filter, true) }
+        // SV-23, SV-24: trust filter; less safe servers hidden on request (never one in use).
+        .filter { s -> verdict(s).level.let { l -> (trust.level == null || l == trust.level) && (e.showRiskyServers || l != ServerSafety.RISKY || s.id in inUse) } }
         .sortedWith(
             when (sort) {
                 ServerSort.USERS -> compareByDescending { it.users }
@@ -105,10 +123,27 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                         else -> LinkLine("Principal", p)
                     }
                     state.secondary.forEach { LinkLine("Secondaire", it) }
+                    // SV-17: a less safe server in use is always said, in red, with its reason.
+                    (listOfNotNull(p) + state.secondary).map { it.server.id }.distinct()
+                        .mapNotNull { id -> servers.firstOrNull { it.id == id } }
+                        .filter { verdict(it).level == ServerSafety.RISKY }
+                        .forEach { s ->
+                            Text(
+                                "Connecté à un serveur moins sûr : ${s.name} (${verdict(s).reason ?: "raison inconnue"}). À tes risques et périls.",
+                                Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     if (state.running && e.servers) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text("Se déconnecter") }
-                            else TextButton({ shown.firstOrNull()?.let { vm.connectEd2k(it) } }, enabled = shown.isNotEmpty()) { Text("Se connecter") }
+                            else {
+                                // never a less safe or unchecked server on its own (SV-11)
+                                val first = shown.firstOrNull { ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
+                                TextButton({ first?.let { vm.connectEd2k(it) } }, enabled = first != null) { Text("Se connecter") }
+                            }
                             if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text("Messages (${state.messages.size})") }
                         }
                     }
@@ -121,6 +156,9 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 AssistChip({ adding = true }, label = { Text("Ajouter") })
                 AssistChip({ importer.launch("*/*") }, label = { Text("Importer server.met") })
                 AssistChip({ exporter.launch("server.met") }, label = { Text("Exporter") })
+                // SV-18, SV-24
+                FilterChip(e.serversTable, { vm.updateEmule { it.copy(serversTable = !it.serversTable) } }, label = { Text("Tableau") })
+                FilterChip(e.showRiskyServers, { vm.updateEmule { it.copy(showRiskyServers = !it.showRiskyServers) } }, label = { Text("Moins sûrs visibles") })
             }
             val alive = servers.count { it.lastSeen > 0 && it.fails == 0 }
             val waiting = servers.count { fr.lillite.partage.ed2k.ServerTrust.quarantine(it, servers) != null }
@@ -133,19 +171,41 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Filtrer (nom, adresse, description)") })
+            // SV-23: by trust level.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ServerSort.entries.forEach { s -> FilterChip(sort == s, { sort = s }, label = { Text(s.label) }) }
+                TrustFilter.entries.forEach { t -> FilterChip(trust == t, { trust = t }, label = { Text(t.label) }) }
             }
+            // The list's sorts; the table sorts by its headers (every column, SV-20).
+            if (!e.serversTable) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ServerSort.entries.forEach { s -> FilterChip(sort == s, { sort = s }, label = { Text(s.label) }) }
+                }
+            }
+            val riskyShown = shown.count { verdict(it).level == ServerSafety.RISKY }
+            if (riskyShown > 0) RiskyServersWarning(riskyShown)
         }
-        items(shown, key = { it.id }) { s ->
-            ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, fr.lillite.partage.ed2k.ServerTrust.quarantine(s, servers)) { selected = s }
-            HorizontalDivider()
+        if (e.serversTable) {
+            val rows = ServerTableModel.arrange(
+                shown.map { ServerRow(it, verdict(it), inUse[it.id]) }, "", TrustFilter.ALL, showRisky = true, sort = column, descending = descending,
+            )
+            serverTable(
+                rows, tableScroll, column, descending,
+                flag = { vm.flag(it) },
+                date = { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it * 1000)) },
+                onSort = { c -> if (c == column) descending = !descending else { column = c; descending = ServerTableModel.defaultDescending(c) } },
+                onOpen = { selected = it.entry },
+            )
+        } else {
+            items(shown, key = { it.id }) { s ->
+                ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, ServerTrust.quarantine(s, servers), verdict(s)) { selected = s }
+                HorizontalDivider()
+            }
         }
     }
 
     selected?.let { s0 ->
         val s = servers.firstOrNull { it.id == s0.id } ?: s0
-        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx, fr.lillite.partage.ed2k.ServerTrust.quarantine(s, servers)) { selected = null }
+        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx, ServerTrust.quarantine(s, servers), verdict(s), e.protectSharesOnRisky) { selected = null }
     }
     if (adding) {
         var text by remember { mutableStateOf("") }
@@ -188,11 +248,13 @@ private fun LinkLine(kind: String, l: ServerLink) {
 }
 
 @Composable
-private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, quarantine: String?, onClick: () -> Unit) {
+private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, quarantine: String?, safety: SafetyVerdict, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (s.static) Icon(Icons.Default.Star, "Statique", Modifier.padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
+                // SV-26: the level beside the name
+                SafetyBadge(safety.level, Modifier.padding(end = 6.dp))
                 Text(flag + s.name, fontWeight = if (use != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
@@ -218,20 +280,39 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (quarantine != null) Text("Non utilisé : $quarantine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            else if (safety.level == ServerSafety.RISKY) Text("Moins sûr : ${safety.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (safety.signals.isNotEmpty()) {
+                Text("Prudence : " + safety.signals.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING))
+            }
         }
         if (use != null) Text(use, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
-private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, quarantine: String?, close: () -> Unit) {
+private fun ServerDialog(
+    vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, quarantine: String?,
+    safety: SafetyVerdict, protectShares: Boolean, close: () -> Unit,
+) {
     var confirmRemove by remember { mutableStateOf(false) }
+    // SV-12, SV-14: the warning, before a connection or before automatic use.
+    var risky by remember { mutableStateOf<RiskyAction?>(null) }
+    val isRisky = safety.level == ServerSafety.RISKY
     AlertDialog(
         onDismissRequest = close,
         title = { Text(s.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (s.description.isNotEmpty()) Text(s.description, style = MaterialTheme.typography.bodySmall)
+                // SV-27: level, reason, source and signals
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Confiance : ", style = MaterialTheme.typography.bodyMedium)
+                    SafetyBadge(safety.level)
+                }
+                safety.reason?.let { Text("Raison : $it", style = MaterialTheme.typography.bodySmall, color = if (isRisky) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                safety.source?.let { Text("Source : $it", style = MaterialTheme.typography.bodySmall) }
+                safety.signals.forEach { Text("Prudence : $it", style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING)) }
+                if (isRisky) Text(ServerTableModel.RISKS, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                if (s.description.isNotEmpty() && s.description != safety.reason) Text(s.description, style = MaterialTheme.typography.bodySmall)
                 Text(
                     listOfNotNull(
                         "Adresse : ${s.id} (UDP ${s.port + 4})",
@@ -249,8 +330,17 @@ private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFa
                     Modifier.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                if (use != "principal") TextButton({ vm.connectEd2k(s); close() }) { Text("Se connecter (serveur principal)") }
-                if (quarantine != null && !s.forced) {
+                if (use != "principal") {
+                    if (isRisky) TextButton({ risky = RiskyAction.CONNECT }) { Text("Se connecter à mes risques et périls", color = MaterialTheme.colorScheme.error) }
+                    else TextButton({ vm.connectEd2k(s); close() }) { Text("Se connecter (serveur principal)") }
+                }
+                // SV-16: users and files now, whatever the level
+                TextButton({ vm.askServerStatus(s.id); vm.copyMessage("Statut demandé à ${s.name}") }) { Text("Actualiser le statut") }
+                if (isRisky && !s.forced) {
+                    TextButton({ risky = RiskyAction.FORCE }) { Text(RiskyAction.FORCE.button, color = MaterialTheme.colorScheme.error) }
+                } else if (isRisky) {
+                    TextButton({ vm.setServerForced(s.id, false) }) { Text("Ne plus l'utiliser automatiquement") }
+                } else if (quarantine != null && !s.forced) {
                     Text(
                         "Les serveurs appris d'un autre serveur, d'un lien ou d'une liste secondaire attendent d'avoir répondu deux fois, d'indexer des fichiers et de ne pas emprunter le nom d'un autre serveur : de faux serveurs espions ont existé sur eD2k.",
                         style = MaterialTheme.typography.bodySmall,
@@ -279,6 +369,14 @@ private fun ServerDialog(vm: MainViewModel, s: ServerEntry, use: String?, wifiFa
         },
         confirmButton = { TextButton(close) { Text("Fermer") } },
     )
+    risky?.let { a ->
+        RiskyServerDialog(s.name, safety, a, protectShares, onConfirm = {
+            when (a) {
+                RiskyAction.CONNECT -> { vm.connectEd2k(s); close() }
+                RiskyAction.FORCE -> vm.setServerForced(s.id, true)
+            }
+        }, onDismiss = { risky = null })
+    }
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },

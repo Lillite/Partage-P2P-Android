@@ -57,7 +57,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **900** | **637** | **32** | **186** | **45** |
+| [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) | 29 | 29 | 0 | 0 | 0 |
+| **Total** | | **929** | **666** | **32** | **186** | **45** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1154,6 +1155,42 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
+
+## SV
+
+Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026, retours d'utilisateurs relayés par le mainteneur). Rien n'est retiré : les serveurs écartés jusque-là deviennent visibles, jamais utilisés seuls.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SV-1 |Trois niveaux de confiance par serveur (Sûr, En vérification, Moins sûr), avec la raison | Cahier SV | eMule, aMule (faux serveurs) | — | — | — | net-ed2k (ServerTrust.safety, SafetyVerdict) | — | Réimplémentation | Fait (PRX) |
+| SV-2 |Moins sûr : liste d'exclusion, filtre IP, catalogue, contrôle de quarantaine raté ; niveau gardé même si l'utilisateur l'a choisi | Rapport des sources eMule (section Serveurs à écarter), doc aMule | eMule, aMule | — | — | — | net-ed2k (ServerTrust) | — | Réimplémentation | Fait (PRX) |
+| SV-3 |En vérification pour un serveur appris en attente de ses deux réponses UDP, Sûr sinon | Quarantaine SE-8 | — | — | — | — | net-ed2k (ServerTrust) | — | Réimplémentation | Fait (PRX) |
+| SV-4 |Signaux de prudence informatifs (nom célèbre, nom rassurant, sans obfuscation, version inconnue, peu de fichiers par utilisateur, index copié) | Doc aMule (familles de faux serveurs), rapport des sources eMule | aMule | — | — | — | net-ed2k (ServerTrust.signals) | — | Réimplémentation | Fait (PRX) |
+| SV-5 |Aucun serveur utilisé ne change de traitement : les signaux n'écartent rien | Règle du mainteneur (rien retiré) | — | — | — | — | net-ed2k | — | Réimplémentation | Fait (PRX) |
+| SV-6 |Serveur exclu gardé et montré comme moins sûr au lieu d'être jeté (listes, serveurs, clients, liens) | Cahier SV | — | — | — | — | net-ed2k (ServerList.acceptable) | — | Réimplémentation | Fait (PRX) |
+| SV-7 |Une ancienne liste garde ses serveurs exclus au chargement | Cahier SV | — | — | — | — | net-ed2k (ServerList.load) | — | Réimplémentation | Fait (PRX) |
+| SV-8 |Catalogue intégré des serveurs moins sûrs connus, chacun avec raison et source, nouvelle origine | Rapport des sources eMule, wiki aMule, sondes eMule Security, Telemacore, eMule.co.uk, Shortypower | aMule | — | — | — | net-ed2k (RiskyServers.kt, ServerOrigin.RISKY) | — | Réimplémentation | Fait (PRX) |
+| SV-9 |Serveur bloqué par le filtre IP visible avec sa raison | Filtre IP d'eMule Security (liste des faux serveurs) | eMule | — | — | — | net-ed2k (ServerList.ipFiltered) | — | Réimplémentation | Fait (PRX) |
+| SV-10 |Blocage de l'utilisateur gardé ; export server.met complet | eMule (server.met) | eMule | — | — | — | net-ed2k (ServerList) | — | Réimplémentation | Fait (PRX) |
+| SV-11 |Serveur moins sûr jamais utilisé seul ni interrogé sans demande | Cahier SV | — | — | — | — | net-ed2k (ServerList.candidates, Ed2kServers) | — | Réimplémentation | Fait (PRX) |
+| SV-12 |Connexion « à mes risques et périls » derrière un avertissement et une case obligatoire | Cahier SV | — | — | — | — | app (ui/EmuleServersTable.kt, ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-13 |Connexion ponctuelle : après une coupure, retour à un serveur sûr | Cahier SV | — | — | — | — | net-ed2k (Ed2kServers.onServerClosed) | — | Réimplémentation | Fait (PRX) |
+| SV-14 |Utilisation automatique forcée derrière le même avertissement, réversible | Quarantaine SE-8 (forçage) | — | — | — | — | app + net-ed2k (ServerList.setForced) | — | Réimplémentation | Fait (PRX) |
+| SV-15 |Liste des fichiers partagés jamais publiée sur un serveur moins sûr (réglage, actif par défaut) | Cahier SV | eMule (OP_OFFERFILES) | — | — | eD2k | net-ed2k (Ed2kEngine.offerIfDue) + jed2k (Session.offerFiles) | — | Réimplémentation | Fait (PRX) |
+| SV-16 |Statut UDP des serveurs moins sûrs : réglage (coupé par défaut) et bouton par serveur | eMule (statut UDP des serveurs) | eMule | — | — | eD2k | net-ed2k (Ed2kServers.askStatus) + app | — | Réimplémentation | Fait (PRX) |
+| SV-17 |Bandeau rouge et journal quand un serveur connecté est moins sûr | Cahier SV | — | — | — | — | app + net-ed2k (Ed2kServers.openPrimary) | — | Réimplémentation | Fait (PRX) |
+| SV-18 |Choix Tableau / Liste mémorisé, tableau par défaut | Fenêtre Serveurs d'eMule (liste en colonnes) | eMule | — | — | — | app (ui/EmuleServersTable.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-19 |Vingt colonnes : confiance, nom, adresse, utilisateurs, maximum, ID basses, fichiers, fichiers par utilisateur, limites, ping, version, obfuscation, plus de 4 Gio, IPv6, priorité, statique, origine, échecs, dernière réponse, utilisation | Fenêtre Serveurs d'eMule et d'aMule | eMule, aMule | — | — | — | app (ui/ServerTableModel.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-20 |Tri par en-tête, second appui pour inverser, valeurs inconnues toujours en bas | eMule (tri des colonnes) | eMule | — | — | — | app (ui/ServerTableModel.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-21 |Défilement horizontal commun et en-tête collant, appui sur une ligne pour la fiche | Cahier SV | — | — | — | — | app (ui/EmuleServersTable.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-22 |Ligne de totaux (serveurs, utilisateurs, fichiers, décompte par niveau) | Cahier SV | — | — | — | — | app (ui/ServerTableModel.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-23 |Filtre par niveau de confiance en plus du filtre texte | Cahier SV | — | — | — | — | app (ui/ServerTableModel.kt, ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-24 |Réglage « Montrer les serveurs moins sûrs » et avertissement permanent | Cahier SV | — | — | — | — | app (Prefs.kt, ui/EmuleServersTable.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-25 |Couleur de confiance toujours doublée d'un texte, clair et sombre, lue par TalkBack | Cahier SV | — | — | — | — | app (ui/EmuleServersTable.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-26 |Mode liste enrichi du niveau et des signaux | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-27 |Fiche du serveur : niveau, raison, source, signaux et nouveaux boutons | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PRX) |
+| SV-28 |Tests par comportement et captures clair et sombre | Règles du projet | — | — | — | — | net-ed2k (ServerSafetyTest, RiskyServerOfferTest), app (ServerTableModelTest, ServeursCapturesTest) | — | Réimplémentation | Fait (PRX) |
+| SV-29 |Documentation : ORIGINES, REGLAGES, SECURITE, contrôle verifier-origines étendu à SV | Règles du projet | — | — | — | — | docs, .github/scripts/verifier-origines.py | — | Réimplémentation | Fait (PRX) |
 
 ## Fonctions écartées
 

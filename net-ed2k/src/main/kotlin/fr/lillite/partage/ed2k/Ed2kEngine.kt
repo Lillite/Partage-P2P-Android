@@ -1013,6 +1013,9 @@ class Ed2kEngine(
         srv.connect(server)
     }
 
+    /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
+    fun askServerStatus(id: String) = srv.askStatus(id)
+
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
 
@@ -1835,8 +1838,12 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        s.offerFiles(ordered.take(max))
-        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+        // SV-15: a less safe server never gets the list of our shared files.
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet()
+        else (listOfNotNull(srv.primary) + srv.secondaries).map { it.entry.id }.filter { serverList.isRisky(it) }.toSet()
+        s.offerFiles(ordered.take(max), skip)
+        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs" +
+            if (skip.isEmpty()) "" else " (pas sur ${skip.size} serveur(s) moins sûr(s))")
     }
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)

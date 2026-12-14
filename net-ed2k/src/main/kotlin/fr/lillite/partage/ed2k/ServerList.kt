@@ -20,6 +20,10 @@ data class ServerListRules(
     val addFromServers: Boolean = true,
     /** Adds servers announced by other clients (eMule's "from clients"). */
     val addFromClients: Boolean = false,
+    /** SV-15: our shared files are never published on a less safe server. */
+    val protectSharesOnRisky: Boolean = true,
+    /** SV-16: less safe servers are asked for their status too (it gives them our address). */
+    val statusOfRisky: Boolean = false,
 )
 
 /**
@@ -45,7 +49,8 @@ class ServerList(
     /** The IP filter, for servers given by address (eMule's "filter servers too"). */
     @Volatile var ipBlocked: (InetAddress) -> Boolean = { false }
 
-    private fun ipFiltered(e: ServerEntry): Boolean =
+    /** Whether the IP filter blocks [e]'s address (eMule's "filter servers too"). */
+    fun ipFiltered(e: ServerEntry): Boolean =
         e.host.all { it.isDigit() || it == '.' } && runCatching { ipBlocked(InetAddress.getByName(e.host)) }.getOrDefault(false)
     @Volatile private var dirty = false
 
@@ -65,12 +70,13 @@ class ServerList(
         // Saved entries keep their own origin in memory only; what came from the app stays marked so.
         val app = bundled()
         val appIds = app.map { it.id }.toSet()
-        // Saved servers that the exclusion list now refuses go, unless the user chose them.
+        // Saved servers that the exclusion list refuses stay, shown as less safe (SV-7).
         val base = saved?.map { if (it.id in appIds) it.copy(origin = ServerOrigin.BUNDLED) else it }
-            ?.filter { it.origin == ServerOrigin.USER || it.static || it.forced || ServerTrust.excluded(it) == null }
         _servers.value = sorted(base ?: app)
         // New servers of an app update are added to an existing list.
         if (base != null) merge(app, ServerOrigin.BUNDLED)
+        // The known less safe servers, shown and never used on their own (SV-8).
+        merge(RiskyServers.servers(), ServerOrigin.RISKY)
         dirty = base == null
         save()
     }
@@ -103,7 +109,7 @@ class ServerList(
                 if (old == null) {
                     byId[e.id] = e.copy(origin = origin, static = e.static && origin == ServerOrigin.USER)
                     added++
-                } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT) {
+                } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT && origin != ServerOrigin.RISKY) {
                     // A main list vouches for a server learnt elsewhere: it leaves quarantine.
                     val trustedNow = old.origin in ServerTrust.QUARANTINED && origin !in ServerTrust.QUARANTINED
                     // A directory knows the name and figures better than an old file; never the user's choices.
@@ -156,6 +162,17 @@ class ServerList(
     /** Why the server is not used yet (quarantine or exclusion), or null when it is. */
     fun quarantine(e: ServerEntry): String? = ServerTrust.quarantine(e, _servers.value)
 
+    /** SV-1: the level shown for [e] (safe, being checked, less safe), its reason and signals. */
+    fun safety(e: ServerEntry): SafetyVerdict = ServerTrust.safety(e, _servers.value, ipFiltered(e))
+
+    /** SV-1: every server's level, by id, computed once for the whole list. */
+    fun safetyOfAll(): Map<String, SafetyVerdict> = _servers.value.let { all ->
+        all.associate { it.id to ServerTrust.safety(it, all, ipFiltered(it)) }
+    }
+
+    /** SV-15: the server must not get our list of shared files. */
+    fun isRisky(id: String): Boolean = get(id)?.let { safety(it).level == ServerSafety.RISKY } ?: false
+
     /** The user uses a server despite the quarantine (or stops forcing it). */
     fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
 
@@ -191,7 +208,8 @@ class ServerList(
     fun pruneDead(): List<ServerEntry> {
         val max = rules.maxFails
         if (max <= 0) return emptyList()
-        val dead = _servers.value.filter { !it.static && it.fails >= max && it.origin != ServerOrigin.USER }
+        // The catalogue of less safe servers stays shown (SV-8): it lists dead addresses on purpose.
+        val dead = _servers.value.filter { !it.static && it.fails >= max && it.origin != ServerOrigin.USER && it.origin != ServerOrigin.RISKY }
         if (dead.isNotEmpty()) {
             removeAll(dead.map { it.id }.toSet())
             Journal.i(TAG, "${dead.size} serveur(s) mort(s) retiré(s) : " + dead.joinToString { it.name })
@@ -235,9 +253,9 @@ class ServerList(
     private fun acceptable(e: ServerEntry, origin: ServerOrigin): Boolean {
         if (e.port !in 1..65535 || e.host.isBlank() || e.host.length > 253) return false
         if (blocked(e)) return false
-        if (origin != ServerOrigin.USER) ServerTrust.excluded(e)?.let { why ->
-            Journal.i(TAG, "Serveur ${e.name} (${e.id}) écarté : $why")
-            return false
+        // An excluded server is kept, shown as less safe and never used on its own (SV-6).
+        if (origin != ServerOrigin.USER && origin != ServerOrigin.RISKY) ServerTrust.excluded(e)?.let { why ->
+            if (get(e.id) == null) Journal.i(TAG, "Serveur ${e.name} (${e.id}) gardé comme moins sûr : $why")
         }
         if (e.host.all { it.isDigit() || it == '.' }) {
             val a = runCatching { InetAddress.getByName(e.host) as? Inet4Address }.getOrNull() ?: return false

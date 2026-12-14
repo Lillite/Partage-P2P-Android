@@ -67,6 +67,8 @@ internal class Ed2kServers(
     private val lastPing = HashMap<String, Long>()
     private val described = HashSet<String>()
     private var pingQueue = ArrayDeque<ServerEntry>()
+    /** SV-16: servers whose status the user asked for, asked at the next tick. */
+    private val pingAsked = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private var udpSourcesQueue = ArrayDeque<String>()
     private var lastUdpSources = 0L
     @Volatile private var lastAnswer = 0L
@@ -154,6 +156,9 @@ internal class Ed2kServers(
         slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id) }
         slots[e.id] = ServerSlot(e, primary = true, since = now())
         Journal.i(TAG, "Connexion au serveur ${e.name} (${e.id})")
+        // SV-17: a less safe server is always written down, with its reason.
+        list.get(e.id)?.let { list.safety(it) }?.takeIf { it.level == ServerSafety.RISKY }
+            ?.let { Journal.w(TAG, "Serveur ${e.name} (${e.id}) moins sûr, connexion choisie par l'utilisateur : ${it.reason}") }
         Journal.reconnect("serveur eD2k", e.id)
         s.connectoTo(e.id, e.host, e.port)
     }
@@ -248,6 +253,8 @@ internal class Ed2kServers(
         Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
         if (slot.primary) {
             if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
+            // SV-13: a server the user picked despite its level served for that link only.
+            if (preferred?.id == slot.entry.id && list.quarantine(list.get(slot.entry.id) ?: slot.entry) != null) preferred = null
             promoteOrReconnect()
         }
     }
@@ -338,6 +345,9 @@ internal class Ed2kServers(
         }
     }
 
+    /** SV-16: asks [id] for its status (users, files) at the next tick, whatever its level. */
+    fun askStatus(id: String) { pingAsked.add(id) }
+
     // ---- periodic work, about once a second ----
 
     fun tick() {
@@ -412,11 +422,14 @@ internal class Ed2kServers(
                     val last = lastPing[it.id] ?: 0
                     val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
                     val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
-                    ServerTrust.excluded(it).let { x -> x == null || it.origin == ServerOrigin.USER || it.static || it.forced } &&
+                    // SV-16: less safe ones only when the user wants their figures.
+                    ServerTrust.excluded(it).let { x -> x == null || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky } &&
                         kotlin.math.abs(last) < t - every
                 },
             )
         }
+        // SV-16: the servers the user asked about go first (asked from the interface thread).
+        while (true) { val id = pingAsked.poll() ?: break; list.get(id)?.let { pingQueue.addFirst(it) } }
         repeat(PINGS_PER_TICK) {
             val e = pingQueue.removeFirstOrNull() ?: return
             lastPing[e.id] = t

@@ -112,7 +112,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
-## eMule (eD2k et Kad) (`EmuleSettings`, 189 réglages)
+## eMule (eD2k et Kad) (`EmuleSettings`, 193 réglages)
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -146,6 +146,10 @@ Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/
 | `showServerMessages` | `Boolean` | `true` | — |
 | `wifiFavorites` | `Set<String>` | `emptySet()` | Servers tried first on Wi-Fi and on mobile data (by host:port). |
 | `mobileFavorites` | `Set<String>` | `emptySet()` | — |
+| `showRiskyServers` | `Boolean` | `true` | SV-24: less safe servers (excluded, IP filter, catalogue) are shown on the Servers screen. |
+| `protectSharesOnRisky` | `Boolean` | `true` | SV-15: our shared files are never published on a less safe server, even when connected to it. |
+| `statusOfRiskyServers` | `Boolean` | `false` | SV-16: less safe servers are asked for their status too (off: a status request gives them our address). |
+| `serversTable` | `Boolean` | `true` | SV-18: the Servers screen shows a table (off: the list of cards). |
 | **Sharing and upload** | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | Folders shared besides finished downloads: Storage Access Framework tree URIs. |
 | `shareSubfolders` | `Boolean` | `true` | — |
@@ -633,4 +637,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 465 réglages documentés.
+Total : 469 réglages documentés.
