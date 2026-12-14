@@ -53,11 +53,11 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) | 30 | 30 | 0 | 0 | 0 |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
-| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 22 | 0 | 8 | 0 |
+| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 23 | 0 | 4 | 3 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **900** | **646** | **32** | **177** | **45** |
+| **Total** | | **900** | **647** | **32** | **173** | **48** |
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1072,10 +1072,10 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Fait, lot 2 (ParallelStartTest) : 1 000 → 601 ms |
 | CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
 | CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
-| CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Prévu (lot 3) |
-| CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Prévu (lot 3) |
-| CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Prévu (lot 3) |
-| CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Prévu (lot 3) |
+| CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Fait, lot 3 (HappyEyeballsTest) : adresse muette en premier, réponse en 253 ms au lieu de 3 007 ms ; partie eD2k sans objet (aucun des 35 serveurs fournis n'a de nom, adresses IP seules) |
+| CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Écarté : aucun gain possible ; le DNS chiffré de repli garde déjà ses réponses selon leur durée de vie, le résolveur d'Android aussi, et l'API système ne donne pas la durée de vie (un 3e cache servirait des adresses périmées après un changement de réseau) |
+| CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Écarté : aucun effet sur le premier octet (cache vide au démarrage) ; les résolutions suivantes passent par le cache du résolveur d'Android |
+| CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Écarté : pré-connexion TLS impossible par l'API publique d'OkHttp 5.5.1 (AddressPolicy interne) ; le DNS seul gagnerait une résolution, au prix de requêtes DNS pour tous les sites activés à la simple ouverture de l'écran (vie privée, coupe-circuit VPN) |
 | CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Prévu (lot 4) |
 | CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 4) |
 | CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 4) |
