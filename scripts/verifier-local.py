@@ -23,8 +23,9 @@ Usage :
   Options : --sans-tests (compilation seule), --sans-detekt, --sans-python, --garder (affiche le
   dossier du miroir et le garde).
 
-Réseau : Maven Central par le miroir de Google (Maven Central répond souvent 429), plugins par le
-portail Gradle ; le proxy du conteneur est pris dans JAVA_TOOL_OPTIONS / HTTPS_PROXY comme d'habitude.
+Réseau : Maven Central par le miroir de Google (Maven Central répond souvent 429), bibliothèques
+AndroidX par Google Maven (dl.google.com, seule source publiée ; si le conteneur ne l'atteint pas, le
+bilan nomme la dépendance qui manque), plugins par le portail Gradle ; le proxy du conteneur est pris dans JAVA_TOOL_OPTIONS / HTTPS_PROXY comme d'habitude.
 Il faut une commande « gradle » (8.14 ou plus) et Python 3.11 ou plus.
 """
 import os
@@ -37,6 +38,10 @@ import tomllib
 
 RACINE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MIROIR_MAVEN = "https://maven-central.storage-download.googleapis.com/maven2/"
+# Les bibliothèques AndroidX, même celles qui ont une version JVM (androidx.sqlite:sqlite-bundled
+# de core, depuis la PR 80), ne sont publiées que sur Google Maven : ce dépôt est donc ajouté,
+# limité à leurs groupes. Sans accès à dl.google.com, le bilan dit lequel manque.
+GOOGLE_MAVEN = 'google { content { includeGroupByRegex("androidx\\\\..*"); includeGroupByRegex("com\\\\.google\\\\.android\\\\..*") } }'
 # Modules du miroir JVM, dans l'ordre des dépendances.
 MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "search", "net-i2p", "net-ed2k", "net-bittorrent"]
 # Les dépendances Android n'existent pas sur la JVM : leur équivalent JVM (même bibliothèque).
@@ -164,7 +169,7 @@ def generer(dossier, cat):
     detekt = cat["versions"]["detekt"]
     with open(os.path.join(dossier, "settings.gradle.kts"), "w", encoding="utf-8") as fh:
         fh.write('pluginManagement { repositories { maven("%s"); gradlePluginPortal() } }\n' % MIROIR_MAVEN)
-        fh.write('dependencyResolutionManagement { repositories { maven("%s") } }\n' % MIROIR_MAVEN)
+        fh.write('dependencyResolutionManagement { repositories { maven("%s"); %s } }\n' % (MIROIR_MAVEN, GOOGLE_MAVEN))
         fh.write('rootProject.name = "partage-verification-locale"\n')
         for m in MODULES:
             fh.write('include(":%s")\n' % m.replace("/", ":"))
@@ -207,9 +212,23 @@ def modules_touches():
     return touches
 
 
+MANQUES = []  # dépendances introuvables, rappelées dans le bilan avec leur cause probable
+
+
 def lancer(titre, commande, **kw):
+    """Lance la commande en affichant sa sortie au fil de l'eau ; retient les dépendances que
+    Gradle n'a pas trouvées (« Could not find » ou « Could not resolve groupe:nom:version »)."""
     print("\n=== %s\n$ %s" % (titre, " ".join(commande)), flush=True)
-    return subprocess.run(commande, **kw).returncode == 0
+    with subprocess.Popen(commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          encoding="utf-8", errors="replace", **kw) as p:
+        for ligne in p.stdout:
+            sys.stdout.write(ligne)
+            m = re.search(r"Could not (?:find|resolve) ([\w.-]+:[\w.-]+:[\w.+-]+)", ligne)
+            dep = m.group(1).rstrip(".") if m else None
+            if dep and dep not in MANQUES:
+                MANQUES.append(dep)
+        sys.stdout.flush()
+        return p.wait() == 0
 
 
 def principal(args):
@@ -271,6 +290,12 @@ def principal(args):
     print("\n=== Bilan")
     for nom, ok in resultats.items():
         print("%s  %s" % ("OK    " if ok else "ÉCHEC ", nom))
+    for dep in MANQUES:
+        if dep.startswith(("androidx.", "com.google.android.")):
+            print("Introuvable : %s, publiée seulement sur Google Maven (dl.google.com). Ce n'est pas un défaut du "
+                  "code : ouvrir l'accès réseau à dl.google.com, ou vérifier en CI." % dep)
+        else:
+            print("Introuvable : %s (introuvable sur Maven Central, par son miroir)." % dep)
     return 0 if resultats and all(resultats.values()) else 1
 
 
