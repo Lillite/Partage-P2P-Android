@@ -141,3 +141,10 @@
 - Pairs triés et filtrés, fiche de chaque pair avec ses drapeaux expliqués et son nom d'hôte à la demande ; vue de l'essaim et priorité d'une plage de pièces dans l'onglet Pièces.
 - Infos : commentaire, auteur, date et source du torrent, temps restant avant le ratio visé, DHT, PEX et découverte locale par torrent (grisés pour un torrent privé), I2P seulement, super-seeding, rapport à copier ou partager.
 - Code QR du lien magnet, plus de valeurs à copier, et « Déplacer… » pour plusieurs torrents sélectionnés à la fois.
+
+# Origines, projets et licences
+- Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
+- Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.
+- Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
+- Le texte complet de la licence GPL de l'appli, lisible hors connexion.
+- « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.
