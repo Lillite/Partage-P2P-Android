@@ -8,8 +8,6 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.URI
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
 
 /** A UPnP control point found on the box: where to send the SOAP actions, and our address towards it. */
 internal class Igd(val controlUrl: String, val serviceType: String, val localAddress: InetAddress)
@@ -73,33 +71,8 @@ internal object UpnpSoap {
         }
     }
 
-    /**
-     * Parses a box's XML with no DOCTYPE and no entity (XXE): the box is on the local network but
-     * not trusted. The features are set on the factory itself; Android's parser, which refuses
-     * some of them, never resolves external entities anyway.
-     */
-    fun secureXml(bytes: ByteArray): org.w3c.dom.Document {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isNamespaceAware = true
-        try {
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        } catch (_: javax.xml.parsers.ParserConfigurationException) {
-            // Android: not supported, and no external entity is ever loaded there
-        }
-        try {
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        } catch (_: javax.xml.parsers.ParserConfigurationException) {
-            // same as above
-        }
-        try {
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        } catch (_: javax.xml.parsers.ParserConfigurationException) {
-            // same as above
-        }
-        factory.isExpandEntityReferences = false
-        return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
-    }
+    /** A box's XML, parsed with no DOCTYPE and no entity (XXE): see [SafeXml]. */
+    fun secureXml(bytes: ByteArray): org.w3c.dom.Document = SafeXml.parse(bytes)
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
