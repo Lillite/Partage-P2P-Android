@@ -78,13 +78,33 @@ def main():
                 from_csharp(os.path.join(root, n), found)
     # Garde-fou : jamais d'adresse locale ni de nom sans point.
     found = sorted(h for h in found if "." in h and not h.endswith((".local", ".lan")) and not re.fullmatch(r"[\d.]+", h))
+    # Rien n'est jamais retiré : un domaine que Prowlarr ne liste plus reste reconnu comme privé
+    # (tracker fermé, renommé ou retiré de Prowlarr : le traiter comme public ajouterait des
+    # trackers publics et nos fonctions maison à un torrent privé). Il est gardé dans une section
+    # à part, marquée, pour qu'on le voie.
+    kept = sorted(set(previous(dest)) - set(found))
     with open(dest, "w", encoding="utf-8") as f:
         f.write("# Trackers privés connus (domaines des sites et de leurs annonces), un par ligne.\n")
         f.write("# Généré par core/outils/trackers-prives.py depuis Prowlarr (Indexers + Prowlarr) ; ne pas modifier à la main.\n")
         f.write("# Un tracker dont l'hôte est l'un de ces domaines, ou un de leurs sous-domaines, est traité comme privé.\n")
         for h in found:
             f.write(h + "\n")
-    print(f"{len(found)} domaines écrits dans {dest}")
+        if kept:
+            f.write(KEPT_HEADER + "\n")
+            for h in kept:
+                f.write(h + "\n")
+    print(f"{len(found)} domaines écrits dans {dest}, plus {len(kept)} gardés (plus listés par Prowlarr)")
+
+
+KEPT_HEADER = "# Plus listés par Prowlarr, gardés (jamais retirés : un torrent privé doit rester reconnu)."
+
+
+def previous(dest):
+    """Domaines déjà présents dans la liste (les deux sections), dans l'ordre."""
+    if not os.path.exists(dest):
+        return []
+    with open(dest, encoding="utf-8") as f:
+        return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")]
 
 
 if __name__ == "__main__":
