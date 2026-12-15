@@ -27,7 +27,7 @@ while IFS= read -r dbg; do
 done < <(find "$RACINE/native/out" -name '*.debug' -type f 2>/dev/null)
 
 piles_natives() {
-  sudo gdb -p "$1" -batch -nx -ex 'set pagination off' \
+  sudo timeout 120 gdb -p "$1" -batch -nx -ex 'set pagination off' \
     -iex "set debug-file-directory $symboles:/usr/lib/debug" -ex 'thread apply all bt 30' 2>/dev/null \
     | grep -vE '^\[New LWP|^\[Thread debugging' | head -1500
 }
@@ -47,7 +47,7 @@ releve() {
 
 # Vrai si un fil « Test worker » du processus est dans delete_session (3 premières lignes de sa pile).
 dans_fermeture() {
-  "${JAVA_HOME:-/usr}/bin/jstack" "$1" 2>/dev/null | awk '
+  timeout 30 "${JAVA_HOME:-/usr}/bin/jstack" "$1" 2>/dev/null | awk '
     /^"Test worker/ { fil = 1; n = 0; next }
     /^"/ { fil = 0 }
     fil && /^\tat / { n++; if (n <= 3 && /libtorrent_jni\.delete_session/) trouve = 1 }
@@ -57,12 +57,14 @@ dans_fermeture() {
 blocage() {
   local pid=$1
   echo "::group::Blocage à la fermeture de libtorrent (processus $pid) : piles Java et natives"
-  "${JAVA_HOME:-/usr}/bin/jstack" "$pid" 2>/dev/null | head -600
+  timeout 60 "${JAVA_HOME:-/usr}/bin/jstack" "$pid" 2>/dev/null | head -600
   piles_natives "$pid"
   echo "::endgroup::"
   local msg="Un test est bloqué depuis ${BLOCAGE_MIN} min dans la fermeture d'une session libtorrent (delete_session). Blocage connu, cause recherchée dans le ticket #112 (voir docs/ROBOTS.md). Piles Java et natives ci-dessus ; le processus de test est arrêté pour que l'échec soit visible tout de suite."
   echo "::error title=Blocage à la fermeture de libtorrent::$msg"
   [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "**Blocage à la fermeture de libtorrent** : $msg" >> "$GITHUB_STEP_SUMMARY"
+  # Témoin : l'étape échoue même si Gradle ignore les échecs de tests (couverture : ignoreFailures).
+  : > "$symboles/blocage"
   kill -9 "$pid" 2>/dev/null || true
 }
 
@@ -100,5 +102,9 @@ garde=$!
 status=0
 "$@" || status=$?
 kill "$veille" "$garde" 2>/dev/null || true
+if [ -e "$symboles/blocage" ] && [ "$status" -eq 0 ]; then
+  echo "::error title=Blocage à la fermeture de libtorrent::La commande de tests a rendu 0 après l'arrêt d'un processus de test bloqué : l'étape échoue quand même."
+  status=1
+fi
 rm -rf "$symboles"
 exit "$status"
