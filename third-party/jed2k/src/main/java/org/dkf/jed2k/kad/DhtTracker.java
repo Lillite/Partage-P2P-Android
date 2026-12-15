@@ -175,7 +175,33 @@ public class DhtTracker extends Thread {
         return INPUT_BUFFER_LIMIT;
     }
 
-    private static final byte[][] FALLBACK_IPS = { new byte[4], { 127, 0, 0, 1 } };
+    /**
+     * Addresses a sender that does not know its public address keys its client UDP with: eMule's
+     * GetPublicIP falls back to 0.0.0.0, aMule's to its host name's address (m_localip): 127.0.0.1,
+     * or 127.0.1.1 where the host name is mapped as Debian and Ubuntu do in /etc/hosts (#127).
+     */
+    private static final byte[][] FALLBACK_IPS = { new byte[4], { 127, 0, 0, 1 }, { 127, 0, 1, 1 } };
+
+    /**
+     * An obfuscated client UDP packet from [from], decrypted with our user hash [ours]; null when
+     * no candidate key fits. The key holds the address the sender believes it has: the one it
+     * sends from, else one of {@link #FALLBACK_IPS}, else (a sender on our machine or network)
+     * one of this machine's addresses.
+     */
+    public static byte[] decryptClientFrom(final byte[] raw, final Hash ours, final InetSocketAddress from) {
+        if (ours == null || from == null || from.getAddress() == null) return null;
+        byte[] plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), from.getAddress().getAddress());
+        for (int i = 0; plain == null && i < FALLBACK_IPS.length; i++) {
+            plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), FALLBACK_IPS[i]);
+        }
+        if (plain == null && (from.getAddress().isSiteLocalAddress() || from.getAddress().isLoopbackAddress())) {
+            byte[][] local = localIps();
+            for (int i = 0; plain == null && i < local.length; i++) {
+                plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), local[i]);
+            }
+        }
+        return plain;
+    }
     /**
      * This machine's own IPv4 addresses: an aMule on the same machine or network without a
      * public address keys with its host name's address (m_localip), not the one it sends from.
@@ -212,20 +238,7 @@ public class DhtTracker extends Thread {
                 Hash ours = node.getClientHash();
                 byte[] raw = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(raw);
-                byte[] plain = ours == null ? null : org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), address.getAddress().getAddress());
-                // a sender that does not know its public address yet keys with another one: aMule's
-                // GetPublicIP falls back to its local address (often 127.0.0.1), eMule's to 0.0.0.0
-                if (ours != null) {
-                    for (int i = 0; plain == null && i < FALLBACK_IPS.length; i++) {
-                        plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), FALLBACK_IPS[i]);
-                    }
-                    if (plain == null && (address.getAddress().isSiteLocalAddress() || address.getAddress().isLoopbackAddress())) {
-                        byte[][] local = localIps();
-                        for (int i = 0; plain == null && i < local.length; i++) {
-                            plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptClient(raw, raw.length, ours.getValue(), local[i]);
-                        }
-                    }
-                }
+                byte[] plain = decryptClientFrom(raw, ours, address);
                 if (plain == null) {
                     // eMule's Kad packets to us are keyed with our Kad id (the id we sent in our hello)
                     try {
