@@ -143,6 +143,17 @@ compilée pour `linux-x86_64`.
   relecture du code d'i2pd. Le correctif libtorrent 0004 et ses tests couvrent l'usage côté appli.
 - **Amont.** Non proposé.
 
+## Liaisons maison sans correctif
+
+Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dans
+`third-party/libtorrent4j/swig/libtorrent.hpp` (suffixe `_ex`) et régénérées comme les autres.
+
+- `bdecode_string_bytes_ex` (lot 2 du cahier RS, RS-10) : rend les octets bruts d'une chaîne
+  bencodée. `string_value_ex` passe par une `String` Java et abîme les données binaires (filtres
+  BEP 33 `BFsd`/`BFpe`, listes de nœuds compactes). Le scrape BEP 33 lui-même n'a pas besoin de
+  correctif : libtorrent répond aux scrapes, et l'appli envoie les siens par `dht_direct_request`
+  (recherche Kademlia écrite en Kotlin, `DhtScrape.kt`). Tests : `DhtScrapeAnswerTest`, `DhtScrapeTest`.
+
 ## Ajouter un correctif
 
 1. Écrire le correctif au format `git diff` (racine des sources du moteur), le nommer
