@@ -140,7 +140,10 @@ class UnifiedSearch(
             var count = 0
 
             // catalogues that only take words get the text without operators
-            fun forSource(x: SearchQuery) = if (x.advanced && source.network == NetworkId.BITTORRENT) x.copy(text = x.plainText) else x
+            // (a query of exclusions only has no words left: it is sent as typed, the filters still apply;
+            // emptied, it made SearchQuery refuse it and the app crash, seen by the monkey, seed 420)
+            fun forSource(x: SearchQuery) =
+                if (x.advanced && source.network == NetworkId.BITTORRENT && x.plainText.isNotBlank()) x.copy(text = x.plainText) else x
             val q = forSource(query)
             // OE-2, OE-7: the other titles of the work, asked after the main one, within this source's budget
             val budget = if (source.withAccount) carefulTitles else source.maxTitles
