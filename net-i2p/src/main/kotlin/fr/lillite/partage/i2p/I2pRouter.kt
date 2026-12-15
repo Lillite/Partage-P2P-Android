@@ -185,9 +185,12 @@ object I2pRouter {
     }
 
     /** True when a SAM bridge answers on [port] (built-in router or another I2P app). */
-    fun samAnswers(port: Int = 7656, timeoutMs: Int = 2000): Boolean = runCatching {
+    fun samAnswers(port: Int = 7656, timeoutMs: Int = 2000): Boolean = samAnswers("127.0.0.1", port, timeoutMs)
+
+    /** True when a SAM bridge answers at [host]:[port], such as another I2P app given as proxy. */
+    fun samAnswers(host: String, port: Int, timeoutMs: Int = 2000): Boolean = runCatching {
         Socket().use { s ->
-            s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            s.connect(InetSocketAddress(host, port), timeoutMs)
             s.soTimeout = timeoutMs
             s.getOutputStream().write("HELLO VERSION MIN=3.1 MAX=3.3\n".toByteArray())
             val reply = s.getInputStream().bufferedReader().readLine().orEmpty()

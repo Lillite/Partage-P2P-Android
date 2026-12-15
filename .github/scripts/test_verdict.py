@@ -85,8 +85,37 @@ class TestVerdict(unittest.TestCase):
             runs = verdict.executions("o/d", "abc", "pull_request")
         finally:
             verdict.api = ancien
-        self.assertEqual(sorted(r["name"] for r in runs), ["Données personnelles", "Données personnelles (textes de la PR)"])
+        self.assertEqual(sorted(r["name"] for r in runs), ["Données personnelles", "Données personnelles [pull_request_target]"])
         self.assertEqual(len(vu), 2)
+
+    def test_sans_robot_pull_request_target_rien_n_est_lu(self):
+        """Plus aucun robot ne déclare pull_request_target : ses anciennes exécutions (échec au
+        démarrage d'avant la correction) ne sont pas lues ; un robot « pull_request » du même nom
+        que l'ancien job n'est jamais confondu avec elles."""
+        vu = []
+
+        def faux(methode, chemin, corps=None):
+            vu.append(chemin)
+            return {"workflow_runs": [run("Données personnelles (textes de la PR)")]}
+        ancien, verdict.api = verdict.api, faux
+        try:
+            runs = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        finally:
+            verdict.api = ancien
+        self.assertEqual([r["name"] for r in runs], ["Données personnelles (textes de la PR)"])
+        self.assertEqual(len(vu), 1)
+        self.assertNotIn("pull_request_target", vu[0])
+
+    def test_declencheur_pull_request_target_detecte(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.yml"), "w", encoding="utf-8") as f:
+                f.write("name: A\non:\n  pull_request:\n")
+            self.assertFalse(verdict.declare_pull_request_target(d))
+            with open(os.path.join(d, "b.yml"), "w", encoding="utf-8") as f:
+                f.write("name: B\non:\n  pull_request_target:\n    types: [opened]\n")
+            self.assertTrue(verdict.declare_pull_request_target(d))
+        # Sur ce dépôt, plus aucun robot ne le déclare (GitHub le refuse sur un dépôt public).
+        self.assertFalse(verdict.declare_pull_request_target(os.path.join(os.path.dirname(__file__), "..", "workflows")))
 
     def test_panne_passagere_de_l_api_reessayee(self):
         essais = []

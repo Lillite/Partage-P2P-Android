@@ -86,6 +86,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         when (val p = page) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "allnetworks" -> AllNetworksScreen(vm)
             "emule" -> EmuleSettingsScreen(vm)
             "app" -> AppSettings(vm) { page = "display" }
             "display" -> AppearanceScreen(vm)
@@ -143,6 +144,7 @@ internal object SettingsPages {
 
 internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
+    "allnetworks" -> "Tous les réseaux"
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
@@ -178,6 +180,9 @@ internal fun pageTitle(p: String) = when (p) {
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
+private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
+private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun"
+
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     var profileDialog by remember { mutableStateOf(false) }
@@ -198,10 +203,14 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // LD-35: the three BitTorrent automation pages are found by their words too
             val autoPages = BtAutomationPages.matches(query)
             items(autoPages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), "Page d'outils BitTorrent") { open(it) } }
-            if (found.isEmpty() && !display && autoPages.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            // RX-1: « i2p », « dht », « réseaux »… find the page of every network
+            val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
+            if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
+            if (found.isEmpty() && !display && autoPages.isEmpty() && !networks) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
+        item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         item {
             Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
             HorizontalDivider()
@@ -482,6 +491,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             ) { batteryDialog = true }
             Toggle("Démarrer avec le téléphone", "Relance les transferts après un redémarrage", s.startOnBoot) { v -> vm.update { it.copy(startOnBoot = v) } }
             Toggle("Démarrer les réseaux à l'ouverture", "BitTorrent et eMule se connectent dès que l'appli s'ouvre, sans attendre une recherche ou un téléchargement", s.startOnOpen) { v -> vm.update { it.copy(startOnOpen = v) } }
+            Toggle("Démarrer BitTorrent et eMule en même temps", "Les deux réseaux démarrent ensemble au lieu de l'un après l'autre : l'appli est prête plus vite", s.parallelStart) { v -> vm.update { it.copy(parallelStart = v) } }
             Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
