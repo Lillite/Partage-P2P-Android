@@ -262,7 +262,11 @@ class Ed2kEngine(
     private fun mappingSettingsChanged(o: Ed2kOptions, cur: Ed2kOptions) {
         if (!o.portMapping || (o.mapMethods == cur.mapMethods && o.portLeaseSeconds == cur.portLeaseSeconds)) return
         Journal.i(TAG, "Méthodes d'ouverture ou bail changés : ports demandés à nouveau")
-        val close = mappings.values.filter { it.method !in o.mapMethods }
+        // our own rules made by a method now off are closed (the only call it still gets: to undo
+        // what it opened); the one made with it alongside another method too
+        val close = mappings.values.filter { it.method !in o.mapMethods || (it.alsoBy != null && it.alsoBy !in o.mapMethods) }
+            .map { if (it.method in o.mapMethods) it.copy(method = it.alsoBy!!, alsoBy = null, externalPort = it.internalPort) else it.copy(alsoBy = it.alsoBy?.takeIf { a -> a !in o.mapMethods }) }
+        mapper.forgetFailures() // a method just turned on is not skipped by an old failure
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts(close = close)
     }
 
@@ -612,6 +616,9 @@ class Ed2kEngine(
 
     /** CX-32: set by the mapper when the box's epoch went back; the engine loop opens every port again. */
     @Volatile private var boxRestarted = false
+
+    /** CX-32: when the ports were last asked again after a restart (monotonic ms). */
+    @Volatile private var lastRestartRemap = Long.MIN_VALUE / 2
 
     /** CX-32: listener of the box's announcements (224.0.0.1:5350) while eMule runs with port mapping. */
     @Volatile private var announcements: AutoCloseable? = null
@@ -2240,6 +2247,8 @@ class Ed2kEngine(
      * open, at a network change or a new mapping (both change [mappingGen]) and at the stop.
      */
     private fun retryLater(gen: Int, attempt: Int) {
+        // every method off (a restored backup): nothing a new try could change
+        if (options.mapMethods.isEmpty()) return
         val delays = portRetryDelaysMs
         val wait = delays[attempt.coerceAtMost(delays.size - 1)]
         mappingNote = (mappingNote ?: "Ports non ouverts") + " ; nouvel essai dans " + shortDelay(wait)
@@ -2265,6 +2274,10 @@ class Ed2kEngine(
     @Synchronized
     private fun remapAfterRestart() {
         if (session == null) return
+        // at most once every 30 s: a forged announcement repeated cannot keep the box busy
+        val now = System.nanoTime() / 1_000_000
+        if (now - lastRestartRemap < RESTART_REMAP_GAP_MS) return
+        lastRestartRemap = now
         Journal.i(TAG, "La box a redémarré : tous les ports eMule sont rouverts")
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts()
     }
@@ -2297,6 +2310,8 @@ class Ed2kEngine(
                 is MapResult.Failed -> { mappings.remove(key); mappingNote = "Port retiré par la box et non rouvert : ${m.protocol.name} ${m.internalPort}" }
             }
         }
+        // CX-35: what could not be opened again is tried later, like at the start
+        if (lost.keys.any { !mappings.containsKey(it) }) retryLater(gen, 0)
     }
 
     /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
@@ -2337,8 +2352,10 @@ class Ed2kEngine(
         mappingJob?.cancel()
         if (options.portMapping) {
             mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+            if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
         } else {
             mappingGen.incrementAndGet()
+            announcements?.close(); announcements = null
             // With the setting off, close what we opened; on mobile data the old box is out of reach.
             if (gateway() != null) unmapPorts() else mappings.clear()
             mappedFor = null
@@ -2879,6 +2896,9 @@ class Ed2kEngine(
     companion object {
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
+
+        /** CX-32: shortest time between two re-openings after a box restart. */
+        private const val RESTART_REMAP_GAP_MS = 30_000L
 
         /** CX-35: waits between the tries of a box that did not open every port; the last one repeats. */
         val PORT_RETRY_DELAYS_MS = longArrayOf(5_000, 30_000, 120_000, 600_000, 1_800_000)

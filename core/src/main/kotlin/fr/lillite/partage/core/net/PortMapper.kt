@@ -332,6 +332,7 @@ class PortMapper(
      * restart shows in the epoch, see [checkEpoch]): null, like a box that cannot be read.
      */
     fun stillMapped(m: PortMapping): Boolean? {
+        if (MapMethod.UPNP !in methods()) return null
         val upnp = when {
             m.method == MapMethod.UPNP -> m
             m.alsoBy == MapMethod.UPNP -> m.copy(method = MapMethod.UPNP, externalPort = m.internalPort)
@@ -349,12 +350,15 @@ class PortMapper(
     fun checkEpoch(): Boolean? {
         val gw = gateway() ?: return null
         val key = boxKey(gw)
+        val on = methods()
+        // CX-31: a method turned off is not asked, not even for its epoch
+        if (MapMethod.NAT_PMP !in on && MapMethod.PCP !in on) return null
         val (epoch, method) = runCatching {
             DatagramSocket().use { s ->
                 s.connect(InetSocketAddress(gw, natPort))
-                exchange(s, byteArrayOf(0, 0), minLength = 12) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 }
-                    ?.let { (ByteBuffer.wrap(it).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP }
-                    ?: exchange(s, pcpAnnounce(s.localAddress), minLength = 24) { it[0].toInt() == 2 && it[1].toInt() and 0xFF == 0x80 }
+                val nat = if (MapMethod.NAT_PMP !in on) null else exchange(s, byteArrayOf(0, 0), minLength = 12) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 }
+                nat?.let { (ByteBuffer.wrap(it).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP }
+                    ?: if (MapMethod.PCP !in on) null else exchange(s, pcpAnnounce(s.localAddress), minLength = 24) { it[0].toInt() == 2 && it[1].toInt() and 0xFF == 0x80 }
                         ?.let { (ByteBuffer.wrap(it).getInt(8).toLong() and 0xFFFFFFFFL) to MapMethod.PCP }
             }
         }.getOrNull() ?: return null
@@ -368,13 +372,20 @@ class PortMapper(
     fun announced(from: InetAddress, data: ByteArray) {
         val gw = gateway() ?: return
         if (from != gw) return
-        when {
+        val (epoch, method) = when {
             data.size >= 12 && data[0].toInt() == 0 && data[1].toInt() and 0xFF == 128 ->
-                sawEpoch(boxKey(gw), ByteBuffer.wrap(data).getInt(4).toLong() and 0xFFFFFFFFL, MapMethod.NAT_PMP)
+                (ByteBuffer.wrap(data).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP
 
             data.size >= 24 && data[0].toInt() == 2 && data[1].toInt() and 0xFF == 0x80 ->
-                sawEpoch(boxKey(gw), ByteBuffer.wrap(data).getInt(8).toLong() and 0xFFFFFFFFL, MapMethod.PCP)
+                (ByteBuffer.wrap(data).getInt(8).toLong() and 0xFFFFFFFFL) to MapMethod.PCP
+
+            else -> return
         }
+        // the source address is no proof (any device of the network can forge it): a counter far
+        // ahead of the box's is not recorded, so a forged high value cannot prepare a false restart
+        val prev = epochs[boxKey(gw) + "|" + method.name]
+        if (prev != null && epoch > prev[0] + (System.nanoTime() / 1_000_000 - prev[1]) / 1000 + EPOCH_AHEAD_S) return
+        sawEpoch(boxKey(gw), epoch, method)
     }
 
     /**
@@ -403,7 +414,7 @@ class PortMapper(
      * Records the [epoch] a box gave (RFC 6886 3.6, RFC 6887 8.5): when it is lower than the last
      * one plus 7/8 of the time since, minus 2 s, the box lost its state. True then.
      */
-    internal fun sawEpoch(key: String, epoch: Long, method: MapMethod, now: Long = System.currentTimeMillis()): Boolean {
+    internal fun sawEpoch(key: String, epoch: Long, method: MapMethod, now: Long = System.nanoTime() / 1_000_000): Boolean {
         // NAT-PMP and PCP may be two programs on the box, each with its own counter
         val k = key + "|" + method.name
         val prev = if (k in frozenEpoch) null else epochs.put(k, longArrayOf(epoch, now))
@@ -796,6 +807,9 @@ class PortMapper(
 
         /** Seconds after which an epoch that did not move marks a box whose counter is frozen (CX-32). */
         private const val FROZEN_AFTER_S = 10L
+
+        /** An announced counter more than this ahead of the box's own is not believed (CX-32). */
+        private const val EPOCH_AHEAD_S = 60L
 
         /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
         private const val NO_UPNP_MS = 30 * 60_000L

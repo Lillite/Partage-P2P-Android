@@ -553,10 +553,10 @@ class PortMapperTest {
         Thread.sleep(200)
         val announce = ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(2).put(byteArrayOf(198.toByte(), 51, 100, 9)).array()
         // another device on the network cannot make us think the box restarted
-        runCatching {
+        val sent = runCatching {
             DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.2"), 0)).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(loopback, port))) }
-            assertFalse(seen.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
-        }
+        }.isSuccess
+        if (sent) assertFalse("annonce d'un autre appareil ignorée", seen.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
         DatagramSocket(0, loopback).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(loopback, port))) }
         assertTrue("redémarrage vu en moins de 2 s", seen.await(2, java.util.concurrent.TimeUnit.SECONDS))
     }
@@ -586,5 +586,29 @@ class PortMapperTest {
         assertEquals(false, mapper.stillMapped(r.mapping))
         assertEquals("une seule requête", before + 1, calls.size)
         assertEquals(null, mapper.stillMapped(r.mapping.copy(method = MapMethod.NAT_PMP, alsoBy = null)))
+    }
+
+    /** CX-32: a forged announcement far ahead of the box's counter is not recorded (it could prepare a false restart). */
+    @Test fun forgedHighEpochIsIgnored() {
+        val restarts = java.util.concurrent.atomic.AtomicInteger()
+        val m = PortMapper(gateway = { loopback })
+        m.onBoxRestart = { restarts.incrementAndGet() }
+        m.sawEpoch(m.boxKey(loopback), 100, MapMethod.NAT_PMP)
+        m.announced(loopback, ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(1_000_000).put(ByteArray(4)).array())
+        assertFalse("le vrai compteur suivant n'est pas pris pour un redémarrage", m.sawEpoch(m.boxKey(loopback), 101, MapMethod.NAT_PMP))
+        assertEquals(0, restarts.get())
+    }
+
+    /** CX-31: the epoch of a method turned off is never asked. */
+    @Test fun epochFollowsTheMethods() {
+        val v0 = java.util.concurrent.atomic.AtomicInteger()
+        val v2 = java.util.concurrent.atomic.AtomicInteger()
+        val port = udpServer { req -> if (req[0].toInt() == 0) v0.incrementAndGet() else v2.incrementAndGet(); null }
+        assertEquals(null, PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.PCP) }).checkEpoch())
+        assertEquals("aucun paquet NAT-PMP", 0, v0.get())
+        assertTrue(v2.get() > 0)
+        v2.set(0)
+        assertEquals(null, PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.UPNP) }).checkEpoch())
+        assertEquals(0, v0.get() + v2.get())
     }
 }
