@@ -57,7 +57,7 @@ private enum class SitesTab(val label: String) { PUBLIC("Trackers publics"), PRI
 private fun stateText(st: SourceState?): String? = when (st) {
     null -> null
     SourceState.Running -> "recherche…"
-    is SourceState.Fetching -> "${st.hits} résultats, suite…"
+    is SourceState.Fetching -> if (st.titles > 1) "${st.hits} résultats, titre ${st.title} sur ${st.titles}…" else "${st.hits} résultats, suite…"
     is SourceState.Done -> "${st.hits} résultats" + when { st.more -> " (et plus)"; st.note != null -> " (${st.note})"; else -> "" }
     is SourceState.Failed -> when {
         st.verifyUrl != null -> "à vérifier ›"

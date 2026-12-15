@@ -788,7 +788,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     // ---- Built-in I2P router ----
 
-    private var i2pConnection: android.content.ServiceConnection? = null
+    @Volatile private var i2pConnection: android.content.ServiceConnection? = null
+
+    /** Why the router process could not be started (bindService refused), for Tous les réseaux; null otherwise. */
+    @Volatile private var i2pBindError: String? = null
     private var i2pConfig: Triple<Int, Int, Boolean>? = null
 
     /**
@@ -803,6 +806,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
             runCatching { context.unbindService(i2pConnection!!) }
             i2pConnection = null
+            i2pBinder = null
             i2pStoppedAt = System.currentTimeMillis()
         }
         // i2pd starts once per process: a new router waits for the old process to end (it saves
@@ -821,13 +825,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 .putExtra(I2pService.EXTRA_SHARE, config.second)
                 .putExtra(I2pService.EXTRA_TRANSIT, config.third)
             val conn = object : android.content.ServiceConnection {
-                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
-                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) { i2pBinder = service }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { i2pBinder = null; Journal.w("I2P", "Processus du routeur I2P arrêté") }
             }
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
                 i2pConfig = config
-            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+                i2pBindError = null
+            } else {
+                i2pBindError = "Android refuse de lancer le processus du routeur"
+                Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+            }
         }
     }
 
@@ -841,8 +849,52 @@ class Engines(private val context: Context, val prefs: Prefs) {
         am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
     }.getOrDefault(false)
 
-    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
-    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
+    /** The built-in router's process, while bound (RX: its state for Réglages › Tous les réseaux). */
+    @Volatile private var i2pBinder: android.os.IBinder? = null
+
+    /**
+     * State of the built-in I2P router, asked to its own process through the binder; null when
+     * it is not wanted. A blocking binder call: never on the main thread.
+     */
+    fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
+        // a refused start counts only while the router is still wanted
+        val wanted = started && prefs.settings.value.bittorrent && prefs.settings.value.bt?.i2pBuiltIn == true
+        val b = i2pBinder
+        return when {
+            wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
+            i2pConnection == null -> null
+            b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
+            else -> askI2pRouter(b)
+        }
+    }
+
+    private fun askI2pRouter(b: android.os.IBinder): fr.lillite.partage.networks.I2pRouterState {
+        val data = android.os.Parcel.obtain()
+        val reply = android.os.Parcel.obtain()
+        return try {
+            if (b.transact(I2pService.CODE_STATUS, data, reply, 0)) {
+                val error = reply.readString()
+                val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
+                fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+            } else {
+                fr.lillite.partage.networks.I2pRouterState(bound = false)
+            }
+        } catch (e: android.os.RemoteException) {
+            Journal.w("I2P", "État du routeur illisible : ${e.message}")
+            fr.lillite.partage.networks.I2pRouterState(bound = false)
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
+
+    /**
+     * True when the SAM bridge BitTorrent really uses answers: another I2P app given as proxy
+     * (its own address and port), else the built-in router on 127.0.0.1.
+     */
+    fun i2pReady(): Boolean {
+        val (host, port) = torrent.samBridge() ?: return false
+        return fr.lillite.partage.i2p.I2pRouter.samAnswers(host, port, 1000)
+    }
 
     @Volatile private var link = Link.WIFI
 
@@ -978,6 +1030,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
         private set
+
+    /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
+    val webUiRunning: Boolean get() = webUi != null
 
     /** Passwords the running web interface was started with (a change restarts it). */
     private var webUiKeys = ""
@@ -1194,7 +1249,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         mode: String = prefs.settings.value.emuleSearchMode,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(
+            searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
+            carefulTitles = s.carefulTitles,
+        )
     }
 
     /**
@@ -1352,7 +1410,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun wishSearch(q: fr.lillite.partage.core.SearchQuery, emule: Boolean, bt: Boolean, denied: Set<String>): UnifiedSearch {
         val s = prefs.settings.value
         val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
-        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles)
     }
 
     /** A result's link as the engines take it: details pages and links needing the site's cookies read first. */
@@ -1411,6 +1469,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val mediaSearch = fr.lillite.partage.search.media.MediaSearch(wikidata)
     /** IMDb's files on the phone (option, Wi-Fi only). */
     val imdbFiles = fr.lillite.partage.search.media.ImdbDataset(File(mediaDir, "imdb"))
+    /** IMDb's titles in every language (OE-25, option, Wi-Fi only, needs [imdbFiles]). */
+    val imdbAkas = fr.lillite.partage.search.media.ImdbAkas(File(mediaDir, "imdb"), imdbFiles)
+    /** The anime offline database (OE-36, option, Wi-Fi only). */
+    val animeOffline = fr.lillite.partage.search.media.AnimeOfflineDb(File(mediaDir, "animes"))
+    /** Every title of a work, gathered from the databases that know it (OE-16). */
+    val workTitles = fr.lillite.partage.search.media.WorkTitles()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -1421,7 +1485,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
         val st = prefs.settings.value
-        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
+        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet()) +
+            (if (st.animeOffline) setOf("animeoffline") else emptySet())
         val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
         // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
         // TheTVDB's tokens) is not thrown away at each search.
@@ -1429,7 +1494,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dbs = synchronized(mediaDbCache) {
             if (mediaDbCache.size > 64) mediaDbCache.clear()
             built.map { db ->
-                val sig = db.javaClass.name + "|" + keys.hashCode()
+                // the name too: iTunes is one class for several kinds of media (OE-29)
+                val sig = db.javaClass.name + "|" + db.name + "|" + keys.hashCode()
                 mediaDbCache.getOrPut(sig) { db }
             }
         }
@@ -1444,6 +1510,33 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private val mediaDbCache = HashMap<String, fr.lillite.partage.core.MediaDb>()
+
+    /**
+     * The databases that give every title of a work (OE-16): the active ones that can, Wikidata
+     * (when on) and IMDb's titles (when the option is on and its files are here).
+     */
+    fun titleSources(): List<fr.lillite.partage.core.TitleSource> {
+        val (dbs, bridge) = mediaDbs()
+        val st = prefs.settings.value
+        val extra = listOfNotNull(wikidata.takeIf { bridge }, imdbAkas.takeIf { st.imdbAkas && st.imdbFiles && it.ready })
+        return fr.lillite.partage.search.media.MediaCatalog.titleSources(dbs, extra)
+    }
+
+    /**
+     * The other files of the works search, when their option is on, the phone is on Wi-Fi and the copy
+     * is old enough (OE-25: IMDb's titles, a month; OE-36: the anime database, a week).
+     */
+    suspend fun refreshMediaFiles(onWifi: Boolean, force: Boolean = false): Boolean {
+        if (!onWifi) return false
+        val st = prefs.settings.value
+        var any = false
+        if (st.animeOffline && (force || animeOffline.needsRefresh()))
+            any = runCatching { animeOffline.refresh(force) }.onFailure { Journal.w("Médias", "Base des animés : ${it.message}") }.getOrDefault(false) || any
+        val akasWanted = st.imdbAkas && st.imdbFiles && imdbFiles.ready
+        if (akasWanted && (force || imdbAkas.needsRefresh()))
+            any = runCatching { imdbAkas.refresh(force) }.onFailure { Journal.w("Médias", "Titres IMDb : ${it.message}") }.getOrDefault(false) || any
+        return any
+    }
 
     @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
 

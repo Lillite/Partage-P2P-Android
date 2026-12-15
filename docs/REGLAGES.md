@@ -90,6 +90,10 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
+| `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
+| `carefulTitles` | `Int` | `3` | Titles of a work sent to each site with an account (private trackers, OE-45), the main one included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least. |
+| `imdbAkas` | `Boolean` | `false` | IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. |
+| `animeOffline` | `Boolean` | `false` | The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
 | `searchSort` | `String` | `"RELEVANCE"` | Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. |
 | `hideOwned` | `Boolean` | `false` | Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). |

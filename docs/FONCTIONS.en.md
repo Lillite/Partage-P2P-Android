@@ -30,6 +30,7 @@ messages, all transfers, my files, free space. Families: CF (lot S).
 | "Sites" window: public, private, others; filter; select all | Sites button | RE |
 | On-demand pages, sorting, hide what is already here, saved filters | result bar | CF (lot R) |
 | Work page (film, series, anime) from media databases | tap on a work | RE, CF |
+| Wider work search (more databases, retry without accents, article or subtitle) and file search under every title and language of the work | Œuvres › work page › "Titres cherchés ensemble" | OE |
 | Search history (deletable, can be turned off) | search field | RE |
 | Saved searches, wish list and followed series | Réglages › Liste de souhaits et séries | ED, CF |
 | Voice search, multiple selection | search bar | CF |
@@ -71,7 +72,7 @@ Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (upload
 
 ### Réglages (Settings)
 
-BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
+all networks (every network and sub-network: BitTorrent, I2P and the i2pd router, eMule, Kad, IRC, directory…, on or off, its real state and a check for each, family RX), BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
 filter and banned peers, RSS feeds, wish list and series, seedbox, create a torrent, file hashes,
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
 opening tab, tab order, battery optimisation), keep the app alive, log and diagnostics, app health,

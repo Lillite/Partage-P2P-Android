@@ -2913,8 +2913,8 @@ class TorrentEngine(
     internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
     // ---- I2P DHT (i2psnark, P-4) ----
 
-    /** SAM bridge libtorrent uses for I2P, or null without I2P. */
-    private fun samBridge(): Pair<String, Int>? = when {
+    /** SAM bridge libtorrent uses for I2P, or null without I2P: another I2P app given as proxy first, else the built-in router. */
+    fun samBridge(): Pair<String, Int>? = when {
         settings.proxyType == ProxyType.I2P -> settings.proxyHost to settings.proxyPort
         settings.i2pBuiltIn -> "127.0.0.1" to BtSettings.I2P_SAM_PORT
         else -> null
