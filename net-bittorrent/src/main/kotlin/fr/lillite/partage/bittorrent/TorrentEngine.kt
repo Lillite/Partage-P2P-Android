@@ -1450,22 +1450,27 @@ class TorrentEngine(
         when (alert) {
             is org.libtorrent4j.alerts.FileCompletedAlert -> if (alert.handle().isValid) onFileCompleted(alert.handle(), alert.index())
             is org.libtorrent4j.alerts.FileRenamedAlert -> if (alert.handle().isValid) onFileRenamed(alert.handle(), alert.index(), alert.newName())
-            is org.libtorrent4j.alerts.FileRenameFailedAlert -> if (alert.handle().isValid) renameDone(idOf(alert.handle()))
+            is org.libtorrent4j.alerts.FileRenameFailedAlert -> if (alert.handle().isValid) renameDone(idOf(alert.handle()), alert.getIndex(), null)
             else -> Unit
         }
     }
 
-    /** LC-5: suffix renames sent to libtorrent and not answered yet, per torrent. */
-    private val pendingRenames = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    /** LC-5: suffix renames sent to libtorrent and not answered yet, per torrent: file index to the name asked. */
+    private val pendingRenames = ConcurrentHashMap<String, MutableMap<Int, String>>()
 
     /** LC-5: a rename of the suffix; libtorrent applies it later, on its disk thread. */
     private fun suffixRename(h: TorrentHandle, index: Int, name: String) {
-        pendingRenames.computeIfAbsent(idOf(h)) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
-        h.renameFile(index, name)
+        if (!h.isValid) return
+        val id = idOf(h)
+        pendingRenames.computeIfAbsent(id) { ConcurrentHashMap() }[index] = name
+        runCatching { h.renameFile(index, name) }.onFailure { renameDone(id, index, name) }
     }
 
-    private fun renameDone(id: String) {
-        pendingRenames[id]?.let { if (it.decrementAndGet() <= 0) pendingRenames.remove(id) }
+    /** Only the answer to one of our suffix renames clears it (other renames of the file are not ours). */
+    private fun renameDone(id: String, index: Int, name: String?) {
+        val left = pendingRenames[id] ?: return
+        if (name == null) left.remove(index) else left.remove(index, name)
+        if (left.isEmpty()) pendingRenames.remove(id, left)
     }
 
     /**
@@ -1475,9 +1480,11 @@ class TorrentEngine(
      */
     private fun onFileRenamed(h: TorrentHandle, index: Int, newName: String) {
         val id = idOf(h)
-        renameDone(id)
+        renameDone(id, index, newName)
         if (!newName.endsWith(PartSuffix.SUFFIX)) return
-        val complete = h.fileProgress().getOrElse(index) { 0L } >= (h.torrentFile()?.files()?.fileSize(index) ?: Long.MAX_VALUE)
+        // whole checked pieces only: a file is complete when its last piece passed the hash check
+        val done = h.fileProgress(TorrentHandle.PIECE_GRANULARITY).getOrElse(index) { 0L }
+        val complete = done >= (h.torrentFile()?.files()?.fileSize(index) ?: Long.MAX_VALUE)
         if (complete || !meta[id].partSuffix) suffixRename(h, index, PartSuffix.remove(newName))
     }
 
@@ -1590,7 +1597,7 @@ class TorrentEngine(
                 h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
             } ?: false
             // a rename still under way may add or drop a suffix: its answer is awaited too
-            if (!left && (pendingRenames[id]?.get() ?: 0) <= 0) return
+            if (!left && pendingRenames[id].isNullOrEmpty()) return
             Thread.sleep(500)
         }
     }
