@@ -48,7 +48,7 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 | libtorrent (libtorrent-rasterbar, Arvid Norberg) | [github.com/arvidn/libtorrent](https://github.com/arvidn/libtorrent) | 2.1.3, commit 87b77c039e98200e0e7625ddc5bdc55b44c7f2c1 | BSD-3-Clause | compilé, corrigé | Moteur BitTorrent. Sept correctifs maison dans `native/patches/libtorrent/` (tampon UDP minimal, drapeau WebRTC des pairs, `retry in` du BEP 31, sous-sessions de datagrammes et DHT I2P, pas de perçage de NAT pour les torrents privés, retrait d'un tracker, échange de trackers BEP 28), décrits dans `native/README.md`. |
 | libdatachannel (Paul-Louis Ageneau) | [github.com/paullouisageneau/libdatachannel](https://github.com/paullouisageneau/libdatachannel) | sous-module de libtorrent 2.1.3 | MPL-2.0 | compilé | WebRTC pour les pairs WebTorrent. |
 | try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | à confirmer (voir le dépôt) | compilé | Gestion des signaux d'accès disque de libtorrent. |
-| Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.92.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
+| Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.93.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
 | OpenSSL | [github.com/openssl/openssl](https://github.com/openssl/openssl) | 4.1.1, SHA-256 dans `native/versions.properties` | Apache-2.0 | compilé | TLS des trackers et des seeds HTTPS, chiffrement d'i2pd. |
 | i2pd (PurpleI2P) | [github.com/PurpleI2P/i2pd](https://github.com/PurpleI2P/i2pd) | 3.0.0.1, commit 56958857c9f00b1de2cbbe55dd3a853310e608be | BSD-3-Clause | compilé, corrigé ; aussi adversaire de test (image Docker) | Routeur I2P embarqué (SAM). Correctif `native/patches/i2pd/0001-sam-subsession-datagram-version.patch`. |
 | SWIG | [github.com/swig/swig](https://github.com/swig/swig) | 4.5.1 | GPL-3.0 pour l'outil (le code généré n'est pas couvert) | outil | Génère les liaisons Java de libtorrent4j. |
@@ -58,7 +58,7 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 
 | Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
 |---|---|---|---|---|---|
-| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.2, deux SHA-256 acceptées (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
+| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.3, SHA-256 recoupée (Termux, MSYS2) (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
 
 ## 4. Bibliothèques (Gradle)
 

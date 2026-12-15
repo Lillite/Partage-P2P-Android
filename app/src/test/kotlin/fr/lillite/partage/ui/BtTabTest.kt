@@ -81,7 +81,12 @@ class BtTabTest {
     @Test
     fun la13EveryToolOpensAnExistingSettingsPage() {
         val settings = listOf(File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt")).first { it.isFile }.readText()
-        BT_TOOLS.forEach { tool -> assertTrue("page ${tool.page}", settings.contains("\"${tool.page}\" ->")) }
+        // a page is opened by its key written out, or by its name in SettingsPages (« trackers » = PUBLIC_TRACKERS)
+        val named = Regex("""const val (\w+) = "([^"]+)"""").findAll(settings).associate { it.groupValues[2] to it.groupValues[1] }
+        BT_TOOLS.forEach { tool ->
+            val opened = settings.contains("\"${tool.page}\" ->") || named[tool.page]?.let { settings.contains("SettingsPages.$it ->") } == true
+            assertTrue("page ${tool.page}", opened)
+        }
         assertEquals(BT_TOOLS.size, BT_TOOLS.map { it.page }.distinct().size)
     }
 }
