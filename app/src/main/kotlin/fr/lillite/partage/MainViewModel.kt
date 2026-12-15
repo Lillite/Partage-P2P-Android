@@ -50,6 +50,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
     fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
+    /** SV-16: asks a server (a less safe one too) for its status now. */
+    fun askServerStatus(id: String) { background { engines.ed2k.askServerStatus(id) } }
+    /** SV-1: every server's level (safe, being checked, less safe), computed off the main thread by the caller. */
+    fun ed2kServerSafety(): Map<String, fr.lillite.partage.ed2k.SafetyVerdict> = engines.ed2kServers.safetyOfAll()
     fun removeServer(id: String) { background { engines.ed2kServers.remove(id); engines.ed2kServers.save() } }
 
     /** Favourite on Wi-Fi or on mobile data: tried first on that network. */

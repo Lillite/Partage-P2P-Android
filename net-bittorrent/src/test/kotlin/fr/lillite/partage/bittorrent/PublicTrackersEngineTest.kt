@@ -204,7 +204,7 @@ class PublicTrackersEngineTest {
             peer.start()
             peer.addTorrentBytes(bytes)
             waitFor("ajouté") { peer.detail(id) != null }
-            peer.connectPeer(id, "127.0.0.1", engine.listenPort)
+            peer.connectPeer(id, "127.0.0.1", TestPorts.listening(engine))
             waitFor("tracker reçu par échange et mis en récolte", seconds = 150) { peer.publicTrackers.harvestedEntries().any { it.url == own } }
             // not added to the torrent as it came
             assertFalse(peer.detail(id)!!.trackers.any { it.url == own })
@@ -236,7 +236,7 @@ class PublicTrackersEngineTest {
             Thread.sleep(3_000)
             assertFalse("récolté avant la liste des fichiers", peer.publicTrackers.harvestedEntries().any { it.url == own })
             assertFalse("trackers publics avant la liste des fichiers", peer.detail(r.id)!!.trackers.any { it.url == emptyUrl })
-            peer.connectPeer(r.id, "127.0.0.1", engine.listenPort)
+            peer.connectPeer(r.id, "127.0.0.1", TestPorts.listening(engine))
             waitFor("liste des fichiers puis trackers publics") {
                 peer.torrents.value.any { it.totalSize > 0 } && peer.publicTrackers.harvestedEntries().any { it.url == own } &&
                     peer.torrents.value.any { t -> peer.detail(t.id)?.trackers?.any { it.url == emptyUrl } == true }
@@ -262,7 +262,7 @@ class PublicTrackersEngineTest {
             peer.start()
             peer.addTorrentBytes(bytes)
             waitFor("ajouté") { peer.detail(id) != null }
-            peer.connectPeer(id, "127.0.0.1", engine.listenPort)
+            peer.connectPeer(id, "127.0.0.1", TestPorts.listening(engine))
             waitFor("téléchargé") { peer.torrents.value.firstOrNull { it.id == id }?.progress == 1f }
             Thread.sleep(30_000)
             assertFalse(peer.publicTrackers.harvestedEntries().any { it.url == own })
