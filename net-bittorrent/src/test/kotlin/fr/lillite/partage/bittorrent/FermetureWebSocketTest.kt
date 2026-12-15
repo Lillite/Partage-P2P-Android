@@ -27,8 +27,8 @@ class FermetureWebSocketTest {
     /** Tracker qui accepte la connexion TCP et ne répond jamais (bloqué pendant la connexion). */
     @Test fun unTrackerWebSocketMuetNeBloquePasLaFermeture() = fermeture(poigneeDeMain = false)
 
-    /** Tracker qui termine la poignée de main WebSocket puis ne répond plus à rien, ni à
-     *  l'annonce ni à l'annonce « stopped » de l'arrêt. */
+    /** Tracker qui termine la poignée de main WebSocket, reçoit l'annonce, puis ne répond plus
+     *  à rien, pas même à la trame de fermeture. */
     @Test fun unTrackerWebSocketConnecteMaisMuetNeBloquePasLaFermeture() = fermeture(poigneeDeMain = true)
 
     private fun fermeture(poigneeDeMain: Boolean) {
@@ -40,7 +40,7 @@ class FermetureWebSocketTest {
                 while (true) {
                     val s = trou.accept()
                     ouvertes += s
-                    if (poigneeDeMain) Thread { runCatching { accepterWebSocket(s); connecte.countDown() } }.apply { isDaemon = true; start() }
+                    if (poigneeDeMain) Thread { runCatching { if (accepterWebSocket(s)) connecte.countDown() } }.apply { isDaemon = true; start() }
                     else connecte.countDown()
                 }
             }
@@ -59,7 +59,6 @@ class FermetureWebSocketTest {
             engine.start()
             runBlocking { engine.addTorrentBytes(torrent) }
             assertTrue("le tracker WebSocket n'a jamais été contacté", connecte.await(60, TimeUnit.SECONDS))
-            if (poigneeDeMain) Thread.sleep(2_000) // l'annonce part sur la connexion ouverte
             val debut = System.nanoTime()
             val arret = Thread { engine.close() }.apply { isDaemon = true; start() }
             arret.join(60_000)
@@ -69,6 +68,8 @@ class FermetureWebSocketTest {
             assertTrue("fermeture bloquée par le tracker WebSocket $cas depuis $ms ms (#112)", !arret.isAlive)
             // 2 s au plus pour la fermeture polie de la WebSocket, plus le reste de la session
             assertTrue("fermeture trop lente : $ms ms", ms < 20_000)
+            // connecté : la fermeture polie a bien attendu sa limite de 2 s (chemin connecté exercé)
+            if (poigneeDeMain) assertTrue("fermeture polie non exercée : $ms ms", ms >= 1_500)
         } finally {
             ouvertes.forEach { runCatching { it.close() } }
             trou.close()
@@ -76,12 +77,13 @@ class FermetureWebSocketTest {
         }
     }
 
-    /** Répond à la poignée de main WebSocket (RFC 6455), puis ne lit ni n'écrit plus rien. */
-    private fun accepterWebSocket(s: Socket) {
-        val entree = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+    /** Répond à la poignée de main WebSocket (RFC 6455), attend le premier octet d'une trame du
+     *  client (l'annonce), puis ne lit ni n'écrit plus rien. Vrai si l'annonce est arrivée. */
+    private fun accepterWebSocket(s: Socket): Boolean {
+        val entree = s.getInputStream()
         var cle = ""
         while (true) {
-            val ligne = entree.readLine() ?: return
+            val ligne = lireLigne(entree) ?: return false
             if (ligne.isEmpty()) break
             if (ligne.startsWith("Sec-WebSocket-Key:", ignoreCase = true)) cle = ligne.substringAfter(':').trim()
         }
@@ -92,5 +94,17 @@ class FermetureWebSocketTest {
         ).joinToString("\r\n")
         s.getOutputStream().write(reponse.toByteArray(Charsets.ISO_8859_1))
         s.getOutputStream().flush()
+        return entree.read() >= 0
+    }
+
+    /** Une ligne d'en-tête HTTP, lue octet par octet pour ne rien consommer au-delà. */
+    private fun lireLigne(entree: java.io.InputStream): String? {
+        val b = StringBuilder()
+        while (true) {
+            val c = entree.read()
+            if (c < 0) return null
+            if (c == '\n'.code) return b.toString().removeSuffix("\r")
+            b.append(c.toChar())
+        }
     }
 }

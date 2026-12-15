@@ -1,19 +1,21 @@
 diff --git a/src/websocket_stream.cpp b/src/websocket_stream.cpp
-index 33c5771..38209cc 100644
+index 33c5771..42ba5ed 100644
 --- a/src/websocket_stream.cpp
 +++ b/src/websocket_stream.cpp
-@@ -60,13 +60,34 @@ void websocket_stream::close()
+@@ -60,13 +60,36 @@ void websocket_stream::close()
  
  	m_keepalive_timer.cancel();
  
 -	if (m_open)
 +	if (!m_open)
 +	{
-+		// still connecting (name lookup, TCP connect, TLS or websocket
-+		// handshake): nothing to close gracefully, but the operation in
-+		// flight must end now. Otherwise a server that accepted the TCP
-+		// connection and never answers keeps it pending forever, and the
-+		// session's io_context (hence the session shutdown) never finishes.
++		// still connecting (TCP connect, TLS or websocket handshake):
++		// nothing to close gracefully, but the operation in flight must end
++		// now. Otherwise a server that accepted the TCP connection and never
++		// answers keeps it pending forever, and the session's io_context
++		// (hence the session shutdown) never finishes. A name lookup in
++		// flight is not cancelled here (the session aborts its resolver);
++		// m_connect_handler, now empty, stops the connection after it.
 +		std::visit([](auto& stream)
 +			{
 +				error_code ignore;
@@ -38,3 +40,36 @@ index 33c5771..38209cc 100644
  				stream.async_close(websocket::close_code::none
  					, std::bind(&websocket_stream::on_close, shared_from_this(), _1));
  			}
+@@ -159,6 +182,10 @@ void websocket_stream::on_resolve(error_code const& ec, std::vector<address> con
+ 		return;
+ 	}
+ 
++	// close() was called while this step was in flight: do not start the
++	// next one on a stream nobody will close any more
++	if (!m_connect_handler) return;
++
+ 	TORRENT_ASSERT(!addresses.empty());
+ 
+ 	std::vector<tcp::endpoint> endpoints;
+@@ -196,6 +223,10 @@ void websocket_stream::on_tcp_connect(error_code const& ec)
+ 		return;
+ 	}
+ 
++	// close() was called while this step was in flight: do not start the
++	// next one on a stream nobody will close any more
++	if (!m_connect_handler) return;
++
+ 	if (std::holds_alternative<ssl_stream_type>(m_stream)) do_ssl_handshake();
+ 	else do_handshake();
+ }
+@@ -239,6 +270,10 @@ void websocket_stream::on_ssl_handshake(error_code const& ec)
+ 		return;
+ 	}
+ 
++	// close() was called while this step was in flight: do not start the
++	// next one on a stream nobody will close any more
++	if (!m_connect_handler) return;
++
+ 	do_handshake();
+ }
+ 

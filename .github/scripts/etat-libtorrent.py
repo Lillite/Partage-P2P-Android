@@ -87,7 +87,7 @@ def taille(v):
         par_bloc = int(debut["_M_last"]) - int(debut["_M_first"])
         if par_bloc > 0 and "_M_node" in [f.name for f in debut.type.strip_typedefs().fields()]:
             taille_el = max(1, debut["_M_cur"].dereference().type.sizeof)
-            blocs = (int(fin["_M_node"]) - int(debut["_M_node"])) // 8
+            blocs = (int(fin["_M_node"]) - int(debut["_M_node"])) // 8  # pointeurs de 8 octets (x86_64)
             return (blocs - 1) * (par_bloc // taille_el) + (int(fin["_M_cur"]) - int(fin["_M_first"])) // taille_el \
                 + (int(debut["_M_last"]) - int(debut["_M_cur"])) // taille_el
     except gdb.error:
@@ -183,17 +183,17 @@ for adr, s in sessions.items():
             print("  listen[%d] : udp write_blocked=%s" % (i, court(champ(pointe(l["udp_sock"]), "write_blocked"))))
         except gdb.error as x:
             print("  listen[%d] : illisible (%s)" % (i, x))
-    # Trackers WebSocket (WebTorrent) : une connexion qui garde une annonce « stopped » retient
-    # la fermeture (tracker_manager::empty() les compte), même si le tracker ne répond jamais.
+    # Trackers WebSocket (WebTorrent) : tracker_manager::empty() compte ces connexions, que la
+    # fermeture attend (voir aussi le correctif 0008 et le ticket #112).
     ws = champ(s, "m_tracker_manager.m_websocket_conns")
     try:
         h = ws["_M_h"]
         noeud = h["_M_before_begin"]["_M_nxt"]
         t_val = ws.type.strip_typedefs().template_argument(1)  # shared_ptr<websocket_tracker_connection>
-        t_cle = gdb.lookup_type("std::string") if False else ws.type.strip_typedefs().template_argument(0)
+        t_cle = ws.type.strip_typedefs().template_argument(0)
         i = 0
         while int(noeud) and i < 50:
-            base = int(noeud) + 8  # après _M_nxt
+            base = int(noeud) + 8  # après _M_nxt (pointeur de 8 octets : x86_64, libstdc++)
             cle = gdb.Value(base).cast(t_cle.pointer()).dereference()
             val = gdb.Value(base + t_cle.sizeof).cast(t_val.pointer()).dereference()
             c = pointe(val)

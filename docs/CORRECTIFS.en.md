@@ -32,7 +32,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection of private torrents: `PrivateTorrentTest` |
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | function: C++ test `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
-| libtorrent 0008-websocket-close-on-shutdown | +22 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
+| libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
@@ -139,8 +139,10 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   frame). The session's network thread then never stopped: `delete_session` never returned and
   stopping the app hung. In CI it depended on the public wss trackers added to the tests' torrents
   (about 30 % of the runs of some tests).
-- **Patch.** While connecting, `close()` closes the underlying socket, which ends the operation in
-  progress. Once connected, the closing handshake stays, limited to 2 seconds.
+- **Patch.** While connecting (TCP, TLS or WebSocket handshake), `close()` closes the underlying
+  socket, which ends the operation in progress; a name lookup in progress is not cancelled there
+  (the session stops its resolver), but the next step no longer starts after `close()`. Once
+  connected, the closing handshake stays, limited to 2 seconds.
 - **Check.** `FermetureWebSocketTest`, two local ws:// trackers (one silent from the connection on,
   the other silent after the handshake): shutdown blocked for more than 60 s without the patch;
   0.8 s and 2 s with it.
