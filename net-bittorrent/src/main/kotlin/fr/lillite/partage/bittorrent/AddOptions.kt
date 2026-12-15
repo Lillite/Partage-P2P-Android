@@ -33,6 +33,16 @@ data class AddOptions(
     val origin: TorrentOrigin = TorrentOrigin.UNKNOWN,
     /** Search source, site, feed… */
     val originDetail: String = "",
+    /** File index to its new path inside the torrent (LB-2, LB-3, from [BtLayout.renames]). */
+    val renames: Map<Int, String> = emptyMap(),
+    /** Connections and upload slots of this torrent, null = the general setting (LB-5). */
+    val maxConnections: Int? = null,
+    val maxUploads: Int? = null,
+    /** First and last pieces first, null = the general setting (LB-4). */
+    val firstLast: Boolean? = null,
+    /** Ratio and sharing time of this torrent, null = the general setting (LB-5). */
+    val ratioTarget: Float? = null,
+    val seedMinutes: Int? = null,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)
