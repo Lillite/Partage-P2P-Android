@@ -3714,10 +3714,7 @@ class TorrentEngine(
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
                 if (isPrivate(atp)) resumePrivate(atp) else restoring += atp.info_hashes.get_best().to_hex()
                 backfillHistory(atp)
-                // LC-4: the « download nothing » hold of a magnet is not in its resume data
-                if (atp.ti_ptr() == null && meta[atp.info_hashes.get_best().to_hex()].heldForPatterns) {
-                    atp.flags = atp.flags.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
-                }
+                holdAgain(atp)
                 if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
@@ -3746,6 +3743,13 @@ class TorrentEngine(
         val pieces = ti.num_pieces()
         !(have.size() >= pieces && have.count() >= pieces)
     }.getOrDefault(false)
+
+    /** LC-4: the « download nothing » hold of a magnet is not in its resume data: it is set again. */
+    private fun holdAgain(atp: add_torrent_params) {
+        if (atp.ti_ptr() == null && meta[atp.info_hashes.get_best().to_hex()].heldForPatterns) {
+            atp.flags = atp.flags.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
+        }
+    }
 
     /** A torrent added before the history existed gets its line, dated from its own add. */
     private fun backfillHistory(atp: add_torrent_params) {
