@@ -95,12 +95,13 @@ object IndexImport {
             var count = 0
             val paths = ArrayList<String>()
             while (true) {
-                val (tid, path) = peek() ?: break
-                if (tid > id) break
+                // Files of later torrents stay pending; those of earlier ones (without a torrent) are skipped.
+                val (tid, path) = peek()?.takeIf { it.first <= id } ?: break
                 pending = null
-                if (tid < id) continue
-                count++
-                if (paths.size < MAX_PATHS) paths += path
+                if (tid == id) {
+                    count++
+                    if (paths.size < MAX_PATHS) paths += path
+                }
             }
             return count to paths
         }
@@ -155,7 +156,7 @@ object IndexImport {
         val s = raw.trim()
         if (s.isEmpty()) return null
         s.toLongOrNull()?.let { return (if (it < SECONDS_LIMIT) it * 1000 else it).takeIf { ms -> ms > 0 } }
-        if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+        if (Regex("""\d{4}-\d{2}-\d{2}""").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
         val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
         return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
             ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()

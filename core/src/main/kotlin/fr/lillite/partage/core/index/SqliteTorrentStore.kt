@@ -5,32 +5,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 
-/**
- * RS-64: the local index on disk, in SQLite with full-text search (FTS5), through AndroidX's
- * bundled SQLite (the same build on Android and on the desktop: FTS5 is always there, whatever
- * the phone's own SQLite). One connection, used under one lock.
- *
- * Tables: `torrents` (one row per torrent), `fts` (words of the name and the paths, BM25),
- * `tri` (trigrams of the name: part of a word, RS-65) and `vocab` (the words known, for spelling).
- */
-class SqliteTorrentStore private constructor(private val file: File, private val db: SQLiteConnection) : TorrentStore {
+/** RS-64: the reading side of [SqliteTorrentStore] (lookups and search), under the same lock as its writes. */
+sealed class SqliteTorrentReads(protected val db: SQLiteConnection) : TorrentStore {
     override val engine = "SQLite FTS5"
-    private val lock = Any()
+    protected val lock = Any()
     private val searcher = SqliteSearch(db)
-
-    /** Number of torrents, kept here (count(*) reads the whole table, and the size is asked every second). */
-    private var count = 0
-
-    init {
-        synchronized(lock) {
-            schema(db)
-            count = SqlRows.long(db, "SELECT count(*) FROM torrents").toInt()
-        }
-    }
-
-    override val size: Int get() = synchronized(lock) { count }
-
-    override val diskBytes: Long get() = listOf("", "-wal", "-shm").sumOf { File(file.path + it).let { f -> if (f.isFile) f.length() else 0L } }
 
     override fun contains(hash: String): Boolean = synchronized(lock) {
         db.prepare("SELECT 1 FROM torrents WHERE hash = ?").use { st ->
@@ -45,6 +24,41 @@ class SqliteTorrentStore private constructor(private val file: File, private val
             if (st.step()) SqlRows.row(st) else null
         }
     }
+
+    override fun hasMetadata(hash: String): Boolean = synchronized(lock) {
+        db.prepare("SELECT files FROM torrents WHERE hash = ?").use { st ->
+            st.bindText(1, hash.lowercase())
+            st.step() && st.getLong(0) > 0
+        }
+    }
+
+    override fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent> = synchronized(lock) { searcher.search(q, limit, offset) }
+
+    override fun close() = synchronized(lock) { db.close() }
+}
+
+/**
+ * RS-64: the local index on disk, in SQLite with full-text search (FTS5), through AndroidX's
+ * bundled SQLite (the same build on Android and on the desktop: FTS5 is always there, whatever
+ * the phone's own SQLite). One connection, used under one lock.
+ *
+ * Tables: `torrents` (one row per torrent), `fts` (words of the name and the paths, BM25),
+ * `tri` (trigrams of the name: part of a word, RS-65) and `vocab` (the words known, for spelling).
+ */
+class SqliteTorrentStore private constructor(private val file: File, db: SQLiteConnection) : SqliteTorrentReads(db) {
+    /** Number of torrents, kept here (count(*) reads the whole table, and the size is asked every second). */
+    private var count = 0
+
+    init {
+        synchronized(lock) {
+            schema(db)
+            count = SqlRows.long(db, "SELECT count(*) FROM torrents").toInt()
+        }
+    }
+
+    override val size: Int get() = synchronized(lock) { count }
+
+    override val diskBytes: Long get() = listOf("", "-wal", "-shm").sumOf { File(file.path + it).let { f -> if (f.isFile) f.length() else 0L } }
 
     override fun put(t: IndexedTorrent): Boolean = synchronized(lock) {
         transaction { SqlRows.insert(db, t) }.also { if (it) count++ }
@@ -62,13 +76,6 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         if (!gone && added) count++
         if (gone && !added) count--
         added
-    }
-
-    override fun hasMetadata(hash: String): Boolean = synchronized(lock) {
-        db.prepare("SELECT files FROM torrents WHERE hash = ?").use { st ->
-            st.bindText(1, hash.lowercase())
-            st.step() && st.getLong(0) > 0
-        }
     }
 
     override fun remove(hash: String): Boolean = synchronized(lock) {
@@ -118,8 +125,6 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         SqlRows.long(db, "SELECT changes()") > 0
     }
 
-    override fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent> = synchronized(lock) { searcher.search(q, limit, offset) }
-
     /** The oldest go, at most [TRIM_BATCH] per call (a sudden lack of space never freezes the index). */
     override fun trimTo(max: Int) = synchronized(lock) {
         val extra = (count - max).coerceAtMost(TRIM_BATCH)
@@ -147,8 +152,6 @@ class SqliteTorrentStore private constructor(private val file: File, private val
         }
         count = 0
     }
-
-    override fun close() = synchronized(lock) { db.close() }
 
     /**
      * All or nothing. A failure, of the block or of the COMMIT itself (disk full), rolls back, so

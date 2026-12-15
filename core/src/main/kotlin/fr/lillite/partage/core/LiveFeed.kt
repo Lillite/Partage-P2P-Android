@@ -50,6 +50,7 @@ interface RecentSource {
  */
 class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
     private val keys = HashSet<String>()
+
     /** RS-79: keys of the items shown by their name alone, the only ones a later copy may complete. */
     private val nameOnly = HashSet<String>()
     private val order = ArrayDeque<FeedItem>()
@@ -86,7 +87,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
         var n = 0
         var changed = false
         for (hit in hits) {
-            if (hit.title.isBlank() || Classifier.classify(hit.title).banned) continue
+            if (refused(hit)) continue
             val key = hit.id?.key ?: hit.link
             if (!keys.add(key)) {
                 // RS-79: a file shown by its name alone is completed in place when its file list comes.
@@ -96,11 +97,16 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
             order.addFirst(FeedItem(origin, hit, at))
             if (hit.title.endsWith(NAME_ONLY_MARK)) nameOnly += key
             n++
-            while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k) }
+            trim()
         }
         if (n > 0) received.getOrPut(origin) { java.util.concurrent.atomic.AtomicLong() }.addAndGet(n.toLong())
         if (n > 0 || changed) _items.value = order.toList()
         n
+    }
+
+    /** Drops the oldest items past [max], with their keys. */
+    private fun trim() {
+        while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k) }
     }
 
     /** RS-79: replaces a « name only » item of [key] by [hit] when [hit] is complete; keeps its place and origin. */
@@ -221,6 +227,9 @@ class FeedPace(private val clock: () -> Long = System::currentTimeMillis) {
         fun slowDown(message: String?): Boolean = message != null && (message.startsWith("HTTP 429") || message.startsWith("HTTP 503"))
     }
 }
+
+/** A file without a title, or with a banned one, never enters the live feed. */
+private fun refused(hit: SearchHit): Boolean = hit.title.isBlank() || Classifier.classify(hit.title).banned
 
 /** One result on its own, shown like a merged search result. */
 fun SearchHit.asMerged(): MergedHit = MergedHit(

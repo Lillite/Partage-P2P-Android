@@ -129,7 +129,8 @@ object BtSettingsCatalog {
             { it.dhtFastMetadata }, { b, v -> b.copy(dhtFastMetadata = v) },
         )
         bool("indexEverything", S.DISCOVERY, "Index DHT : tout ce que l'appli voit passer",
-            "Les torrents publics vus ailleurs dans l'appli entrent aussi dans l'index : résultats des sites publics, flux publics, tes propres torrents publics (cherchables ici, jamais donnés aux autres), index partagés par les autres utilisateurs. Jamais un torrent privé ni un site privé.",
+            "Les torrents publics vus ailleurs dans l'appli entrent aussi dans l'index : résultats des sites publics, flux publics, " +
+                "tes propres torrents publics (cherchables ici, jamais donnés aux autres), index partagés par les autres utilisateurs. Jamais un torrent privé ni un site privé.",
             { it.indexEverything }, { b, v -> b.copy(indexEverything = v) },
         )
         bool("trackerFullScrape", S.DISCOVERY, "Index DHT : liste complète des trackers publics",
@@ -137,7 +138,8 @@ object BtSettingsCatalog {
             { it.trackerFullScrape }, { b, v -> b.copy(trackerFullScrape = v) },
         )
         bool("dhtNames", S.DISCOVERY, "Index DHT : garder le nom quand la liste des fichiers manque",
-            "Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site (marqué « nom seulement » quand sa taille non plus n'est pas connue), puis complété dès que sa liste arrive. Il n'est jamais donné aux autres utilisateurs.",
+            "Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site (marqué « nom seulement » quand sa taille non plus n'est pas connue), " +
+                "puis complété dès que sa liste arrive. Il n'est jamais donné aux autres utilisateurs.",
             { it.dhtNames }, { b, v -> b.copy(dhtNames = v) },
         )
         num("dhtUploadRateLimitKiB", S.DISCOVERY, "Débit maximal de la DHT",

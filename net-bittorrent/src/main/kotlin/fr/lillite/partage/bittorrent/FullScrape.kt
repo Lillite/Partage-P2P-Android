@@ -70,16 +70,14 @@ class FullScrape(
         val reply = runCatching { open(scrapeUrl) }.getOrNull() ?: return Outcome.FAILED
         val got = when {
             reply.code == HttpURLConnection.HTTP_OK && reply.body != null -> read(reply.body, keep, maxBytes)
+
             // A server error may pass; anything else says the tracker does not offer it.
             reply.code >= HttpURLConnection.HTTP_INTERNAL_ERROR -> Read(emptyList(), fullScrape = false, broken = true)
+
             else -> Read(emptyList(), fullScrape = false, broken = false)
         }
         runCatching { reply.body?.close() }
-        val result = when {
-            got.broken -> Outcome.FAILED
-            !got.fullScrape -> Outcome.REFUSED
-            else -> Outcome.OK
-        }
+        val result = got.outcome
         synchronized(this) {
             val st = states[key] ?: State(last = now)
             states[key] = st.copy(refused = result == Outcome.REFUSED, torrents = if (result == Outcome.OK) got.torrents.size else st.torrents)
@@ -90,7 +88,13 @@ class FullScrape(
     }
 
     /** What was read: the best torrents, whether it was a full scrape, whether it broke off before anything. */
-    private class Read(val torrents: List<Torrent>, val fullScrape: Boolean, val broken: Boolean)
+    private class Read(val torrents: List<Torrent>, val fullScrape: Boolean, val broken: Boolean) {
+        val outcome: Outcome get() = when {
+            broken -> Outcome.FAILED
+            !fullScrape -> Outcome.REFUSED
+            else -> Outcome.OK
+        }
+    }
 
     /** The best [keep] torrents of the body (at least one complete source each). */
     private fun read(body: InputStream, keep: Int, maxBytes: Long): Read {
@@ -106,10 +110,13 @@ class FullScrape(
         val sorted = best.sortedByDescending { it.seeds }
         return when (ok.exceptionOrNull()) {
             null -> Read(sorted, ok.getOrDefault(false), broken = false)
+
             // Cut by our own limit: what was read is kept.
             is LimitReached -> Read(sorted, fullScrape = true, broken = false)
+
             // Cut by the network: kept if something came, a failure (asked again tomorrow) otherwise.
             is IOException -> Read(sorted, fullScrape = sorted.isNotEmpty(), broken = sorted.isEmpty())
+
             else -> Read(emptyList(), fullScrape = false, broken = false)
         }
     }
@@ -278,6 +285,7 @@ class FullScrape(
         fun skip() {
             when (val c = peek()) {
                 'i'.code -> intOrSkip()
+
                 'l'.code, 'd'.code -> {
                     next()
                     while (peek() != 'e'.code) {
@@ -286,6 +294,7 @@ class FullScrape(
                     }
                     next()
                 }
+
                 else -> string()
             }
         }

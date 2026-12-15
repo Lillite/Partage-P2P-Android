@@ -208,6 +208,7 @@ class RemoteIndexSource(
                 }.map { it.await() }
             }
             val votes = LinkedHashMap<String, Pair<SharedIndex.Entry, Int>>()
+
             /** RS-31: the lowest popularity given for each torrent (one user alone cannot inflate it past the others). */
             val seeds = HashMap<String, Int>()
             for ((p, bytes) in answers) {

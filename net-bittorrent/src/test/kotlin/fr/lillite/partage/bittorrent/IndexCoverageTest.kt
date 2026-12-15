@@ -96,7 +96,10 @@ class IndexCoverageTest {
 
     private fun waitFor(what: String, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + 20_000
-        while (System.currentTimeMillis() < end) { if (ok()) return; Thread.sleep(100) }
+        while (System.currentTimeMillis() < end) {
+            if (ok()) return
+            Thread.sleep(100)
+        }
         throw AssertionError("délai dépassé : $what")
     }
 
@@ -149,9 +152,11 @@ class IndexCoverageTest {
     /** RS-30: a gzipped torrents-csv file is read into the index; an unknown file is refused with a clear message. */
     @Test fun rs30ADataSetIsImportedEvenGzipped() {
         val e = engine()
-        val csv = "infohash;name;size_bytes;created_unix;seeders;leechers;completed;scraped_date;published\n" +
-            "${h(30)};Big Buck Bunny;1000;1700000000;12;3;99;1700000100;\n" +
-            "${h(31)};pthc chose;1000;1700000000;1;0;0;1700000100;\n"
+        val csv = buildString {
+            appendLine("infohash;name;size_bytes;created_unix;seeders;leechers;completed;scraped_date;published")
+            appendLine("${h(30)};Big Buck Bunny;1000;1700000000;12;3;99;1700000100;")
+            appendLine("${h(31)};pthc chose;1000;1700000000;1;0;0;1700000100;")
+        }
         val gz = java.io.ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(csv.toByteArray()) } }.toByteArray()
         assertEquals(1, e.importDataSet(gz.inputStream(), File(root, "scratch.db")))
         assertEquals(12, e.dhtIndex.get(h(30))!!.seeds)

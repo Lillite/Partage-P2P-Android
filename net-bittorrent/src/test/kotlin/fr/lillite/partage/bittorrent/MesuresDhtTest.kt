@@ -305,7 +305,7 @@ class MesuresDhtTest {
             "torrents-csv : HTTP ${c.responseCode}, taille ${c.getHeaderField("Content-Range") ?: c.contentLengthLong}, en-tête « $head »"
         }.getOrElse { "torrents-csv injoignable : ${it.message}" }
         println(text)
-        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText("\n$text\n\n") }
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(buildString { appendLine(); appendLine(text); appendLine() }) }
     }
 
     private fun lot13Table(rows: List<Row11>, minutes: Int, rounds: Int): String {

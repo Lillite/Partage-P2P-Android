@@ -80,7 +80,7 @@ class DhtIndex(
     private val sinceCheck = java.util.concurrent.atomic.AtomicInteger()
 
     init {
-        if (onDisk) importOld()
+        if (onDisk) importOld(file, json, store)
     }
 
     val size: Int get() = store.size
@@ -113,35 +113,16 @@ class DhtIndex(
             return true
         }
         // Already there (also when a « name only » entry came in between): replaced only if it is one.
-        if (e.files == 0) return false
-        val old = runCatching { store.get(h) }.getOrNull()?.takeIf { it.nameOnly } ?: return false
+        val old = (if (e.files == 0) null else runCatching { store.get(h) }.getOrNull())?.takeIf { it.nameOnly } ?: return false
         val full = entry.toIndexed().let { t -> if (t.seeds == null) t.copy(seeds = old.seeds, peers = old.peers, scraped = old.scraped) else t }
         return runCatching { store.replace(full) }.getOrDefault(false)
     }
-
-    /** RS-58: a torrent known only by its name (announced in the DHT, or given by a public site). */
-    fun addNameOnly(hash: String, name: String, size: Long = 0): Boolean =
-        hash.length == 40 && add(DhtEntry(hash, name.trim(), size.coerceAtLeast(0), 0))
 
     /** RS-58: takes a torrent out (its metadata showed a private or banned torrent). */
     fun remove(hash: String): Boolean = runCatching { store.remove(hash.lowercase()) }.getOrDefault(false)
 
     /** RS-56: the user's own torrents, searchable here but never given to other users (RS-31). */
-    private val own: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet<String>().also { set ->
-        runCatching { if (ownFile.isFile) ownFile.readLines().map { it.trim() }.filter { it.length == 40 }.takeLast(MAX_OWN).forEach { set += it } }
-    })
-
-    private val ownFile get() = File(file.parentFile, file.nameWithoutExtension + "-propres.txt")
-
-    /** RS-56: marks a hash as one of the user's own torrents (kept across restarts). */
-    fun markOwn(hash: String) {
-        val h = hash.lowercase()
-        if (h.length != 40 || !own.add(h)) return
-        runCatching {
-            ownFile.parentFile?.mkdirs()
-            ownFile.appendText(h + "\n")
-        }
-    }
+    internal val own = OwnTorrents(File(file.parentFile, file.nameWithoutExtension + "-propres.txt"))
 
     /**
      * RS-30: a public data set imported in one go (names of child abuse material dropped, as
@@ -164,24 +145,12 @@ class DhtIndex(
         return added
     }
 
-    /** Names of child abuse material are never kept (bitmagnet's banned words). */
-    private fun banned(name: String, paths: List<String>) =
-        fr.lillite.partage.core.Classifier.classify(name).banned || paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }
-
     /** RS-70: past the capacity, the torrents seen longest ago go (10 % below it), by bounded steps. */
     fun keepWithinCapacity() {
         sinceCheck.set(0)
         val cap = capacity
         if (store.size > cap) runCatching { store.trimTo(cap * 9 / 10) }
     }
-
-    /**
-     * Every term must appear in the name or a file path; accents and case are ignored. Names
-     * that hold every term as whole words come first, then names that hold them, then torrents
-     * found through their files; within each, the most relevant, with the most sources and the
-     * newest first (RS-67).
-     */
-    fun search(text: String, limit: Int = 500, offset: Int = 0): List<DhtEntry> = search(IndexQuery(text), limit, offset)
 
     /**
      * RS-64 to RS-68. On disk: FTS5 with equivalences (s01e02 = 1x02, VF = french…), then part of a
@@ -195,7 +164,7 @@ class DhtIndex(
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
         // RS-31/RS-58: only torrents whose metadata was read, never the user's own; filtered by the
         // store itself, so pages keep their size and offsets stay right.
-        search(IndexQuery(text, withFiles = true, excluded = synchronized(own) { own.toSet() }), limit, offset).map {
+        search(IndexQuery(text, withFiles = true, excluded = own.snapshot()), limit, offset).map {
             fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3), it.seeds, it.seen)
         }
 
@@ -210,30 +179,69 @@ class DhtIndex(
         if (onDisk) file.delete()
     }
 
-    /**
-     * The JSON lines of an earlier version, imported once into the database (the last line of a
-     * torrent wins, as when they were read), then renamed « .importe » and kept. In the background,
-     * by chunks: the app starts at once, and searches go on while the index fills.
-     */
-    private fun importOld() {
-        if (!file.isFile) return
-        Thread({
-            runCatching {
-                val last = LinkedHashMap<String, DhtEntry>()
-                file.forEachLine { l -> runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { last[it.hash.lowercase()] = it } }
-                store.putAll(last.values.asSequence().map { it.copy(hash = it.hash.lowercase()).toIndexed() })
-                file.renameTo(File(file.path + ".importe"))
-            }
-        }, "index-dht-import").apply { isDaemon = true }.start()
-    }
-
     private companion object {
         const val CAPACITY_EVERY = 256
         const val PROGRESS_EVERY = 10_000
+    }
+}
 
+/** RS-58: a torrent known only by its name (announced in the DHT, or given by a public site). */
+fun DhtIndex.addNameOnly(hash: String, name: String, size: Long = 0): Boolean =
+    hash.length == 40 && add(DhtEntry(hash, name.trim(), size.coerceAtLeast(0), 0))
+
+/**
+ * Every term must appear in the name or a file path; accents and case are ignored. Names
+ * that hold every term as whole words come first, then names that hold them, then torrents
+ * found through their files; within each, the most relevant, with the most sources and the
+ * newest first (RS-67).
+ */
+fun DhtIndex.search(text: String, limit: Int = 500, offset: Int = 0): List<DhtEntry> = search(IndexQuery(text), limit, offset)
+
+/** RS-56: marks a hash as one of the user's own torrents (kept across restarts). */
+fun DhtIndex.markOwn(hash: String) = own.mark(hash)
+
+/** RS-56: the user's own torrents (hashes kept in [file], the last [MAX_OWN] across restarts). */
+internal class OwnTorrents(private val file: File) {
+    private val own: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet<String>().also { set ->
+        runCatching { if (file.isFile) file.readLines().map { it.trim() }.filter { it.length == 40 }.takeLast(MAX_OWN).forEach { set += it } }
+    })
+
+    fun mark(hash: String) {
+        val h = hash.lowercase()
+        if (h.length != 40 || !own.add(h)) return
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.appendText(h + "\n")
+        }
+    }
+
+    fun snapshot(): Set<String> = synchronized(own) { own.toSet() }
+
+    private companion object {
         /** RS-56: own torrents remembered (beyond, the oldest are forgotten, and may be shared again). */
         const val MAX_OWN = 2_000
     }
+}
+
+/** Names of child abuse material are never kept (bitmagnet's banned words). */
+private fun banned(name: String, paths: List<String>) =
+    fr.lillite.partage.core.Classifier.classify(name).banned || paths.any { fr.lillite.partage.core.Classifier.classify(it).banned }
+
+/**
+ * The JSON lines of an earlier version, imported once into the database (the last line of a
+ * torrent wins, as when they were read), then renamed « .importe » and kept. In the background,
+ * by chunks: the app starts at once, and searches go on while the index fills.
+ */
+private fun importOld(file: File, json: Json, store: TorrentStore) {
+    if (!file.isFile) return
+    Thread({
+        runCatching {
+            val last = LinkedHashMap<String, DhtEntry>()
+            file.forEachLine { l -> runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { last[it.hash.lowercase()] = it } }
+            store.putAll(last.values.asSequence().map { it.copy(hash = it.hash.lowercase()).toIndexed() })
+            file.renameTo(File(file.path + ".importe"))
+        }
+    }, "index-dht-import").apply { isDaemon = true }.start()
 }
 
 /** The local DHT index as a search source, merged with the others in the unified search; pages of 500. */

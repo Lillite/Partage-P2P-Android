@@ -1340,7 +1340,8 @@ class TorrentEngine(
 
     /** RS-56: the user's own public torrent as an index entry (its v1 hash), or null (private, no v1, unknown). */
     private fun ownEntryOf(h: TorrentHandle): DhtEntry? {
-        if (!settings.dhtIndexer || !settings.indexEverything || !h.isValid || isPrivate(h)) return null
+        val indexed = settings.dhtIndexer && settings.indexEverything && h.isValid && !isPrivate(h)
+        if (!indexed) return null
         val ti = h.torrentFile() ?: return null
         val hashes = ti.swig().info_hashes()
         if (!hashes.has_v1()) return null

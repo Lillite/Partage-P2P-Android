@@ -13,12 +13,17 @@ class IndexImportTest {
     private fun h(i: Int) = "%040x".format(i)
 
     @Test fun rs30TorrentsCsvIsReadWithItsQuotesAndPopularity() {
-        val csv = "infohash;name;size_bytes;created_unix;seeders;leechers;completed;scraped_date;published\n" +
-            "${h(1)};Big Buck Bunny;276134947;1700000000;12;3;99;1700000100;\n" +
-            "${h(2)};\"Nom ; avec \"\"guillemets\"\"\";10;1700000000;0;0;0;1700000100;\n" +
-            "pas-une-empreinte;Rien;1;1;1;1;1;1;\n" +
-            "${h(3)};;1;1;1;1;1;1;\n" +
-            "${h(4)};\"Deux\nlignes\";5;1700000000;1;1;1;1700000100;\n"
+        val q = '"'
+        val csv = buildString {
+            appendLine("infohash;name;size_bytes;created_unix;seeders;leechers;completed;scraped_date;published")
+            appendLine("${h(1)};Big Buck Bunny;276134947;1700000000;12;3;99;1700000100;")
+            appendLine("""${h(2)};"Nom ; avec ""guillemets""$q;10;1700000000;0;0;0;1700000100;""")
+            appendLine("pas-une-empreinte;Rien;1;1;1;1;1;1;")
+            appendLine("${h(3)};;1;1;1;1;1;1;")
+            // A quoted name over two lines.
+            appendLine("""${h(4)};"Deux""")
+            appendLine("""lignes";5;1700000000;1;1;1;1700000100;""")
+        }
         val got = IndexImport.csv(csv.byteInputStream(), now = 2_000_000_000_000L).toList()
         assertEquals(listOf(h(1), h(2), h(4)), got.map { it.hash })
         val bunny = got[0]
@@ -35,10 +40,12 @@ class IndexImportTest {
 
     @Test fun rs30AnyCsvWithAHeaderIsRead() {
         // A bitmagnet export through psql: commas, PostgreSQL's « \x » hashes, ISO dates.
-        val csv = "info_hash,name,size,created_at\n" +
-            "\\x${h(5)},Sintel,100,2024-03-01 10:00:00+00\n" +
+        val csv = buildString {
+            appendLine("info_hash,name,size,created_at")
+            appendLine("""\x${h(5)},Sintel,100,2024-03-01 10:00:00+00""")
             // base 32 hash, a date without zone
-            "${"A".repeat(32)},Tears of Steel,200,2024-03-01T10:00:00\n"
+            appendLine("${"A".repeat(32)},Tears of Steel,200,2024-03-01T10:00:00")
+        }
         val got = IndexImport.csv(csv.byteInputStream()).toList()
         assertEquals(h(5), got[0].hash)
         assertEquals(1_709_287_200_000L, got[0].seen)
