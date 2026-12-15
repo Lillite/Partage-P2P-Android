@@ -76,6 +76,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | FX | Feeds tab, FX-1 to FX-26 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
+| SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
