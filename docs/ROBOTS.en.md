@@ -155,6 +155,12 @@ still pending on each session's context: every socket operation (with its descri
 in `/proc`), every timer and every ready handler, named by the exact operation type, then the
 work without an operation (guards of disk threads and of peer connections still alive). The
 network thread only stops once this list is empty.
+This state is read on gdb's first attach, before the stacks: attaching a debugger interrupts the
+system calls in progress and once was enough to unblock the close (the network thread was only
+waiting for a wake-up). If the close completes within the next 20 s, the test process is not
+stopped and the tests go on, but the step still fails, with that finding. Likewise, a close seen
+on two checks in a row (a minute or more) that then completes is reported as an error: a
+periodic check may have unblocked it.
 
 ### Documentation checks (run before a PR)
 

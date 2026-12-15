@@ -155,6 +155,12 @@ le travail Asio encore en attente sur le contexte de chaque session : chaque op�
 (avec la cible de son descripteur dans `/proc`), chaque minuteur et chaque rappel prêt, désignés
 par le type exact de l'opération, puis le travail sans opération (gardes des fils disque et des
 connexions de pairs encore en vie). Le fil réseau ne s'arrête que lorsque cette liste est vide.
+Cet état est lu à la première attache de gdb, avant les piles : attacher un débogueur interrompt
+les appels système en cours et a déjà suffi, une fois, à débloquer la fermeture (le fil réseau
+n'attendait plus qu'un réveil). Si la fermeture se termine dans les 20 s qui suivent, le
+processus de test n'est pas arrêté et les tests continuent, mais l'étape échoue quand même, avec
+ce constat. De même, une fermeture vue deux relevés de suite (une minute ou plus) puis terminée
+est signalée en erreur : un relevé périodique peut l'avoir débloquée.
 
 ### Contrôles de documentation (à lancer avant une PR)
 
