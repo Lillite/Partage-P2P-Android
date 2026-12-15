@@ -344,6 +344,13 @@ data class EmuleSettings(
     // ---- Profile and display (step 10, ED-78) ----
     /** Last profile applied (EmuleProfile name). */
     val profile: String = "MAX_SPEED",
+    /**
+     * EM-1: the profile is chosen by the app for this phone and this network (EmuleAuto). Turns
+     * off by itself as soon as the user picks a profile or changes a setting a profile sets.
+     */
+    val profileAuto: Boolean = true,
+    /** EM-4: whether an install from before EM-1 was looked at once (factory values → automatic). */
+    val profileAutoChecked: Boolean = false,
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
     /** 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). */
@@ -537,6 +544,8 @@ data class UserSettings(
     val barVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
+    /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
+    val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
     // ---- Lot N (notifications et Android) ----
@@ -753,8 +762,13 @@ class Prefs(context: Context) {
     /** Set before the process ends on purpose (restore, CF-63/65): writes are finished on disk at once. */
     @Volatile var commitWrites = false
 
-    /** Serialized: rules, network changes, backups and screens change the settings from several threads. */
-    @Synchronized fun update(change: (UserSettings) -> UserSettings) {
+    /**
+     * Reads, changes and writes the settings as one step: two threads updating at once (the app
+     * on its IO threads, the screen on the main one, rules, network changes, backups) each keep
+     * the other's change instead of writing back a copy read before it.
+     */
+    @Synchronized
+    fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
         store(next)

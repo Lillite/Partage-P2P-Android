@@ -97,6 +97,10 @@ class PartageApp : Application() {
                 .onEach { (c, d, a) -> runCatching { Shortcuts.update(this, c, d, a) } }
                 .launchIn(scope)
         }
+        // EM-1: the eMule profile follows this phone and the network until the user picks one
+        EmuleAutoProfile.install(this)
+        // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
+        EmuleHealthWatch.install(this)
         watchNetwork()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }

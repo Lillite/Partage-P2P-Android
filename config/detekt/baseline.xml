@@ -379,7 +379,7 @@
     <ID>CyclomaticComplexMethod:ServerSources.kt:ServerSources$fun readJson: List&lt;ServerEntry&gt;</ID>
     <ID>CyclomaticComplexMethod:ServerTrust.kt:ServerTrust$fun quarantine: String?</ID>
     <ID>CyclomaticComplexMethod:ServerUdp.kt:ServerUdp$internal fun handle</ID>
-    <ID>CyclomaticComplexMethod:SettingsScreen.kt:private fun pageTitle</ID>
+    <ID>CyclomaticComplexMethod:SettingsScreen.kt:internal fun pageTitle</ID>
     <ID>CyclomaticComplexMethod:SharedFiles.kt:ShareScan$fun files: List&lt;ShareSource&gt;</ID>
     <ID>CyclomaticComplexMethod:SharedFiles.kt:SharedFiles$private fun hashLoop</ID>
     <ID>CyclomaticComplexMethod:SitePolicy.kt:SitePolicy$suspend fun pace</ID>

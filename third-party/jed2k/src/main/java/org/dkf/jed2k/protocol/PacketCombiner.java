@@ -70,6 +70,8 @@ public abstract class PacketCombiner {
             int resultLength;
             try {
                 resultLength = decompresser.inflate(plainData);
+                // More than our buffer holds: never hand a cut packet to the handlers.
+                if (!decompresser.finished()) throw new JED2KException(ErrorCode.INFLATE_ERROR);
                 log.trace("Compressed data size {} uncompressed data size {}", compressedData.length, resultLength);
             } catch(DataFormatException e) {
                 throw new JED2KException(ErrorCode.INFLATE_ERROR);
@@ -89,6 +91,10 @@ public abstract class PacketCombiner {
             src.put(plainData, 0, resultLength);
             src.flip();
             header.reset(header.key(), resultLength);   // use correct protocol value here to be compatible with HashMap
+            // An eD2k header's size counts the opcode byte (sizePacket() = size - 1), a Kad one does
+            // not: the payload must be resultLength bytes, or the last byte of every unpacked TCP
+            // packet was lost.
+            if (header.sizePacket() != resultLength) header.reset(header.key(), resultLength + (resultLength - header.sizePacket()));
         }
 
         PacketKey key = header.key();
@@ -108,7 +114,7 @@ public abstract class PacketCombiner {
         } else {
             // Handed to the application (secure identification, AICH…), which may ignore it.
             log.debug("[combiner] no class for {}", header);
-            ph = new UnknownPacket(key.protocol, key.packet, serviceSize(header));
+            ph = new UnknownPacket(plainProtocol(key.protocol), key.packet, serviceSize(header));
         }
 
         if (ph instanceof SoftSerializable) {
@@ -120,6 +126,18 @@ public abstract class PacketCombiner {
         }
 
         return ph;
+    }
+
+    /**
+     * The protocol of a packet once unpacked, as eMule sees it (Packet::UnPackPacket): a
+     * compressed client packet is an eMule extended packet (0xC5), a compressed Kad datagram a
+     * Kad one (0xE4); a server's is an eDonkey packet (0xE3, see the server combiner). Without this, the application got 0xD4 and dropped every compressed
+     * packet it handles itself, such as eMule's source exchange answers above 354 bytes.
+     */
+    protected byte plainProtocol(byte protocol) {
+        if (protocol == ProtocolType.OP_PACKEDPROT.value) return ProtocolType.OP_EMULEPROT.value;
+        if (protocol == ProtocolType.OP_KAD_COMPRESSED_UDP.value) return ProtocolType.OP_KADEMLIAHEADER.value;
+        return protocol;
     }
 
     /**
