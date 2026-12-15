@@ -492,6 +492,21 @@ class TorrentEngine(
     @Volatile var networkChanges = 0
         private set
 
+    /** How many times the ports were asked again after a restart of the box (CX-39, tests and diagnostic). */
+    @Volatile var remappedAfterRestart = 0
+        private set
+
+    /**
+     * CX-39: the box restarted and forgot its rules. libtorrent's NAT-PMP/PCP does not watch the
+     * box's epoch and its UPnP only renews at the end of the lease, so the ports are asked again
+     * now (the registry of the ports noticed the restart, PortRegistry).
+     */
+    fun remapPorts() = synchronized(sessionLock) {
+        if (!session.isRunning) return@synchronized
+        session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
+        remappedAfterRestart++
+    }
+
     /**
      * The phone changed network (Wi-Fi ↔ mobile data, another Wi-Fi, a VPN): new sockets on the new
      * addresses and a fresh announce everywhere, so peers and trackers learn the new address now.
