@@ -57,6 +57,7 @@ site's behaviour.
 | Anti-leecher | detections (nickname theft, fake mods, source exchange abuse) that only stop **our** upload, never a download |
 | VPN | eMule can be bound to the VPN interface; VPN Guard checks the country of the public address (Cloudflare `cdn-cgi/trace`); IPv6 extensions and NAT traversal are off under VPN |
 | Obfuscation | eMule protocol encryption; MSE/PE for BitTorrent |
+| Less safe eMule servers | usurpers, seized or dead addresses, fake servers of the IP filter: shown with their reason, never used on their own; connection only when the user picks one, after a warning; the list of shared files is not published to them, except to those the user added (setting on by default); the server.met export leaves them out; no status request unless the user agrees (SV requirements, [ORIGINES](ORIGINES.md#sv)) |
 | Partage P2P extensions | sent to recognised clients ([specs](specs/README.en.md)); sent and accepted only after a Hello that proves a Partage P2P client; recognition still does not authenticate (a client can imitate it); IPv6 goes through the IP filter |
 
 ## App and updates

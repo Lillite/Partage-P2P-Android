@@ -82,7 +82,9 @@ class ServerMetTest {
         var t = 1000L
         val l = ServerList(File(dir, "server.met"), { listOf(ServerEntry("App", "176.123.5.89", 4725)) }, now = { t })
         l.load()
-        assertEquals(1, l.servers.value.size)
+        // the app's list, plus the catalogue of less safe servers (SV-8)
+        assertEquals(1, l.servers.value.count { it.origin != ServerOrigin.RISKY })
+        assertEquals(RiskyServers.ALL.size, l.servers.value.count { it.origin == ServerOrigin.RISKY })
         val added = l.merge(
             listOf(
                 ServerEntry("Local", "192.168.1.10", 4661), // home network: refused
