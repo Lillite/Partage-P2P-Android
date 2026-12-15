@@ -30,7 +30,8 @@ def main() -> None:
                 message = (probleme.get("message") or probleme.text or "").strip().splitlines()
                 premiere = message[0][:300] if message else "échec"
                 lignes.append(f"| `{nom}` | {premiere.replace('|', '/')} |")
-                print(f"::error title=Test en échec : {nom}::{premiere}")
+                # le nom du test aussi dans le message : le journal brut n'affiche pas le titre
+                print(f"::error title=Test en échec : {nom}::{nom} : {premiere}")
     resume = os.environ.get("GITHUB_STEP_SUMMARY")
     texte = [f"## Tests : {echecs} en échec sur {total}\n"]
     if lignes:
