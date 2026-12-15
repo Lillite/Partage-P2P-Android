@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -77,9 +78,14 @@ class OrganisationTest {
         TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private var rendu = 0
+
+    // setContent on the same activity keeps the composition (and a scrolled list state):
+    // a new key gives each call a fresh screen, scrolled to the top.
     private fun theme(sombre: Boolean, contenu: @androidx.compose.runtime.Composable () -> Unit) {
+        val k = ++rendu
         compose.runOnUiThread {
-            compose.activity.setContent { MaterialTheme(colorScheme = if (sombre) darkColorScheme() else lightColorScheme()) { contenu() } }
+            compose.activity.setContent { key(k) { MaterialTheme(colorScheme = if (sombre) darkColorScheme() else lightColorScheme()) { contenu() } } }
         }
     }
 
@@ -148,7 +154,10 @@ class OrganisationTest {
         // b.bin first: it gets the highest priority
         compose.onNodeWithContentDescription("Descendre a.bin").performClick()
         compose.onNodeWithText("Appliquer").performClick()
-        attendre("priorités appliquées : ${vm.bt.filePriorities(id)}") { vm.bt.filePriorities(id).let { p -> p.size == 3 && p[1].value > p[0].value } }
-        assertEquals(3, vm.bt.filePriorities(id).size)
+        // priorities are indexed like the torrent's files, pad files included (hybrid torrent)
+        val a = d.files.first { it.path.endsWith("a.bin") }.index
+        val b = d.files.first { it.path.endsWith("b.bin") }.index
+        attendre("priorité de b.bin ($b) au-dessus de a.bin ($a)") { vm.bt.filePriorities(id).let { p -> p.size > maxOf(a, b) && p[b].value > p[a].value } }
+        assertEquals(3, d.files.size)
     }
 }
