@@ -47,6 +47,7 @@ class HappyEyeballsTest {
                 val before = timeTo(app.newBuilder().fastFallback(false).connectionPool(okhttp3.ConnectionPool()).build(), url)
                 val after = timeTo(app.newBuilder().connectionPool(okhttp3.ConnectionPool()).build(), url)
                 println("Mesure CX-18 : adresse muette en premier, réponse en $after ms (sans course : $before ms)")
+                fr.lillite.partage.core.MeasureLog.note("cx_happy_eyeballs_ms" to after)
                 assertTrue("le client de l'appli fait la course des adresses", Http.client.fastFallback)
                 assertTrue("repli en moins d'une seconde ($after ms)", after < 1_000)
                 assertTrue("plus rapide que sans course ($after ms contre $before ms)", after < before)

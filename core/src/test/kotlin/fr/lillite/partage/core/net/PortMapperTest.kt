@@ -262,6 +262,7 @@ class PortMapperTest {
         val warm = ms { r2 = next.map(MapProtocol.TCP, 4662) }
         assertEquals(MapMethod.UPNP, (r2 as MapResult.Mapped).mapping.method)
         println("Mesure CX-9 : box UPnP seule, port ouvert en $cold ms sans mémoire, $warm ms avec")
+        fr.lillite.partage.core.MeasureLog.note("cx_ports_memoire_ms" to warm)
         assertTrue("$warm ms contre $cold ms", warm * 2 < cold)
     }
 
@@ -295,6 +296,7 @@ class PortMapperTest {
         // one SSDP search (its two search targets) for the three ports
         assertEquals(2, searches.get())
         println("Mesure CX-10 : 3 ports en $one ms l'un après l'autre sans mémoire (main), $all ms ensemble")
+        fr.lillite.partage.core.MeasureLog.note("cx_ports_ensemble_ms" to all)
         assertTrue("$all ms contre $one ms", all * 2 < one)
     }
 

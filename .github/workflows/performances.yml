@@ -150,6 +150,20 @@ jobs:
         env:
           PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
         run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*PerformanceTest*'
+      # Cahier « Connexion et démarrage », ligne CX-26 : les tests de mesure du cahier écrivent leurs
+      # chiffres (ms, place) dans le même fichier (MeasureLog), seuils des tests inchangés.
+      - name: Connexion et démarrage des réseaux (CX-26)
+        if: always()
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+        run: >-
+          ./gradlew
+          :core:test --tests '*PortMapperTest.rememberedMethodIsTriedFirst' --tests '*PortMapperTest.portsAreOpenedTogether'
+          :search:test --tests '*HappyEyeballsTest.deadFirstAddressFallsBackQuickly'
+          :net-ed2k:testDebugUnitTest --tests '*ConnexionRapideTest.highIdFromTheFirstLogin' --tests '*ConnexionRapideTest.restartedBoxGetsItsPortsBack'
+          --tests '*IpFilterCacheTest.cacheGivesTheSameFilterFaster' --tests '*DemarrageAChaudTest.deadSavedContactsStillJoinKad'
+          --tests '*DemarrageAChaudTest.lastHighIdServerGoesFirst' --tests '*HistoriqueSourcesTest.fastSourceOfLastTimeIsAskedFirst'
+          :net-bittorrent:testDebugUnitTest --tests '*StartTest.firstDataComesQuicklyDespiteDeadPeers' --tests '*HistoriquePairsBtTest.fastPeerOfLastTimeComesFirst'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

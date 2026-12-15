@@ -39,6 +39,7 @@ class HistoriqueSourcesTest {
         val list = order(sources(50, fast, 250_000), 50)
         val after = list.indexOfFirst { it.endpoint == ep(fast) } + 1
         println("Mesure CX-24 : source rapide de la dernière fois demandée en position $after (avant : $before sur 50)")
+        fr.lillite.partage.core.MeasureLog.note("cx_rang_source_rapide" to after)
         assertEquals(1, after)
         assertTrue(before > 1)
         // no source is left out: all 50 are still asked, each once
