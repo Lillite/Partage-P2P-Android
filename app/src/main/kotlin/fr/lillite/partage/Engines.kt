@@ -90,6 +90,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val btDownloadDir: File get() = torrent.downloadDir
 
+    /**
+     * Activities on screen (the app is « open »). Declared before [torrent]: its first settings
+     * ([torrentSettings], RS-55) already read [appVisible] while the engines are being built.
+     */
+    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
+    val appVisible: Boolean get() = visibleActivities.get() > 0
+
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = btFolder(),
@@ -1605,10 +1612,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.search.SitePolicy.persistTo(File(context.filesDir, "pauses-sites.tsv"))
         }
     }
-
-    /** Activities on screen (the app is « open »). */
-    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
-    val appVisible: Boolean get() = visibleActivities.get() > 0
 
     init {
         (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
