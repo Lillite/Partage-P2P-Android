@@ -190,7 +190,10 @@ class AmuleQueueTest {
         assertTrue("rang donné par aMule : $q", q.rank >= 1)
         assertTrue("aMule a un port UDP : $q", q.udp)
         // A UDP reask 20 s later, answered by aMule with our rank.
-        waitFor("réponse d'aMule à la relance UDP", 60_000, { d.queuedSources().toString() + "\n" + amuleLog() }) {
+        waitFor("réponse d'aMule à la relance UDP", 60_000, {
+            d.queuedSources().toString() + "\nD : " + d.transfers.value + "\nB : " + b.transfers.value + "\nC : " + c.transfers.value +
+                "\n" + runCatching { amulecmd(ec, "show ul") }.getOrDefault("") + "\n" + amuleLog()
+        }) {
             d.queuedSources().any { it.udpAnswers > 0 } || d.transfers.value.firstOrNull()?.state == TransferState.FINISHED
         }
 
