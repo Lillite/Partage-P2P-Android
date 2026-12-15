@@ -24,6 +24,9 @@
    prévues, autres, total) sont calculés ici depuis la colonne Statut, affichés dans le journal et
    le résumé du robot (option --resume pour les afficher seuls). Un total écrit à la main dans
    un fichier que tous les fils modifient créait un conflit à chaque fusion.
+   Les catégories de statut sont celles de la page « Origines » de l'appli (StatusKind,
+   core/…/origins/Origins.kt), qui recompte elle aussi depuis les lignes ; OriginsTest vérifie
+   que les deux listes sont identiques.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -348,19 +351,27 @@ def liens_internes_casses(racine):
     return erreurs
 
 
-# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après ses premiers mots.
+# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après ses premiers mots,
+# sans accents ni majuscules. Mêmes mots, dans le même ordre, que StatusKind de la page « Origines »
+# de l'appli (core/…/origins/Origins.kt) : OriginsTest compare les deux listes.
 # Un statut qui ne commence par aucun d'eux est une erreur (faute de frappe ou mot nouveau à classer ici).
 CATEGORIES = (
-    ("faites", ("fait", "mesuré")),
-    ("en_cours", ("en cours", "partiel", "à afficher", "caché", "compilé", "dans le moteur")),
-    ("prevues", ("prévu", "validé", "à faire", "proposé")),
-    ("autres", ("écarté", "reporté", "non fait", "couvert par")),
+    ("faites", ("fait", "mesure", "couvert")),
+    ("en_cours", ("en cours", "partiel", "dans le moteur", "compile", "cache", "a afficher")),
+    ("prevues", ("prevu", "a faire", "valide", "propose")),
+    ("autres", ("ecarte", "reporte", "non fait", "abandonne")),
 )
 LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
 
 
+def plier(texte):
+    import unicodedata
+    t = unicodedata.normalize("NFD", texte.lower())
+    return re.sub(r"[*`]", "", "".join(c for c in t if not unicodedata.combining(c)))
+
+
 def categorie(statut):
-    bas = statut.strip().lower()
+    bas = plier(statut.strip())
     for nom, debuts in CATEGORIES:
         if bas.startswith(debuts):
             return nom
@@ -444,6 +455,53 @@ def resume_incoherent(origines):
     return erreurs
 
 
+# Recompte indépendant de comptes() (autre lecture des lignes, venue de la page « Origines ») :
+# resume_faux() refuse tout nombre écrit dans le résumé qui ne serait pas juste, et toute famille absente.
+INDICES = {"faites": 0, "en_cours": 1, "prevues": 2, "autres": 3}
+
+
+def comptes_reels(origines):
+    comptes, famille = {}, None
+    for ligne in origines.splitlines():
+        m = re.match(r"## ([A-Z]{1,4})\s*$", ligne)
+        if m:
+            famille = m.group(1)
+            continue
+        if ligne.startswith("## "):
+            famille = None
+        if famille and re.match(r"\|\s*[A-Z]{1,4}-[0-9A-Z-]+\s*\|", ligne):
+            statut = ligne.rstrip().rstrip("|").split("|")[-1]
+            c = comptes.setdefault(famille, [0, 0, 0, 0, 0])
+            c[0] += 1
+            c[1 + INDICES[categorie(statut) or "autres"]] += 1
+    return comptes
+
+
+def resume_faux(origines):
+    erreurs, vus = [], set()
+    reels = comptes_reels(origines)
+    total = [0, 0, 0, 0, 0]
+    for famille, c in reels.items():
+        total = [a + b for a, b in zip(total, c)]
+    for ligne in origines.splitlines():
+        m = re.match(r"\|\s*\[(\w+)\]\(#\w+\)\s*\|", ligne)
+        if m:
+            vus.add(m.group(1))  # ligne « | [AB](#ab) | source | » : famille présente, sans nombre
+        m = re.match(r"\|\s*\[(\w+)\]\(#\w+\)\s*\|[^|]*\|" + r"\s*(\d+)\s*\|" * 5, ligne)
+        if m:
+            famille, annonce = m.group(1), [int(x) for x in m.groups()[1:]]
+            vus.add(famille)
+            if annonce != reels.get(famille, [0] * 5):
+                erreurs.append("Résumé d'ORIGINES.md faux pour %s : %s annoncé, %s compté (fonctions, faites, en cours, prévues, autres)"
+                               % (famille, annonce, reels.get(famille, [0] * 5)))
+        m = re.match(r"\|\s*\*\*Total\*\*\s*\|[^|]*\|" + r"\s*\*\*(\d+)\*\*\s*\|" * 5, ligne)
+        if m and [int(x) for x in m.groups()] != total:
+            erreurs.append("Total du résumé d'ORIGINES.md faux : %s annoncé, %s compté" % ([int(x) for x in m.groups()], total))
+    for famille in sorted(set(reels) - vus):
+        erreurs.append("Famille %s d'ORIGINES.md absente du résumé" % famille)
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -458,6 +516,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    if "## Résumé" in origines:
+        erreurs += resume_faux(origines)
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
     erreurs += specs_manquantes(racine)

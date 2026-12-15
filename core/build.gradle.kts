@@ -45,3 +45,14 @@ tasks.register<JavaExec>("catalogueTrackers") {
 
 // The robot is compiled with the tests, so a change of the catalogue code cannot break it unseen.
 tasks.named("test") { dependsOn("compileRobotKotlin") }
+
+// OriginsTest (DOC-16) reads the documents and build files of the whole repository: they are
+// inputs of the tests, so a pull request that only edits docs/ still runs them (no cache hit).
+tasks.named<Test>("test") {
+    inputs.files(
+        rootProject.files(
+            "docs/ORIGINES.md", "docs/PROJETS.md", "gradle/libs.versions.toml", "app/build.gradle.kts", "core/build.gradle.kts",
+            "search/build.gradle.kts", "net-ed2k/build.gradle.kts", "net-bittorrent/build.gradle.kts", "net-i2p/build.gradle.kts",
+        ),
+    ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("documentsOrigines")
+}
