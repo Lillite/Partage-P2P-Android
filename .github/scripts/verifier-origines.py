@@ -42,7 +42,7 @@ import os, re, sys, urllib.parse, urllib.request
 # Les familles déjà contrôlées avant restent cherchées même si leur section
 # disparaissait, pour que le contrôle ne s'affaiblisse jamais en silence.
 FAMILLES_HISTORIQUES = ("CF", "BU", "ED", "JR", "OPT", "FX", "BB", "SE", "MOD", "BT", "RE", "SB",
-                        "OUT", "CT", "DG", "EM", "LA", "LB", "RS", "AF", "SV", "VF", "RX", "OE")
+                        "OUT", "CT", "DG", "EM", "LA", "LB", "RS", "AF", "SV", "VF", "RX", "OE", "JD")
 
 
 def id_re(familles):

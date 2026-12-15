@@ -32,6 +32,13 @@ data class PortMapping(
     /** Lease in seconds; 0 means permanent (some UPnP routers only accept that). */
     val lifetimeSeconds: Long,
     val obtainedAtMillis: Long = System.currentTimeMillis(),
+    /**
+     * CX-37: the box showed the rule exists (UPnP GetSpecificPortMappingEntry). A NAT-PMP or PCP
+     * « yes » alone is not proof: some boxes answer yes and forward nothing.
+     */
+    val confirmed: Boolean = false,
+    /** CX-37: the other method that also opened this port (NAT-PMP or PCP before UPnP), whose lease is left to expire. */
+    val alsoBy: MapMethod? = null,
 ) {
     /** When to ask again: half the lease, as RFC 6886 and 6887 recommend. */
     fun renewAtMillis(): Long =
@@ -163,6 +170,9 @@ class PortMapper(
     /** [igd] with the box it belongs to (CX-10), read and written together: another network never reuses the old box's control URL. */
     @Volatile private var igdOf: Pair<String, Igd>? = null
 
+    /** CX-37: boxes where the check of a NAT-PMP or PCP « yes » found no UPnP, until when it is not searched again. */
+    private val noUpnpUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
@@ -201,7 +211,9 @@ class PortMapper(
         val gw = gateway() ?: return MapResult.Failed(listOf("Aucune box détectée (pas de passerelle sur ce réseau)"))
         val reasons = mutableListOf<String>()
         val key = boxKey(gw)
+        val tried = mutableSetOf<MapMethod>()
         for (method in order(gw)) {
+            tried += method
             val r = runCatching {
                 when (method) {
                     MapMethod.PCP -> pcp(gw, protocol, internalPort, internalPort, lifetimeSeconds)
@@ -209,17 +221,84 @@ class PortMapper(
                     MapMethod.UPNP -> upnpAdd(gw, protocol, internalPort, lifetimeSeconds)
                 }
             }
-            r.onSuccess {
-                memory.put(key, method)
-                log("${method.label} : port $internalPort ${protocol.name} ouvert (externe ${it.externalPort})")
-                return MapResult.Mapped(it)
-            }
+            r.onSuccess { return checked(gw, key, method, it, lifetimeSeconds, reasons, tried) }
             val why = r.exceptionOrNull()?.let { (it as? MappingException)?.message ?: it.javaClass.simpleName + (it.message?.let { m -> " : $m" } ?: "") }
             reasons += "${method.label} : $why"
         }
         memory.putNone(key)
         log("Ouverture du port $internalPort ${protocol.name} impossible · " + reasons.joinToString(" · "))
         return MapResult.Failed(reasons)
+    }
+
+    /** CX-37: a « yes » from the box, checked before it counts (see [confirm] and [natFallback]). */
+    private fun checked(gw: InetAddress, key: String, method: MapMethod, m: PortMapping, lifetime: Long, reasons: MutableList<String>, tried: Set<MapMethod>): MapResult.Mapped {
+        if (method != MapMethod.UPNP) return mapped(key, confirm(gw, m, lifetime))
+        val has = upnpHas(m)
+        // UPnP said yes but shows no such rule: NAT-PMP or PCP may still really forward (the other way round)
+        val nat = if (has == false) natFallback(gw, m.protocol, m.internalPort, lifetime, reasons, tried) else null
+        return mapped(key, nat ?: m.copy(confirmed = has == true))
+    }
+
+    private fun mapped(key: String, m: PortMapping): MapResult.Mapped {
+        memory.put(key, m.method)
+        log(
+            "${m.method.label} : port ${m.internalPort} ${m.protocol.name} ouvert (externe ${m.externalPort})" +
+                (m.alsoBy?.let { " ; ${it.label} avait aussi dit oui" } ?: "") +
+                if (m.confirmed) ", règle vue sur la box" else ", sans confirmation par la box",
+        )
+        return MapResult.Mapped(m)
+    }
+
+    /**
+     * CX-37: a NAT-PMP or PCP « yes » is checked with UPnP when the box has it: the port is asked
+     * there too, then read back (GetSpecificPortMappingEntry). A UPnP rule is read back as well.
+     * Without UPnP the NAT answer stands, marked as not confirmed.
+     */
+    private fun confirm(gw: InetAddress, m: PortMapping, lifetime: Long): PortMapping {
+        val key = boxKey(gw)
+        // a box without UPnP is not searched again for half an hour (the search waits 2.5 s)
+        if ((noUpnpUntil[key] ?: 0L) > System.currentTimeMillis()) return m
+        val u = runCatching { upnpAdd(gw, m.protocol, m.internalPort, lifetime) }
+            .onFailure { e -> if (e !is MappingException || e.upnpCode == null) noUpnpUntil[key] = System.currentTimeMillis() + NO_UPNP_MS }
+            .getOrNull() ?: return m
+        return when (upnpHas(u)) {
+            true -> u.copy(confirmed = true, alsoBy = m.method, externalAddress = u.externalAddress ?: m.externalAddress)
+
+            // the box cannot be read back: both were asked (and are again at each renewal, which
+            // goes through here); the first answer stays the one remembered
+            null -> m.copy(alsoBy = MapMethod.UPNP)
+
+            false -> m
+        }
+    }
+
+    /**
+     * The UPnP rule for [m] read back from the box: true when it points to this device, false
+     * when the box says it has no such rule (714) or another one, null when it cannot be read.
+     */
+    private fun upnpHas(m: PortMapping): Boolean? {
+        val dev = igd ?: return null
+        val answer = runCatching { soap(dev, "GetSpecificPortMappingEntry", portArgs(m.externalPort, m.protocol)) }
+        answer.exceptionOrNull()?.let { return if ((it as? MappingException)?.upnpCode == NO_SUCH_ENTRY) false else null }
+        val r = answer.getOrThrow()
+        val port = r["NewInternalPort"]?.toIntOrNull() ?: return null
+        val client = r["NewInternalClient"]
+        val enabled = r["NewEnabled"]
+        return port == m.internalPort && (client == null || client == dev.localAddress.hostAddress) &&
+            (enabled == null || enabled == "1" || enabled.equals("true", true))
+    }
+
+    /** NAT-PMP then PCP, after a UPnP « yes » the box does not show: the first that answers, not confirmed. */
+    private fun natFallback(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long, reasons: MutableList<String>, tried: Set<MapMethod>): PortMapping? {
+        // the ones already tried before UPnP said no: not asked twice
+        for (method in listOf(MapMethod.NAT_PMP, MapMethod.PCP) - tried) {
+            val r = runCatching {
+                if (method == MapMethod.NAT_PMP) natPmp(gw, p, port, port, lifetime) else pcp(gw, p, port, port, lifetime)
+            }
+            r.getOrNull()?.let { return it.copy(alsoBy = MapMethod.UPNP) }
+            reasons += "${method.label} : " + (r.exceptionOrNull()?.message ?: "échec")
+        }
+        return null
     }
 
     /**
@@ -350,6 +429,8 @@ class PortMapper(
             }
             log("${m.method.label} : port ${m.internalPort} ${m.protocol.name} refermé")
         }
+        // CX-37: the other method that also said yes is closed too
+        m.alsoBy?.takeIf { it != m.method }?.let { unmap(m.copy(method = it, alsoBy = null, externalPort = m.internalPort)) }
     }
 
     // ---------------- PCP (RFC 6887) ----------------
@@ -588,6 +669,12 @@ class PortMapper(
     class MappingException(message: String, val upnpCode: Int? = null) : Exception(message)
 
     companion object {
+        /** UPnP NoSuchEntryInArray: the box has no rule for this port. */
+        private const val NO_SUCH_ENTRY = 714
+
+        /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
+        private const val NO_UPNP_MS = 30 * 60_000L
+
         /** PCP server anycast address (RFC 7723), for when the IPv6 router is not known. */
         val PCP_ANYCAST6: InetAddress = InetAddress.getByName("2001:1::1")
 

@@ -13,9 +13,12 @@ import java.io.File
 class DhtIndexTest {
     private fun h(i: Int) = "%040x".format(i)
 
+    /** The memory index (where SQLite cannot load); the SQLite one is tested in core (SqliteTorrentStoreTest). */
+    private fun mem(f: File, max: Int = 200_000) = DhtIndex(f, max, disk = null)
+
     @Test fun searchPersistAndCompact() = runBlocking {
         val f = File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl")
-        val idx = DhtIndex(f, maxEntries = 10)
+        val idx = mem(f, 10)
         assertTrue(idx.add(DhtEntry(h(1), "Le Fabuleux Destin d'Amélie Poulain 1080p", 4_000_000_000, 2, listOf("Amelie/film.mkv", "Amelie/sous-titres.srt"), seen = 1)))
         assertFalse(idx.add(DhtEntry(h(1), "doublon", 1, 1)))
         assertEquals(1, idx.search("amelie 1080P").size)
@@ -25,16 +28,16 @@ class DhtIndexTest {
         val hits = DhtIndexSource(idx).search(SearchQuery("fabuleux")).toList()
         assertTrue(hits.single().link.startsWith("magnet:?xt=urn:btih:${h(1)}"))
 
-        assertEquals(1, DhtIndex(f).size) // reloaded from disk
+        assertEquals(1, mem(f).size) // reloaded from disk
         for (i in 2..12) idx.add(DhtEntry(h(i), "torrent $i", 1, 1, seen = i.toLong()))
         assertTrue(idx.size <= 10)
         assertTrue(h(12) in idx)
         assertFalse(h(1) in idx) // oldest dropped
-        assertEquals(idx.size, DhtIndex(f, maxEntries = 10).size)
+        assertEquals(idx.size, mem(f, 10).size)
     }
 
     @Test fun wholeWordsInTheNameComeFirstAndBannedNamesAreRefused() {
-        val idx = DhtIndex(File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl"))
+        val idx = mem(File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl"))
         idx.add(DhtEntry(h(1), "Collection", 1, 2, listOf("Linux/notes.txt"), seen = 9))
         idx.add(DhtEntry(h(2), "Linuxmint 22", 1, 1, seen = 8))
         idx.add(DhtEntry(h(3), "Debian Linux 12", 1, 1, seen = 1))
@@ -54,7 +57,7 @@ class DhtIndexTest {
     /** RS-10: the swarm read by a scrape shows in the results, survives a restart, and the file stays bounded. */
     @Test fun rs10SwarmIsShownKeptAndBounded() = runBlocking {
         val f = File(Files.createTempDirectory("dhtidx").toFile(), "i.jsonl")
-        val idx = DhtIndex(f)
+        val idx = mem(f)
         idx.add(DhtEntry(h(1), "Sintel 4K", 1, 1))
         idx.add(DhtEntry(h(2), "Sintel 1080p", 1, 1))
         assertFalse(idx.setSwarm(h(9), 1, 1)) // not in the index
@@ -65,15 +68,15 @@ class DhtIndexTest {
         assertEquals(150, hit.sources); assertEquals(120, hit.completeSources)
         assertEquals(0, hits.single { it.link.contains(h(2)) }.sources)
         assertEquals(setOf(h(1), h(2)), shown.toSet()) // the search asks for their swarm
-        val again = DhtIndex(f).get(h(1))!!
+        val again = mem(f).get(h(1))!!
         assertEquals(120, again.seeds); assertEquals(30, again.peers); assertEquals(5L, again.scraped)
         repeat(50) { idx.setSwarm(h(2), it, it) }
         assertTrue("fichier réécrit : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
-        assertEquals(49, DhtIndex(f).get(h(2))!!.seeds)
+        assertEquals(49, mem(f).get(h(2))!!.seeds)
         // across restarts too: each run adds a few updates, the file is rewritten on load once too long
-        repeat(10) { run -> DhtIndex(f).setSwarm(h(1), run, run) }
-        DhtIndex(f)
+        repeat(10) { run -> mem(f).setSwarm(h(1), run, run) }
+        mem(f)
         assertTrue("après redémarrages : ${f.readLines().size} lignes", f.readLines().size <= 2 * idx.size + 1)
-        assertEquals(9, DhtIndex(f).get(h(1))!!.seeds)
+        assertEquals(9, mem(f).get(h(1))!!.seeds)
     }
 }

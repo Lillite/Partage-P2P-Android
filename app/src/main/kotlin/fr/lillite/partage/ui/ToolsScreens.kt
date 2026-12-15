@@ -542,6 +542,8 @@ fun StatsScreen(vm: MainViewModel) {
         Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
         Stat("Torrents indexés", crawl.indexed.toString())
+        // RS-64/RS-70: the index's storage and room.
+        if (crawl.store.isNotEmpty()) Stat("Stockage de l'index", "${crawl.store} · ${crawl.storeBytes / 1_048_576} Mio · jusqu'à ${crawl.capacity} torrents")
         Stat("Empreintes vues", crawl.sampled.toString())
         Stat("Nouveaux torrents entendus (demandes des autres)", crawl.passive.toString())
         Stat("Rythme", when {
