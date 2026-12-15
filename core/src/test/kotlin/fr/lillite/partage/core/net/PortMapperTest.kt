@@ -353,11 +353,13 @@ class PortMapperTest {
     }
 
     /** CX-37: a fake UPnP box; [keepsRules] = false says yes to AddPortMapping but shows nothing after. Returns its SSDP port. */
-    private fun fakeIgd(calls: MutableList<String>, keepsRules: Boolean, readable: Boolean = true): Int {
+    private fun fakeIgd(
+        calls: MutableList<String>, keepsRules: Boolean, readable: Boolean = true,
+        rules: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap(),
+    ): Int {
         val http = HttpServer.create(InetSocketAddress(loopback, 0), 0)
         closers += AutoCloseable { http.stop(0) }
         val base = "http://127.0.0.1:${http.address.port}"
-        val rules = java.util.concurrent.ConcurrentHashMap<String, String>()
         http.createContext("/desc.xml") { ex ->
             val xml = """<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList>
                 <service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service>
@@ -481,5 +483,132 @@ class PortMapperTest {
         assertTrue(mapper.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
         assertEquals(after, searches.get())
         assertTrue(System.currentTimeMillis() - t < 1_500)
+    }
+
+    /** CX-31: a method turned off is never asked, not even to check a « yes »; none at all says so. */
+    @Test fun disabledMethodIsNeverAsked() {
+        val nat = java.util.concurrent.atomic.AtomicInteger()
+        val natPort = udpServer { nat.incrementAndGet(); null }
+        val calls = CopyOnWriteArrayList<String>()
+        val mapper = PortMapper(gateway = { loopback }, natPort = natPort, ssdpTarget = InetSocketAddress(loopback, fakeIgd(calls, keepsRules = true)), methods = { setOf(MapMethod.UPNP) })
+        val r = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(MapMethod.UPNP, r.mapping.method)
+        assertEquals("ni PCP ni NAT-PMP demandés", 0, nat.get())
+        assertEquals(listOf(MapMethod.UPNP), mapper.order(loopback))
+        val none = PortMapper(gateway = { loopback }, natPort = natPort, methods = { emptySet() }).map(MapProtocol.TCP, 4662)
+        assertTrue(none is MapResult.Failed && none.reasons.single().contains("coupées"))
+        assertEquals(0, nat.get())
+        // UPnP off: a NAT-PMP « yes » is not checked by UPnP
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val ssdp = udpServer { searches.incrementAndGet(); null }
+        val asked = CopyOnWriteArrayList<ByteArray>()
+        val noUpnp = PortMapper(gateway = { loopback }, natPort = natPmpSaysYes(asked), ssdpTarget = InetSocketAddress(loopback, ssdp), methods = { setOf(MapMethod.NAT_PMP) })
+        assertTrue(noUpnp.map(MapProtocol.TCP, 4662, lifetimeSeconds = 1_800) is MapResult.Mapped)
+        assertEquals(0, searches.get())
+        assertEquals("bail demandé = réglage", 1_800, ByteBuffer.wrap(asked.single()).getInt(8))
+    }
+
+    /** A PCP renewal carries the nonce of the first request (RFC 6887, 11.2), or the box refuses it. */
+    @Test fun pcpRenewalKeepsItsNonce() {
+        val requests = CopyOnWriteArrayList<ByteArray>()
+        val port = udpServer { req -> if (req[0].toInt() == 2 && req[1].toInt() == 1) { requests += req; pcpAnswer(req) } else null }
+        val m = PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.PCP) })
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertTrue(m.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertTrue(m.map(MapProtocol.UDP, 4672) is MapResult.Mapped)
+        val nonces = requests.map { it.copyOfRange(24, 36).toList() }
+        assertEquals("même mappage, même nonce", nonces[0], nonces[1])
+        assertFalse("autre mappage, autre nonce", nonces[0] == nonces[2])
+    }
+
+    /** CX-32: the epoch rule of RFC 6886 3.6: a counter that goes back means a restart; a frozen one says nothing. */
+    @Test fun epochGoingBackIsARestart() {
+        val seen = CopyOnWriteArrayList<String>()
+        val m = PortMapper(gateway = { loopback })
+        m.onBoxRestart = { seen += it }
+        val t = 1_000_000L
+        assertFalse(m.sawEpoch("box", 100, MapMethod.NAT_PMP, t))
+        assertFalse("le compteur avance normalement", m.sawEpoch("box", 105, MapMethod.NAT_PMP, t + 5_000))
+        assertFalse("à peu près à l'heure", m.sawEpoch("box", 160, MapMethod.NAT_PMP, t + 63_000))
+        assertTrue("revenu près de 0", m.sawEpoch("box", 3, MapMethod.NAT_PMP, t + 70_000))
+        assertEquals(listOf("box"), seen)
+        // PCP has its own counter on the same box
+        assertFalse(m.sawEpoch("box", 7, MapMethod.PCP, t + 70_000))
+        // a counter stuck at 0
+        assertFalse(m.sawEpoch("figée", 0, MapMethod.NAT_PMP, t))
+        assertFalse(m.sawEpoch("figée", 0, MapMethod.NAT_PMP, t + 20_000))
+        assertFalse(m.sawEpoch("figée", 0, MapMethod.NAT_PMP, t + 3_600_000))
+        assertEquals(1, seen.size)
+    }
+
+    /** CX-32: the box's announcement on 5350 is heard (only from the gateway) and a restart is seen at once. */
+    @Test fun announcementFromTheBoxIsHeard() {
+        val seen = java.util.concurrent.CountDownLatch(1)
+        val m = PortMapper(gateway = { loopback })
+        m.onBoxRestart = { seen.countDown() }
+        m.sawEpoch(m.boxKey(loopback), 40_000, MapMethod.NAT_PMP)
+        val port = DatagramSocket(0).use { it.localPort }
+        val listener = m.listenAnnouncements(port)!!
+        closers += listener
+        Thread.sleep(200)
+        val announce = ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(2).put(byteArrayOf(198.toByte(), 51, 100, 9)).array()
+        // another device on the network cannot make us think the box restarted
+        val sent = runCatching {
+            DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.2"), 0)).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(loopback, port))) }
+        }.isSuccess
+        if (sent) assertFalse("annonce d'un autre appareil ignorée", seen.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        DatagramSocket(0, loopback).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(loopback, port))) }
+        assertTrue("redémarrage vu en moins de 2 s", seen.await(2, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    /** CX-32: the box is asked its epoch (NAT-PMP, else PCP ANNOUNCE) in one small packet. */
+    @Test fun epochIsAskedOfTheBox() {
+        val epoch = java.util.concurrent.atomic.AtomicInteger(9_000)
+        val port = udpServer { req ->
+            if (req[0].toInt() == 2 && req[1].toInt() == 0) ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(epoch.get()).put(ByteArray(12)).array() else null
+        }
+        val m = PortMapper(gateway = { loopback }, natPort = port)
+        assertEquals(false, m.checkEpoch())
+        epoch.set(1)
+        assertEquals(true, m.checkEpoch())
+        assertEquals(null, PortMapper(gateway = { loopback }, natPort = udpServer { null }).checkEpoch())
+    }
+
+    /** CX-33: a UPnP rule the box lost is seen at the check (one request); NAT-PMP alone cannot be read back. */
+    @Test fun lostUpnpRuleIsSeen() {
+        val calls = CopyOnWriteArrayList<String>()
+        val rules = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val mapper = PortMapper(gateway = { loopback }, natPort = udpServer { null }, ssdpTarget = InetSocketAddress(loopback, fakeIgd(calls, keepsRules = true, rules = rules)))
+        val r = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(true, mapper.stillMapped(r.mapping))
+        val before = calls.size
+        rules.clear() // the box restarted and forgot
+        assertEquals(false, mapper.stillMapped(r.mapping))
+        assertEquals("une seule requête", before + 1, calls.size)
+        assertEquals(null, mapper.stillMapped(r.mapping.copy(method = MapMethod.NAT_PMP, alsoBy = null)))
+    }
+
+    /** CX-32: a forged announcement far ahead of the box's counter is not recorded (it could prepare a false restart). */
+    @Test fun forgedHighEpochIsIgnored() {
+        val restarts = java.util.concurrent.atomic.AtomicInteger()
+        val m = PortMapper(gateway = { loopback })
+        m.onBoxRestart = { restarts.incrementAndGet() }
+        m.sawEpoch(m.boxKey(loopback), 100, MapMethod.NAT_PMP)
+        m.announced(loopback, ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(1_000_000).put(ByteArray(4)).array())
+        assertFalse("le vrai compteur suivant n'est pas pris pour un redémarrage", m.sawEpoch(m.boxKey(loopback), 101, MapMethod.NAT_PMP))
+        assertEquals(0, restarts.get())
+    }
+
+    /** CX-31: the epoch of a method turned off is never asked. */
+    @Test fun epochFollowsTheMethods() {
+        val v0 = java.util.concurrent.atomic.AtomicInteger()
+        val v2 = java.util.concurrent.atomic.AtomicInteger()
+        val port = udpServer { req -> if (req[0].toInt() == 0) v0.incrementAndGet() else v2.incrementAndGet(); null }
+        assertEquals(null, PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.PCP) }).checkEpoch())
+        assertEquals("aucun paquet NAT-PMP", 0, v0.get())
+        assertTrue(v2.get() > 0)
+        v2.set(0)
+        assertEquals(null, PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.UPNP) }).checkEpoch())
+        assertEquals(0, v0.get() + v2.get())
     }
 }

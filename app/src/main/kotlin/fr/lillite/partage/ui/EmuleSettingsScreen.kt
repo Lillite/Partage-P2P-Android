@@ -127,6 +127,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Port TCP", "${e.tcpPort} (reçu par les autres clients et les serveurs)") { editing = "tcpPort" }
         Clickable("Port UDP", (if (e.udpPort == 0) "${e.tcpPort + 10} (TCP + 10)" else e.udpPort.toString()) + " : Kad, sources UDP, recherche globale") { editing = "udpPort" }
         Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP : la box laisse entrer les autres clients (ID haute)", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+        if (e.portMapping) {
+            Clickable("Méthodes d'ouverture", mapMethodsLabel(e) + "\nAppuie pour changer") { vm.updateEmule { nextMapMethods(it) } }
+            Clickable("Durée du bail des ports", leaseLabel(e.portLeaseMinutes) + ", renouvelé à mi-parcours\nAppuie pour changer") {
+                vm.updateEmule { it.copy(portLeaseMinutes = LEASE_CHOICES.firstOrNull { m -> m > it.portLeaseMinutes } ?: LEASE_CHOICES.first()) }
+            }
+            Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
+        }
         Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
         Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
         Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
@@ -1086,4 +1093,29 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
             }
         }
     }
+}
+
+/** CX-31: lease choices, minutes. */
+internal val LEASE_CHOICES = listOf(30, 60, 120, 240, 720, 1440)
+
+internal fun leaseLabel(min: Int): String = if (min < 60) "$min min" else "${min / 60} h"
+
+/** CX-31: the methods on, in plain words. */
+internal fun mapMethodsLabel(e: fr.lillite.partage.EmuleSettings): String {
+    val on = listOfNotNull("PCP".takeIf { e.mapPcp }, "NAT-PMP".takeIf { e.mapNatPmp }, "UPnP".takeIf { e.mapUpnp })
+    return if (on.isEmpty()) "Aucune : rien n'est demandé à la box" else on.joinToString(" · ")
+}
+
+/**
+ * CX-31: one touch goes to the next set: all three, then each one alone (to test a box), then
+ * two by two, then all again. Never « none » by this button (the main switch does that).
+ */
+internal fun nextMapMethods(e: fr.lillite.partage.EmuleSettings): fr.lillite.partage.EmuleSettings {
+    val sets = listOf(
+        Triple(true, true, true), Triple(false, false, true), Triple(false, true, false), Triple(true, false, false),
+        Triple(false, true, true), Triple(true, false, true), Triple(true, true, false),
+    )
+    val i = sets.indexOf(Triple(e.mapPcp, e.mapNatPmp, e.mapUpnp))
+    val n = sets[(i + 1) % sets.size]
+    return e.copy(mapPcp = n.first, mapNatPmp = n.second, mapUpnp = n.third)
 }

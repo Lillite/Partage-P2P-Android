@@ -41,6 +41,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import fr.lillite.partage.core.net.MapMethod
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
 import fr.lillite.partage.core.net.MethodMemory
@@ -102,6 +103,12 @@ data class Ed2kOptions(
     val portMapping: Boolean = true,
     /** Why the ports are not opened, shown instead of an error (mobile data: no box to ask). */
     val noMappingReason: String? = null,
+    /** CX-31: the methods allowed to open the ports; the others are never asked. */
+    val mapMethods: Set<MapMethod> = MapMethod.entries.toSet(),
+    /** CX-31: lease asked of the box, in seconds (renewed at half, RFC 6886 and 6887). */
+    val portLeaseSeconds: Long = 7200,
+    /** CX-33: every 10 min, the box is asked whether it still forwards our ports; lost ones are opened again. */
+    val portCheck: Boolean = true,
     /** Kad contacts with private (LAN) addresses: off on the Internet, as eMule's "filter LAN IPs". */
     val kadLan: Boolean = false,
     /** Connections being opened at once (eMule's half-open limit). */
@@ -246,6 +253,21 @@ class Ed2kEngine(
         // Port mapping on or off (Wi-Fi ↔ mobile data, or the setting): applied live, without
         // cutting the server and every source as a restart would.
         else if (session != null && o.portMapping != cur.portMapping) applyPortMapping()
+        // CX-31: another set of methods or another lease: asked again at once, the rules of a
+        // method now off are closed first (same job, so the close never removes a new rule)
+        else if (session != null) mappingSettingsChanged(o, cur)
+    }
+
+    /** CX-31: another set of methods or another lease, port mapping still on (part of [reconfigure]). */
+    private fun mappingSettingsChanged(o: Ed2kOptions, cur: Ed2kOptions) {
+        if (!o.portMapping || (o.mapMethods == cur.mapMethods && o.portLeaseSeconds == cur.portLeaseSeconds)) return
+        Journal.i(TAG, "Méthodes d'ouverture ou bail changés : ports demandés à nouveau")
+        // our own rules made by a method now off are closed (the only call it still gets: to undo
+        // what it opened); the one made with it alongside another method too
+        val close = mappings.values.filter { it.method !in o.mapMethods || (it.alsoBy != null && it.alsoBy !in o.mapMethods) }
+            .map { if (it.method in o.mapMethods) it.copy(method = it.alsoBy!!, alsoBy = null, externalPort = it.internalPort) else it.copy(alsoBy = it.alsoBy?.takeIf { a -> a !in o.mapMethods }) }
+        mapper.forgetFailures() // a method just turned on is not skipped by an old failure
+        mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts(close = close)
     }
 
     @Synchronized
@@ -588,7 +610,24 @@ class Ed2kEngine(
     internal var mapper = PortMapper(
         gateway = { gateway() }, description = "Partage P2P eMule", log = { Journal.i(TAG, it) },
         memory = MethodMemory.InFile(File(dataDir, "box-methodes.tsv")), networkKey = networkKey,
-    )
+        methods = { options.mapMethods },
+    ).also { it.onBoxRestart = { boxRestarted = true } }
+        set(v) { field = v; v.onBoxRestart = { boxRestarted = true } }
+
+    /** CX-32: set by the mapper when the box's epoch went back; the engine loop opens every port again. */
+    @Volatile private var boxRestarted = false
+
+    /** CX-32: when the ports were last asked again after a restart (monotonic ms). */
+    @Volatile private var lastRestartRemap = Long.MIN_VALUE / 2
+
+    /** CX-32: listener of the box's announcements (224.0.0.1:5350) while eMule runs with port mapping. */
+    @Volatile private var announcements: AutoCloseable? = null
+
+    /** CX-32: port the announcements are listened on; tests use a free one. */
+    internal var announcePort = 5350
+
+    /** CX-35: waits between two tries when the box did not open every port (5 s, 30 s, 2 min, 10 min, then every 30 min). */
+    internal var portRetryDelaysMs = PORT_RETRY_DELAYS_MS
     /** The first server login waits for the ports until then at most (CX-7); 0 = no wait. */
     @Volatile private var portsWaitUntil = 0L
     /** How long the first login waits for the ports (CX-7); tests set 0 to measure the old behaviour. */
@@ -919,7 +958,7 @@ class Ed2kEngine(
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
-        if (options.portMapping) { pendingTarget = mappingTarget(); mapPorts() } else mappingNote = options.noMappingReason
+        startPortMapping()
         if (options.kad) startKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         loadDownloadsState()
@@ -996,6 +1035,7 @@ class Ed2kEngine(
         mappingJob?.cancel()
         mappingGen.incrementAndGet() // a mapping still running must not store its results
         unmapPorts()
+        announcements?.close(); announcements = null
         srv.stop()
         links.stop()
         emuleAiNatT.reset()
@@ -1646,6 +1686,8 @@ class Ed2kEngine(
                 if (!kadFallbackDone && tick >= KAD_FALLBACK_TICK) kad?.let { kadFallbackDone = true; kadFallback(it) }
                 if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
+                if (tick % 3000 == 1500 && options.portMapping && options.portCheck) checkPorts()
+                if (boxRestarted) { boxRestarted = false; if (options.portMapping) remapAfterRestart() }
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
@@ -2161,11 +2203,11 @@ class Ed2kEngine(
      * method that worked on this box last time tried first (CX-9). The first server login waits
      * for it, [PORTS_WAIT_MS] at most (CX-7), so the server sees the port open.
      */
-    private fun mapPorts() {
+    private fun mapPorts(attempt: Int = 0, close: List<PortMapping> = emptyList()) {
         val gen = mappingGen.incrementAndGet()
-        // No wait where no box answers (mobile data) or where nothing worked last time.
-        val skipWait = portsWaitMs <= 0 || runCatching { mapper.boxWithoutMapping() }.getOrDefault(true)
-        portsWaitUntil = if (skipWait) 0L else System.currentTimeMillis() + portsWaitMs
+        // No wait where no box answers (mobile data) or where nothing worked last time; nor for a new try (CX-35).
+        val skipWait = attempt > 0 || portsWaitMs <= 0 || runCatching { mapper.boxWithoutMapping() }.getOrDefault(true)
+        if (attempt == 0) portsWaitUntil = if (skipWait) 0L else System.currentTimeMillis() + portsWaitMs
         mappingJob = scope.launch(Dispatchers.IO) {
             fun current() = isActive && mappingGen.get() == gen
             try {
@@ -2174,13 +2216,16 @@ class Ed2kEngine(
                     Journal.w(TAG, mappingNote!!)
                     return@launch
                 }
-                val wanted = wantedMappings()
+                close.forEach { mapper.unmap(it) }
+                // a new try (CX-35) asks only for what is still closed
+                val wanted = wantedMappings().filter { (p, port) -> !mappings.containsKey("${p.name}:$port") }
                 val forWhat = mappingTarget()
-                val results = mapper.mapAll(wanted)
+                val results = mapper.mapAll(wanted, options.portLeaseSeconds)
                 // eMule stopped or another network came meanwhile: nothing to keep.
                 if (!current()) return@launch
                 mappedFor = forWhat
                 recordMappings(wanted, results)
+                if (results.any { it is MapResult.Failed }) retryLater(gen, attempt)
                 // the wait ends before the loop is told, so the login it triggers is not held again
                 portsWaitUntil = 0L
                 if (mappings.isNotEmpty()) {
@@ -2194,6 +2239,79 @@ class Ed2kEngine(
                 }
             }
         }
+    }
+
+    /**
+     * CX-35: the box did not open every port (Wi-Fi just up, box busy or silent): a new try after
+     * 5 s, 30 s, 2 min, 10 min, then every 30 min, local traffic only. Stops when every port is
+     * open, at a network change or a new mapping (both change [mappingGen]) and at the stop.
+     */
+    private fun retryLater(gen: Int, attempt: Int) {
+        // every method off (a restored backup): nothing a new try could change
+        if (options.mapMethods.isEmpty()) return
+        val delays = portRetryDelaysMs
+        val wait = delays[attempt.coerceAtMost(delays.size - 1)]
+        mappingNote = (mappingNote ?: "Ports non ouverts") + " ; nouvel essai dans " + shortDelay(wait)
+        scope.launch {
+            delay(wait)
+            synchronized(this@Ed2kEngine) {
+                if (mappingGen.get() != gen || session == null || !options.portMapping) return@launch
+                Journal.i(TAG, "Ouverture des ports : nouvel essai n° ${attempt + 1}")
+                mapper.forgetFailures()
+                mapPorts(attempt + 1)
+            }
+        }
+    }
+
+    /** At the start: the ports are asked of the box, and its announcements listened to (CX-32). */
+    private fun startPortMapping() {
+        if (!options.portMapping) { mappingNote = options.noMappingReason; return }
+        pendingTarget = mappingTarget(); mapPorts()
+        if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
+    }
+
+    /** CX-32: the box restarted and forgot every rule: all the ports are asked again at once. */
+    @Synchronized
+    private fun remapAfterRestart() {
+        if (session == null) return
+        // at most once every 30 s: a forged announcement repeated cannot keep the box busy
+        val now = System.nanoTime() / 1_000_000
+        if (now - lastRestartRemap < RESTART_REMAP_GAP_MS) return
+        lastRestartRemap = now
+        Journal.i(TAG, "La box a redémarré : tous les ports eMule sont rouverts")
+        mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts()
+    }
+
+    /**
+     * CX-33: every 10 min, the box is asked whether it still forwards our ports (UPnP rules read
+     * back, one local request each; NAT-PMP and PCP by their epoch). A lost rule is opened again.
+     */
+    private fun checkPorts() {
+        if (mappingJob?.isActive == true || mappings.isEmpty()) return
+        val gen = mappingGen.get()
+        mappingJob = scope.launch(Dispatchers.IO) {
+            val nat = mappings.values.any { it.method != MapMethod.UPNP || (it.alsoBy != null && it.alsoBy != MapMethod.UPNP) }
+            // a restart seen here calls remapAfterRestart through the loop: nothing more to check
+            if (nat && mapper.checkEpoch() == true) return@launch
+            val lost = mappings.filterValues { mapper.stillMapped(it) == false }
+            if (!isActive || mappingGen.get() != gen || lost.isEmpty()) return@launch
+            Journal.i(TAG, "Box : ${lost.size} port(s) disparu(s) de la box, rouvert(s) : " + lost.values.joinToString { "${it.internalPort} ${it.protocol.name}" })
+            reopen(lost, gen)
+        }
+    }
+
+    /** CX-33: the rules the box lost, asked again (part of [checkPorts]). */
+    private suspend fun reopen(lost: Map<String, PortMapping>, gen: Int) {
+        for ((key, m) in lost) {
+            val r = mapper.map(m.protocol, m.internalPort, options.portLeaseSeconds)
+            if (!kotlin.coroutines.coroutineContext.isActive || mappingGen.get() != gen) return
+            when (r) {
+                is MapResult.Mapped -> mappings[key] = r.mapping
+                is MapResult.Failed -> { mappings.remove(key); mappingNote = "Port retiré par la box et non rouvert : ${m.protocol.name} ${m.internalPort}" }
+            }
+        }
+        // CX-35: what could not be opened again is tried later, like at the start
+        if (lost.keys.any { !mappings.containsKey(it) }) retryLater(gen, 0)
     }
 
     /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
@@ -2234,8 +2352,10 @@ class Ed2kEngine(
         mappingJob?.cancel()
         if (options.portMapping) {
             mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+            if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
         } else {
             mappingGen.incrementAndGet()
+            announcements?.close(); announcements = null
             // With the setting off, close what we opened; on mobile data the old box is out of reach.
             if (gateway() != null) unmapPorts() else mappings.clear()
             mappedFor = null
@@ -2254,7 +2374,7 @@ class Ed2kEngine(
         mappingJob = scope.launch(Dispatchers.IO) {
             for ((key, m) in due) {
                 if (!isActive || mappingGen.get() != gen) return@launch
-                val r = mapper.map(m.protocol, m.internalPort)
+                val r = mapper.map(m.protocol, m.internalPort, options.portLeaseSeconds)
                 // a network change meanwhile: this lease belonged to the old box
                 if (!isActive || mappingGen.get() != gen) return@launch
                 when (r) {
@@ -2287,6 +2407,9 @@ class Ed2kEngine(
 
     /** Tests: the ports open again (CX-8 must not reconnect twice). */
     internal fun portsOpenedAgainForTest() { portsJustOpened = true }
+
+    /** Tests: the 10-minute check of the ports (CX-33), now. */
+    internal fun checkPortsNowForTest() = checkPorts()
 
     /** Reconnections made for a high ID (tests, diagnostic). */
     val relogsForHighId: Int get() = srv.relogsForHighId
@@ -2773,6 +2896,15 @@ class Ed2kEngine(
     companion object {
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
+
+        /** CX-32: shortest time between two re-openings after a box restart. */
+        private const val RESTART_REMAP_GAP_MS = 30_000L
+
+        /** CX-35: waits between the tries of a box that did not open every port; the last one repeats. */
+        val PORT_RETRY_DELAYS_MS = longArrayOf(5_000, 30_000, 120_000, 600_000, 1_800_000)
+
+        /** « 5 s », « 2 min », for the notes. */
+        internal fun shortDelay(ms: Long): String = if (ms < 60_000) "${ms / 1000} s" else "${ms / 60_000} min"
         /** Engine ticks (200 ms each) after the start at which a silent Kad gets the nodes.dat contacts (20 s, CX-13). */
         const val KAD_FALLBACK_TICK = 100
         const val CHRONO_START = "eMule · démarrage"

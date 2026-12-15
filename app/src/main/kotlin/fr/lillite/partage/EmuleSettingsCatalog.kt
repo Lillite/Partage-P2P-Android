@@ -70,6 +70,15 @@ object EmuleSettingsCatalog {
         )
         s("udpPort", P, "Port UDP", "Sert à Kad, aux sources UDP et à la recherche globale. 0 : le port TCP + 10.", zero = "TCP + 10")
         s("portMapping", T, "Ouvrir les ports sur la box", "L'appli demande à ta box (UPnP, NAT-PMP ou PCP) de laisser entrer les autres clients : c'est ce qui donne l'ID haute, donc plus de sources. Sans effet en données mobiles (CGNAT).")
+        s("mapPcp", T, "Méthode PCP", "Le langage le plus récent pour demander un port à la box (RFC 6887). À couper seulement si ta box se comporte mal avec.", screen = "Méthodes d'ouverture")
+        s("mapNatPmp", T, "Méthode NAT-PMP", "Le langage des box Apple et de nombreux routeurs (RFC 6886). Un « oui » NAT-PMP est vérifié par UPnP quand la box le permet.", screen = "Méthodes d'ouverture")
+        s("mapUpnp", T, "Méthode UPnP", "Le langage le plus répandu (UPnP IGD). Sert aussi à vérifier que la box a vraiment créé la règle.", screen = "Méthodes d'ouverture")
+        s(
+            "portLeaseMinutes", T, "Durée du bail des ports",
+            "Combien de temps la box garde un port ouvert sans nouvelle demande. L'appli le redemande à mi-parcours, et la box le referme seule si le téléphone s'en va.",
+            choices = null, unit = " min",
+        )
+        s("portCheck", T, "Vérifier les ports toutes les 10 min", "L'appli demande à la box si elle garde bien les ports ouverts (une petite requête locale par port) et les rouvre si elle les a oubliés, par exemple après un redémarrage.")
         s(
             "networkMode", P, "Réseau utilisé",
             "Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement.",
