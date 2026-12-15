@@ -57,6 +57,12 @@ data class SearchQuery(
     val episode: Int = 0,
     /** No words: a site's latest uploads (live feed), never typed by the user. */
     val recent: Boolean = false,
+    /**
+     * Other titles of the same work (other languages, romaji, forms without accents or subtitle…),
+     * asked of each source one after the other once the main text has its first page, into the same
+     * results (OE-1). Empty for every search typed by hand: nothing changes then.
+     */
+    val variants: List<String> = emptyList(),
 ) {
     /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
     val expr: SearchExpr = SearchExpr.parse(text)
@@ -65,6 +71,20 @@ data class SearchQuery(
     val advanced: Boolean = !isLinkQuery(text) && SearchExpr.isAdvanced(text)
 
     val terms: List<String> = SearchExpr.positiveTerms(expr).distinct()
+
+    /**
+     * The searches for the other titles (OE-1, OE-9): same filters, season and episode as this one, but
+     * their own text, no identifiers (the sites that search by number already had them with the main
+     * text) and no further titles. [max] counts the other titles only.
+     */
+    fun variantQueries(max: Int = Int.MAX_VALUE): List<SearchQuery> {
+        if (recent || max <= 0) return emptyList()
+        // same words, same accents: the same search (accents count, eMule tells « é » from « e »)
+        fun key(t: String) = t.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        val seen = HashSet<String>().apply { add(key(text)) }
+        return variants.asSequence().map { it.trim() }.filter { it.isNotEmpty() && seen.add(key(it)) }
+            .take(max).map { copy(text = it, ids = WorkIds(), variants = emptyList()) }.toList()
+    }
 
     /** The text without operators, for catalogues that only take words (BitTorrent sites…). */
     val plainText: String = if (advanced) terms.joinToString(" ") else text
@@ -95,6 +115,14 @@ data class WorkIds(
     val anidb: Int? = null,
     val musicbrainz: String? = null,
     val year: Int? = null,
+    // OE-40: numbers of the databases added by the OE list
+    val simkl: Int? = null,
+    val kitsu: Int? = null,
+    val mangadex: String? = null,
+    val steam: Int? = null,
+    val igdb: String? = null,
+    val openlibrary: String? = null,
+    val itunes: Long? = null,
 ) {
     val isEmpty: Boolean get() = this == WorkIds()
 }

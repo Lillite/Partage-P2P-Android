@@ -30,6 +30,7 @@ messages, all transfers, my files, free space. Families: CF (lot S).
 | "Sites" window: public, private, others; filter; select all | Sites button | RE |
 | On-demand pages, sorting, hide what is already here, saved filters | result bar | CF (lot R) |
 | Work page (film, series, anime) from media databases | tap on a work | RE, CF |
+| Wider work search (more databases, retry without accents, article or subtitle) and file search under every title and language of the work | Œuvres › work page › "Titres cherchés ensemble" | OE |
 | Search history (deletable, can be turned off) | search field | RE |
 | Saved searches, wish list and followed series | Réglages › Liste de souhaits et séries | ED, CF |
 | Voice search, multiple selection | search bar | CF |
