@@ -125,7 +125,7 @@ clé). La corbeille est un dossier caché, jamais partagé.
 
 ## Moteurs natifs
 
-- **libtorrent 2.1.3** compilé dans le dépôt avec Boost 1.92, OpenSSL 4.1.1 et libdatachannel
+- **libtorrent 2.1.3** compilé dans le dépôt avec Boost 1.93, OpenSSL 4.1.1 et libdatachannel
   (WebTorrent), sept correctifs (ADR 0002, [CORRECTIFS.md](CORRECTIFS.md)). Les liaisons Java sont
   générées par SWIG 4.5.1 ; une API ajoutée par un correctif est exposée en fonction libre
   (`remove_tracker_ex`, `pop_tex_trackers_ex`).
