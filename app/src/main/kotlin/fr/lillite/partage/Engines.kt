@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -689,6 +690,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
             runCatching { applyIrc() }
             runCatching { applyLanCast() }
+            lsdLockWatch.start()
         } finally {
             startingThread = null
         }
@@ -913,6 +915,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.reconfigure(ed2kOptions())
         applyEd2kLink()
         applyLanCast()
+        runCatching { applyLsdLock() }
         applyIrc()
         scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
@@ -932,6 +935,47 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
         }.onFailure { Journal.w("Réseaux", "Verrou multicast : ${it.message}") }
         ed2k.setLanCast(on)
+    }
+
+    private var lsdLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+    /**
+     * RS-90: Android drops the multicast packets it receives on Wi-Fi unless an app holds a
+     * multicast lock, so BitTorrent's local peer discovery (LSD) heard nothing but under LanCast.
+     * The lock is held while [lsdLockWanted] says so, and given back as soon as it does not.
+     */
+    @Synchronized
+    private fun applyLsdLock() {
+        val on = lsdLockWanted(
+            lsd = torrent.settings.lsd,
+            wifi = link == Link.WIFI,
+            localNetwork = LocalNetwork.granted(context),
+            running = torrent.status.value.running,
+            publicActive = torrent.torrents.value.any(::lsdAnnouncing),
+        )
+        runCatching {
+            if (on && lsdLock == null) {
+                val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                lsdLock = wm.createMulticastLock("partage-lsd").apply { setReferenceCounted(false); acquire() }
+            } else if (!on) {
+                lsdLock?.release(); lsdLock = null
+            }
+        }.onFailure { Journal.w("Réseaux", "Verrou multicast du LSD : ${it.message}") }
+    }
+
+    /** RS-90: follows the torrents, the engine and the link (each change is checked, at most once a second). */
+    private val lsdLockWatch by lazy {
+        scope.launch {
+            kotlinx.coroutines.flow.combine(torrent.status, torrent.torrents) { st, list ->
+                st.running to list.any(::lsdAnnouncing)
+            }.distinctUntilChanged().collect {
+                runCatching { applyLsdLock() }
+                kotlinx.coroutines.delay(1_000)
+            }
+        }.also {
+            // the local network permission can be granted at any time: looked at again every minute
+            scope.launch { while (true) { kotlinx.coroutines.delay(60_000); runCatching { applyLsdLock() } } }
+        }
     }
 
     /**
@@ -1007,6 +1051,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         torrent.apply(torrentSettings(link))
         ed2k.reconfigure(ed2kOptions())
         applyLanCast()
+        runCatching { applyLsdLock() }
         applyServerRules()
         applyEd2kLink()
         applyWebUi()
@@ -1288,6 +1333,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }.getOrDefault(names)
         publicOriginsCache = System.currentTimeMillis() to fresh
         return fresh
+    }
+
+    /**
+     * RS-88: a copy of a result known to be public (a public site, the DHT index, the directory,
+     * no private tracker in its magnet): only such copies are put together (CopyLinks).
+     */
+    fun isPublicCopy(h: fr.lillite.partage.core.SearchHit): Boolean {
+        val known = h.origin in publicOrigins() || h.origin == fr.lillite.partage.bittorrent.DhtIndexSource.NAME || "Partage P2P" in h.origin
+        return known && !hasPrivateTracker(h.link)
     }
 
     private fun hasPrivateTracker(link: String): Boolean {
@@ -2285,3 +2339,22 @@ private fun String.sentence(): String = if (startsWith("eMule")) this else repla
 
 /** RS-56: search hits passed to the index at once at most. */
 private const val SEEN_BATCH_MAX = 2_000
+
+/**
+ * RS-90: the multicast lock BitTorrent's local peer discovery needs on Android: LSD on, on Wi-Fi,
+ * the local network allowed, the engine running and at least one public torrent not paused (a
+ * private torrent never uses LSD).
+ */
+internal fun lsdLockWanted(lsd: Boolean, wifi: Boolean, localNetwork: Boolean, running: Boolean, publicActive: Boolean): Boolean =
+    lsd && wifi && localNetwork && running && publicActive
+
+/** RS-90: a torrent that announces itself on the local network now: public and running (queued, finished or in error ones do not). */
+internal fun lsdAnnouncing(t: fr.lillite.partage.bittorrent.BtTorrent): Boolean = !t.isPrivate && t.state in LSD_STATES
+
+private val LSD_STATES = setOf(
+    fr.lillite.partage.core.TransferState.METADATA,
+    fr.lillite.partage.core.TransferState.CHECKING,
+    fr.lillite.partage.core.TransferState.DOWNLOADING,
+    fr.lillite.partage.core.TransferState.STALLED,
+    fr.lillite.partage.core.TransferState.SEEDING,
+)

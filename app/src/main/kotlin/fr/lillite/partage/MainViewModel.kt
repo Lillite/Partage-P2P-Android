@@ -1456,7 +1456,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "Partage P2P" in from -> fr.lillite.partage.bittorrent.TorrentOrigin.DIRECTORY
             else -> fr.lillite.partage.bittorrent.TorrentOrigin.SEARCH
         }
-        openAddLink(hit.best.link, hit.title, origin, from)
+        // RS-88: the trackers, peers, web seeds and eD2k sources of the result's other copies come along.
+        val link = runCatching { fr.lillite.partage.core.search.CopyLinks.merge(hit.best, hit.links, engines::isPublicCopy) }.getOrDefault(hit.best.link)
+        openAddLink(link, hit.title, origin, from)
     }
 
     private fun siteOrigin(o: fr.lillite.partage.bittorrent.TorrentOrigin) =

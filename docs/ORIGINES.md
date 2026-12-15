@@ -64,7 +64,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-84 (accepté d'avance le 10 déc. 2026, étendu les 11 et 14 déc.) |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accepté d'avance le 10 déc. 2026, étendu les 11, 14 et 15 déc.) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
 | [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
@@ -1260,7 +1260,7 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 
 ## RS
 
-Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-84 (accepté d'avance le 10 déc. 2026, étendu les 11 et 14 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accepté d'avance le 10 déc. 2026, étendu les 11, 14 et 15 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1349,6 +1349,13 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-84 (accept
 | RS-82 |Flux en direct de 20 000 éléments (3 000 avant) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Fait, PR 84 (LiveFeedTest.rs82) |
 | RS-83 |Banc Kad et eD2k dans mesures-sources.yml | Cahier RS | — | — | — | Kad, eD2k | net-ed2k (tests) + .github | — | Réimplémentation | Prévu, lot 15 |
 | RS-84 |Identifiants Kad ou DHT multiples, inondation des serveurs, recherches Kad au-delà des limites d'eMule | Cahier RS | — | — | — | — | — | — | Réimplémentation | Écarté (triche ou bannissement) |
+| RS-85 |Tous les torrents actifs annoncés à la DHT, au réseau local et aux trackers (plafonds cachés de libtorrent levés : 88, 60 et 1 600 torrents) | libtorrent settings_pack (active_dht_limit, active_lsd_limit, active_tracker_limit) | — | libtorrent | — | BEP 5, BEP 14 | net-bittorrent | — | Réimplémentation | En cours, lot 16 |
+| RS-86 |Sources Kad demandées aussi pour un fichier qui a déjà des connexions mais moins de sources que sa limite, au rythme d'eMule (1 h puis 2 h jusqu'à 7 h, 5 recherches à la fois, 1 par seconde) | eMule 0.72a PartFile.cpp, opcodes.h (KADEMLIAREASKTIME, KADEMLIATOTALFILE, KADEMLIAASKTIME) | eMule | — | — | Kad KADEMLIA2_SEARCH_SOURCE_REQ | jed2k | — | Réimplémentation | En cours, lot 16 |
+| RS-87 |Pairs entendus par la DHT (annonces) donnés au torrent public que l'on télécharge, 50 au plus par torrent et par 10 min, adresses publiques seulement | Cahier RS lot 16 | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | En cours, lot 16 |
+| RS-88 |Toutes les copies d'un résultat utilisées au téléchargement : trackers, pairs et graines web des autres magnets, sources des autres liens ed2k ; rien mélangé si une copie n'est pas connue publique | Cahier RS lot 16 | eMule | — | — | Magnet (tr, x.pe, ws), lien ed2k (sources) | core + app | — | Réimplémentation | En cours, lot 16 |
+| RS-89 |Trackers vus au scrape complet ajoutés en premier au téléchargement de l'empreinte | Cahier RS lot 16 | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | Écarté : ces trackers viennent du catalogue public déjà ajouté à chaque torrent public, aucun gain possible |
+| RS-90 |Verrou multicast d'Android tenu pour le LSD de BitTorrent (Wi-Fi, réseau local accordé, un torrent public actif) | Android WifiManager.MulticastLock | — | libtorrent | Android | BEP 14 | app | — | Réimplémentation | En cours, lot 16 |
+| RS-91 |Fichiers en cours (une partie complète au moins) publiés sur Kad, sources et mots-clés, comme eMule | eMule 0.72a SharedFileList.cpp, PartFile.cpp | eMule | — | — | Kad KADEMLIA2_PUBLISH_SOURCE_REQ, KADEMLIA2_PUBLISH_KEY_REQ | net-ed2k | — | Réimplémentation | En cours, lot 16 |
 
 ## OE
 
