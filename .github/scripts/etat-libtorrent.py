@@ -205,3 +205,97 @@ for adr, s in sessions.items():
             i += 1
     except Exception as x:
         print("  websocket : illisible (%s)" % str(x).splitlines()[0][:120])
+
+# Travail Asio encore en attente sur le contexte de la session (ticket #112, second chemin) :
+# le fil réseau ne s'arrête que lorsque plus rien n'est en attente. Pour chaque opération, le
+# symbole de sa fonction de fin (func_) donne le type exact de l'opération et de son rappel ;
+# pour chaque socket, la cible de /proc/PID/fd dit de quel descripteur il s'agit.
+import os
+
+
+def deref(v):
+    try:
+        return v.referenced_value() if v.type.code == gdb.TYPE_CODE_REF else v
+    except gdb.error:
+        return v
+
+
+def symbole(op):
+    try:
+        f = int(op["func_"])
+        s = gdb.execute("info symbol 0x%x" % f, to_string=True).strip()
+        s = s.split(" in section")[0]
+        # garder le type de l'opération, sans la liste complète de ses paramètres de modèle
+        return court(s, 400)
+    except gdb.error as x:
+        return "?(%s)" % str(x).splitlines()[0][:60]
+
+
+def file_ops(q, limite=20):
+    """Opérations d'une op_queue (liste chaînée front_ → next_)."""
+    ops, o = [], q["front_"]
+    while int(o) and len(ops) < limite:
+        ops.append(o.dereference())
+        o = o.dereference()["next_"]
+    return ops
+
+
+def cible_fd(pid, fd):
+    try:
+        return os.readlink("/proc/%d/fd/%d" % (pid, fd))
+    except OSError:
+        return "?"
+
+
+pid = gdb.selected_inferior().pid
+for adr, s in sessions.items():
+    print("=== travail Asio de la session_impl 0x%x" % adr)
+    try:
+        sch = deref(deref(s["m_io_context"])["impl_"])
+        print("  outstanding_work = %s, stopped = %s, shutdown = %s" % (
+            court(sch["outstanding_work_"], 60), sch["stopped_"], sch["shutdown_"]))
+        vues = 0
+        for i, op in enumerate(file_ops(sch["op_queue_"])):
+            print("  prête[%d] : %s" % (i, symbole(op)))
+            vues += 1
+        reac = sch["task_"]
+        reac = reac.cast(reac.dynamic_type).dereference()
+        d = reac["registered_descriptors_"]["live_list_"]
+        n = 0
+        while int(d) and n < 300:
+            ds = d.dereference()
+            fd = int(ds["descriptor_"])
+            noms = ("lecture", "écriture", "connexion/exception")
+            en_attente = []
+            for k in range(3):
+                for op in file_ops(ds["op_queue_"][k], 5):
+                    en_attente.append("%s : %s" % (noms[k], symbole(op)))
+            vues += len(en_attente)
+            if en_attente:
+                print("  fd %d (%s)" % (fd, cible_fd(pid, fd)))
+                for e in en_attente:
+                    print("    " + e)
+            n += 1
+            d = ds["next_"]
+        print("  descripteurs enregistrés : %d" % n)
+        q = reac["timer_queues_"]["first_"]
+        nq = 0
+        while int(q) and nq < 20:
+            qd = q.cast(q.dynamic_type).dereference()
+            t, nt = qd["timers_"], 0
+            while int(t) and nt < 200:
+                for op in file_ops(t.dereference()["op_queue_"], 3):
+                    print("  minuteur : %s" % symbole(op))
+                    vues += 1
+                nt += 1
+                t = t.dereference()["next_"]
+            print("  file de minuteurs %d : %d minuteur(s) actif(s)" % (nq, nt))
+            nq += 1
+            q = q.dereference()["next_"]
+        # le reste du compte vient de gardes de travail sans opération : fils disque
+        # (pread_disk_io::thread_fun), connexions de pairs encore en vie (peer_connection::m_work),
+        # garde de la session (m_work, rendue par abort_stage2)
+        print("  opérations vues : %d ; travail sans opération (gardes) : %d" % (
+            vues, int(sch["outstanding_work_"]["_M_i"]) - vues))
+    except Exception as x:
+        print("  travail Asio : illisible (%s)" % str(x).splitlines()[0][:160])

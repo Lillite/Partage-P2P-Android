@@ -150,7 +150,11 @@ ni relancé en silence ; une fermeture normale prend moins d'une seconde. Avant 
 aussi, sans rien exécuter dans le processus, l'état interne de chaque session
 (`.github/scripts/etat-libtorrent.py`) : sockets uTP restantes (état, bloquées en écriture,
 encore attachées), pairs « morts-vivants », requêtes de tracker et sockets UDP en attente
-d'écriture, c'est-à-dire tout ce que libtorrent attend avant de finir son arrêt.
+d'écriture, c'est-à-dire tout ce que libtorrent attend avant de finir son arrêt. Il liste enfin
+le travail Asio encore en attente sur le contexte de chaque session : chaque opération de socket
+(avec la cible de son descripteur dans `/proc`), chaque minuteur et chaque rappel prêt, désignés
+par le type exact de l'opération, puis le travail sans opération (gardes des fils disque et des
+connexions de pairs encore en vie). Le fil réseau ne s'arrête que lorsque cette liste est vide.
 
 ### Contrôles de documentation (à lancer avant une PR)
 

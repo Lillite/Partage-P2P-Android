@@ -150,7 +150,11 @@ retried; a normal close takes under a second. Before the process is stopped, gdb
 without running anything in the process, the internal state of each session
 (`.github/scripts/etat-libtorrent.py`): remaining uTP sockets (state, write-stalled, still
 attached), "undead" peers, tracker requests and UDP sockets waiting to become writable, that is
-everything libtorrent waits for before its shutdown completes.
+everything libtorrent waits for before its shutdown completes. It finally lists the Asio work
+still pending on each session's context: every socket operation (with its descriptor's target
+in `/proc`), every timer and every ready handler, named by the exact operation type, then the
+work without an operation (guards of disk threads and of peer connections still alive). The
+network thread only stops once this list is empty.
 
 ### Documentation checks (run before a PR)
 
