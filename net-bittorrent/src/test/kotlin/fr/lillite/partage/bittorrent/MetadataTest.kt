@@ -34,7 +34,7 @@ class MetadataTest {
             val p = seeder.preview(torrent)
             val id = seeder.addTorrentBytes(torrent)
             val v1 = p.v1Hash!!
-            val magnet = "magnet:?xt=urn:btih:$v1&dn=pack&x.pe=127.0.0.1:$seedPort"
+            val magnet = "magnet:?xt=urn:btih:$v1&dn=pack&x.pe=127.0.0.1:${TestPorts.listening(seeder)}"
 
             val got = leecher.fetchMetadata(magnet, 60)
             assertNotNull(got)
