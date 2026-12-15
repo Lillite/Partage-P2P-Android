@@ -91,6 +91,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val btDownloadDir: File get() = torrent.downloadDir
 
+    /**
+     * Activities on screen (the app is « open »). Declared before [torrent]: its first settings
+     * ([torrentSettings], RS-55) already read [appVisible] while the engines are being built.
+     */
+    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
+    val appVisible: Boolean get() = visibleActivities.get() > 0
+
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = btFolder(),
@@ -103,6 +110,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // RS-9/RS-13: the DHT index runs faster only on Wi-Fi with the charger plugged in.
         t.onCharger = { link == Link.WIFI && charging() }
+        // RS-55: the app on screen (index at full power), the phone's thermal state, mobile data.
+        t.appForeground = { appVisible }
+        t.onMetered = { link == Link.MOBILE }
+        t.thermalOk = ::thermalOk
+    }
+
+    /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
+    private fun thermalOk(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
+        val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return true
+        return pm.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
     }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
@@ -1706,20 +1724,26 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
-    /** Activities on screen (the app is « open »). */
-    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
-    val appVisible: Boolean get() = visibleActivities.get() > 0
-
     init {
         (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { visibleActivities.incrementAndGet() }
-            override fun onActivityStopped(a: android.app.Activity) { visibleActivities.updateAndGet { maxOf(0, it - 1) } }
+            override fun onActivityStarted(a: android.app.Activity) {
+                if (visibleActivities.incrementAndGet() == 1) onVisibilityChanged()
+            }
+            override fun onActivityStopped(a: android.app.Activity) {
+                val before = visibleActivities.getAndUpdate { maxOf(0, it - 1) }
+                if (before == 1) onVisibilityChanged()
+            }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
             override fun onActivityResumed(a: android.app.Activity) = Unit
             override fun onActivityPaused(a: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
             override fun onActivityDestroyed(a: android.app.Activity) = Unit
         })
+    }
+
+    /** RS-55: the app opened or left: the index's mobile-data rule depends on it. */
+    private fun onVisibilityChanged() {
+        scope.launch(Dispatchers.IO) { runCatching { torrent.apply(torrentSettings(link)) } }
     }
 
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
@@ -1862,13 +1886,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
             l == Link.MOBILE && bt.profile in setOf(BtProfile.MAX_SPEED, BtProfile.BALANCED) -> bt.withProfile(BtProfile.MOBILE_DATA)
             else -> bt
         }
-        // The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
-        // the user allows mobile data too; never on a poor link nor without any network.
-        val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
+        val indexerAllowed = indexerAllowed(l, bt)
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
         // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
         val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
         return capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
+    }
+
+    /**
+     * The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
+     * the user allows mobile data too; never on a poor link nor without any network.
+     * RS-55: with the app on screen, the index also runs on mobile data (unless the user excludes it).
+     */
+    private fun indexerAllowed(l: Link, bt: BtSettings): Boolean {
+        if (prefs.settings.value.poorLink) return false
+        val foregroundMobile = appVisible && bt.dhtFullPowerForeground && bt.dhtFullPowerMobile
+        return l == Link.WIFI || (l == Link.MOBILE && (bt.dhtIndexerOnMobile || foregroundMobile))
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {
