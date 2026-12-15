@@ -46,6 +46,8 @@ class IndexExchangeTest {
         var asked = 0
         b.indexExchange.serve = { req -> asked++; SharedIndex.serve(req) { t, l, o -> entries.filter { it.name.contains(t, true) }.drop(o).take(l) } }
         b.start(); a.start()
+        // B must listen before A asks: otherwise the connection is refused (#121)
+        listening(portB)
         val bytes = withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50))) }
         val answer = SharedIndex.decodeAnswer(bytes)!!
         assertEquals(listOf("Ubuntu 24.04 desktop"), answer.entries.map { it.name })
@@ -54,6 +56,35 @@ class IndexExchangeTest {
         b.indexExchange.serve = null
         val refused = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, SharedIndex.encodeRequest(SharedIndex.Request("debian", 0, 50))) } }
         assertTrue(refused.toString(), refused.exceptionOrNull()?.message?.contains("non partagé") == true)
+    }
+
+    /** Waits until something accepts TCP connections on [port] (the engine starts in the background). */
+    private fun listening(port: Int) {
+        val end = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < end) {
+            val ok = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(lo, port), 500) } }.isSuccess
+            if (ok) return
+            Thread.sleep(100)
+        }
+        error("le port $port n'écoute pas")
+    }
+
+    /** #121: nobody listens on the port: the request fails at once with the reason, never after 30 s. */
+    @Test fun unreachableClientFailsAtOnce() = runBlocking {
+        val a = engine("a", freeTcp())
+        a.start()
+        val closed = freeTcp()
+        val t0 = System.currentTimeMillis()
+        val r = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", closed, SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50))) } }
+        val took = System.currentTimeMillis() - t0
+        val msg = r.exceptionOrNull()?.message.orEmpty()
+        assertTrue(r.toString(), msg.contains("injoignable") || msg.contains("Connexion impossible"))
+        assertTrue("échec en $took ms", took < 15_000)
+        // a second request to the same address fails too: nothing stayed queued
+        val again = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", closed, SharedIndex.encodeRequest(SharedIndex.Request("debian", 0, 50))) } }
+        val again2 = again.exceptionOrNull()?.message.orEmpty()
+        assertTrue(again.toString(), again2.contains("injoignable") || again2.contains("Connexion impossible"))
+        assertTrue("échec en ${System.currentTimeMillis() - t0} ms", System.currentTimeMillis() - t0 < 25_000)
     }
 
     @Test fun profileCarriesTheIndexSize() {

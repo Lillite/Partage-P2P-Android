@@ -15,7 +15,10 @@ compris, et pas seulement les trois contrôles requis historiques.
   relance redéclenche ce verdict.
 - Dans la file de fusion, chaque robot déclaré pour « merge_group » doit avoir tourné : un robot
   absent est un échec (jamais un succès par oubli).
-- Pour une PR, les contrôles lancés par « pull_request_target » (textes de la PR) comptent aussi.
+- Pour une PR, les exécutions « pull_request_target » comptent avec la PR tant qu'un robot de
+  main déclare encore ce déclencheur (aucun aujourd'hui : GitHub le refuse par défaut sur un dépôt
+  public). Sans robot qui le déclare, une ancienne exécution restée sur un commit (échec au
+  démarrage d'avant la correction) ne vient plus d'aucun robot actuel et n'est pas lue.
 - Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
 """
 import datetime
@@ -108,15 +111,27 @@ def appel(methode, chemin, corps=None):
         return json.load(r)
 
 
-def executions(depot, sha, evenement):
+def declare_pull_request_target(dossier):
+    """Vrai si un robot de main se déclenche encore sur « pull_request_target »."""
+    for f in sorted(os.listdir(dossier)):
+        if f.endswith((".yml", ".yaml")):
+            with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+                if re.search(r"^  pull_request_target:", fh.read(), flags=re.M):
+                    return True
+    return False
+
+
+def executions(depot, sha, evenement, avec_cible=True):
     runs = []
-    for ev in (("pull_request", "pull_request_target") if evenement == "pull_request" else (evenement,)):
+    evenements = ("pull_request", "pull_request_target") if evenement == "pull_request" and avec_cible else (evenement,)
+    for ev in evenements:
         page = 1
         while True:
             lot = api("GET", "repos/%s/actions/runs?head_sha=%s&event=%s&per_page=100&page=%d" % (depot, sha, ev, page))["workflow_runs"]
             for r in lot:
                 if ev == "pull_request_target":
-                    r = dict(r, name=r["name"] + " (textes de la PR)")
+                    # Nom à part : jamais confondu avec un robot « pull_request » du même nom.
+                    r = dict(r, name=r["name"] + " [pull_request_target]")
                 runs.append(r)
             if len(lot) < 100:
                 break
@@ -131,9 +146,11 @@ def principal():
     if evenement not in ("pull_request", "merge_group"):
         print("Événement %s : pas de verdict (seulement les PR et la file de fusion)." % evenement)
         return 0
-    attendus = attendus_file(os.path.join(os.path.dirname(__file__), "..", "workflows")) if evenement == "merge_group" else set()
+    dossier = os.path.join(os.path.dirname(__file__), "..", "workflows")
+    attendus = attendus_file(dossier) if evenement == "merge_group" else set()
+    cible = declare_pull_request_target(dossier)
     for _ in range(6):
-        etat, description, attente = decider(executions(depot, sha, evenement), attendus,
+        etat, description, attente = decider(executions(depot, sha, evenement, cible), attendus,
                                               datetime.datetime.now(datetime.timezone.utc))
         if not attente:
             break

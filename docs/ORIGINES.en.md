@@ -92,7 +92,7 @@ Categories, the same as on the app's "Origines" page, which also counts from the
 | Résumé | List of the families and their source (counts computed by the check) |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
-| ED, MOD, SE, … CT, OUT, PR | One table per family |
+| ED, MOD, SE, … CT, OUT, PR, RX | One table per family (RX: the « Tous les réseaux » page, every network with its state and a check) |
 | Fonctions écartées | Features rejected on purpose, with their reason |
 | Origine non retrouvée ou non citée | Origin not found or not cited: features no written source attributes to a model. The ED and BT families often describe a basic protocol feature without naming a client: their origin is then the protocol itself, given in the Protocols column |
 | Tenir ce document à jour | Keeping the document up to date |
