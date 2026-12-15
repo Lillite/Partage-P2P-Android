@@ -1326,11 +1326,16 @@ class TorrentEngine(
     /** RS-56: [noteSeen] for many at once (a page of results, a feed). */
     fun noteSeen(torrents: List<Triple<String, String?, Long>>): Int = torrents.count { (h, n, size) -> noteSeen(h, n, size) }
 
-    /** RS-56: [indexOwn] off the alert thread (the index writes to disk). */
+    /**
+     * RS-56: the user's own torrent joins the index; only the disk write leaves the alert thread.
+     * The entry is read here, on the alert thread: an alert's handle points into the alert's memory,
+     * which libtorrent frees at the next pop, so it must never be kept for later (that crashed in
+     * torrent_handle::is_valid under coverage).
+     */
     private fun indexOwnLater(h: TorrentHandle) {
+        val entry = runCatching { ownEntryOf(h) }.getOrNull() ?: return
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val entry = synchronized(sessionLock) { ownEntryOf(h) } ?: return@runCatching
                 // Never given to other users (RS-31), even when the DHT brought it too.
                 dhtIndex.markOwn(entry.hash)
                 if (dhtIndex.add(entry)) funnel.ownTorrents.incrementAndGet()
