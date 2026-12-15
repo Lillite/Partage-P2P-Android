@@ -361,7 +361,7 @@ CATEGORIES = (
     ("prevues", ("prevu", "a faire", "valide", "propose")),
     ("autres", ("ecarte", "reporte", "non fait", "abandonne")),
 )
-LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
+LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?[A-Z]?\d+\s*\|")  # PF-A1 : une lettre de section avant le numéro
 
 
 def plier(texte):

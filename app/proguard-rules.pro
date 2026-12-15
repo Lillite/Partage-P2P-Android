@@ -11,3 +11,21 @@
 # commons-compress : Zstandard passe par la bibliothèque native zstd-jni, que l'appli n'embarque pas
 # (l'extraction propose zip, 7z, tar, gz, bz2, xz). Les classes qui y renvoient ne servent jamais.
 -dontwarn com.github.luben.zstd.**
+
+# ---- Version optimisée (cahier PF-A2) : rien ne doit changer de comportement après R8 ----
+# Noms des classes de l'appli et des moteurs gardés : le Journal, le diagnostic, les rapports de
+# plantage et quelques libellés affichent des noms de classes (exceptions, événements, liens).
+# Seulement les noms des classes, pas leurs membres : R8 garde toute liberté d'optimiser
+# (inlining, fusion, arguments inutiles) ; les piles restent lisibles par les numéros de ligne
+# et la correspondance R8.
+-keepnames class fr.lillite.partage.**
+# Piles d'appels des rapports de plantage : fichier et numéro de ligne gardés.
+-keepattributes SourceFile,LineNumberTable
+# Gestionnaire global des erreurs de coroutines (JR-29), trouvé par ServiceLoader dans
+# META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler : jamais retiré ni renommé.
+-keep class fr.lillite.partage.diag.CoroutineErrors { <init>(); *; }
+# Annotations, signatures génériques et classes internes lues par kotlinx.serialization et par
+# les bibliothèques (Json, snakeyaml en mode sûr).
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+# Contrat de l'extension RAR : ses constantes passent entre deux APK, elles ne doivent pas bouger.
+-keep class fr.lillite.partage.rar.contrat.** { *; }

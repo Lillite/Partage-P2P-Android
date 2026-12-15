@@ -207,6 +207,17 @@ class TestResume(DepotFactice):
         self.assertNotIn("faux pour AB", sortie)
         self.assertIn("deux colonnes", sortie)
 
+    def test_identifiants_a_lettre_de_section_comptes(self):
+        # PF-A1, PF-C11 : une lettre de section avant le numéro ; ces lignes comptent comme les autres.
+        texte = ("## Résumé\n\n| Famille | Source |\n|---|---|\n| [PF](#pf) | cahier |\n\n## PF\n\n"
+                 "| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+                 "| PF-A1 | x | | | | | | | | | Fait, PR 51 |\n| PF-C11 | x | | | | | | | | | En cours, lot 2 |\n"
+                 "| PF-I10 | x | | | | | | | | | Prévu, lot 4 |\n")
+        self.assertEqual(origines.comptes_reels(texte), {"PF": [3, 1, 1, 1, 0]})
+        # LIGNE_FONCTION (sections_familles, comptes, resume_faux) : les trois lignes sont lues, statuts compris.
+        self.assertEqual(origines.sections_familles(texte), {"PF": ["Fait, PR 51", "En cours, lot 2", "Prévu, lot 4"]})
+        self.assertEqual(origines.comptes(texte), ([("PF", 3, 1, 1, 1, 0)], (3, 1, 1, 1, 0)))
+
     def test_famille_absente_du_resume_bloque(self):
         ecrire(self.r, "docs/ORIGINES.md", self.RESUME
                + "\n## CD\n\n| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n| CD-1 | x | | | | | | | | | Fait |\n")
