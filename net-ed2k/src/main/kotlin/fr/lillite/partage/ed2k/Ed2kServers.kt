@@ -143,6 +143,9 @@ internal class Ed2kServers(
     /** Off after the user disconnects by hand, until they pick a server again. */
     @Volatile private var userStopped = false
 
+    /** EM-14: the user left the servers by hand; automatic repairs must not reconnect them. */
+    val stoppedByUser: Boolean get() = userStopped
+
     /**
      * True while the first login should wait for the router's ports (CX-7): eMule does the same
      * with UPnP, so the server sees an open port and gives a high ID at once. The engine bounds it.
