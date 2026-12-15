@@ -76,6 +76,14 @@ data class EmuleSettings(
     /** Servers tried first on Wi-Fi and on mobile data (by host:port). */
     val wifiFavorites: Set<String> = emptySet(),
     val mobileFavorites: Set<String> = emptySet(),
+    /** SV-24: less safe servers (excluded, IP filter, catalogue) are shown on the Servers screen. */
+    val showRiskyServers: Boolean = true,
+    /** SV-15: our shared files are never published on a less safe server, even when connected to it. */
+    val protectSharesOnRisky: Boolean = true,
+    /** SV-16: less safe servers are asked for their status too (off: a status request gives them our address). */
+    val statusOfRiskyServers: Boolean = false,
+    /** SV-18: the Servers screen shows a table (off: the list of cards). */
+    val serversTable: Boolean = true,
     // ---- Sharing and upload (step 3) ----
     /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
     val shareFolders: List<String> = emptyList(),

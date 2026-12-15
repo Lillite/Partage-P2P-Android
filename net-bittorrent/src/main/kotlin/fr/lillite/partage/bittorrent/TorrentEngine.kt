@@ -179,6 +179,8 @@ class TorrentEngine(
             AlertType.METADATA_RECEIVED.swig(),
             AlertType.TORRENT_REMOVED.swig(),
             AlertType.FILE_COMPLETED.swig(),
+            AlertType.FILE_RENAMED.swig(),
+            AlertType.FILE_RENAME_FAILED.swig(),
             AlertType.STORAGE_MOVED.swig(),
             AlertType.STORAGE_MOVED_FAILED.swig(),
             AlertType.TORRENT_CHECKED.swig(),
@@ -247,7 +249,7 @@ class TorrentEngine(
                         if (id !in fetching) organizeFinished(h, id, id in sawIncomplete && !meta[id].endDone)
                     }
                 }
-                is org.libtorrent4j.alerts.FileCompletedAlert -> if (alert.handle().isValid) onFileCompleted(alert.handle(), alert.index())
+                is org.libtorrent4j.alerts.FileCompletedAlert, is org.libtorrent4j.alerts.FileRenamedAlert, is org.libtorrent4j.alerts.FileRenameFailedAlert -> onFileAlert(alert)
                 is org.libtorrent4j.alerts.StorageMovedAlert -> if (alert.handle().isValid) onStorageMoved(alert.handle())
                 is org.libtorrent4j.alerts.StorageMovedFailedAlert -> if (alert.handle().isValid) onStorageMoveFailed(alert.handle(), alert.error().message)
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
@@ -1460,7 +1462,7 @@ class TorrentEngine(
                 torrentLog.add(id, "Fichiers exclus par motif : ${next.count { it == FilePriority.SKIP } - current.count { it == FilePriority.SKIP }}")
             }
         }
-        if (m.partSuffix) paths.forEachIndexed { i, p -> if (!fs.padFileAt(i) && !p.endsWith(PartSuffix.SUFFIX)) h.renameFile(i, PartSuffix.add(p)) }
+        if (m.partSuffix) paths.forEachIndexed { i, p -> if (!fs.padFileAt(i) && !p.endsWith(PartSuffix.SUFFIX)) suffixRename(h, i, PartSuffix.add(p)) }
         if (m.stopCondition == StopCondition.METADATA) stopNow(h, id, "Arrêt demandé à la réception des métadonnées")
         // LC-6: a magnet's .torrent exists now (from its info dictionary)
         val dir = settings.organize.copyTorrentOnAdd
@@ -1478,7 +1480,43 @@ class TorrentEngine(
     private fun onFileCompleted(h: TorrentHandle, index: Int) {
         if (!meta[idOf(h)].partSuffix) return
         val path = h.torrentFile()?.files()?.filePath(index) ?: return
-        if (path.endsWith(PartSuffix.SUFFIX)) h.renameFile(index, PartSuffix.remove(path))
+        if (path.endsWith(PartSuffix.SUFFIX)) suffixRename(h, index, PartSuffix.remove(path))
+    }
+
+    /** LC-5: a file is complete, renamed, or could not be renamed. */
+    private fun onFileAlert(alert: Alert<*>) {
+        when (alert) {
+            is org.libtorrent4j.alerts.FileCompletedAlert -> if (alert.handle().isValid) onFileCompleted(alert.handle(), alert.index())
+            is org.libtorrent4j.alerts.FileRenamedAlert -> if (alert.handle().isValid) onFileRenamed(alert.handle(), alert.index(), alert.newName())
+            is org.libtorrent4j.alerts.FileRenameFailedAlert -> if (alert.handle().isValid) renameDone(idOf(alert.handle()))
+            else -> Unit
+        }
+    }
+
+    /** LC-5: suffix renames sent to libtorrent and not answered yet, per torrent. */
+    private val pendingRenames = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+    /** LC-5: a rename of the suffix; libtorrent applies it later, on its disk thread. */
+    private fun suffixRename(h: TorrentHandle, index: Int, name: String) {
+        pendingRenames.computeIfAbsent(idOf(h)) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+        h.renameFile(index, name)
+    }
+
+    private fun renameDone(id: String) {
+        pendingRenames[id]?.let { if (it.decrementAndGet() <= 0) pendingRenames.remove(id) }
+    }
+
+    /**
+     * LC-5: a rename is done. A small torrent can finish before the « .!pp » rename sent at its
+     * metadata is applied: the name only changes then, after the removal of the suffixes had found
+     * nothing to remove. A file that is complete (or a torrent without suffix any more) gets its name back.
+     */
+    private fun onFileRenamed(h: TorrentHandle, index: Int, newName: String) {
+        val id = idOf(h)
+        renameDone(id)
+        if (!newName.endsWith(PartSuffix.SUFFIX)) return
+        val complete = h.fileProgress().getOrElse(index) { 0L } >= (h.torrentFile()?.files()?.fileSize(index) ?: Long.MAX_VALUE)
+        if (complete || !meta[id].partSuffix) suffixRename(h, index, PartSuffix.remove(newName))
     }
 
     /** LC-5: every complete file loses its suffix (also those completed before a restart). */
@@ -1487,7 +1525,7 @@ class TorrentEngine(
         val done = h.fileProgress()
         for (i in 0 until fs.numFiles()) {
             val p = fs.filePath(i)
-            if (p.endsWith(PartSuffix.SUFFIX) && i < done.size && done[i] >= fs.fileSize(i)) h.renameFile(i, PartSuffix.remove(p))
+            if (p.endsWith(PartSuffix.SUFFIX) && i < done.size && done[i] >= fs.fileSize(i)) suffixRename(h, i, PartSuffix.remove(p))
         }
     }
 
@@ -1589,7 +1627,8 @@ class TorrentEngine(
                 val done = h.fileProgress()
                 h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
             } ?: false
-            if (!left) return
+            // a rename still under way may add or drop a suffix: its answer is awaited too
+            if (!left && (pendingRenames[id]?.get() ?: 0) <= 0) return
             Thread.sleep(500)
         }
     }
@@ -1651,7 +1690,7 @@ class TorrentEngine(
             // data found elsewhere has its plain names (LC-5)
             if (meta[id].partSuffix) {
                 h.torrentFile()?.files()?.let { fs ->
-                    for (i in 0 until fs.numFiles()) fs.filePath(i).takeIf { it.endsWith(PartSuffix.SUFFIX) }?.let { h.renameFile(i, PartSuffix.remove(it)) }
+                    for (i in 0 until fs.numFiles()) fs.filePath(i).takeIf { it.endsWith(PartSuffix.SUFFIX) }?.let { suffixRename(h, i, PartSuffix.remove(it)) }
                 }
                 meta.update(id) { it.copy(partSuffix = false) }
             }
@@ -1942,7 +1981,7 @@ class TorrentEngine(
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
-        pendingHarvest.remove(id)
+        pendingHarvest.remove(id); pendingRenames.remove(id)
         // lot 3b: what the automation kept about this torrent
         healthCache.remove(id); ownLimits.remove(id); shared.remove(id); smartForced.remove(id)
         lastReplies.keys.removeIf { it.startsWith("$id|") }

@@ -114,7 +114,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
-## eMule (eD2k et Kad) (`EmuleSettings`, 191 réglages)
+## eMule (eD2k et Kad) (`EmuleSettings`, 195 réglages)
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -153,6 +153,10 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `showServerMessages` | `Boolean` | `true` | technique | Afficher les messages des serveurs | Message de bienvenue et avertissements des serveurs, dans l'onglet Serveurs. |
 | `wifiFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en Wi-Fi | Serveurs essayés en premier en Wi-Fi (choisis dans la liste des serveurs). |
 | `mobileFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en données mobiles | Serveurs essayés en premier en données mobiles. |
+| `showRiskyServers` | `Boolean` | `true` | personnel | Montrer les serveurs moins sûrs | Les serveurs moins sûrs (faux serveurs connus, adresses saisies ou bloquées par le filtre IP) restent visibles dans l'onglet Serveurs ; l'appli ne s'y connecte jamais seule. |
+| `protectSharesOnRisky` | `Boolean` | `true` | personnel | Ne pas publier mes partages sur les serveurs moins sûrs | Même connecté à un serveur moins sûr que tu n'as pas choisi, la liste de tes fichiers partagés ne lui est jamais envoyée. |
+| `statusOfRiskyServers` | `Boolean` | `false` | personnel | Demander le statut des serveurs moins sûrs | Demande aussi aux serveurs moins sûrs leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP. |
+| `serversTable` | `Boolean` | `true` | personnel | Serveurs en tableau | L'onglet Serveurs montre un tableau triable (utilisateurs, fichiers, ping…) ; coupé, la liste de fiches. |
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
 | `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
@@ -871,4 +875,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 607 réglages documentés.
+Total : 611 réglages documentés.
