@@ -32,4 +32,4 @@ body:
     id: diagnostic
     attributes:
       label: Fichier de diagnostic (facultatif)
-      description: Réglages › Journal et diagnostic › Envoyer le diagnostic.
+      description: Réglages › Journal, plantages et rapports › Préparer le fichier, puis Enregistrer dans Téléchargements ou Partager.

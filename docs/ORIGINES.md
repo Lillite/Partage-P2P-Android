@@ -62,13 +62,15 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [LC](#lc) | Cahier du lot 3a, l'organisation des téléchargements, LC-1 à LC-27 (accepté d'avance le 14 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
-| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) |
+| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
+| [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
+| [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -1210,7 +1212,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 
 ## CX
 
-Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'avance le 10 déc. 2026).
+Cahier « Connexion et démarrage plus rapides », CX-1 à CX-44 (accepté d'avance le 10 déc. 2026 ; famille G, CX-31 à CX-44, ajoutée le 14 déc. et codée au lot 6, sauf CX-37 fait en avance).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1231,19 +1233,20 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Fait, lot 2 (ParallelStartTest) : 1 000 → 601 ms |
 | CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
 | CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
-| CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Prévu (lot 3) |
-| CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Prévu (lot 3) |
-| CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Prévu (lot 3) |
-| CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Prévu (lot 3) |
-| CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Prévu (lot 4) |
-| CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 4) |
-| CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 4) |
+| CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Fait, lot 3 (HappyEyeballsTest) : adresse muette en premier, réponse en 253 ms au lieu de 3 007 ms ; partie eD2k sans objet (aucun des 35 serveurs fournis n'a de nom, adresses IP seules) |
+| CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Écarté : aucun gain possible ; le DNS chiffré de repli garde déjà ses réponses selon leur durée de vie, le résolveur d'Android aussi, et l'API système ne donne pas la durée de vie (un 3e cache servirait des adresses périmées après un changement de réseau) |
+| CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Écarté : aucun effet sur le premier octet (cache vide au démarrage) ; les résolutions suivantes passent par le cache du résolveur d'Android |
+| CX-21 |Préchauffage DNS + TLS des sources de recherche à l'ouverture de l'écran | navigateurs (preconnect) | — | — | OkHttp | TLS | search | — | Réimplémentation | Écarté : pré-connexion TLS impossible par l'API publique d'OkHttp 5.5.1 (AddressPolicy interne) ; le DNS seul gagnerait une résolution, au prix de requêtes DNS pour tous les sites activés à la simple ouverture de l'écran (vie privée, coupe-circuit VPN) |
+| CX-22 |Mémoire bornée de la vitesse par pair et par fichier | eMule (crédits), BiglyBT | eMule | BiglyBT | — | — | net-ed2k, net-bittorrent | Combine : eMule + BiglyBT | Réimplémentation | Fait, lot 4 (PeerSpeedMemoryTest, HistoriqueSourcesTest) : 10 000 entrées au plus pour BitTorrent (vitesses-pairs.tsv, écriture atomique) ; eMule garde vitesse et place en file dans ses sources enregistrées |
+| CX-23 |Pairs rapides de la dernière fois contactés en premier (torrents publics) | BiglyBT, Tixati | — | BiglyBT, Tixati | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 4 (HistoriquePairsBtTest) : les 10 pairs les plus rapides de la dernière fois sont mis dans les paramètres d'ajout du torrent, donc dans la 1re vague de connexions (avant toute réponse de tracker ou de DHT), sous leur vraie origine (données de reprise) ; torrents publics en téléchargement seulement, aucun pair retiré |
+| CX-24 |Sources eMule rapides et bien placées demandées en premier, sans rien oublier | eMule mods (gestion des sources) | eMule (mods) | — | — | eD2k | net-ed2k | — | Réimplémentation | Fait, lot 4 (HistoriqueSourcesTest) : source rapide de la dernière fois demandée en 1re position au lieu de la 13e sur 50 ; toutes les sources toujours demandées, envois inchangés |
 | CX-25 |Chronomètres de connexion dans le journal et le diagnostic | Partage P2P | — | — | — | — | core/Chrono + app | — | Réimplémentation | Fait, PR 55 |
 | CX-26 |Mesures de connexion publiées dans le tableau de performances | Partage P2P | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu (lot 5) |
 | CX-27 |eMule démarre avec les options du réseau réel ; ouverture des ports changée sans redémarrer | rapport de diagnostic du mainteneur (build 514) | eMule | — | — | — | net-ed2k + app | — | Réimplémentation | Fait, PR 55 |
 | CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
 | CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 (IpFilterCacheTest) : 248 → 17 ms |
 | CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
+| CX-37 |Double NAT, CGNAT et « oui » de la box non suivi d'effet détectés et expliqués ; un « oui » NAT-PMP ou PCP vérifié par UPnP (règle relue), repli dans l'autre sens | miniupnpc, libnatpmp | — | — | — | NAT-PMP (RFC 6886), PCP (RFC 6887), UPnP IGD | core (PortMapper), net-ed2k (PortTest, état d'eMule) | — | Réimplémentation | Fait, correctif du 15 déc. en avance sur le lot 6 (PortMapperTest, PortTestTest, EmuleHealthTest) : plus de « Bon » si le test depuis Internet dit fermé ou si la box n'a rien confirmé |
 
 ## DG
 
@@ -1287,11 +1290,11 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 
 ## RS
 
-Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
-| RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | En cours, PR 48 |
+| RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | Fait, PR 48 |
 | RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
 | RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
 | RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
@@ -1299,13 +1302,13 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
 | RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
 | RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
-| RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
-| RS-10 |Scrape DHT côté client (BEP 33) : recherche get_peers scrape=1 par dht_direct_request, filtres BFsd/BFpe fusionnés, sources affichées dans les résultats de l'index (réglage dhtScrape) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + liaison bdecode_string_bytes_ex (libtorrent4j) | — | Réimplémentation | En cours, lot 2 (DhtScrapeTest, DhtScrapeAnswerTest, DhtIndexTest) ; magnets des sites sans sources : lot 4 |
-| RS-11 |Priorité de l'index aux torrents populaires (empreintes vues le plus souvent d'abord, sans envoi en plus) | Cahier RS | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, lot 2 (DhtScrapeTest) |
-| RS-12 |Plafond d'envoi DHT réglable (64 Kio/s Wi-Fi, 8 en données mobiles) | libtorrent dht_upload_rate_limit | — | libtorrent | — | BEP 5 | net-bittorrent + app | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest, EverySettingActsTest) |
-| RS-13 |Rythme du robot BEP 51 plus rapide sur secteur | Cahier RS | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
-| RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
+| RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
+| RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
+| RS-10 |Scrape DHT côté client (BEP 33) : recherche get_peers scrape=1 par dht_direct_request, filtres BFsd/BFpe fusionnés, sources affichées dans les résultats de l'index (réglage dhtScrape) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + liaison bdecode_string_bytes_ex (libtorrent4j) | — | Réimplémentation | Fait, PR 76 (DhtScrapeTest, DhtScrapeAnswerTest, DhtIndexTest) ; magnets des sites sans sources : lot 4 |
+| RS-11 |Priorité de l'index aux torrents populaires (empreintes vues le plus souvent d'abord, sans envoi en plus) | Cahier RS | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 76 (mesuré au banc du lot 2 : RS-11 +77 %) (DhtScrapeTest) |
+| RS-12 |Plafond d'envoi DHT réglable (64 Kio/s Wi-Fi, 8 en données mobiles) | libtorrent dht_upload_rate_limit | — | libtorrent | — | BEP 5 | net-bittorrent + app | — | Réimplémentation | Fait, PR 76 (mesuré au banc du lot 2 : +70 %) (DhtHarvestTest, EverySettingActsTest) |
+| RS-13 |Rythme du robot BEP 51 plus rapide sur secteur | Cahier RS | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
+| RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-15 |Fusion des résultats eMule et BitTorrent sur preuve d'empreinte | Idée acceptée du téléchargement croisé | eMule | — | — | Magnet xt multiples, AICH | core | — | Réimplémentation | Prévu, lot 5 |
 | RS-16 |Indice « peut-être aussi sur l'autre réseau » (taille exacte) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 5 |
 | RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
@@ -1313,6 +1316,109 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
+| RS-22 |Stockage DHT élargi (torrents, pairs et éléments gardés pour les autres nœuds) | Cahier RS (chapitre « Chercher partout ») | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
+| RS-23 |Éléments DHT BEP 44 (renvoi) | BEP 44 | — | libtorrent | — | BEP 44 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
+| RS-24 |Abonnement BEP 46 dans l'onglet Flux | BEP 46 | — | libtorrent | — | BEP 46 | app + net-bittorrent | — | Réimplémentation | Prévu, lot 7 (sur l'API de BU-86) |
+| RS-25 |Publication BEP 46 (renvoi) | BEP 46 | — | libtorrent | — | BEP 46 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
+| RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | search + net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
+| RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
+| RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | Prévu, lot 13 (avancé) |
+| RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 13 (avancé) |
+| RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
+| RS-33 |Flux légaux par défaut | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
+| RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3+ |
+| RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3+ |
+| RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Prévu, lot 5+ |
+| RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
+| RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
+| RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu, lot 9 |
+| RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Prévu, lot 9 |
+| RS-41 |Interrupteur « Chercher partout » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
+| RS-42 |Indexeurs comme flux | Torznab | — | — | Jackett, Prowlarr | Torznab | search + app | — | Réimplémentation | Prévu, lot 8 |
+| RS-43 |Entrées de Flux enrichies | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
+| RS-44 |Kad en version 0x0a (exigences des versions 6 à 9 : OP_FWCHECKUDPREQ, obfuscation UDP, rappels directs, FIREWALLED2, HELLO_RES_ACK, AICH dans les mots-clés) | eMule 0.72a opcodes.h ; aMule PR 1297 | eMule, eMuleAI, emule-qt | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 10 |
+| RS-45 |Opcodes FileIdentifier d'eMule 0.50 (OP_HASHSETREQUEST2/ANSWER2, OP_MULTIPACKET_EXT2/ANSWER_EXT2) | eMule 0.50a opcodes.h | eMule | — | — | eD2k | jed2k | — | Réimplémentation | Prévu, lot 10 |
+| RS-46 |Graines HTTP BEP 17 (retirées de libtorrent 2.0) | BEP 17 ; ChangeLog libtorrent | — | libtorrent | — | BEP 17 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-47 |Réglages libtorrent non exploités (auto_scrape, local_service_announce_interval, BEP 42) | settings_pack.hpp | — | libtorrent | — | BEP 14, BEP 42 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-48 |Nouveautés de libtorrent master en correctifs (I2P par torrent, filtre IP WebRTC et DHT, anti-inondation IPv6) | ChangeLog libtorrent master | — | libtorrent | — | I2P, WebRTC, BEP 5 | native/patches | — | Réimplémentation | Prévu |
+| RS-49 |Entonnoir de l'index mesuré étape par étape (Outils › Index DHT et banc) | Cahier RS lot 11 | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
+| RS-50 |Lecteur BEP 9 maison pour l'index (pairs par get_peers, ut_metadata vérifié), jamais avec proxy, interface imposée, chiffrement obligatoire ou mode anonyme | BEP 9, BEP 10 ; magnetico | — | — | magnetico | BEP 5, BEP 9, BEP 10 | net-bittorrent | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
+| RS-51 |Ouvriers de métadonnées adaptatifs (8 à 64), freinés par la chaleur et la mémoire | Cahier RS lot 11 | — | — | bitmagnet (scaling_factor) | BEP 9 | net-bittorrent + app | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
+| RS-52 |Robot BEP 51 adaptatif (10 à 50 requêtes/s), nœud productif réinterrogé seulement après son intervalle | BEP 51 | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
+| RS-53 |Torrents sans pairs mis de côté puis retentés une fois | Cahier RS lot 11 | — | — | — | BEP 5 | net-bittorrent | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
+| RS-54 |Budget de données de l'index (rythme normal en données mobiles hors appli ouverte) | Cahier RS lot 11 | — | — | — | — | app | — | Réimplémentation | Fait, PR 77 |
+| RS-55 |Index à pleine puissance quand l'appli est ouverte (réglages dhtFullPowerForeground, dhtFullPowerMobile) | Demande du mainteneur, 11 déc. 2026 | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 77 (EverySettingActsTest) |
+| RS-56 |Toute empreinte vue par l'appli entre dans l'index (sites, magnets, Flux, torrents non privés) | Cahier RS « Index exceptionnel » | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Prévu, lot 13 |
+| RS-57 |Scrape complet des trackers publics qui l'acceptent (opentracker), une fois par jour au plus | opentracker | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | Prévu, lot 13 |
+| RS-58 |Nom annoncé dans la DHT (« n ») pour les torrents sans métadonnées | libtorrent dht_storage.cpp | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 13 (lecture déjà faite au lot 11) |
+| RS-59 |Index par IPv6 et, si i2psnark le permet, par la DHT I2P | Cahier RS | — | libtorrent | i2psnark | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Prévu, lot 13 |
+| RS-60 |Anti-empoisonnement de l'index (quota par nœud et par bloc d'adresses, noms absurdes refusés) | Études sur la DHT | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-61 |Détection des faux dans l'index (marqués, jamais cachés sans raison) | bitmagnet (classeur) | — | — | bitmagnet | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-62 |Dédoublonnage de l'index (même contenu, v1 et v2) | Cahier RS | — | — | — | BEP 52 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-63 |Torrents morts signalés et gardés | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-64 |Moteur plein texte de l'index (SQLite FTS5, Android et PC), migration des lignes JSON | SQLite FTS5 ; magnetico | — | — | magnetico | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (SqliteTorrentStoreTest, DhtIndexStoreTest) |
+| RS-65 |Recherche tolérante (trigrammes, fautes de frappe, langues sans espaces) | SQLite FTS5 trigram | — | — | — | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (SqliteTorrentStoreTest.rs65 : trigrammes, fautes, écriture sans espaces) |
+| RS-66 |Équivalences de recherche (S01E02 = 1x02, & = et…) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs66, SqliteTorrentStoreTest.rs66) |
+| RS-67 |Classement BM25 + titre exact + sources + fraîcheur + popularité | SQLite FTS5 bm25 | — | — | — | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs67 ; popularité = sources) |
+| RS-68 |Filtres et tris de l'index (type, taille, date, sources, extension, langue) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs68, SqliteTorrentStoreTest.rs68 ; langue par les mots VF, MULTI… des équivalences) |
+| RS-69 |Fraîcheur : rescrape des entrées recherchées et tournée lente, dates vues | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-70 |Capacité de l'index par espace disque (plusieurs millions par défaut) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs70, DhtIndexStoreTest.rs70) |
+| RS-71 |Sauvegarde, export et import du fichier d'index | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
+| RS-72 |Écran Index : statistiques, entonnoir, nouveautés, parcours par catégorie | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
+
+## OE
+
+Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| OE-1 |Recherche de fichiers sous plusieurs titres d'une œuvre (variantes) | Cahier OE | — | — | — | — | core (SearchQuery.variants) | — | Réimplémentation | Fait, PR 96 |
+| OE-2 |Chaque titre demandé l'un après l'autre sur chaque source, rythme des sites gardé | Cahier OE | — | — | — | — | core (UnifiedSearch) | — | Réimplémentation | Fait, PR 96 |
+| OE-3 |Tous les titres dans un seul onglet, fusionnés par empreinte | Cahier OE | — | — | — | — | core (UnifiedSearch, Merger) | — | Réimplémentation | Fait, PR 96 |
+| OE-4 |Pertinence contre le titre qui ressemble le plus | Cahier OE | — | — | — | — | core (Merger.relevance) | — | Réimplémentation | Fait, PR 96 |
+| OE-5 |Filtres vérifiés contre la requête qui a trouvé le fichier | Cahier OE | — | — | — | — | core (UnifiedSearch) | — | Réimplémentation | Fait, PR 96 |
+| OE-6 |Pages suivantes de chaque titre, à la demande, tour à tour | Cahier OE | — | — | — | — | core (UnifiedSearch) | — | Réimplémentation | Fait, PR 96 |
+| OE-7 |Garde-fous : nombre de titres réglable, 3 au plus sur les sites à compte, direct sur le titre principal | Cahier OE | — | — | — | — | core (SearchSource.maxTitles) + app | — | Réimplémentation | Fait, PR 96 |
+| OE-8 |État « titre n sur N » de chaque source, journal par titre | Cahier OE | — | — | — | — | core + app (SearchSitesDialog) | — | Réimplémentation | Fait, PR 96 |
+| OE-9 |Saison et épisode sur chaque titre, numéros d'œuvre sur la requête principale seulement | Cahier OE | — | — | — | — | core (variantQueries) + app | — | Réimplémentation | Fait, PR 96 |
+| OE-10 |Historique sur la requête principale, onglet avec ses autres titres | Cahier OE | — | — | — | — | app | — | Réimplémentation | Fait, PR 96 |
+| OE-11 |Titres des bases : principal, original, toutes langues, synonymes, romaji | Cahier OE | — | — | — | — | core (TitleVariants) | — | Réimplémentation | Fait, PR 96 |
+| OE-12 |Formes dérivées : sans accents, ponctuation, sous-titre, article ; « & » ; chiffres romains | Cahier OE | — | — | — | — | core (TitleVariants) | — | Réimplémentation | Fait, PR 96 |
+| OE-13 |Translittération du cyrillique et du grec | Cahier OE | — | — | — | — | core (TitleVariants) | — | Réimplémentation | Fait, PR 96 |
+| OE-14 |Ordre d'utilité des titres, doublons écartés | Cahier OE | — | — | — | — | core (TitleVariants) | — | Réimplémentation | Fait, PR 96 |
+| OE-15 |Titres trop vagues envoyés seulement s'ils sont le titre principal | Cahier OE | — | — | — | — | core (TitleVariants) | — | Réimplémentation | Fait, PR 96 |
+| OE-16 |Collecte de tous les titres d'une œuvre, en parallèle, 8 s, cache 24 h | Cahier OE | — | — | — | — | search (WorkTitles) | — | Réimplémentation | Fait, PR 96 |
+| OE-17 |Titres TVmaze par pays (akas, lookup) | API TVmaze | — | — | TVmaze | HTTP JSON | search (TvMazeDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-18 |Titres alternatifs et traductions TMDB | API TMDB v3 | — | — | TMDB | HTTP JSON | search (TmdbDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-19 |Libellés et alias Wikidata dans toutes les langues | API Wikidata | — | — | Wikidata | MediaWiki API | search (WikidataDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-20 |Tous les titres AniDB depuis la liste du téléphone | Liste anime-titles d'AniDB | — | — | AniDB | — | search (AniDbTitles) | — | Réimplémentation | Fait, PR 96 |
+| OE-21 |Titres MyAnimeList par Jikan | API Jikan v4 | — | — | Jikan, MyAnimeList | HTTP JSON | search (JikanDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-22 |Alias Trakt par pays | API Trakt v2 | — | — | Trakt | HTTP JSON | search (TraktDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-23 |Alias TheTVDB | API TheTVDB v4 | — | — | TheTVDB | HTTP JSON | search (TvdbDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-24 |Tous les titres Simkl | API Simkl | — | — | Simkl | HTTP JSON | search (SimklDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-25 |Titres IMDb dans toutes les langues (fichier title.akas, option) | Fichiers non commerciaux d'IMDb | — | — | IMDb | TSV | search (ImdbAkas) | — | Réimplémentation | Fait, PR 96 |
+| OE-26 |Fiche : titres cherchés ensemble, cochables, recherche sous tous les titres | Cahier OE | — | — | — | — | app (WorksScreen, MainViewModel) | — | Réimplémentation | Fait, PR 96 |
+| OE-27 |Fiche : nombre de titres connus et de langues | Cahier OE | — | — | — | — | app + search (TitleCollection) | — | Réimplémentation | Fait, PR 96 |
+| OE-28 |Wikidata comme base de recherche multilingue, livres et jeux | API Wikidata | — | — | Wikidata | MediaWiki API | search (WikidataDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-29 |iTunes Search : films, séries, albums, livres, livres audio | iTunes Search API | — | — | Apple iTunes | HTTP JSON | search (ItunesDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-30 |MangaDex : mangas, titres dans toutes les langues | API MangaDex v5 | — | — | MangaDex | HTTP JSON | search (MangaDexDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-31 |AniList : mangas et romans | API GraphQL AniList | — | — | AniList | GraphQL | search (AniListMangaDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-32 |Shikimori : animés, titres russes, anglais, japonais | API GraphQL Shikimori | — | — | Shikimori | GraphQL | search (ShikimoriDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-33 |Deezer : albums | API Deezer | — | — | Deezer | HTTP JSON | search (DeezerDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-34 |Gutendex : livres du domaine public | API Gutendex | — | — | Projet Gutenberg, Gutendex | HTTP JSON | search (GutendexDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-35 |Simkl : films, séries, animés (clé gratuite) | API Simkl | — | — | Simkl | HTTP JSON | search (SimklDb) | — | Réimplémentation | Fait, PR 96 |
+| OE-36 |Base hors ligne des animés (option) | anime-offline-database (manami-project) | — | — | manami-project | JSON Lines | search (AnimeOfflineDb) | — | Réimplémentation ; Données ODbL 1.0 | Fait, PR 96 |
+| OE-37 |Écran de clé Simkl avec lien direct vérifié | Règle des écrans de clé | — | — | Simkl | — | search (MediaCatalog) + app | — | Réimplémentation | Fait, PR 96 |
+| OE-38 |Nouvel essai sous une autre graphie quand rien n'est trouvé | Cahier OE | — | — | — | — | search (MediaSearch) | — | Réimplémentation | Fait, PR 96 |
+| OE-39 |Mentions demandées par chaque nouvelle base | Conditions des bases | — | — | Simkl, Deezer, Apple, MangaDex, Shikimori, manami-project | — | search (MediaCatalog) | — | Réimplémentation | Fait, PR 96 |
+| OE-40 |Nouveaux numéros d'œuvre (Simkl, Kitsu, MangaDex, Steam, IGDB, Open Library, iTunes), fusion des fiches | Cahier OE | — | — | — | — | core (WorkIds, WorkMerger) | — | Réimplémentation | Fait, PR 96 |
+| OE-41 |Robot de veille des bases de médias | Cahier OE | — | — | GitHub Actions | — | veille-bases-medias.yml + search (BasesMediasEnDirectTest) | — | Réimplémentation | Fait, PR 96 |
+| OE-42 |Réglages : titres par recherche, titres IMDb, base des animés | Cahier OE | — | — | — | — | app (Prefs, WorksScreen) | — | Réimplémentation | Fait, PR 96 |
+| OE-43 |Documentation de la famille OE | Règles du dépôt | — | — | — | — | docs | — | Réimplémentation | Fait, PR 96 |
+| OE-44 |Inventaire des capacités de chaque nouvelle API | Règle « exploitation maximale des composants » | — | — | — | — | docs/PROJETS.md | — | Réimplémentation | Fait, PR 96 |
+| OE-45 |Titres envoyés aux sites à compte réglables (défaut 3, 6 au plus), le suivant seulement si rien trouvé, 5 s d'écart | Demande du mainteneur (14 déc.) | — | — | — | — | core (UnifiedSearch, SearchSource.withAccount), app (Prefs.carefulTitles, WorksScreen) | — | Réimplémentation | Fait, PR 96 |
 
 ## RX
 
@@ -1411,6 +1517,43 @@ Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à
 | VF-25 |« Vu il y a » sur chaque fiche et tri « vus récemment » | Cahier VF | — | — | — | — | app (DirectoryCard), net-ed2k | — | Réimplémentation | Fait, PR 97 |
 | VF-26 |Filtre et tri de l'annuaire calculés une fois par changement | Cahier VF | — | — | — | — | app (DirectoryCard) | — | Réimplémentation | Fait, PR 97 |
 | VF-27 |Fusion par empreinte en gardant l'adresse la plus récente | Cahier VF | — | — | — | — | net-ed2k (Directory) | — | Réimplémentation | Fait, PR 97 |
+
+## JD
+
+Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| JD-1 |Une seule entrée « Journal, plantages et rapports » dans Réglages › Application à la place de quatre, résumé avec les plantages pas encore lus | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (SettingsScreen, DiagnosticHub.diagnosticSummary) | — | Réimplémentation | Fait, PR 93 |
+| JD-2 |Les anciennes pages journal, crashes, health et bug ouvrent la page unique sur la bonne partie ; messages qui y menaient renommés | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (SettingsScreen, DiagnosticHub.hubFocus, MainViewModel, Engines, EmuleScreen) | — | Réimplémentation | Fait, PR 93 |
+| JD-3 |Page trouvée par ses quatre anciens noms et par journal, logs, plantage, crash, diagnostic, bug, santé, rapport (réglages et recherche universelle) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticHub.diagnosticMatches, UniversalSearch) | — | Réimplémentation | Fait, PR 93 |
+| JD-4 |Une page qui défile en quatre parties (Créer le fichier, Plantages, Santé, Journal en direct) avec raccourcis qui y font défiler | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticHubScreen) | — | Réimplémentation | Fait, PR 93 |
+| JD-5 |Chaque partie se replie ou se déplie, état gardé à la rotation | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticHubScreen) | — | Réimplémentation | Fait, PR 93 |
+| JD-6 |Une case par partie du fichier (14 parties, de la description au journal Android), chacune expliquée | Demande du mainteneur (14 déc. 2026) | — | — | — | — | core (DiagnosticFile.Part), app (DiagnosticComposer) | — | Réimplémentation | Fait, PR 93 |
+| JD-7 |Raccourcis Tout, Rapport de bug, Plantages seulement, Rien | Demande du mainteneur (14 déc. 2026) | — | — | — | — | core (DiagnosticFile.Preset) | — | Réimplémentation | Fait, PR 93 |
+| JD-8 |Rapports de plantage joints : tous (10 derniers) ou un seul choisi | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticComposer, DiagnosticExport) | — | Réimplémentation | Fait, PR 93 |
+| JD-9 |Choix retenu d'une fois sur l'autre (diagnosticParts, diagnosticClean, diagnosticGzip) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (Prefs, DiagnosticComposer) | — | Réimplémentation | Fait, PR 93 |
+| JD-10 |Interrupteur « Nettoyer les données personnelles » (activé par défaut) : nettoyeur des rapports sur tout le fichier | Demande du mainteneur (14 déc. 2026) ; JR-51 | — | — | — | — | core (ReportScrubber), app (DiagnosticExport.filter) | — | Réimplémentation | Fait, PR 93 |
+| JD-11 |Données de trackers privés retirées de tout fichier, nettoyé ou non : sites à compte, indexeurs, passkeys, tout domaine de tracker privé connu | Règle du mainteneur (10 déc. 2026) | — | — | — | — | core (PrivateMask, PrivateTrackers) | — | Réimplémentation | Fait, PR 93 |
+| JD-12 |Compression .gz en option | Demande du mainteneur (14 déc. 2026) | — | — | — | — | core (DiagnosticFile.copy) | — | Réimplémentation | Fait, PR 93 |
+| JD-13 |Fichier écrit hors du fil principal, en flux, un seul instantané pour l'aperçu et les sorties | Demande du mainteneur (14 déc. 2026) | — | — | — | — | core (DiagnosticFile.write), app (DiagnosticExport.prepare) | — | Réimplémentation | Fait, PR 93 |
+| JD-14 |Aperçu : taille et début de chaque partie, lisible, décochable | JR-52 | — | — | — | — | core (DiagnosticFile.Written), app (DiagnosticComposer) | — | Réimplémentation | Fait, PR 93 |
+| JD-15 |« Enregistrer dans Téléchargements » en un appui (MediaStore, sans autorisation ; sélecteur Android sous Android 9) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticExport.saveToDownloads) | — | Réimplémentation | Fait, PR 93 |
+| JD-16 |« Choisir où enregistrer » par le sélecteur visuel Android, jamais de chemin à taper | Règle du mainteneur (9 déc. 2026) | — | — | — | — | app (DiagnosticComposer, DiagnosticExport.saveTo) | — | Réimplémentation | Fait, PR 93 |
+| JD-17 |Après l'enregistrement : nom et dossier, Ouvrir, Partager ce fichier | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticComposer, DiagnosticExport.open, shareUri) | — | Réimplémentation | Fait, PR 93 |
+| JD-18 |Partager par le menu Android, compressé si demandé | JR-59 | — | — | — | — | app (DiagnosticExport.outgoing, share) | — | Réimplémentation | Fait, PR 93 |
+| JD-19 |Envoyer (relais) et Ticket GitHub gardés : parties courtes seulement, toujours nettoyées | JR-55, JR-59 | — | — | — | — | app (DiagnosticExport.publicParts, BugReport) | — | Réimplémentation | Fait, PR 93 |
+| JD-20 |Nom du fichier : le moment seulement (diagnostic-partage-AAAAMMJJ-HHMMSS.txt ou .txt.gz) | Règle du mainteneur (10 déc. 2026) | — | — | — | — | core (DiagnosticFile.fileName) | — | Réimplémentation | Fait, PR 93 |
+| JD-21 |Chaque création et sortie notée dans le journal, sans contenu | JR-1 | — | — | — | — | app (DiagnosticExport) | — | Réimplémentation | Fait, PR 93 |
+| JD-22 |Plantages : liste lue hors du fil principal, lire, partager, enregistrer, tout partager, tout effacer avec confirmation | Demande du mainteneur (14 déc. 2026) ; points chauds StrictMode du cahier PF | — | — | — | — | app (DiagnosticCrashes.crashItems, DiagnosticExport.crashText) | — | Réimplémentation | Fait, PR 93 |
+| JD-23 |« Signaler ce plantage » règle la création sur Rapport de bug avec ce rapport | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (DiagnosticHub) | — | Réimplémentation | Fait, PR 93 |
+| JD-24 |Santé de l'appli dans la page : anomalies expliquées, compteurs 48 h, durées, tout effacer, Signaler un bug | JR-45, JR-46 | — | — | — | — | app (Diagnostics.healthContent) | — | Réimplémentation | Fait, PR 93 |
+| JD-25 |Journal en direct dans la page : journal détaillé, filtres, détail pour un temps, détail d'une ligne, effacer | JR-5, JR-53 | — | — | — | — | app (DiagnosticHub.journalItems) | — | Réimplémentation | Fait, PR 93 |
+| JD-26 |Après un plantage, « Voir le rapport » ouvre la même création en plein écran, dernier plantage joint | JR-34 | — | — | — | — | app (Diagnostics.CrashOfferDialog, DiagnosticDialog) | — | Réimplémentation | Fait, PR 93 |
+| JD-27 |Messages d'accueil après un plantage : nouveau nom de la page | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (MainViewModel) | — | Réimplémentation | Fait, PR 93 |
+| JD-28 |Moteur du fichier sans Android dans core, avec ses tests | Règle du mainteneur (9 déc. 2026) | — | — | — | — | core (DiagnosticFile, DiagnosticFileTest) | — | Réimplémentation | Fait, PR 93 |
+| JD-29 |Captures automatiques de la page en clair et en sombre | Règle du mainteneur (10 déc. 2026) | — | — | — | — | app (androidTest DiagnosticCapturesTest) | — | Réimplémentation | Fait, PR 93 |
+| JD-30 |Documentation : ORIGINES, REGLAGES, FONCTIONS | Règle du mainteneur (10 déc. 2026) | — | — | — | — | docs | — | Réimplémentation | Fait, PR 93 |
 
 ## Fonctions écartées
 

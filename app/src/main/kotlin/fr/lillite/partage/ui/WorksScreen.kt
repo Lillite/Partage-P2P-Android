@@ -86,6 +86,8 @@ fun WorksPane(vm: MainViewModel, onSettings: () -> Unit, onFiles: () -> Unit) {
         }
         if (!r.done) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
         val shown = if (kind == null) r.works else r.works.filter { it.kind == kind }
+        // OE-38: nothing under the text typed, something under another spelling
+        r.retry?.let { Text("Rien sous ce texte : essai avec « $it ».", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium) }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${shown.size} œuvres · ${r.answered.size}/${r.asked.size} bases ont répondu", style = MaterialTheme.typography.labelMedium)
             if (r.errors.isNotEmpty()) TextButton({ showErrors = !showErrors }) { Text("${r.errors.size} en erreur") }
@@ -131,12 +133,28 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     var wishing by remember { mutableStateOf(false) }
     if (following) w.ids.tvmaze?.let { id -> FollowShowDialog(vm, id, w.title) { following = false } }
     if (wishing) WishDialog(vm, w.title + (w.year?.let { " $it" } ?: ""), fr.lillite.partage.core.Category.ALL, fr.lillite.partage.wishes.WishCriteria()) { wishing = false }
+    // OE-16, OE-26: every title of the work, gathered while the card is open
+    androidx.compose.runtime.LaunchedEffect(w) { vm.startWorkTitles(w) }
+    val collected by vm.workTitles.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val choices = remember(w, collected) { vm.titleChoices(w, collected) }
+
+    /** The titles the user ticked or unticked; null until they touch one (then the setting decides). */
+    var picked by remember(w) { mutableStateOf<Set<String>?>(null) }
+    val defaults = choices.take(settings.workTitles.coerceIn(1, fr.lillite.partage.MAX_WORK_TITLES)).toSet()
+    val ticked = picked ?: defaults
     fun go(title: String) {
         vm.searchFilesFor(w, title, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
         onFiles(); close()
     }
+    fun goAll() {
+        val chosen = picked?.let { p -> choices.filter { it in p }.ifEmpty { listOf(w.title) } }
+        vm.searchFilesForAll(w, chosen, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
+        onFiles(); close()
+    }
+    val dismiss = { vm.stopWorkTitles(); close() }
     AlertDialog(
-        onDismissRequest = close,
+        onDismissRequest = dismiss,
         title = { Text(w.title + (w.year?.let { " ($it)" } ?: "")) },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
@@ -164,6 +182,22 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                     OutlinedTextField(episode, { episode = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Épisode") },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
+                // OE-26, OE-27: the titles searched together, ticked by default up to the setting
+                val known = collected?.titles?.size ?: (w.searchTitles(Int.MAX_VALUE).size)
+                val langs = collected?.languages ?: 0
+                Text("Titres cherchés ensemble (${ticked.count { it in choices }} sur ${choices.size})", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
+                Text("$known titres connus" + (if (langs > 0) ", $langs langues" else "") +
+                    (collected?.let { c -> if (!c.done) " · ${c.answered.size + c.errors.size}/${c.asked.size} bases, d'autres titres arrivent…" else "" } ?: " · recherche des titres…"),
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton({ picked = choices.toSet() }) { Text("Tout") }
+                    TextButton({ picked = setOf(w.title) }) { Text("Aucun") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    choices.forEach { t ->
+                        FilterChip(t in ticked, { picked = if (t in ticked) ticked - t else ticked + t }, label = { Text(t, maxLines = 1) })
+                    }
+                }
                 Text("Chercher les fichiers sous un autre titre :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     w.searchTitles(8).drop(1).forEach { t -> AssistChip({ go(t) }, label = { Text(t, maxLines = 1) }) }
@@ -173,8 +207,8 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                 TextButton({ wishing = true }) { Text("Ajouter à ma liste de souhaits") }
             }
         },
-        confirmButton = { TextButton({ go(w.title) }) { Text("Chercher les fichiers") } },
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton({ goAll() }) { Text("Chercher les fichiers") } },
+        dismissButton = { TextButton(dismiss) { Text("Fermer") } },
     )
 }
 
@@ -220,7 +254,21 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 Text("Les bases sans clé sont actives. Une base à clé s'active dès que sa clé est entrée : chaque clé est la tienne, gratuite " +
                     "pour un usage personnel, et reste chiffrée sur le téléphone. Chaque base est interrogée à son rythme autorisé, avec un cache de 24 h.",
                     style = MaterialTheme.typography.bodySmall)
-                for (i in MediaCatalog.ALL.filter { it.id != "imdbfiles" }) {
+                // OE-42: how many titles of a work « Chercher les fichiers » sends
+                Text("Titres d'une œuvre cherchés ensemble : ${settings.workTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text("Chaque site reçoit ces titres l’un après l’autre (trackers privés : réglage ci-dessous). Plus de titres, plus de fichiers trouvés, un peu plus long.",
+                    style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.Slider(settings.workTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.workTitles) vm.setWorkTitles(n) },
+                    valueRange = 1f..fr.lillite.partage.MAX_WORK_TITLES.toFloat(), steps = fr.lillite.partage.MAX_WORK_TITLES - 2)
+                // OE-45: how many of them a site with an account gets
+                val carefulMax = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES_MAX
+                Text("Titres envoyés aux trackers privés et sites à compte : ${settings.carefulTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text("Le titre suivant n'est envoyé que si les précédents n'ont rien trouvé, avec au moins 5 secondes d'écart, dans la limite " +
+                    "prudente de chaque site : pas de risque d'être banni. $carefulMax au plus.",
+                    style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.Slider(settings.carefulTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.carefulTitles) vm.setCarefulTitles(n) },
+                    valueRange = 1f..carefulMax.toFloat(), steps = carefulMax - 2)
+                for (i in MediaCatalog.ALL.filter { it.id != "imdbfiles" && it.id != "imdbakas" && it.id != "animeoffline" }) {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     DbBlock(i, on = i.id !in settings.mediaDbsOff, keys = keys, setOn = { vm.setMediaDb(i.id, it) },
                         setKey = { f, v -> vm.setMediaKey("${i.id}.$f", v) }, open = { runCatching { uri.openUri(it) } })
@@ -238,6 +286,26 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 if (settings.imdbFiles) {
                     if (imdbState.isNotBlank()) Text(imdbState, style = MaterialTheme.typography.bodySmall)
                     TextButton({ vm.refreshImdbFiles() }) { Text("Mettre à jour maintenant (Wi-Fi)") }
+                }
+                // OE-25, OE-36: the other files kept on the phone, each an option
+                val mediaFiles by vm.mediaFilesState.collectAsState()
+                for ((id, on, set) in listOf(
+                    Triple("imdbakas", settings.imdbAkas, vm::setImdbAkas),
+                    Triple("animeoffline", settings.animeOffline, vm::setAnimeOffline),
+                )) {
+                    val info = MediaCatalog.info(id) ?: continue
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(info.name, style = MaterialTheme.typography.titleSmall)
+                            Text(info.content, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(on, { set(it) })
+                    }
+                }
+                if (settings.imdbAkas || settings.animeOffline) {
+                    if (mediaFiles.isNotBlank()) Text(mediaFiles, style = MaterialTheme.typography.bodySmall)
+                    TextButton({ vm.refreshMediaFiles() }) { Text("Mettre à jour ces fichiers maintenant (Wi-Fi)") }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 AniDbAccount(keys, setKey = { f, v -> vm.setMediaKey("anidbudp.$f", v) }, open = { runCatching { uri.openUri(it) } })

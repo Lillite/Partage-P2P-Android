@@ -77,6 +77,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
+| JD | One tab for logs, crashes and reports, JD-1 to JD-30 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 | VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |
@@ -92,7 +93,7 @@ Categories, the same as on the app's "Origines" page, which also counts from the
 | Résumé | List of the families and their source (counts computed by the check) |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
-| ED, MOD, SE, … CT, OUT, PR, RX | One table per family (RX: the « Tous les réseaux » page, every network with its state and a check) |
+| ED, MOD, SE, … CT, OUT, PR, RX, JD | One table per family (RX: the « Tous les réseaux » page, every network with its state and a check; JD: the single page for logs, crashes and reports) |
 | Fonctions écartées | Features rejected on purpose, with their reason |
 | Origine non retrouvée ou non citée | Origin not found or not cited: features no written source attributes to a model. The ED and BT families often describe a basic protocol feature without naming a client: their origin is then the protocol itself, given in the Protocols column |
 | Tenir ce document à jour | Keeping the document up to date |

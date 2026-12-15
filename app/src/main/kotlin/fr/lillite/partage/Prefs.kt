@@ -482,6 +482,12 @@ data class UserSettings(
     val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
+    /** Parts ticked in the diagnostic file, by id (JD-9); every part by default. */
+    val diagnosticParts: Set<String> = fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS,
+    /** The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). */
+    val diagnosticClean: Boolean = true,
+    /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
+    val diagnosticGzip: Boolean = false,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
@@ -502,6 +508,20 @@ data class UserSettings(
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
     val imdbFiles: Boolean = false,
+    /**
+     * Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7,
+     * OE-42): each source is asked them one after the other; private trackers 3 at most.
+     */
+    val workTitles: Int = 12,
+    /**
+     * Titles of a work sent to each site with an account (private trackers, OE-45), the main one
+     * included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least.
+     */
+    val carefulTitles: Int = 3,
+    /** IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. */
+    val imdbAkas: Boolean = false,
+    /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */
+    val animeOffline: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
     /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */

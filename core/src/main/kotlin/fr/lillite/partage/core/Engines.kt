@@ -17,6 +17,44 @@ interface SearchSource {
      * null: never. Sites with accounts and heavy network searches ask far less often.
      */
     val liveEveryMillis: Long? get() = LiveSearch.PUBLIC_MS
+
+    /**
+     * How many titles of a work this source is asked at most, main title included, one after the
+     * other (OE-7). Sites with accounts (private trackers, careful sites) and heavy network
+     * searches get 3: their budget is for the user's own searches. Other sites get 12 at most,
+     * whatever the setting says, so that no public site gets a burst of requests.
+     */
+    val maxTitles: Int get() = when (liveEveryMillis) {
+        LiveSearch.CAREFUL_MS, LiveSearch.HEAVY_MS -> CAREFUL_TITLES
+        else -> PUBLIC_TITLES
+    }
+
+    /**
+     * A site with an account (private tracker, careful site): its titles of a work follow the user's
+     * setting (OE-45, 3 by default, [CAREFUL_TITLES_MAX] at most), the next one only when the ones
+     * before found nothing, [CAREFUL_GAP_MS] apart.
+     */
+    val withAccount: Boolean get() = liveEveryMillis == LiveSearch.CAREFUL_MS
+
+    /** Whether the other titles of a work also get their further pages (OE-6); never on careful sites. */
+    val variantPages: Boolean get() = liveEveryMillis != LiveSearch.CAREFUL_MS && liveEveryMillis != LiveSearch.HEAVY_MS
+
+    companion object {
+        /** Titles of a work asked of a site with an account, main title included (OE-7). */
+        const val CAREFUL_TITLES = 3
+
+        /** Highest setting for the titles sent to a site with an account (OE-45, anti-ban). */
+        const val CAREFUL_TITLES_MAX = 6
+
+        /** Pause between two titles of a work on a site with an account (OE-45), on top of the site's own pace. */
+        const val CAREFUL_GAP_MS = 5_000L
+
+        /** Titles of a work asked of any other source at most, main title included (OE-7). */
+        const val PUBLIC_TITLES = 12
+
+        /** Pause between two titles of a work on the same source (anti-flood). */
+        const val TITLE_GAP_MS = 1_000L
+    }
 }
 
 /** Rhythms of the live search: what a site or a network can bear without being bothered. */

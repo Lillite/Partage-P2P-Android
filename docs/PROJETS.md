@@ -80,6 +80,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
+| AndroidX SQLite (bundled) | androidx.sqlite:sqlite-bundled | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.7.1 | Apache-2.0 (SQLite : domaine public) | core/index (index local des torrents : FTS5, trigrammes, RS-64) |
 | SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
 | Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
 | SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
@@ -200,6 +201,8 @@ envoyée à ces sites.
 | Listes nodes.dat | emulemods.altervista.org, nodes-dat.com | conditions des sites | contacts Kad d'amorçage | Kad |
 | DavidMoore/ipfilter | [github.com/DavidMoore/ipfilter](https://github.com/DavidMoore/ipfilter) | à confirmer | liste de filtrage IP | filtre IP |
 | DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
+| IMDb Non-Commercial Datasets | [developer.imdb.com/non-commercial-datasets](https://developer.imdb.com/non-commercial-datasets/) | usage personnel et non commercial | `title.basics` (titres) et `title.akas` (tous les titres par pays et langue), option coupée par défaut, Wi-Fi seulement | recherche par œuvre (RE, OE-25) |
+| anime-offline-database | [github.com/manami-project/anime-offline-database](https://github.com/manami-project/anime-offline-database) | ODbL 1.0 (attribution, base dérivée partagée) | fiches et synonymes d'anime de plusieurs bases, option coupée par défaut, Wi-Fi seulement | recherche par œuvre (OE-36) |
 | I2P : tracker Postman | tracker2.postman.i2p (réseau I2P) | service du réseau I2P | tracker I2P public | torrents I2P |
 
 ### Sites publics interrogés par la recherche
@@ -207,8 +210,30 @@ envoyée à ces sites.
 L'appli interroge des sites publics (méta-moteurs, index DHT publics, sites de sorties libres,
 bases de médias). Ils sont listés avec leur fonction dans les familles RE et SE de
 [ORIGINES.md](ORIGINES.md). Les bases de médias à clé (TMDB, TheTVDB, Trakt, OMDb, MyAnimeList,
-Discogs, Last.fm, IGDB, RAWG, Comic Vine, VirusTotal) ne sont appelées qu'avec la clé personnelle
+Discogs, Last.fm, IGDB, RAWG, Comic Vine, Simkl, VirusTotal) ne sont appelées qu'avec la clé personnelle
 de l'utilisateur, et chaque écran de saisie explique comment l'obtenir.
+
+### Inventaire des bases ajoutées pour la recherche par œuvre (OE-44)
+
+Chaque API a été inventoriée une fois (documentation officielle) ; ce qui est exploité et ce qui
+ne l'est pas est noté ici. Les API non officielles d'IMDb sont écartées (conditions d'IMDb) :
+IMDb est couvert par ses fichiers officiels ci-dessus.
+
+| Base | Documentation | Exploité | Non exploité (raison) |
+|---|---|---|---|
+| Wikidata | [wikidata.org/wiki/Wikidata:Data_access](https://www.wikidata.org/wiki/Wikidata:Data_access) | `wbsearchentities` en plusieurs langues, recherche plein texte, `wbgetentities` (libellés et alias de toutes les langues, identifiants externes : IMDb, TMDB, TVDB, MAL, AniList, Steam, IGDB, Open Library), livres et jeux | SPARQL (trop lourd sur téléphone) |
+| TVmaze | [tvmaze.com/api](https://www.tvmaze.com/api) | recherche, `/lookup/shows`, `/shows/{id}/akas` | horaires, distribution (hors sujet) |
+| TMDB | [developer.themoviedb.org/docs](https://developer.themoviedb.org/docs) | `/find`, `alternative_titles`, `translations` | listes, comptes (hors sujet) |
+| Jikan (MyAnimeList) | [docs.api.jikan.moe](https://docs.api.jikan.moe/) | `/anime/{id}` : titres de chaque type et langue | critiques, forums |
+| Trakt | [trakt.docs.apiary.io](https://trakt.docs.apiary.io/) | `/aliases` des films et séries | historique, listes de l'utilisateur |
+| TheTVDB v4 | [thetvdb.github.io/v4-api](https://thetvdb.github.io/v4-api/) | `/series/{id}/extended` : alias et traductions | artworks, épisodes détaillés |
+| iTunes Search | [performance-partners.apple.com/search-api](https://performance-partners.apple.com/search-api) | films, séries, albums, livres, livres audio, pays de l'appareil | aperçus audio (inutiles ici) |
+| MangaDex | [api.mangadex.org/docs](https://api.mangadex.org/docs/) | `/manga` : titres et titres alternatifs de toutes les langues, couverture, liens AniList/MAL/Kitsu | chapitres (lecture, hors sujet) |
+| AniList (manga) | [docs.anilist.co](https://docs.anilist.co/) | GraphQL `Media(type: MANGA)` : titres romaji/anglais/natif, synonymes | comptes utilisateur |
+| Shikimori | [shikimori.io/api/doc/graphql](https://shikimori.io/api/doc/graphql) | GraphQL `animes` : titres russe, anglais, japonais, synonymes | comptes, forums |
+| Deezer | [developers.deezer.com/api](https://developers.deezer.com/api) | `/search/album` | lecture (extraits seulement, inutile) |
+| Gutendex (Projet Gutenberg) | [gutendex.com](https://gutendex.com/) | `/books?search=` : livres libres, auteurs | téléchargement direct des livres (déjà possible par le lien) |
+| Simkl | [simkl.docs.apiary.io](https://simkl.docs.apiary.io/) | `/search/all` (clé client), tous les titres, identifiants croisés | synchronisation de listes (compte) |
 
 ## 9. Logiciels étudiés (modèles de fonctions)
 

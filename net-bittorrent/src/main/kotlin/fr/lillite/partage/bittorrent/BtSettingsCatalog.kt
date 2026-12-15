@@ -109,12 +109,24 @@ object BtSettingsCatalog {
             { it.dhtPassiveHarvest }, { b, v -> b.copy(dhtPassiveHarvest = v) },
         )
         bool("dhtCrawlBoost", S.DISCOVERY, "Index DHT plus rapide sur secteur",
-            "En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2).",
+            "En Wi-Fi et branché au chargeur, l'index va le plus vite possible : jusqu'à 50 nœuds par seconde au lieu de 4, et jusqu'à 64 torrents lus à la fois au lieu de 2. Il ralentit si le téléphone chauffe.",
             { it.dhtCrawlBoost }, { b, v -> b.copy(dhtCrawlBoost = v) },
         )
         bool("dhtScrape", S.DISCOVERY, "Index DHT : nombre de sources",
             "Demande à la DHT combien de sources ont les torrents de l'index (BEP 33) et les affiche dans les résultats. Au plus une demande toutes les 2 s pour les résultats affichés, toutes les 10 s pour les nouveaux torrents.",
             { it.dhtScrape }, { b, v -> b.copy(dhtScrape = v) },
+        )
+        bool("dhtFullPowerForeground", S.DISCOVERY, "Index DHT à pleine puissance quand l'appli est ouverte",
+            "Tant que l'appli est à l'écran, l'index va le plus vite possible (jusqu'à 50 nœuds par seconde, 64 torrents lus à la fois), même sans chargeur. Il ralentit si le téléphone chauffe. En arrière-plan, rythme normal.",
+            { it.dhtFullPowerForeground }, { b, v -> b.copy(dhtFullPowerForeground = v) },
+        )
+        bool("dhtFullPowerMobile", S.DISCOVERY, "Pleine puissance aussi en données mobiles",
+            "La pleine puissance appli ouverte vaut aussi en 4G/5G. Elle peut consommer beaucoup de forfait : désactive-la si ton forfait est petit.",
+            { it.dhtFullPowerMobile }, { b, v -> b.copy(dhtFullPowerMobile = v) },
+        )
+        bool("dhtFastMetadata", S.DISCOVERY, "Index DHT : lecture rapide des torrents",
+            "L'index lit lui-même la liste des fichiers auprès des pairs trouvés dans la DHT, sans passer par un torrent temporaire. Jamais avec un proxy, une interface imposée ou le chiffrement obligatoire.",
+            { it.dhtFastMetadata }, { b, v -> b.copy(dhtFastMetadata = v) },
         )
         num("dhtUploadRateLimitKiB", S.DISCOVERY, "Débit maximal de la DHT",
             "Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus.", "Kio/s", 1, 1024,
