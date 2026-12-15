@@ -223,7 +223,7 @@ class Directory(
         return runCatching {
             if (!f.isFile) return emptyList()
             val limit = now() - KEEP_MS
-            fr.lillite.partage.core.security.PrivateStore.readLines(f).mapNotNull(::decode).filter { it.lastSeen >= limit }.distinctBy { it.userHash }.take(MAX_MEMBERS)
+            fr.lillite.partage.core.security.PrivateStore.readLines(f).mapNotNull(DirectoryLine::decode).filter { it.lastSeen >= limit }.distinctBy { it.userHash }.take(MAX_MEMBERS)
         }.getOrElse { Journal.w(TAG, "Annuaire gardé illisible : ${it.message}"); emptyList() }
     }
 
@@ -231,7 +231,7 @@ class Directory(
         val f = file ?: return
         val limit = now() - KEEP_MS
         runCatching {
-            fr.lillite.partage.core.security.PrivateStore.writeText(f, list.filter { it.lastSeen >= limit }.joinToString("") { encode(it) + "\n" })
+            fr.lillite.partage.core.security.PrivateStore.writeText(f, list.filter { it.lastSeen >= limit }.joinToString("") { DirectoryLine.encode(it) + "\n" })
         }.onFailure { Journal.w(TAG, "Annuaire non gardé : ${it.message}") }
     }
 
@@ -255,7 +255,7 @@ class Directory(
         const val MAX_WORD = 24
         const val MAX_REPORTS = 16
         const val MIN_REPORTERS = 3
-        private val HASH = Regex("[0-9a-f]{32}")
+        internal val HASH = Regex("[0-9a-f]{32}")
         const val VERSION = 1
         const val MAX_PSEUDO = 40
         const val MAX_MEMBERS = 5000
@@ -292,7 +292,7 @@ class Directory(
         /** A room or an interest: lower case, letters, digits and dashes, no commas. */
         fun word(s: String): String = fr.lillite.partage.core.chat.SpamLearner.plain(s).replace(Regex("[^a-z0-9 -]"), "").trim().replace(Regex("\\s+"), "-").take(MAX_WORD)
         fun words(l: List<String>, max: Int): List<String> = l.map(::word).filter { it.length >= 2 }.distinct().take(max)
-        private fun split(s: String?, max: Int) = (s ?: "").split(',').map(::word).filter { it.length >= 2 }.distinct().take(max)
+        internal fun split(s: String?, max: Int) = (s ?: "").split(',').map(::word).filter { it.length >= 2 }.distinct().take(max)
 
         /**
          * Users reported as spammers by at least [min] different members (CF-19): one member alone
@@ -335,34 +335,37 @@ class Directory(
             }.getOrNull()
         }.distinctBy { it.userHash }
 
-        private fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
-        private fun unb64(s: String) = String(java.util.Base64.getDecoder().decode(s), Charsets.UTF_8)
-
-        /** One line of the kept directory (VF-21): free text in Base64, never a tab or a new line. */
-        internal fun encode(e: DirectoryEntry): String = listOf(
-            e.userHash, b64(e.pseudo), e.host, e.port.toString(), e.fileCount?.toString().orEmpty(), e.country.orEmpty(),
-            if (e.openList) "1" else "0", if (e.firewalled) "1" else "0", e.indexEntries.toString(), b64(e.bio),
-            e.interests.joinToString(","), e.rooms.joinToString(","), e.reports.joinToString(","), e.lastSeen.toString(),
-        ).joinToString("\t")
-
-        internal fun decode(line: String): DirectoryEntry? = runCatching {
-            val p = line.split('\t')
-            if (p.size < 14 || !HASH.matches(p[0])) return null
-            val port = p[3].toInt()
-            if (port !in 1..65535 || !isIpv4(p[2])) return null
-            DirectoryEntry(
-                userHash = p[0], pseudo = cleanPseudo(unb64(p[1])).ifEmpty { "Partage P2P" }, host = p[2], port = port,
-                fileCount = p[4].toIntOrNull(), country = p[5].takeIf { it.length == 2 }, openList = p[6] == "1", firewalled = p[7] == "1",
-                indexEntries = p[8].toIntOrNull()?.coerceAtLeast(0) ?: 0, bio = cleanText(unb64(p[9]), MAX_BIO),
-                interests = split(p[10], MAX_INTERESTS), rooms = split(p[11], MAX_ROOMS),
-                reports = p[12].split(',').filter { HASH.matches(it) }.take(MAX_REPORTS), lastSeen = p[13].toLong(),
-            )
-        }.getOrNull()
-
-        private fun isIpv4(s: String): Boolean {
+        internal fun isIpv4(s: String): Boolean {
             val p = s.split('.')
             return p.size == 4 && p.all { it.toIntOrNull()?.let { n -> n in 0..255 && it == n.toString() } == true } &&
                 runCatching { !InetAddress.getByName(s).isAnyLocalAddress }.getOrDefault(false)
         }
     }
+}
+
+/** The lines of annuaire.tsv, the directory kept on the phone (VF-21). */
+internal object DirectoryLine {
+    private fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
+    private fun unb64(s: String) = String(java.util.Base64.getDecoder().decode(s), Charsets.UTF_8)
+
+    /** One line of the kept directory (VF-21): free text in Base64, never a tab or a new line. */
+    fun encode(e: DirectoryEntry): String = listOf(
+        e.userHash, b64(e.pseudo), e.host, e.port.toString(), e.fileCount?.toString().orEmpty(), e.country.orEmpty(),
+        if (e.openList) "1" else "0", if (e.firewalled) "1" else "0", e.indexEntries.toString(), b64(e.bio),
+        e.interests.joinToString(","), e.rooms.joinToString(","), e.reports.joinToString(","), e.lastSeen.toString(),
+    ).joinToString("\t")
+
+    fun decode(line: String): DirectoryEntry? = runCatching {
+        val p = line.split('\t')
+        if (p.size < 14 || !Directory.HASH.matches(p[0])) return null
+        val port = p[3].toInt()
+        if (port !in 1..65535 || !Directory.isIpv4(p[2])) return null
+        DirectoryEntry(
+            userHash = p[0], pseudo = Directory.cleanPseudo(unb64(p[1])).ifEmpty { "Partage P2P" }, host = p[2], port = port,
+            fileCount = p[4].toIntOrNull(), country = p[5].takeIf { it.length == 2 }, openList = p[6] == "1", firewalled = p[7] == "1",
+            indexEntries = p[8].toIntOrNull()?.coerceAtLeast(0) ?: 0, bio = Directory.cleanText(unb64(p[9]), Directory.MAX_BIO),
+            interests = Directory.split(p[10], Directory.MAX_INTERESTS), rooms = Directory.split(p[11], Directory.MAX_ROOMS),
+            reports = p[12].split(',').filter { Directory.HASH.matches(it) }.take(Directory.MAX_REPORTS), lastSeen = p[13].toLong(),
+        )
+    }.getOrNull()
 }

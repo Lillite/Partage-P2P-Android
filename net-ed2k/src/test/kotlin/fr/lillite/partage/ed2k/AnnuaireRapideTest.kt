@@ -103,12 +103,12 @@ class AnnuaireRapideTest {
 
     @Test fun aKeptLineSurvivesTabsNewLinesAndBadLines() {
         val e = DirectoryEntry(key(H1), "Al\tice", "203.0.113.7", 4662, 12, "FR", true, false, 3, "bio\nsur deux lignes", listOf("films"), listOf("salon"), emptyList(), 42)
-        val back = Directory.decode(Directory.encode(e))!!
+        val back = DirectoryLine.decode(DirectoryLine.encode(e))!!
         assertEquals("Alice", back.pseudo)
         assertEquals("bio\nsur deux lignes", back.bio)
         assertEquals(e.copy(pseudo = back.pseudo), back)
-        assertEquals(null, Directory.decode("pas une ligne"))
-        assertEquals(null, Directory.decode(Directory.encode(e).replace("203.0.113.7", "pas.une.ip")))
+        assertEquals(null, DirectoryLine.decode("pas une ligne"))
+        assertEquals(null, DirectoryLine.decode(DirectoryLine.encode(e).replace("203.0.113.7", "pas.une.ip")))
     }
 
     /** VF-23 : une seule recherche de fond, quand on est inscrit et que Kad est prêt. */

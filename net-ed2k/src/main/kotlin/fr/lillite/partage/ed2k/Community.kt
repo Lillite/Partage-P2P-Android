@@ -338,6 +338,16 @@ class Community(
         val key = "${ip ?: return}:${c.getEndpoint().port}"
         // Partage-only frames (chat, receipts) never reach a plain eMule, whatever a directory entry claimed;
         // what waited for this user hash goes too, each packet once (VF-11)
+        flushPending(c, key, u)
+        // messages waiting for it: by address, and by user hash wherever it connects from now
+        val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
+        ids.forEach { id -> outbox.all().firstOrNull { it.id == id }?.let { deliver(c, it) } }
+        // read receipts we owe it
+        if (partage(c)) owedReads(u).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
+    }
+
+    /** Sends what waited for this client, by address and by user hash, each packet once (VF-11). */
+    private fun flushPending(c: PeerConnection, key: String, u: String) {
         val byAddress = pending.remove(key).orEmpty()
         val byUser = pendingByUser.remove(u).orEmpty()
         val out = java.util.IdentityHashMap<RawPacket, Boolean>()
@@ -354,11 +364,6 @@ class Community(
                 Journal.debug(TAG) { "Message Partage P2P non envoyé : ce client n'est pas Partage P2P" }
             }
         }
-        // messages waiting for it: by address, and by user hash wherever it connects from now
-        val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
-        ids.forEach { id -> outbox.all().firstOrNull { it.id == id }?.let { deliver(c, it) } }
-        // read receipts we owe it
-        if (partage(c)) owedReads(u).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
     }
 
     /** A friend shows up: learn its user hash and nickname. */
@@ -1286,24 +1291,27 @@ class Community(
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         // files for some people only are listed to them alone (CF-25, attachments)
         val files = shared().filter { privateFiles.mayGet(it.known.md4Hex, u) { h -> isFriend(h) } }.take(MAX_LISTED)
-        val parts = files.map { f ->
-            val k = f.known
-            val name = k.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
-            val large = k.size > 0xFFFFFFFFL
-            val tagBytes = (1 + 2 + 1 + 2 + name.size) + (1 + 2 + 1 + 4) + if (large) (1 + 2 + 1 + 4) else 0
-            buf(16 + 4 + 2 + 4 + tagBytes) {
-                put(hexBytes(k.md4Hex)).putInt(ourId()).putShort(ourPort().toShort()).putInt(if (large) 3 else 2)
-                put(TAGTYPE_STRING).putShort(1).put(FT_FILENAME).putShort(name.size.toShort()).put(name)
-                put(TAGTYPE_UINT32).putShort(1).put(FT_FILESIZE).putInt((k.size and 0xFFFFFFFFL).toInt())
-                if (large) put(TAGTYPE_UINT32).putShort(1).put(FT_FILESIZE_HI).putInt((k.size ushr 32).toInt())
-            }
-        }
+        val parts = files.map { listEntry(it) }
         val fit = fitList(parts)
         if (fit.size < parts.size) Journal.w(TAG, "Liste limitée à ${fit.size} fichier(s) sur ${parts.size} : au-delà, eMule refuserait le paquet")
         val body = ByteBuffer.allocate(4 + fit.sumOf { it.size }).order(ByteOrder.LITTLE_ENDIAN)
         body.putInt(fit.size); fit.forEach { body.put(it) }
         c.send(RawPacket(EDONKEY, OP_ASKSHAREDFILESANSWER, body.array()))
         Journal.i(TAG, "Liste de ${fit.size} fichier(s) partagé(s) envoyée à ${c.remoteName() ?: ip}")
+    }
+
+    /** One entry of our list: hash, our address, name and size tags (as eMule sends them). */
+    private fun listEntry(f: SharedEntry): ByteArray {
+        val k = f.known
+        val name = k.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
+        val large = k.size > 0xFFFFFFFFL
+        val tagBytes = (1 + 2 + 1 + 2 + name.size) + (1 + 2 + 1 + 4) + if (large) (1 + 2 + 1 + 4) else 0
+        return buf(16 + 4 + 2 + 4 + tagBytes) {
+            put(hexBytes(k.md4Hex)).putInt(ourId()).putShort(ourPort().toShort()).putInt(if (large) 3 else 2)
+            put(TAGTYPE_STRING).putShort(1).put(FT_FILENAME).putShort(name.size.toShort()).put(name)
+            put(TAGTYPE_UINT32).putShort(1).put(FT_FILESIZE).putInt((k.size and 0xFFFFFFFFL).toInt())
+            if (large) put(TAGTYPE_UINT32).putShort(1).put(FT_FILESIZE_HI).putInt((k.size ushr 32).toInt())
+        }
     }
 
     // ---- comments (ED-68) ----
