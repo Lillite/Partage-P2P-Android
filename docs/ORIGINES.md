@@ -1183,19 +1183,19 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-2 |Ports rouverts sur la nouvelle box (ou nouvelle adresse locale) après un changement de réseau | eMule (UPnP), qBittorrent | eMule | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper + net-ed2k | Combine : eMule + qBittorrent | Réimplémentation | Fait, PR 55 |
 | CX-3 |Sources et téléchargements gardés pendant la bascule réseau (aucune erreur, aucune source oubliée) | eMule | eMule | — | — | eD2k | net-ed2k + jed2k | — | Réimplémentation | Fait, PR 55 |
 | CX-4 |Reprise réseau dès qu'Android valide le nouveau réseau (2 s au plus) | Android (NET_CAPABILITY_VALIDATED) | — | — | Android | — | core/net/NetworkChangeDebouncer + app | — | Réimplémentation | Fait, PR 55 : 2 000 → 300 ms |
-| CX-5 |Vérification que libtorrent rouvre UPnP / NAT-PMP sur la nouvelle box | libtorrent (reopen_network_sockets) | — | libtorrent | — | UPnP, NAT-PMP | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-5 |Vérification que libtorrent rouvre UPnP / NAT-PMP sur la nouvelle box | libtorrent (reopen_network_sockets) | — | libtorrent | — | UPnP, NAT-PMP | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) : reopen_map_ports demandé explicitement |
 | CX-6 |Une seule reprise par rafale d'événements réseau, aucune perdue | Partage P2P | — | — | Android | — | core/net/NetworkChangeDebouncer | — | Réimplémentation | Fait, PR 55 |
 | CX-7 |1re connexion serveur après l'ouverture des ports (8 s au plus) : ID haute d'emblée | eMule (attente UPnP avant connexion) | eMule | — | — | eD2k, UPnP | net-ed2k | — | Réimplémentation | Fait, PR 55 |
 | CX-8 |Une seule reconnexion pour l'ID haute si les ports s'ouvrent pendant la connexion | Partage P2P | eMule | — | — | eD2k | net-ed2k (Ed2kServers) | — | Réimplémentation | Fait, PR 55 |
 | CX-9 |Méthode d'ouverture de ports mémorisée par box | miniupnpc / libnatpmp (comportement), qBittorrent | — | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper (MethodMemory) | — | Réimplémentation | Fait, PR 55 : 7,9 → 2,6 s |
 | CX-10 |Ports demandés ensemble, contrôle UPnP propre à chaque box | Partage P2P | — | — | — | UPnP IGD | core/net/PortMapper (mapAll) | — | Réimplémentation | Fait, PR 55 : 18,5 → 7,9 s |
-| CX-11 |Port BitTorrent tiré une fois puis gardé quand il vaut 0 | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
-| CX-12 |État Kad écrit de façon atomique | Transmission (dht.dat), OPT-9 | eMule | Transmission | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-13 |Kad : nodes.dat et amorçage par les pairs si les contacts enregistrés ne répondent pas | eMule, aMule | eMule, aMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-14 |Dernier serveur à ID haute essayé en premier | eMule (serveur favori) | eMule | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Prévu (lot 2) |
-| CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
-| CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-11 |Port BitTorrent tiré une fois puis gardé quand il vaut 0 | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) : même port sur 3 démarrages |
+| CX-12 |État Kad écrit de façon atomique | Transmission (dht.dat), OPT-9 | eMule | Transmission | — | Kad | net-ed2k | — | Réimplémentation | Fait, lot 2 (AtomicWriteTest, DemarrageAChaudTest) : identifiant Kad gardé après un arrêt brutal |
+| CX-13 |Kad : nodes.dat et amorçage par les pairs si les contacts enregistrés ne répondent pas | eMule, aMule | eMule, aMule | — | — | Kad | net-ed2k | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudTest) : repli à 20 s |
+| CX-14 |Dernier serveur à ID haute essayé en premier | eMule (serveur favori) | eMule | — | — | eD2k | net-ed2k | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudTest) : 1re connexion 21,1 → 1,1 s |
+| CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Fait, lot 2 (ParallelStartTest) : 1 000 → 601 ms |
+| CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
+| CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
 | CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Prévu (lot 3) |
 | CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Prévu (lot 3) |
 | CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Prévu (lot 3) |
@@ -1207,7 +1207,7 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-26 |Mesures de connexion publiées dans le tableau de performances | Partage P2P | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu (lot 5) |
 | CX-27 |eMule démarre avec les options du réseau réel ; ouverture des ports changée sans redémarrer | rapport de diagnostic du mainteneur (build 514) | eMule | — | — | — | net-ed2k + app | — | Réimplémentation | Fait, PR 55 |
 | CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
-| CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 (IpFilterCacheTest) : 248 → 17 ms |
 | CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
 
 ## DG
