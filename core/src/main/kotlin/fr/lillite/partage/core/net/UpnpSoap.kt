@@ -73,12 +73,33 @@ internal object UpnpSoap {
         }
     }
 
-    fun secureXml(bytes: ByteArray) = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = true
-        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-        isExpandEntityReferences = false
-    }.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+    /**
+     * Parses a box's XML with no DOCTYPE and no entity (XXE): the box is on the local network but
+     * not trusted. The features are set on the factory itself; Android's parser, which refuses
+     * some of them, never resolves external entities anyway.
+     */
+    fun secureXml(bytes: ByteArray): org.w3c.dom.Document {
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        try {
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        } catch (_: javax.xml.parsers.ParserConfigurationException) {
+            // Android: not supported, and no external entity is ever loaded there
+        }
+        try {
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        } catch (_: javax.xml.parsers.ParserConfigurationException) {
+            // same as above
+        }
+        try {
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        } catch (_: javax.xml.parsers.ParserConfigurationException) {
+            // same as above
+        }
+        factory.isExpandEntityReferences = false
+        return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+    }
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
