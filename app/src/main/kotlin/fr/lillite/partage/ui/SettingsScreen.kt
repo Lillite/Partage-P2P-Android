@@ -190,7 +190,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // RX-1: « i2p », « dht », « réseaux »… find the page of every network
             val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
             if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
-            if (found.isEmpty() && !display && !diagnostic && !networks) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            val shortcut = display || diagnostic || networks
+            if (found.isEmpty() && !shortcut) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
