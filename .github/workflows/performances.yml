@@ -7,6 +7,9 @@
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:
