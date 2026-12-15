@@ -9,6 +9,12 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+def echappe(texte: str, propriete: bool = False) -> str:
+    """Échappement des commandes de workflow GitHub (% d'abord ; « : » et « , » dans un titre)."""
+    texte = texte.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return texte.replace(":", "%3A").replace(",", "%2C") if propriete else texte
+
+
 def main() -> None:
     total = echecs = 0
     lignes = []
@@ -31,7 +37,7 @@ def main() -> None:
                 premiere = message[0][:300] if message else "échec"
                 lignes.append(f"| `{nom}` | {premiere.replace('|', '/')} |")
                 # le nom du test aussi dans le message : le journal brut n'affiche pas le titre
-                print(f"::error title=Test en échec : {nom}::{nom} : {premiere}")
+                print(f"::error title={echappe('Test en échec : ' + nom, True)}::{echappe(nom + ' : ' + premiere)}")
     resume = os.environ.get("GITHUB_STEP_SUMMARY")
     texte = [f"## Tests : {echecs} en échec sur {total}\n"]
     if lignes:

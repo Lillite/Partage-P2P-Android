@@ -25,6 +25,19 @@ class TestResumeTests(unittest.TestCase):
         self.assertIn("DetailTorrentTest.lb11 : java.lang.AssertionError: Failed: assertExists.", ligne.split("::", 2)[2])
         self.assertIn("1 en échec sur 2", sortie)
 
+    def test_echappement(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "TEST-x.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite><testcase classname="a.B" name="cas[1, 2]">'
+                        '<failure message="100% faux"/></testcase></testsuite>')
+            env = dict(os.environ)
+            env.pop("GITHUB_STEP_SUMMARY", None)
+            sortie = subprocess.run([sys.executable, os.path.join(ICI, "resume-tests.py"), d],
+                                    capture_output=True, text=True, env=env, check=True).stdout
+        ligne = [l for l in sortie.splitlines() if l.startswith("::error")][0]
+        self.assertIn("title=Test en échec %3A B.cas[1%2C 2]::", ligne)
+        self.assertTrue(ligne.endswith("::B.cas[1, 2] : 100%25 faux"), ligne)
+
 
 if __name__ == "__main__":
     unittest.main()
