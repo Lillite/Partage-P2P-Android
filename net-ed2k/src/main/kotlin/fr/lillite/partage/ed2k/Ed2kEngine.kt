@@ -1036,11 +1036,15 @@ class Ed2kEngine(
      */
     fun reconnectServer(): Long = if (session == null) 0 else srv.reconnectPrimary()
 
+    /** EM-14: true after « Déconnecter » until the user connects again (no automatic reconnection). */
+    val serversStoppedByUser: Boolean get() = srv.stoppedByUser
+
     /**
      * « Réessayer l'ouverture du port »: forgets what is known of the box and opens the ports again,
      * without restarting eMule; once they are open, a low-ID login gets its one reconnection for a
      * high ID (same rules as at start). False when eMule is stopped or the setting is off.
      */
+    @Synchronized
     fun retryPortMapping(): Boolean {
         if (session == null || !options.portMapping) return false
         Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé")

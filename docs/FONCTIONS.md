@@ -70,7 +70,7 @@ Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**,
 
 ### Réglages
 
-Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publics et privés, Filtre
+Tous les réseaux (chaque réseau et sous-réseau : BitTorrent, I2P et le routeur i2pd, eMule, Kad, IRC, annuaire…, activé ou non, son état réel et un test pour chacun, famille RX), Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publics et privés, Filtre
 IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un torrent, Empreintes
 d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,

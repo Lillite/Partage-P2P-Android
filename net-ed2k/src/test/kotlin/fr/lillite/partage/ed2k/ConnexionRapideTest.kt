@@ -362,7 +362,10 @@ class ConnexionRapideTest {
         // with no server at all, the button simply connects
         e.disconnectServers()
         waitFor(what = "déconnecté") { e.state.value.server == null }
+        // EM-14: the automatic repair must leave a by-hand disconnection alone
+        assertTrue("déconnexion à la main non signalée", e.serversStoppedByUser)
         assertEquals(0L, e.reconnectServer())
         waitFor(what = "reconnecté") { e.state.value.server != null }
+        assertFalse("le bouton « Reconnecter » rend la main à la connexion automatique", e.serversStoppedByUser)
     }
 }
