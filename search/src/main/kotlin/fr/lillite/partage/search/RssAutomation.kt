@@ -84,9 +84,14 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     @Synchronized fun setFeeds(f: List<RssFeed>) {
         // A removed private feed takes its sealed address with it.
         val gone = state.feeds.map { it.url }.toSet() - f.map { it.url }.toSet()
+        // LD-33: a header taken off (or its feed removed) takes its sealed value with it
+        val headersBefore = state.feeds.flatMap { it.headers.values }.toSet()
+        val headersNow = f.flatMap { it.headers.values }.toSet()
         state = state.copy(feeds = f)
         save()
         if (gone.any { it.startsWith(SEALED) }) dropSecrets(gone)
+        val dropped = (headersBefore - headersNow).filter { it.startsWith(SEALED) }.toSet()
+        if (dropped.isNotEmpty()) dropSecrets(dropped)
     }
     @Synchronized fun setRules(r: List<RssRule>) { state = state.copy(rules = r); save() }
 

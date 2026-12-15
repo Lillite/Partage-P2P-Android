@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -321,6 +322,8 @@ class TorrentEngine(
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         trackerJob = scope.launch(Dispatchers.IO) { trackerLoop() }
         ticker = scope.launch { tick() }
+        // a new session has none of the classes of the one before
+        utpClass = -1
         applyUtpClass()
         if (!automationStarted) { automationStarted = true; scope.launch(Dispatchers.IO) { automationLoop() } }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler() }
@@ -393,9 +396,11 @@ class TorrentEngine(
     private fun applyAutomationChange(a0: BtAutomationSettings, a1: BtAutomationSettings) {
         val utpChanged = a0.utpDownloadLimit != a1.utpDownloadLimit || a0.utpUploadLimit != a1.utpUploadLimit
         val rangesChanged = a0.countryFilter != a1.countryFilter || a0.blocklistUrls != a1.blocklistUrls
-        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0 }
+        // a list taken off stops at once: the merged file of the old addresses is dropped
+        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0; runCatching { blocklistFile.delete() } }
         if (rangesChanged && session.isRunning) applyIpFilter()
         if (utpChanged && session.isRunning) applyUtpClass()
+        if (a0.autoUpload.floorKiB != a1.autoUpload.floorKiB || a0.autoUpload.highDeltaMs != a1.autoUpload.highDeltaMs) autoUpload = autoUploadOf(a1.autoUpload)
     }
 
     private fun altNow() = settings.altSpeed || settings.schedule.isActive(java.time.LocalDateTime.now())
@@ -410,6 +415,12 @@ class TorrentEngine(
         val up = if (auto > 0 && base.autoUploadLimit) (if (base.uploadLimit > 0) minOf(base.uploadLimit, auto) else auto) else base.uploadLimit
         // LD-14 to LD-19: network, roaming, call, charger, week grid
         val (dl, ul) = automationLimits(base.downloadLimit, up)
+        // « no upload » (Wi-Fi or charger only, download-only hours): no peer is unchoked, rather
+        // than 1 byte/s, which would also hold back the requests of our own download
+        if (ul == 1) {
+            return base.copy(listenPort = sessionPort, downloadLimit = dl, uploadLimit = 0).toSettingsPack()
+                .setInteger(org.libtorrent4j.swig.settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
+        }
         return base.copy(listenPort = sessionPort, downloadLimit = dl, uploadLimit = ul).toSettingsPack()
     }
 
@@ -441,8 +452,9 @@ class TorrentEngine(
         Journal.i(TAG, "Réseau changé : sockets rouvertes, $n torrents réannoncés")
     }
 
-    fun pauseAll() = synchronized(sessionLock) { if (session.isRunning) session.pause() }
-    fun resumeAll() = synchronized(sessionLock) { if (session.isRunning) session.resume() }
+    // the user's own choice: the automation (LD-19, LD-30) no longer resumes on its own after it
+    fun pauseAll() = synchronized(sessionLock) { autoPaused = false; if (session.isRunning) session.pause() }
+    fun resumeAll() = synchronized(sessionLock) { autoPaused = false; if (session.isRunning) session.resume() }
     val isAllPaused: Boolean get() = runCatching { session.isRunning && session.isPaused }.getOrDefault(false)
 
     // ---- Statistics ----
@@ -549,7 +561,13 @@ class TorrentEngine(
 
     // ---- Automatic upload limit (OPT-3) ----
 
-    private val autoUpload = AutoUpload()
+    // LD-12: the floor and the delay chosen by the user (OPT-3's values by default)
+    @Volatile private var autoUpload = autoUploadOf(settings.automation.autoUpload)
+
+    private fun autoUploadOf(b: AutoUploadBounds): AutoUpload {
+        val high = b.highDeltaMs.coerceIn(30, 2000)
+        return AutoUpload(floor = b.floorKiB.coerceIn(1, 1_000_000) * 1024, highDelta = high, lowDelta = minOf(50, high / 3))
+    }
     /** Limit set by [AutoUpload] and applied now, in bytes/s; 0 = none. */
     @Volatile var autoUploadApplied = 0
         private set
@@ -1747,6 +1765,7 @@ class TorrentEngine(
 
     fun setLimits(id: String, download: Int, upload: Int, connections: Int? = null, uploads: Int? = null) {
         ownLimits[id] = download to upload
+        if (id in shared) meta.update(id) { it.copy(ownDownload = download.coerceAtLeast(0), ownUpload = upload.coerceAtLeast(0)) }
         withHandle(id) { h ->
             h.setDownloadLimit(download)
             h.setUploadLimit(upload)
@@ -1804,6 +1823,9 @@ class TorrentEngine(
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
         pendingHarvest.remove(id)
+        // lot 3b: what the automation kept about this torrent
+        healthCache.remove(id); ownLimits.remove(id); shared.remove(id); smartForced.remove(id)
+        lastReplies.keys.removeIf { it.startsWith("$id|") }
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
@@ -1836,8 +1858,9 @@ class TorrentEngine(
             connections = st.getNum_connections(),
             connectionsLimit = st.getConnections_limit(),
             uploadsLimit = st.getUploads_limit(),
-            downloadLimit = h.downloadLimit,
-            uploadLimit = h.uploadLimit,
+            // LD-8: while a share is set, the torrent's own limits are shown (and kept by the dialog)
+            downloadLimit = ownOf(id)?.first ?: h.downloadLimit,
+            uploadLimit = ownOf(id)?.second ?: h.uploadLimit,
             superSeeding = flags.and_(TorrentFlags.SUPER_SEEDING).non_zero(),
             firstLast = meta[id].firstLast ?: settings.firstLastPiecesFirst,
             sources = TorrentSourceFlags(
@@ -2577,8 +2600,13 @@ class TorrentEngine(
      * never a tracker resting for this torrent. Recorded, so that only these are ever rested or
      * taken back.
      */
+    /** The catalogue's trackers are added (public ones, or the WebTorrent ones). */
+    private fun catalogueOn() = settings.addFallbackTrackers || (settings.webtorrent && settings.addWebTorrentTrackers)
+
     private fun addPublicTrackers(h: TorrentHandle, starving: Boolean = false): Int {
-        if (!settings.addFallbackTrackers && !(settings.webtorrent && settings.addWebTorrentTrackers)) return 0
+        val userList = settings.automation.userTrackers.filter { Trackers.valid(it) }
+        // LD-4: the user's own list does not depend on the catalogue switches
+        if (!catalogueOn() && userList.isEmpty()) return 0
         if (isPrivate(h)) return 0
         // A magnet does not say yet whether its torrent is private: the public trackers wait for
         // its file list, unless it finds too few peers to get it (taken back if it is private).
@@ -2587,24 +2615,27 @@ class TorrentEngine(
         val existing = h.trackers()
         val urls = existing.map { it.url() }
         val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
-        val candidates = publicTrackers.select(networkFor(urls), familyChoice()) +
-            (if (settings.addFallbackTrackers) personalTrackers else emptyList()) +
-            settings.automation.userTrackers.filter { Trackers.valid(it) }
+        val catalogue = if (!catalogueOn()) emptyList() else
+            publicTrackers.select(networkFor(urls), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
         val add = ArrayList<String>()
-        for (u in candidates) {
+        val mine = ArrayList<String>()
+        // the user's own trackers first (never rested nor pruned by the catalogue), then the catalogue
+        for (u in userList + catalogue) {
             val key = TrackerUrl.parse(u)?.key ?: continue
             if (!have.add(key)) continue
-            if (publicTrackers.rest.isResting(id, u) || publicTrackers.isUserRemoved(id, u)) continue
+            if (publicTrackers.isUserRemoved(id, u)) continue
+            if (u in userList) { mine += u; continue }
+            if (publicTrackers.rest.isResting(id, u)) continue
             add += u
         }
-        if (add.isEmpty()) return 0
+        if (add.isEmpty() && mine.isEmpty()) return 0
         val tier = ((existing.maxOfOrNull { it.tier() } ?: -1) + 1).coerceAtMost(Short.MAX_VALUE.toInt()).toShort()
-        add.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
-        publicTrackers.recordAdded(id, add)
+        (mine + add).forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+        if (add.isNotEmpty()) publicTrackers.recordAdded(id, add)
         // A magnet does not say yet whether the torrent is private: remembered, to be taken back.
-        if (h.torrentFile() == null) rememberAdded(id, add)
-        Journal.d(TAG, "$id : ${add.size} tracker(s) public(s) ajouté(s)")
-        return add.size
+        if (h.torrentFile() == null) rememberAdded(id, mine + add)
+        Journal.d(TAG, "$id : ${add.size} tracker(s) public(s) et ${mine.size} de la liste personnelle ajouté(s)")
+        return add.size + mine.size
     }
 
     /** Puts back trackers whose rest is over (or that the torrent needs now). */
@@ -2663,7 +2694,10 @@ class TorrentEngine(
         val h = a.handle()
         if (!h.isValid) return
         val url = a.trackerUrl()
-        runCatching { checkSuperseded(h, a.errorMessage()) }
+        val added = url in publicTrackers.addedTo(idOf(h)) || url in settings.automation.userTrackers
+        // LD-7: only the torrent's own trackers say it was replaced (a public tracker the app
+        // added answers « torrent not found » for any torrent it does not know)
+        if (!added) runCatching { checkSuperseded(h, a.errorMessage()) }
         if (url in publicTrackers.addedTo(idOf(h))) publicTrackers.health.failure(url)
     }
 
@@ -2994,9 +3028,14 @@ class TorrentEngine(
         }
     }
 
-    /** Fetches a .torrent over HTTP(S) with strict limits: no redirects to other schemes, 10 MiB max. */
-    fun fetchTorrent(url: String): ByteArray {
+    /**
+     * Fetches a .torrent over HTTP(S) with strict limits: no redirects to other schemes, 10 MiB max.
+     * LD-33: [headers] (a feed's cookies) are sent to the host of [url] only, never after a
+     * redirect to another host.
+     */
+    fun fetchTorrent(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
         var target = URI(url)
+        val host = target.host.orEmpty()
         repeat(5) {
             require(target.scheme == "https" || target.scheme == "http") { "Adresse non prise en charge" }
             fr.lillite.partage.core.LocalHosts.requireSecure(target)
@@ -3005,6 +3044,7 @@ class TorrentEngine(
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", "PartageP2P")
+            if (target.host.equals(host, ignoreCase = true)) headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             try {
                 when (c.responseCode) {
                     in 300..399 -> {
@@ -3114,10 +3154,10 @@ class TorrentEngine(
         }
         runCatching { shareRates() }
         val reason = settings.automation.network.decide(phone, 0, 0).reason
-        _automation.value = _automation.value.copy(
+        _automation.update { it.copy(
             reason = reason, grid = settings.automation.grid.now(java.time.LocalDateTime.now()),
             vpn = vpnState(), pausedBy = reasons,
-        )
+        ) }
     }
 
     /** The limit each torrent chose for itself (LD-8: kept apart from the shares). */
@@ -3136,7 +3176,9 @@ class TorrentEngine(
         val list = _torrents.value
         val anyPriority = list.any { meta[it.id].priority != BandwidthPriority.NORMAL }
         if (!anyPriority && a.rateGroups.isEmpty()) {
-            if (shared.isNotEmpty()) applyShares(emptyMap(), emptyMap())
+            // after a restart, limits saved while shares were set are given back once
+            if (shared.isNotEmpty() || !ownChecked) applyShares(emptyMap(), emptyMap())
+            ownChecked = true
             return
         }
         val (down, upl) = shares(list, anyPriority)
@@ -3168,16 +3210,28 @@ class TorrentEngine(
     private fun applyShares(down: Map<String, Long>, upl: Map<String, Long>) {
         forEachHandle { h ->
             val id = idOf(h)
-            val own = ownLimits.getOrPut(id) { h.getDownloadLimit() to h.getUploadLimit() }
+            // own limits kept in the meta: after a restart the handle holds the last share, not them
+            val own = ownLimits.getOrPut(id) {
+                meta[id].takeIf { it.ownDownload >= 0 }?.let { it.ownDownload to it.ownUpload } ?: (h.getDownloadLimit() to h.getUploadLimit())
+            }
             if (id !in down && id !in upl) {
-                if (shared.remove(id)) { h.setDownloadLimit(own.first); h.setUploadLimit(own.second) }
+                if (shared.remove(id) || meta[id].ownDownload >= 0) {
+                    h.setDownloadLimit(own.first); h.setUploadLimit(own.second)
+                    meta.update(id) { it.copy(ownDownload = -1, ownUpload = -1) }
+                }
                 return@forEachHandle
             }
-            shared += id
+            // -1 (no limit in libtorrent) is kept as 0, the same « no limit », so that -1 still means « not saved »
+            if (shared.add(id)) meta.update(id) { it.copy(ownDownload = own.first.coerceAtLeast(0), ownUpload = own.second.coerceAtLeast(0)) }
             h.setDownloadLimit(RateShare.combine(own.first.toLong(), down[id] ?: 0).toInt())
             h.setUploadLimit(RateShare.combine(own.second.toLong(), upl[id] ?: 0).toInt())
         }
     }
+
+    @Volatile private var ownChecked = false
+
+    /** LD-8: the own limits of [id] while a share is set on it, null = no share. */
+    private fun ownOf(id: String): Pair<Int, Int>? = if (id in shared) ownLimits[id] else null
 
     /** LD-8: the share of the bandwidth of [id]. */
     fun setPriority(id: String, p: BandwidthPriority) {
@@ -3325,11 +3379,18 @@ class TorrentEngine(
         info.download_limit to info.upload_limit
     }
 
-    /** LD-14, for the tests: the general limits the session applies now (download, upload). */
-    internal fun sessionRateLimits(): Pair<Int, Int> = synchronized(sessionLock) {
+    /** LD-8, for the tests: the limits set on the handle of [id] now (download, upload). */
+    internal fun handleLimits(id: String): Pair<Int, Int>? = withHandle(id) { it.getDownloadLimit() to it.getUploadLimit() }
+
+    /** LD-14, for the tests: what the session applies now (download limit, upload limit, unchoke slots). */
+    internal fun sessionRateLimits(): Triple<Int, Int, Int> = synchronized(sessionLock) {
         val p = session.swig().get_settings()
-        p.get_int(org.libtorrent4j.swig.settings_pack.int_types.download_rate_limit.swigValue()) to
-            p.get_int(org.libtorrent4j.swig.settings_pack.int_types.upload_rate_limit.swigValue())
+        val t = org.libtorrent4j.swig.settings_pack.int_types.download_rate_limit
+        Triple(
+            p.get_int(t.swigValue()),
+            p.get_int(org.libtorrent4j.swig.settings_pack.int_types.upload_rate_limit.swigValue()),
+            p.get_int(org.libtorrent4j.swig.settings_pack.int_types.unchoke_slots_limit.swigValue()),
+        )
     }
 
     // LD-20 to LD-23: automation of the torrents
@@ -3362,6 +3423,7 @@ class TorrentEngine(
             stallWatch.forget(list.map { it.id }.toSet())
         }
         smartSeed(list)
+        runCatching { recheckCountryBase() }
     }
 
     /**
@@ -3369,20 +3431,30 @@ class TorrentEngine(
      * seeds that nobody else seeds while peers wait are kept active even when the queue is full.
      */
     private fun smartSeed(list: List<BtTorrent>) {
+        // after a restart, the seeds taken out of the queue before are known again
+        if (!smartLoaded) { smartForced += meta.idsWhere { it.smartForced }; smartLoaded = true }
         val want = if (!settings.automation.smartSeeding || !settings.queueing) emptySet() else
             SmartSeeding.order(list.filter { it.totalSeedsInSwarm <= 1 && it.totalPeersInSwarm > 0 && !it.isPrivate }).take(3).toSet()
         for (id in smartForced.toList() - want) {
-            withHandle(id) { h -> h.setFlags(TorrentFlags.AUTO_MANAGED); smartForced.remove(id) }
+            smartForced.remove(id)
+            meta.update(id) { it.copy(smartForced = false) }
+            withHandle(id) { h ->
+                // a torrent the user paused meanwhile stays paused, outside the queue
+                if (!h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) h.setFlags(TorrentFlags.AUTO_MANAGED)
+            }
         }
         for (id in want - smartForced) {
             val t = list.firstOrNull { it.id == id } ?: continue
             if (!t.autoManaged || t.state == TransferState.FINISHED) continue
             withHandle(id) { h ->
                 h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.resume(); smartForced += id
+                meta.update(id) { it.copy(smartForced = true) }
                 torrentLog.add(id, "Partage intelligent : seule source de cet essaim, gardé actif")
             }
         }
     }
+
+    @Volatile private var smartLoaded = false
 
     /** Every 10 minutes: removal by ratio, age or space (LD-20), recheck (LD-23). */
     private fun automationTenMinutes() {
@@ -3423,7 +3495,8 @@ class TorrentEngine(
             for (p in h.peerInfo()) {
                 if (p.connectionType() != org.libtorrent4j.PeerInfo.ConnectionType.STANDARD_BITTORRENT) continue
                 val ip = hostOf(p.ip())
-                val key = idOf(h) + "|" + ip
+                // one entry per endpoint: several peers behind one address are judged apart
+                val key = idOf(h) + "|" + p.ip()
                 seenNow += key
                 val cur = LeechRule.Seen(p.client().orEmpty(), p.progress(), p.totalDownload(), p.totalUpload())
                 val why = when {
@@ -3457,16 +3530,32 @@ class TorrentEngine(
     /** LD-28, LD-29: ranges added to the IP filter on top of the existing ones. */
     private fun automationRanges(): List<IpRange> {
         val cf = settings.automation.countryFilter
-        countryBlocked = if (cf.mode == CountryFilter.Mode.OFF) emptyList() else countryRanges?.invoke(cf.blocked(knownCountries())).orEmpty()
+        // the ranges of countries are worked out again only when the filter or the GeoIP base changes
+        val known = if (cf.mode == CountryFilter.Mode.OFF) emptySet() else knownCountries()
+        val key = Triple(cf, known.size, countryRanges != null)
+        if (key != countryKey) {
+            countryBlocked = if (cf.mode == CountryFilter.Mode.OFF) emptyList() else countryRanges?.invoke(cf.blocked(known)).orEmpty()
+            countryKey = key
+        }
         if (blocklist.isEmpty() && blocklistFile.isFile && settings.automation.blocklistUrls.isNotEmpty()) {
             blocklist = runCatching { IpFilterParser.parse(blocklistFile.readText()) }.getOrDefault(emptyList())
         }
         val lists = if (settings.automation.blocklistUrls.isEmpty()) emptyList() else blocklist
-        _automation.value = _automation.value.copy(blocklistRanges = lists.size, countryRanges = countryBlocked.size)
+        _automation.update { it.copy(blocklistRanges = lists.size, countryRanges = countryBlocked.size) }
         return countryBlocked + lists
     }
 
     @Volatile private var blocklistsAt = 0L
+
+    @Volatile private var countryKey: Triple<CountryFilter, Int, Boolean>? = null
+
+    /** LD-28: the GeoIP base came (or changed) after the filter was set: the filter is applied again. */
+    private fun recheckCountryBase() {
+        val cf = settings.automation.countryFilter
+        if (cf.mode == CountryFilter.Mode.OFF) return
+        val k = countryKey ?: return
+        if (k.second != knownCountries().size || k.third != (countryRanges != null)) applyIpFilter()
+    }
 
     /** LD-29: downloads every block list, merges them, keeps the result (in the tracker loop, off the session lock). */
     private fun refreshBlocklists(force: Boolean = false) {
@@ -3509,6 +3598,18 @@ class TorrentEngine(
 
     @Volatile private var natPmpRenewAt = 0L
 
+    /** LD-31: the forwarding was turned off: back to the port of the settings. */
+    private fun vpnPortOff() {
+        if (_automation.value.forwardedPort <= 0) return
+        _automation.update { it.copy(forwardedPort = 0, forwardError = "") }
+        synchronized(sessionLock) {
+            if (session.isRunning && settings.listenPort != 0 && sessionPort != settings.listenPort) {
+                sessionPort = settings.listenPort
+                session.applySettings(effectivePack())
+            }
+        }
+    }
+
     /** LD-31: NAT-PMP to the VPN gateway, or the port typed for another VPN; the session listens on it. */
     private fun vpnPort() {
         val a = settings.automation
@@ -3520,17 +3621,19 @@ class TorrentEngine(
                 val udp = NatPmp.map(a.vpnGateway, udp = true, internal = 1, external = 0, lifetime = 60)
                 val m = tcp.getOrNull()
                 if (m == null) {
-                    _automation.value = _automation.value.copy(forwardError = tcp.exceptionOrNull()?.message.orEmpty())
+                    _automation.update { it.copy(forwardError = tcp.exceptionOrNull()?.message.orEmpty()) }
                     natPmpRenewAt = System.currentTimeMillis() + 30_000
                     return
                 }
                 natPmpRenewAt = System.currentTimeMillis() + NatPmp.renewIn(m.lifetime) * 1000L
-                if (udp.isFailure) Journal.w(TAG, "NAT-PMP : port UDP refusé par la passerelle")
+                val u = udp.getOrNull()
+                if (u == null) Journal.w(TAG, "NAT-PMP : port UDP refusé par la passerelle")
+                else if (u.external != m.external) Journal.w(TAG, "NAT-PMP : ports TCP ${m.external} et UDP ${u.external} différents ; µTP et DHT n'entrent pas par ce port")
                 m.external
             }
-            else -> return
+            else -> { vpnPortOff(); return }
         }
-        _automation.value = _automation.value.copy(forwardedPort = port, forwardError = "")
+        _automation.update { it.copy(forwardedPort = port, forwardError = "") }
         synchronized(sessionLock) {
             if (!session.isRunning || port == sessionPort) return
             sessionPort = port

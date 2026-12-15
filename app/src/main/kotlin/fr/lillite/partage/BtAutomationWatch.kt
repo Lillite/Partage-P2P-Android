@@ -64,6 +64,8 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
                 val bytes = engines.torrent.stats.value.let { it.sessionDownload + it.sessionUpload }
                 if (mobile && lastBytes in 0..bytes) count(bytes - lastBytes)
                 lastBytes = bytes
+                // LD-16: a new period starts the count again even when nothing flows (paused at the quota)
+                count(0)
                 val a = engines.btSettings().automation
                 val now = NetworkLimits.Now(
                     wifi = link == Link.WIFI, mobile = mobile, roaming = engines.roaming,
@@ -81,9 +83,10 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
     /** LD-16: adds bytes used on mobile data; warns once at the chosen share, and when reached. */
     private fun count(bytes: Long) {
         val q = engines.btSettings().automation.quota
-        if (q.bytes <= 0 || bytes <= 0) return
+        if (q.bytes <= 0 || bytes < 0) return
         val before = _quota.value
         var c = before.add(q, LocalDate.now(), bytes)
+        if (c == before) return
         val level = q.level(c.used)
         if (level != MobileQuota.Level.OK && !c.warned) {
             c = c.copy(warned = true)
@@ -136,10 +139,9 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
         if (!engines.btSettings().automation.supersededWarnings) return
         val items = engines.rss.items.values.flatten().map { it.title }.distinct()
         if (items.isEmpty()) return
-        for (t in engines.torrent.torrents.value) {
-            val newer = items.firstOrNull { Superseded.byFeed(t.name, it) } ?: continue
-            engines.torrent.markSupersededOnce(t.id, "Le flux propose « $newer »")
-        }
+        val torrents = engines.torrent.torrents.value
+        val newer = Superseded.newerOf(torrents.map { it.name }, items)
+        for (t in torrents) newer[t.name]?.let { engines.torrent.markSupersededOnce(t.id, "Le flux propose « $it »") }
     }
 
     private fun notify(id: Int, title: String, text: String) = runCatching {

@@ -802,7 +802,7 @@ Où : champ de type `WeekGrid` d'un réglage ci-dessus. Code : `net-bittorrent/s
 | `reducedDownload` | `Int` | `512 * 1024` | Limits of [GridAction.REDUCED], bytes/s (0 = none). |
 | `reducedUpload` | `Int` | `128 * 1024` | — |
 
-## Réglages imbriqués : `AutoRemove` (`AutoRemove`, 6 réglages)
+## Réglages imbriqués : `AutoRemove` (`AutoRemove`, 7 réglages)
 
 Où : champ de type `AutoRemove` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtAutomation.kt`.
 
@@ -814,6 +814,7 @@ Où : champ de type `AutoRemove` d'un réglage ci-dessus. Code : `net-bittorrent
 | `minFreeMiB` | `Long` | `0` | Removed, oldest complete first, while the free space is under this (MiB, 0 = not by space). |
 | `withFiles` | `Boolean` | `false` | The files go with the torrent. |
 | `keepCategories` | `Set<String>` | `emptySet()` | Never removed: torrents of these categories (a sub-category is covered). |
+| `includePrivate` | `Boolean` | `false` | Private torrents too (their tracker often asks for a seeding time: off by default). |
 
 ## Réglages imbriqués : `CountryFilter` (`CountryFilter`, 2 réglages)
 
@@ -861,4 +862,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 
-Total : 602 réglages documentés.
+Total : 603 réglages documentés.

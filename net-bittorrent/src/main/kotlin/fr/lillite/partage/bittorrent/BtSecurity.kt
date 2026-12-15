@@ -158,12 +158,20 @@ object VpnGuard {
      */
     fun state(enabled: Boolean, chosen: String, present: Set<String>): State = when {
         !enabled || chosen.isBlank() -> State.OFF
-        chosen.split(',').map { it.trim() }.filter { it.isNotEmpty() }.all { it in present || ifaceOfAddress(it, present) } -> State.UP
+        chosen.split(',').map { clean(it) }.filter { it.isNotEmpty() }.all { it in present } -> State.UP
         else -> State.DOWN
     }
 
-    /** An address given instead of a name (« 10.2.0.2 ») is checked against the addresses listed in [present]. */
-    private fun ifaceOfAddress(chosen: String, present: Set<String>): Boolean = chosen.first().isDigit() && chosen in present
+    /**
+     * A name (« tun0 ») or an address (« 10.2.0.2 », « [fd00::2] ») as the interface list gives
+     * it: brackets, a port (« tun0:6881 ») and a zone (« %wlan0 ») are taken off.
+     */
+    internal fun clean(entry: String): String {
+        val t = entry.trim()
+        if (t.startsWith("[")) return t.substringAfter('[').substringBefore(']').substringBefore('%')
+        // one colon: a name or an IPv4 address with a port; several: a bare IPv6 address
+        return (if (t.count { it == ':' } == 1) t.substringBefore(':') else t).substringBefore('%')
+    }
 }
 
 /** LD-31: NAT-PMP (RFC 6886) port mapping asked of a VPN gateway (the way Proton VPN forwards a port). */
@@ -207,7 +215,10 @@ object NatPmp {
                 val buf = ByteArray(32)
                 val p = DatagramPacket(buf, buf.size)
                 val got = runCatching { s.receive(p) }.isSuccess
-                if (got) return@runCatching parse(buf, p.length).getOrThrow()
+                // only the gateway's answer to this very request (op 128 + 1 for UDP, + 2 for TCP)
+                val fromGateway = got && (p.address == to.address && p.port == port)
+                val mine = fromGateway && p.length >= 2 && (buf[1].toInt() and 0xFF) == 128 + (if (udp) 1 else 2)
+                if (mine) return@runCatching parse(buf, p.length).getOrThrow()
                 wait *= 2
             }
             error("la passerelle $gateway ne répond pas en NAT-PMP")

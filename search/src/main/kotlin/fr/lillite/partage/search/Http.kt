@@ -79,7 +79,7 @@ object Http {
 
     /** A GET; LD-33: with a feed's own [headers] (cookies, identifiers), never logged. */
     suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P", headers: Map<String, String> = emptyMap()): String =
-        execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
+        execute(if (headers.isEmpty()) client else FeedAuth.sameHostOnly(client, url, headers.keys), Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").apply { headers.forEach { (k, v) -> header(k, v) } }.build())
 
     /** A JSON request with the site's [headers] (API keys), for trackers with an API. */

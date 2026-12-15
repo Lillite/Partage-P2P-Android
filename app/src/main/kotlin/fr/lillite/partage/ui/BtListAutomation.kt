@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -42,7 +43,9 @@ object BtListAutomation {
     /** LD-1: one chip per tracker state (with its count); hosts stay in the filter menu. */
     @Composable
     fun Chips(torrents: List<BtTorrent>, health: Map<String, TrackerHealth>, current: TrackerFilter, onPick: (TrackerFilter) -> Unit) {
-        val counts = TrackerFilter.counts(torrents, health).filterKeys { it.kind != TrackerFilter.Kind.HOST }
+        val counts = androidx.compose.runtime.remember(torrents, health) {
+            TrackerFilter.counts(torrents, health).filterKeys { it.kind != TrackerFilter.Kind.HOST }
+        }
         if (counts.filterKeys { it.kind != TrackerFilter.Kind.ALL }.values.all { it == 0 } && current.kind == TrackerFilter.Kind.ALL) return
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             counts.forEach { (f, n) ->
@@ -66,7 +69,9 @@ object BtListAutomation {
     /** LD-7, LD-8: a line under the torrent when a newer version exists or its priority is not normal. */
     @Composable
     fun Badges(vm: MainViewModel, t: BtTorrent) {
-        val superseded = runCatching { vm.bt.supersededOf(t.id) }.getOrDefault("")
+        // put away at once on « Ignorer » (the engine saves it in the background)
+        var hidden by androidx.compose.runtime.remember(t.id) { androidx.compose.runtime.mutableStateOf(false) }
+        val superseded = if (hidden) "" else runCatching { vm.bt.supersededOf(t.id) }.getOrDefault("")
         val priority = runCatching { vm.bt.priorityOf(t.id) }.getOrDefault(BandwidthPriority.NORMAL)
         if (priority != BandwidthPriority.NORMAL) {
             Text("Priorité de débit ${priority.label.lowercase()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
@@ -74,7 +79,7 @@ object BtListAutomation {
         if (superseded.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Remplacé par une version plus récente : $superseded", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                TextButton({ vm.background { vm.bt.clearSuperseded(t.id) } }) { Text("Ignorer") }
+                TextButton({ hidden = true; vm.background { vm.bt.clearSuperseded(t.id) } }) { Text("Ignorer") }
             }
         }
     }

@@ -90,6 +90,9 @@ object I2pRouter {
     /** Returned by [start] while i2pd is still starting (a reseed server that is slow to answer). */
     const val STARTING = "démarrage en cours"
 
+    /** Given to onDone when a stop asked during the start stopped the router right after it. */
+    const val STOPPED = "arrêté à la demande pendant le démarrage"
+
     /** Default wait of [start] before it returns [STARTING] and lets the start finish alone. */
     const val START_WAIT_MS = 30_000L
 
@@ -124,18 +127,19 @@ object I2pRouter {
         var result: String? = null
         synchronized(lock) {
             if (running) return null
-            if (starting) return STARTING
+            // a newer start wins over a stop asked while the first one was still running
+            if (starting) { stopWhenStarted = false; return STARTING }
             starting = true
             stopWhenStarted = false
             thread(name = "i2pd-native-start", isDaemon = true) {
-                val r = runCatching { nativeStart(dataDir, config) }.getOrElse { it.message ?: it.toString() }
+                var r = runCatching { nativeStart(dataDir, config) }.getOrElse { it.message ?: it.toString() }
                 synchronized(lock) {
                     starting = false
                     lastError = r
                     if (r == null) {
                         running = true
-                        // a stop asked while starting is done now
-                        if (stopWhenStarted) stopLocked()
+                        // a stop asked while starting is done now, and said to the caller
+                        if (stopWhenStarted) { stopLocked(); r = STOPPED }
                     }
                 }
                 result = r

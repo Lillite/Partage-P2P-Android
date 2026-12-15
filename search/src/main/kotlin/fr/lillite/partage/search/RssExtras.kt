@@ -1,6 +1,9 @@
 package fr.lillite.partage.search
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 
 /**
  * LD-34 (BU-118): a feed whose items link to a web page instead of the .torrent: [pattern] (a
@@ -11,12 +14,17 @@ import kotlinx.serialization.Serializable
 data class LinkRewrite(val pattern: String, val replacement: String) {
     /** The rewritten address, or null when the pattern does not match (or does not compile). */
     fun apply(link: String): String? {
-        val re = runCatching { Regex(pattern) }.getOrNull() ?: return null
+        val re = compiled ?: return null
         if (!re.containsMatchIn(link)) return null
-        return runCatching { re.replace(link, replacement) }.getOrNull()?.takeIf { it != link }
+        val out = runCatching { re.replace(link, replacement) }.getOrNull()?.takeIf { it != link } ?: return null
+        // only an address the app can open: a web address or a magnet
+        return out.takeIf { o -> listOf("https://", "http://", "magnet:").any { o.startsWith(it, ignoreCase = true) } }
     }
 
-    val valid: Boolean get() = pattern.isNotBlank() && runCatching { Regex(pattern) }.isSuccess
+    /** Compiled once per rule, not per item. */
+    @Transient private val compiled: Regex? = runCatching { Regex(pattern) }.getOrNull()
+
+    val valid: Boolean get() = pattern.isNotBlank() && compiled != null
 
     companion object {
         /**
@@ -47,9 +55,19 @@ object FeedAuth {
 
     /** A header name and value a server accepts (no line break: no header injection). */
     fun valid(name: String, value: String): Boolean =
-        name.isNotBlank() && name.all { it.isLetterOrDigit() || it == '-' || it == '_' } && value.none { it == '\r' || it == '\n' }
+        name.isNotBlank() && name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' } &&
+            value.all { it == '\t' || it in ' '..'~' }
 
     fun isSecret(name: String): Boolean = name.lowercase() in SECRET || "token" in name.lowercase() || "key" in name.lowercase()
+
+    /** LD-33: a redirect to another host never carries the feed's cookies and headers. */
+    fun sameHostOnly(client: OkHttpClient, url: String, names: Set<String>): OkHttpClient {
+        val host = url.toHttpUrlOrNull()?.host ?: return client
+        return client.newBuilder().addNetworkInterceptor { chain ->
+            val req = chain.request()
+            chain.proceed(if (req.url.host.equals(host, ignoreCase = true)) req else req.newBuilder().apply { names.forEach { removeHeader(it) } }.build())
+        }.build()
+    }
 
     /** Cookies typed as « a=1; b=2 » or one per line, as one Cookie header value. */
     fun cookieHeader(text: String): String = text.split(';', '\n').map { it.trim() }.filter { '=' in it }.joinToString("; ")

@@ -14,6 +14,7 @@ import kotlin.random.Random
 class AutomationEngineTest {
     private val port = TestPorts.free()
     private val old = "http://old.example.org:6969/announce"
+    private val own = "http://private.example.org:6969/announce/cle1"
     private val mine = "udp://mine.example.org:6969/announce"
 
     private fun options(a: BtAutomationSettings, iface: String = "") = BtSettings(
@@ -21,19 +22,23 @@ class AutomationEngineTest {
         automation = a, networkInterface = iface,
     )
 
-    private fun torrent(root: File, name: String, private: Boolean): Pair<File, ByteArray> {
+    private fun torrent(root: File, name: String, private: Boolean, tracker: String = old): Pair<File, ByteArray> {
         val dir = File(root, "seed").apply { mkdirs() }
         val f = File(dir, name).apply { writeBytes(Random(name.hashCode()).nextBytes(256 * 1024 + 11)) }
-        return dir to TorrentBuilder().path(f).addTracker(old).setPrivate(private).generate().entry().bencode()
+        return dir to TorrentBuilder().path(f).addTracker(tracker).setPrivate(private).generate().entry().bencode()
     }
 
     private fun urls(e: TorrentEngine, id: String) = e.detail(id)?.trackers.orEmpty().map { it.url }
 
-    /** LD-3, LD-4, LD-6, LD-36: replace a host everywhere, user trackers, a rule per tracker; a private torrent is never touched. */
+    /**
+     * LD-3, LD-4, LD-6, LD-36: replace a host everywhere, user trackers, a rule per tracker. A
+     * private torrent gets no tracker from the app, and is changed only when the old address is
+     * already its own (a new passkey).
+     */
     @Test fun ld3Ld4Ld6Ld36TrackersOnPublicOnly() = runBlocking {
         val root = Files.createTempDirectory("bt3b").toFile()
         val (dir, pub) = torrent(root, "public.bin", false)
-        val (_, priv) = torrent(root, "prive.bin", true)
+        val (_, priv) = torrent(root, "prive.bin", true, own)
         val a = BtAutomationSettings(userTrackers = listOf(mine), trackerRules = listOf(TrackerRule("old.example.org", category = "Films")))
         val e = TorrentEngine(File(root, "data"), dir, options(a))
         try {
@@ -49,7 +54,12 @@ class AutomationEngineTest {
             assertEquals(1, e.replaceTracker("old.example.org", "new.example.org"))
             assertTrue(urls(e, p).any { "new.example.org" in it })
             assertFalse(urls(e, p).any { "old.example.org" in it })
-            assertTrue("le privé garde son tracker", old in urls(e, q))
+            assertTrue("le privé garde son tracker", own in urls(e, q))
+            assertFalse(urls(e, q).any { "new.example.org" in it })
+            // its own tracker with a new key: only the private torrent is changed
+            assertEquals(1, e.replaceTracker(own, "http://private.example.org:6969/announce/cle2"))
+            assertEquals(listOf("http://private.example.org:6969/announce/cle2"), urls(e, q))
+            assertTrue(urls(e, p).none { "private.example.org" in it })
         } finally {
             e.close()
             root.deleteRecursively()
@@ -61,14 +71,20 @@ class AutomationEngineTest {
         val root = Files.createTempDirectory("bt3b").toFile()
         val (dir, pub) = torrent(root, "public.bin", false)
         val a = BtAutomationSettings(utpDownloadLimit = 200 * 1024, utpUploadLimit = 50 * 1024)
-        val e = TorrentEngine(File(root, "data"), dir, options(a))
+        val e = TorrentEngine(File(root, "data"), dir, options(a).copy(uploadLimit = 1024 * 1024))
         try {
             e.start()
             val p = e.addTorrentBytes(pub)
-            waitFor(30) { e.torrents.value.any { it.id == p } }
+            waitFor(30) { e.torrents.value.any { it.id == p && it.state == fr.lillite.partage.core.TransferState.SEEDING } }
             assertEquals(BandwidthPriority.NORMAL, e.priorityOf(p))
             e.setPriority(p, BandwidthPriority.HIGH)
             assertEquals(BandwidthPriority.HIGH, e.priorityOf(p))
+            // the share of the general upload limit is set on the torrent; its own limit (none) is what the screen shows
+            waitFor(15) { (e.handleLimits(p)?.second ?: 0) > 0 }
+            assertTrue("aucune limite propre", (e.advanced(p)?.uploadLimit ?: 1) <= 0)
+            // back to « normal »: its own limit comes back
+            e.setPriority(p, BandwidthPriority.NORMAL)
+            waitFor(15) { (e.handleLimits(p)?.second ?: 1) <= 0 }
             waitFor(15) { e.utpClassLimits() == (200 * 1024 to 50 * 1024) }
         } finally {
             e.close()
@@ -87,9 +103,9 @@ class AutomationEngineTest {
             waitFor(15) { e.automation.value.pausedBy.isNotEmpty() }
             e.setPhoneState(NetworkLimits.Now(wifi = false, mobile = true, roaming = false, charging = true, inCall = false))
             waitFor(15) { e.automation.value.pausedBy.isEmpty() }
-            waitFor(15) { e.sessionRateLimits().second == 1 }
+            waitFor(15) { e.sessionRateLimits().third == 0 }
             e.setPhoneState(NetworkLimits.Now(wifi = true, mobile = false, roaming = false, charging = true, inCall = false))
-            waitFor(15) { e.sessionRateLimits().second != 1 }
+            waitFor(15) { e.sessionRateLimits().third != 0 }
         } finally {
             e.close()
             root.deleteRecursively()

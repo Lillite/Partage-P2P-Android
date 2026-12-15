@@ -79,11 +79,13 @@ data class AutoRemove(
     val withFiles: Boolean = false,
     /** Never removed: torrents of these categories (a sub-category is covered). */
     val keepCategories: Set<String> = emptySet(),
+    /** Private torrents too (their tracker often asks for a seeding time: off by default). */
+    val includePrivate: Boolean = false,
 ) {
     /** Torrents to remove now, with the reason, oldest complete first. Only complete ones. */
     fun pick(all: List<BtTorrent>, nowMs: Long, freeBytes: Long): List<Pair<BtTorrent, String>> {
         if (!enabled) return emptyList()
-        val done = all.filter { it.completedAt > 0 && it.progress >= 1f && !kept(it.category) }.sortedBy { it.completedAt }
+        val done = all.filter { it.completedAt > 0 && it.progress >= 1f && !kept(it.category) && mayTake(it) }.sortedBy { it.completedAt }
         val out = LinkedHashMap<String, Pair<BtTorrent, String>>()
         for (t in done) reasonOf(t, nowMs)?.let { out[t.id] = t to it }
         // only removing files frees space
@@ -106,6 +108,12 @@ data class AutoRemove(
             free += t.totalWanted
         }
     }
+
+    /**
+     * A private torrent only when chosen; with the files, never a torrent with nothing downloaded
+     * here (the user's own files, shared or created on the phone).
+     */
+    private fun mayTake(t: BtTorrent): Boolean = (includePrivate || !t.isPrivate) && (!withFiles || t.downloadedTotal > 0)
 
     private fun kept(category: String): Boolean = keepCategories.any { category == it || category.startsWith("$it/") }
 

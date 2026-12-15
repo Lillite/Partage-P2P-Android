@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,9 +25,29 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.search.FeedAuth
 import fr.lillite.partage.search.LinkRewrite
 import fr.lillite.partage.search.RssFeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** LD-33 (cookies and headers of a feed) and LD-34 (page address to .torrent address) in the feed's details. */
 object RssFeedExtras {
+    /**
+     * Opens an item in the add window. LD-33: a .torrent of a feed with cookies is fetched with
+     * them (same host only); otherwise as before.
+     */
+    fun open(vm: MainViewModel, f: RssFeed, i: fr.lillite.partage.search.RssItem) {
+        val torrent = i.torrentUrl
+        if (i.magnet != null || torrent == null || f.headers.isEmpty()) {
+            (i.magnet ?: torrent)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS) }
+            return
+        }
+        vm.background {
+            val bytes = vm.bt.fetchTorrent(torrent, vm.rss.headersOf(f))
+            // the add window opens on the main thread
+            android.os.Handler(android.os.Looper.getMainLooper()).post { vm.openAddFile(bytes, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, f.name) }
+        }
+    }
+
     @Composable
     fun Section(vm: MainViewModel, f: RssFeed, edit: ((RssFeed) -> RssFeed) -> Unit) {
         var headerDialog by remember { mutableStateOf(false) }
@@ -56,6 +77,7 @@ object RssFeedExtras {
 
     @Composable
     private fun HeaderDialog(vm: MainViewModel, close: () -> Unit, edit: ((RssFeed) -> RssFeed) -> Unit) {
+        val scope = rememberCoroutineScope()
         var name by remember { mutableStateOf("Cookie") }
         var value by remember { mutableStateOf("") }
         val clean = if (name.equals("Cookie", true)) FeedAuth.cookieHeader(value) else value.trim()
@@ -73,8 +95,9 @@ object RssFeedExtras {
                 TextButton({
                     val n = name
                     val v = clean
-                    vm.background {
-                        val ref = vm.rss.sealValue(v)
+                    // sealed off the main thread, then saved on it (the screen state changes)
+                    scope.launch {
+                        val ref = withContext(Dispatchers.IO) { vm.rss.sealValue(v) }
                         edit { it.copy(headers = it.headers + (n to ref)) }
                     }
                     close()
@@ -96,7 +119,7 @@ object RssFeedExtras {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Pour un flux qui donne la page de chaque torrent : une expression régulière sur l'adresse de la page, et l'adresse du .torrent ($1, $2… reprennent les groupes).", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(pattern, { pattern = it }, label = { Text("Motif (ex. /torrent/(\\d+))") }, singleLine = true, isError = pattern.isNotBlank() && !rule.valid)
+                    OutlinedTextField(pattern, { pattern = it }, label = { Text("Motif (ex. /torrent/(\\d+)/.*)") }, singleLine = true, isError = pattern.isNotBlank() && !rule.valid)
                     OutlinedTextField(replacement, { replacement = it }, label = { Text("Adresse du .torrent (ex. /download/$1.torrent)") }, singleLine = true)
                     if (preview.isNotEmpty()) Text("Aperçu sur les derniers éléments :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
                     preview.forEach { (page, out) ->

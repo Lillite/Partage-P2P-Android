@@ -76,6 +76,11 @@ data class TorrentMeta(
     val superseded: String = "",
     /** LD-23: last time it was checked again (ms), 0 = never. */
     val lastRecheck: Long = 0,
+    /** LD-21: taken out of the queue by the smart seeding (given back to it after a restart). */
+    val smartForced: Boolean = false,
+    /** LD-8 to LD-10: its own limits while the shares set others (bytes/s, -1 = not saved). */
+    val ownDownload: Int = -1,
+    val ownUpload: Int = -1,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
@@ -88,6 +93,9 @@ class MetaStore(private val file: File) {
         runCatching { json.decodeFromString(serializer, file.readText()) }.getOrDefault(emptyMap())
 
     operator fun get(id: String): TorrentMeta = map[id] ?: TorrentMeta()
+
+    /** Ids whose entry matches [test]. */
+    fun idsWhere(test: (TorrentMeta) -> Boolean): Set<String> = map.filterValues(test).keys
 
     val categories: Set<String> get() = map.values.map { it.category }.filter { it.isNotBlank() }.toSortedSet()
     val tags: Set<String> get() = map.values.flatMap { it.tags }.toSortedSet()

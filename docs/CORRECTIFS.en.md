@@ -155,6 +155,11 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   `I2pRouter.stop`).
 - **Check.** `I2pReseedTimeoutTest` (`:net-i2p` module): real router, silent local server, the
   start returns, so does the stop, and the start ends alone.
+- **Known limits.** The 60 seconds cover the whole exchange, su3 download included (a few tens of
+  KiB): a very slow server behind a proxy may be cut, and i2pd then tries the next one. The
+  connection itself stays bounded by i2pd's `RESEED_CONNECT_TIMEOUT`. The cut comes from another
+  thread (`shutdown` on the socket, the simplest way to wake a blocking call); if the watchdog
+  thread cannot be created, the exchange runs without a limit, as before the patch.
 - **Upstream.** Not proposed.
 
 ## Bindings added without a patch

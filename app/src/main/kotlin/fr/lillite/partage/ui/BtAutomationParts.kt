@@ -100,7 +100,7 @@ fun BtRatesScreen(vm: MainViewModel, bt: BtSettings) {
     val a = bt.automation
     val set = setA(vm)
     val n = a.network
-    val net: (NetworkLimits) -> Unit = { x -> set { it.copy(network = x) } }
+    val netF: ((NetworkLimits) -> NetworkLimits) -> Unit = { f -> set { it.copy(network = f(it.network)) } }
     LazyColumn(Modifier.fillMaxSize().testTag("bt-debits")) {
         item { GroupsPart(a, set) }
         item {
@@ -123,13 +123,13 @@ fun BtRatesScreen(vm: MainViewModel, bt: BtSettings) {
         item {
             HorizontalDivider()
             OrgTitle("Données mobiles, chargeur, itinérance, appels")
-            OrgNumber("Données mobiles : réception (Kio/s, 0 = les limites générales) (LD-14)", kibOf(n.mobileDownload), 0..1_000_000) { v -> net(n.copy(mobileDownload = v * 1024)) }
-            OrgNumber("Données mobiles : envoi (Kio/s, 0 = les limites générales)", kibOf(n.mobileUpload), 0..1_000_000) { v -> net(n.copy(mobileUpload = v * 1024)) }
-            OrgSwitch("Partager seulement en Wi-Fi (LD-15)", "Le téléchargement continue sur les données mobiles.", n.uploadOnlyOnWifi) { v -> net(n.copy(uploadOnlyOnWifi = v)) }
-            OrgSwitch("Partager seulement sur chargeur (LD-15)", null, n.uploadOnlyCharging) { v -> net(n.copy(uploadOnlyCharging = v)) }
-            OrgChoice("En itinérance (LD-17)", NetworkLimits.Roaming.entries, n.roaming, { it.label }) { v -> net(n.copy(roaming = v)) }
-            OrgChoice("Pendant un appel (LD-18)", NetworkLimits.CallMode.entries, n.duringCall, { it.label }) { v -> net(n.copy(duringCall = v)) }
-            OrgSwitch("Aussi quand une autre appli joue du son (vidéo, musique)", null, n.duringMedia) { v -> net(n.copy(duringMedia = v)) }
+            OrgNumber("Données mobiles : réception (Kio/s, 0 = les limites générales) (LD-14)", kibOf(n.mobileDownload), 0..1_000_000) { v -> netF { x -> x.copy(mobileDownload = v * 1024) } }
+            OrgNumber("Données mobiles : envoi (Kio/s, 0 = les limites générales)", kibOf(n.mobileUpload), 0..1_000_000) { v -> netF { x -> x.copy(mobileUpload = v * 1024) } }
+            OrgSwitch("Partager seulement en Wi-Fi (LD-15)", "Le téléchargement continue sur les données mobiles.", n.uploadOnlyOnWifi) { v -> netF { x -> x.copy(uploadOnlyOnWifi = v) } }
+            OrgSwitch("Partager seulement sur chargeur (LD-15)", null, n.uploadOnlyCharging) { v -> netF { x -> x.copy(uploadOnlyCharging = v) } }
+            OrgChoice("En itinérance (LD-17)", NetworkLimits.Roaming.entries, n.roaming, { it.label }) { v -> netF { x -> x.copy(roaming = v) } }
+            OrgChoice("Pendant un appel (LD-18)", NetworkLimits.CallMode.entries, n.duringCall, { it.label }) { v -> netF { x -> x.copy(duringCall = v) } }
+            OrgSwitch("Aussi quand une autre appli joue du son (vidéo, musique)", null, n.duringMedia) { v -> netF { x -> x.copy(duringMedia = v) } }
         }
         item { HorizontalDivider(); QuotaPart(vm, a, set) }
     }
@@ -227,9 +227,9 @@ private fun QuotaPart(vm: MainViewModel, a: BtAutomationSettings, set: SetA) {
     val used by watch.quota.collectAsState()
     Column(Modifier.padding(bottom = 16.dp)) {
         OrgTitle("Quota mensuel de données mobiles (LD-16)")
-        OrgNumber("Quota BitTorrent par mois (Mio, 0 = aucun)", (q.bytes / (1024 * 1024)).toInt(), 0..10_000_000) { v -> set { it.copy(quota = q.copy(bytes = v * 1024L * 1024)) } }
-        OrgNumber("Jour où le compte repart", q.startDay, 1..28) { v -> set { it.copy(quota = q.copy(startDay = v)) } }
-        OrgNumber("Alerte à (%)", q.warnPercent, 1..100) { v -> set { it.copy(quota = q.copy(warnPercent = v)) } }
+        OrgNumber("Quota BitTorrent par mois (Mio, 0 = aucun)", (q.bytes / (1024 * 1024)).toInt(), 0..10_000_000) { v -> set { it.copy(quota = it.quota.copy(bytes = v * 1024L * 1024)) } }
+        OrgNumber("Jour où le compte repart", q.startDay, 1..28) { v -> set { it.copy(quota = it.quota.copy(startDay = v)) } }
+        OrgNumber("Alerte à (%)", q.warnPercent, 1..100) { v -> set { it.copy(quota = it.quota.copy(warnPercent = v)) } }
         OrgNote("Utilisé ce mois-ci : ${Format.size(used.used)}" + if (q.bytes > 0) " sur ${Format.size(q.bytes)} ; pause sur les données mobiles une fois atteint." else "")
         TextButton({ watch.resetQuota() }, Modifier.padding(horizontal = 8.dp)) { Text("Remettre le compte à zéro") }
     }
@@ -242,6 +242,13 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
     val set = setA(vm)
     val state by vm.engines.torrent.automation.collectAsState()
     val scope = rememberCoroutineScope()
+    // the SAM bridge is asked on a background thread (a socket), every 5 s
+    val i2pReady by androidx.compose.runtime.produceState(false, bt.i2pBuiltIn) {
+        while (bt.i2pBuiltIn) {
+            value = withContext(Dispatchers.IO) { runCatching { vm.engines.i2pReady() }.getOrDefault(false) }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().testTag("bt-securite")) {
         item {
             OrgTitle("Pairs qui ne font que prendre")
@@ -287,7 +294,9 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
             )
             OrgSwitch("Demander un port au VPN par NAT-PMP (LD-31)", "La méthode de Proton VPN (passerelle 10.2.0.1), renouvelée toute seule.", a.vpnNatPmp) { v -> set { it.copy(vpnNatPmp = v) } }
             var gw by remember(a.vpnGateway) { mutableStateOf(a.vpnGateway) }
-            OutlinedTextField(gw, { gw = it.trim(); set { s -> s.copy(vpnGateway = gw) } }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Passerelle du VPN") })
+            // saved by its button: each typed letter would reconfigure the engine
+            OutlinedTextField(gw, { gw = it.trim() }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Passerelle du VPN") })
+            TextButton({ set { s -> s.copy(vpnGateway = gw) } }, Modifier.padding(horizontal = 8.dp), enabled = gw != a.vpnGateway && gw.isNotBlank()) { Text("Enregistrer la passerelle") }
             OrgNumber("Port ouvert par un autre VPN (0 = aucun)", a.vpnForwardedPort, 0..65535) { v -> set { it.copy(vpnForwardedPort = v) } }
             OrgNote(if (state.forwardedPort > 0) "Port écouté : ${state.forwardedPort}" else state.forwardError.ifBlank { "Aucun port demandé au VPN." })
         }
@@ -295,7 +304,7 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
             HorizontalDivider()
             OrgTitle("Routeur I2P intégré (LD-32)")
             OrgNote(
-                if (!bt.i2pBuiltIn) "Coupé." else if (vm.engines.i2pReady()) "Prêt : le pont SAM répond."
+                if (!bt.i2pBuiltIn) "Coupé." else if (i2pReady) "Prêt : le pont SAM répond."
                 else "Démarrage en cours (le premier réamorçage peut prendre une minute par serveur ; il ne bloque plus rien).",
             )
         }

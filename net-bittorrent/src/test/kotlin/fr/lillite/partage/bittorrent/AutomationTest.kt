@@ -204,6 +204,18 @@ class AutomationTest {
         assertTrue(AutoRemove().pick(listOf(old), now, 0).isEmpty())
         val space = AutoRemove(enabled = true, minFreeMiB = 1, withFiles = true)
         assertEquals(listOf("old"), space.pick(listOf(ratio, old), now, 0).map { it.first.id }.take(1))
+        // never a private torrent unless chosen; never the files of a torrent downloaded from nobody (own files)
+        val priv = old.copy(id = "prive", isPrivate = true)
+        assertTrue(r.pick(listOf(priv), now, Long.MAX_VALUE).isEmpty())
+        assertEquals(1, r.copy(includePrivate = true).pick(listOf(priv), now, Long.MAX_VALUE).size)
+        val own = old.copy(id = "mien", downloadedTotal = 0)
+        assertTrue(AutoRemove(enabled = true, ageDays = 30, withFiles = true).pick(listOf(own), now, Long.MAX_VALUE).isEmpty())
+        assertEquals(1, AutoRemove(enabled = true, ageDays = 30).pick(listOf(own), now, Long.MAX_VALUE).size)
+    }
+
+    @Test fun ld7NewerOfManyNames() {
+        val got = Superseded.newerOf(listOf("Show.S01E01.1080p", "Other.2024"), listOf("Show.S01E01.1080p.REPACK", "Show.S01E01.1080p", "Unrelated"))
+        assertEquals(mapOf("Show.S01E01.1080p" to "Show.S01E01.1080p.REPACK"), got)
     }
 
     @Test fun ld21RarestSeedsFirst() {
@@ -301,6 +313,10 @@ class AutomationTest {
     @Test fun ld30VpnGuard() {
         assertEquals(VpnGuard.State.OFF, VpnGuard.state(true, "", setOf("wlan0")))
         assertEquals(VpnGuard.State.UP, VpnGuard.state(true, "tun0", setOf("wlan0", "tun0")))
+        // the entry may carry a port or brackets
+        assertEquals(VpnGuard.State.UP, VpnGuard.state(true, "tun0:6881", setOf("tun0")))
+        assertEquals(VpnGuard.State.UP, VpnGuard.state(true, "[fd00::2]", setOf("fd00::2")))
+        assertEquals(VpnGuard.State.DOWN, VpnGuard.state(true, "10.2.0.2:6881", setOf("wlan0")))
         assertEquals(VpnGuard.State.DOWN, VpnGuard.state(true, "tun0", setOf("wlan0")))
         assertEquals(VpnGuard.State.OFF, VpnGuard.state(false, "tun0", setOf("wlan0")))
         assertEquals(VpnGuard.State.UP, VpnGuard.state(true, "10.2.0.2", setOf("tun0", "10.2.0.2")))

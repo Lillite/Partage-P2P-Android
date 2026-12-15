@@ -157,6 +157,12 @@ compilée pour `linux-x86_64`.
   (`I2pRouter.start`, `I2pRouter.stop`).
 - **Vérification.** `I2pReseedTimeoutTest` (module `:net-i2p`) : vrai routeur, serveur local muet,
   le démarrage rend la main, l'arrêt aussi, et le démarrage finit seul.
+- **Limites connues.** Le délai de 60 secondes couvre tout l'échange, téléchargement du fichier
+  su3 compris (quelques dizaines de Kio) : un serveur très lent derrière un proxy peut être coupé,
+  i2pd essaie alors le suivant. La connexion elle-même reste bornée par `RESEED_CONNECT_TIMEOUT`
+  d'i2pd. La coupure vient d'un autre fil (`shutdown` sur la socket, la méthode la plus simple qui
+  réveille un appel bloquant) ; si le fil du chien de garde ne peut pas être créé, l'échange se fait
+  sans limite, comme avant le correctif.
 - **Amont.** Non proposé.
 
 ## Liaisons ajoutées sans correctif

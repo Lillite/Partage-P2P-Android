@@ -205,16 +205,38 @@ object Superseded {
         return rank(item) > rank(name)
     }
 
+    /**
+     * The newest feed item for each name of [names] (several thousand items: each title is
+     * cleaned once, then looked up by its base).
+     */
+    fun newerOf(names: List<String>, items: List<String>): Map<String, String> {
+        val byBase = items.distinct().groupBy { base(it) }
+        val out = HashMap<String, String>()
+        for (n in names) {
+            val a = base(n)
+            if (a.isEmpty()) continue
+            val r = rank(n)
+            byBase[a]?.filter { !it.equals(n, ignoreCase = true) && rank(it) > r }?.maxByOrNull { rank(it) }?.let { out[n] = it }
+        }
+        return out
+    }
+
+    private val VERSION_TAGS = Regex("""\b(v\d+|repack\d*|proper|real|rerip|\d{4}[.-]\d{2}[.-]\d{2})\b""")
+    private val BRACKETS = Regex("""\[[^]]*]|\([^)]*\)""")
+    private val SEPARATORS = Regex("[._\\-]+")
+    private val SPACES = Regex("""\s+""")
+    private val VERSION = Regex("""\bv(\d+)\b""")
+    private val TAGS = listOf("repack", "proper", "real", "rerip").map { Regex("""\b$it\d*\b""") }
+
     private fun base(s: String): String = s.lowercase()
-        .replace(Regex("""\b(v\d+|repack\d*|proper|real|rerip|\d{4}[.-]\d{2}[.-]\d{2})\b"""), " ")
-        .replace(Regex("""\[[^]]*]|\([^)]*\)"""), " ")
-        .replace(Regex("[._\\-]+"), " ")
-        .replace(Regex("""\s+"""), " ").trim()
+        .replace(VERSION_TAGS, " ")
+        .replace(BRACKETS, " ")
+        .replace(SEPARATORS, " ")
+        .replace(SPACES, " ").trim()
 
     private fun rank(s: String): Int {
         val l = s.lowercase()
-        val v = Regex("""\bv(\d+)\b""").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-        val tags = listOf("repack", "proper", "real", "rerip").count { Regex("""\b$it\d*\b""").containsMatchIn(l) }
-        return v * 10 + tags
+        val v = VERSION.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        return v * 10 + TAGS.count { it.containsMatchIn(l) }
     }
 }
