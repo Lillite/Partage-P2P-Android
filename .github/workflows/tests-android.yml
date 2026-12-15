@@ -7,6 +7,9 @@
 # Ce contrôle n'est pas obligatoire pour fusionner (les mises à jour Dependabot ne l'attendent pas).
 name: Tests sur Android
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:

@@ -8,6 +8,9 @@ name: Notes et ordre des releases
 #   toutes les releases (texte d'origine gardé, partie générée entre marqueurs, sans doublon).
 # - À la main : même chose, avec un mode d'essai.
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   pull_request:
   push:
     branches: [main]
@@ -38,7 +41,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verifier:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
