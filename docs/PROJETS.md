@@ -109,6 +109,8 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | JDOM | org.jdom:jdom2 | [github.com/hunterhacker/jdom](https://github.com/hunterhacker/jdom) | 2.0.6.1 | licence JDOM (type Apache) |
 | Apache Commons Lang | org.apache.commons:commons-lang3 | [github.com/apache/commons-lang](https://github.com/apache/commons-lang) | 3.22.0 | Apache-2.0 |
 | Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
+| Apache FreeMarker | org.freemarker:freemarker | [github.com/apache/freemarker](https://github.com/apache/freemarker) | 2.3.35 | Apache-2.0 |
+| Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 6.4.7 | Apache-2.0 |
 
 ## 5. Outils de compilation
 

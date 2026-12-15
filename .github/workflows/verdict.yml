@@ -15,6 +15,7 @@ on:
       - Sécurité de la CI
       - Origines et confidentialité de la doc
       - Données personnelles
+      - Données personnelles (textes de la PR)
       - Fuzzing
       - Interopérabilité eMuleAI
       - Relais des rapports
