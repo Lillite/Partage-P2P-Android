@@ -28,10 +28,7 @@ class FallbackDns(
     private val clock: () -> Long = System::currentTimeMillis,
     client: OkHttpClient? = null,
 ) : Dns {
-    private val http: OkHttpClient = client ?: OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
-        .dns(Dns.SYSTEM)
-        .build()
+    private val http: OkHttpClient = client ?: newClient()
     private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
     /** Names whose phone answer led to a server that could not prove it was the site: asked over encrypted DNS. */
     private val distrusted = ConcurrentHashMap<String, Long>()
@@ -106,6 +103,13 @@ class FallbackDns(
     }
 
     companion object {
+        /** Client for the encrypted DNS requests: short timeouts, addresses raced (CX-18). */
+        internal fun newClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
+            .dns(Dns.SYSTEM)
+            .fastFallback(true)
+            .build()
+
         val DEFAULT_ENDPOINTS = listOf(
             "https://1.1.1.1/dns-query",
             "https://8.8.8.8/resolve",
