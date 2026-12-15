@@ -156,6 +156,10 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `showServerMessages` | `Boolean` | `true` | technique | Afficher les messages des serveurs | Message de bienvenue et avertissements des serveurs, dans l'onglet Serveurs. |
 | `wifiFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en Wi-Fi | Serveurs essayés en premier en Wi-Fi (choisis dans la liste des serveurs). |
 | `mobileFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en données mobiles | Serveurs essayés en premier en données mobiles. |
+| `showRiskyServers` | `Boolean` | `true` | personnel | Montrer les serveurs moins sûrs | Les serveurs moins sûrs (faux serveurs connus, adresses saisies ou bloquées par le filtre IP) restent visibles dans l'onglet Serveurs ; l'appli ne s'y connecte jamais seule. |
+| `protectSharesOnRisky` | `Boolean` | `true` | personnel | Ne pas publier mes partages sur les serveurs moins sûrs | Même connecté à un serveur moins sûr que tu n'as pas choisi, la liste de tes fichiers partagés ne lui est jamais envoyée. |
+| `statusOfRiskyServers` | `Boolean` | `false` | personnel | Demander le statut des serveurs moins sûrs | Demande aussi aux serveurs moins sûrs leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP. |
+| `serversTable` | `Boolean` | `true` | personnel | Serveurs en tableau | L'onglet Serveurs montre un tableau triable (utilisateurs, fichiers, ping…) ; coupé, la liste de fiches. |
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
 | `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
