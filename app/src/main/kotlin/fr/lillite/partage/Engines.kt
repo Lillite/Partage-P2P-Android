@@ -1772,15 +1772,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
             l == Link.MOBILE && bt.profile in setOf(BtProfile.MAX_SPEED, BtProfile.BALANCED) -> bt.withProfile(BtProfile.MOBILE_DATA)
             else -> bt
         }
-        // The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
-        // the user allows mobile data too; never on a poor link nor without any network.
-        // RS-55: with the app on screen, the index also runs on mobile data (unless the user excludes it).
-        val foregroundMobile = appVisible && bt.dhtFullPowerForeground && bt.dhtFullPowerMobile
-        val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && (bt.dhtIndexerOnMobile || foregroundMobile)))
+        val indexerAllowed = indexerAllowed(l, bt)
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
         // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
         val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
         return capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
+    }
+
+    /**
+     * The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
+     * the user allows mobile data too; never on a poor link nor without any network.
+     * RS-55: with the app on screen, the index also runs on mobile data (unless the user excludes it).
+     */
+    private fun indexerAllowed(l: Link, bt: BtSettings): Boolean {
+        if (prefs.settings.value.poorLink) return false
+        val foregroundMobile = appVisible && bt.dhtFullPowerForeground && bt.dhtFullPowerMobile
+        return l == Link.WIFI || (l == Link.MOBILE && (bt.dhtIndexerOnMobile || foregroundMobile))
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {

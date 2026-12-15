@@ -21,6 +21,7 @@ class IndexPace(
 ) {
     @Volatile var workers = minWorkers
         private set
+
     @Volatile var rate = minRate
         private set
     private var lastPerWorker = -1.0

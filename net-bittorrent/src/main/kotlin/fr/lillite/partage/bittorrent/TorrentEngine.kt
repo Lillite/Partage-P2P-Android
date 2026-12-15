@@ -1146,8 +1146,23 @@ class TorrentEngine(
         if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) return
         metaTried.incrementAndGet()
         funnel.tried.incrementAndGet()
+        val p = metadataOf(h) ?: return
+        fetched.incrementAndGet()
+        val files = p.files.filter { !it.padding }
+        val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
+        // A private torrent seen on the DHT leaked from its tracker: never spread further.
+        if (release.banned || p.isPrivate) return
+        val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
+        if (dhtIndex.add(entry)) {
+            onDhtFound?.let { f -> runCatching { f(entry) } }
+            scrapeSoon(listOf(h), fromSearch = false)
+        }
+    }
+
+    /** RS-50: our own BEP 9 reader first, then libtorrent; a torrent without peers is set aside (RS-53). */
+    private suspend fun metadataOf(h: String): TorrentPreview? {
         val fast = if (fastMetadataAllowed()) fetchFast(h) else FastFetch.NotTried
-        val p = when (fast) {
+        return when (fast) {
             is FastFetch.Got -> runCatching { preview(fast.torrent) }.getOrNull()
             FastFetch.NoPeers -> {
                 if (parked.park(h)) funnel.parked.incrementAndGet()
@@ -1159,16 +1174,6 @@ class TorrentEngine(
                 funnel.slowTried.incrementAndGet()
                 runCatching { fetchMetadata("magnet:?xt=urn:btih:$h", 20) }.getOrNull()?.also { funnel.slowOk.incrementAndGet() }
             }
-        } ?: return
-        fetched.incrementAndGet()
-        val files = p.files.filter { !it.padding }
-        val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
-        // A private torrent seen on the DHT leaked from its tracker: never spread further.
-        if (release.banned || p.isPrivate) return
-        val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
-        if (dhtIndex.add(entry)) {
-            onDhtFound?.let { f -> runCatching { f(entry) } }
-            scrapeSoon(listOf(h), fromSearch = false)
         }
     }
 
@@ -2831,13 +2836,17 @@ internal const val CRAWL_RATE_BOOSTED = 10
 /** Metadata fetches (BEP 9) of the index at once, normally and on the charger (RS-9). */
 internal const val META_WORKERS = 2
 internal const val META_WORKERS_BOOSTED = 8
+
 /** RS-51/RS-52: highest pace at full power (app on screen, or Wi-Fi on the charger). */
 internal const val META_WORKERS_MAX = 64
+
 /** Torrents waiting for their metadata (the most seen kept when full, RS-11). */
 internal const val META_QUEUE_MAX = 5000
+
 /** Nodes already asked, not taken again from other nodes' lists (about 33 min at 50 requests per second). */
 private const val CRAWL_ASKED_MAX = 100_000
 internal const val CRAWL_RATE_MAX = 50
+
 /** RS-50: peers asked at once for one torrent's metadata, and at most per torrent. */
 private const val FAST_PARALLEL = 3
 private const val FAST_PEERS_TRIED = 9

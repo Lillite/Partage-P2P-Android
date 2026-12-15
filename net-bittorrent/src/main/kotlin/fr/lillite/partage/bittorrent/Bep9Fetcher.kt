@@ -180,10 +180,13 @@ class Bep9Fetcher(
         const val PIECE = 16 * 1024
         const val EXTENDED = 20
         const val OUR_UT_METADATA = 3
+
         /** Info dictionaries above 4 MiB are refused (the largest real ones are a few hundred KiB to 2 MiB). */
         const val MAX_METADATA = 4 * 1024 * 1024
+
         /** A bitfield of a huge torrent fits (it is skipped, never kept); anything larger is not BitTorrent. */
         private const val MAX_MESSAGE = 1 shl 20
+
         /** An extended message holds one 16 KiB piece and a small dictionary. */
         private const val MAX_EXTENDED = 64 * 1024
 
