@@ -18,38 +18,68 @@ class OriginsTest {
     private val origins by lazy { Origins.parse(originsText) }
     private val projects by lazy { Projects.parse(doc("PROJETS.md")) }
 
-    /** « | [ED](#ed) | … | 89 | 89 | 0 | 0 | 0 | » and the bold total row of the summary. */
-    private fun summary(): Map<String, List<Int>> {
-        val out = linkedMapOf<String, List<Int>>()
+    /**
+     * Independent recount of docs/ORIGINES.md, line by line (the summary table has no numbers any more:
+     * the counts are computed, never typed): for each « ## FAMILY » section, its feature rows and their
+     * status, classed with the CATEGORIES of .github/scripts/verifier-origines.py read from that script.
+     */
+    private fun recount(): Map<String, List<Int>> {
+        val out = linkedMapOf<String, MutableList<Int>>()
+        var family: String? = null
         originsText.lines().forEach { l ->
-            val c = cells(l)
-            val code = Regex("^\\[(\\w+)]").find(c.getOrElse(0) { "" })?.groupValues?.get(1)
-                ?: if (c.getOrElse(0) { "" } == "**Total**") "TOTAL" else return@forEach
-            val n = c.drop(2).take(5).map { it.removeSurrounding("**").toIntOrNull() }
-            if (n.size == 5 && n.all { it != null }) out[code] = n.map { it!! }
+            Regex("""^## ([A-Z]{1,4})\s*$""").find(l)?.let { family = it.groupValues[1]; return@forEach }
+            if (l.startsWith("## ")) family = null
+            val f = family ?: return@forEach
+            if (!Regex("""^\|\s*[A-Z]{1,4}-[0-9A-Z-]+\s*\|""").containsMatchIn(l)) return@forEach
+            val status = fold(l.trimEnd().removeSuffix("|").substringAfterLast('|').trim())
+            val kind = categories.indexOfFirst { words -> words.any { status.startsWith(it) } }
+            val c = out.getOrPut(f) { mutableListOf(0, 0, 0, 0, 0) }
+            c[0]++
+            c[1 + if (kind < 0) 3 else kind]++
         }
         return out
     }
 
+    private val categories by lazy { scriptCategories() }
+
+    /** The four word lists of CATEGORIES in verifier-origines.py (faites, en_cours, prevues, autres). */
+    private fun scriptCategories(): List<List<String>> {
+        val script = listOf(File("../.github/scripts/verifier-origines.py"), File(".github/scripts/verifier-origines.py")).first { it.isFile }.readText()
+        val block = Regex("""^CATEGORIES = \((.*?)^\)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL)).find(script)!!.groupValues[1]
+        return Regex("""\("(\w+)", \(([^)]*)\)\)""").findAll(block).map { m -> Regex(""""([^"]+)"""").findAll(m.groupValues[2]).map { it.groupValues[1] }.toList() }.toList()
+            .also { assertEquals(4, it.size) }
+    }
+
+    /** The family codes of the summary table, « | [ED](#ed) | source | ». */
+    private fun summaryCodes(): List<String> =
+        originsText.substringAfter("\n## Résumé\n").substringBefore("\n## ").lines()
+            .mapNotNull { Regex("""^\|\s*\[(\w+)]""").find(it)?.groupValues?.get(1) }
+
     private fun Counts.list() = listOf(total, done, inProgress, planned, other)
 
     @Test fun everyFeatureRowIsRead() { // DOC-16.2
-        val s = summary()
-        assertEquals(s.getValue("TOTAL")[0], origins.features.size)
+        val r = recount()
+        assertEquals(r.values.sumOf { it[0] }, origins.features.size)
         assertTrue(origins.features.size > 700)
         assertTrue(origins.features.all { it.id.startsWith(it.family + "-") })
         assertEquals(origins.features.size, origins.features.map { it.id }.toSet().size)
     }
 
     @Test fun familiesMatchTheSummary() { // DOC-16.2, DOC-16.10
-        val s = summary()
-        assertEquals(s.keys - "TOTAL", origins.families.map { it.code }.toSet())
+        val r = recount()
+        assertEquals(summaryCodes(), origins.families.map { it.code })
+        assertEquals(r.keys, origins.families.map { it.code }.toSet())
         origins.families.forEach { f ->
             val rows = origins.features.filter { it.family == f.code }
             assertEquals(f.code, f.count, rows.size)
-            assertEquals(f.code, s.getValue(f.code), Origins.countsOf(rows).list())
+            assertEquals(f.code, r.getValue(f.code), Origins.countsOf(rows).list())
         }
-        assertEquals(s.getValue("TOTAL"), origins.counts.list())
+        assertEquals((0..4).map { i -> r.values.sumOf { it[i] } }, origins.counts.list())
+    }
+
+    @Test fun sameCategoriesAsTheScript() { // DOC-16.4: the page and the robot class every status the same way
+        val kinds = listOf(StatusKind.DONE, StatusKind.IN_PROGRESS, StatusKind.PLANNED, StatusKind.DROPPED)
+        assertEquals(kinds.zip(categories), StatusKind.PREFIXES)
     }
 
     @Test fun statusCategories() { // DOC-16.4
@@ -70,8 +100,10 @@ class OriginsTest {
     }
 
     @Test fun droppedAndNotFound() { // DOC-16.5
-        val announced = Regex("Plus (\\d+) fonctions écartées").find(originsText)!!.groupValues[1].toInt()
-        assertEquals(announced, origins.dropped.size)
+        // Recounted line by line (the number is computed by the robot, never written in the document).
+        val table = originsText.substringAfter("\n## Fonctions écartées\n").substringBefore("\n## ").lines().filter { it.startsWith("|") }
+        assertTrue(table.size > 2)
+        assertEquals(table.size - 2, origins.dropped.size)
         assertTrue(origins.dropped.all { it.function.isNotBlank() && it.reason.isNotBlank() })
         assertTrue(origins.notFound.isNotEmpty())
         val ids = origins.features.map { it.id }.toSet()

@@ -31,8 +31,11 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
   (`rawOverrides`).
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
+- Le nombre de réglages de chaque classe et le total sont affichés par le contrôle (journal et résumé du
+  robot « Origines et confidentialité de la doc »), jamais écrits ici : deux pull requests qui ajoutaient
+  chacune un réglage se heurtaient sur ces nombres.
 
-## Réglages généraux (`UserSettings`, 72 réglages)
+## Réglages généraux (`UserSettings`)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -114,7 +117,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
-## eMule (eD2k et Kad) (`EmuleSettings`, 195 réglages)
+## eMule (eD2k et Kad) (`EmuleSettings`)
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -339,7 +342,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `expert` | `Boolean` | `false` | personnel | Mode expert | Montre tous les réglages ; sinon seulement l'essentiel. |
 | `limitsRev` | `Int` | `0` | interne | Révision des limites | Migrations des valeurs par défaut déjà appliquées. |
 
-## BitTorrent (moteur libtorrent) (`BtSettings`, 152 réglages)
+## BitTorrent (moteur libtorrent) (`BtSettings`)
 
 Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt`.
 
@@ -506,7 +509,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 
-## Fichiers terminés (`FilesSettings`, 12 réglages)
+## Fichiers terminés (`FilesSettings`)
 
 Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -525,7 +528,7 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |
 | `virusTotalAuto` | `Boolean` | `true` | Check every finished program or archive automatically (otherwise: on demand). |
 
-## Onglet BitTorrent (affichage, notifications, graphiques) (`BtTabSettings`, 18 réglages)
+## Onglet BitTorrent (affichage, notifications, graphiques) (`BtTabSettings`)
 
 Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -550,7 +553,7 @@ Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de Us
 | `notifyDiskFull` | `Boolean` | `true` | LA-4: a notification when downloads stop because the storage is full. |
 | `keepGraphs` | `Boolean` | `true` | LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. |
 
-## Apparence et affichage (`DisplaySettings`, 15 réglages)
+## Apparence et affichage (`DisplaySettings`)
 
 Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Display.kt`.
 
@@ -572,7 +575,7 @@ Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Co
 | `font` | `String` | `"system"` | AF-19: font: "system", "sans", "serif" or "mono". |
 | `bold` | `Boolean` | `false` | AF-20: every text style one step bolder. |
 
-## Organisation des torrents (dossiers, règles, actions de fin) (`BtOrganizeSettings`, 22 réglages)
+## Organisation des torrents (dossiers, règles, actions de fin) (`BtOrganizeSettings`)
 
 Où : Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
 
@@ -601,7 +604,7 @@ Où : Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings
 | `magnetExactSource` | `Boolean` | `true` | LC-14: a magnet's « xs= » link to its .torrent is fetched (HTTPS only, 10 Mo at most, never for a private torrent). |
 | `magnetWebSeeds` | `Boolean` | `true` | LC-14: a magnet's « as= » links are added as web seeds (never for a private torrent). |
 
-## Préréglages d'ajout de torrents (`BtAddPreset`, 13 réglages)
+## Préréglages d'ajout de torrents (`BtAddPreset`)
 
 Où : Réglages › BitTorrent › Organisation › Préréglages. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
 
@@ -621,7 +624,7 @@ Où : Réglages › BitTorrent › Organisation › Préréglages. Code : `net-b
 | `stopCondition` | `StopCondition?` | `null` | When the torrent stops by itself (null = the general setting). |
 | `endAction` | `EndAction?` | `null` | What happens once complete (null = the general setting). |
 
-## Règles d'ajout de torrents (`BtRule`, 12 réglages)
+## Règles d'ajout de torrents (`BtRule`)
 
 Où : Réglages › BitTorrent › Organisation › Règles. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt`.
 
@@ -640,7 +643,7 @@ Où : Réglages › BitTorrent › Organisation › Règles. Code : `net-bittorr
 | `endAction` | `EndAction?` | `null` | Action: what happens once complete (null = the general setting). |
 | `enabled` | `Boolean` | `true` | The rule is applied. |
 
-## Préréglages d'ajout de liens ed2k (`AddPreset`, 5 réglages)
+## Préréglages d'ajout de liens ed2k (`AddPreset`)
 
 Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -652,7 +655,7 @@ Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin
 | `paused` | `Boolean` | `false` | — |
 | `sequential` | `Boolean` | `false` | — |
 
-## Règles de nettoyage des noms (`NameRule`, 3 réglages)
+## Règles de nettoyage des noms (`NameRule`)
 
 Où : Réglages › Fichiers › Noms. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -662,7 +665,7 @@ Où : Réglages › Fichiers › Noms. Code : `app/src/main/kotlin/fr/lillite/pa
 | `replace` | `String` | `""` | — |
 | `regex` | `Boolean` | `false` | — |
 
-## Indexeurs Torznab ou flux de recherche ajoutés (`Indexer`, 5 réglages)
+## Indexeurs Torznab ou flux de recherche ajoutés (`Indexer`)
 
 Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -674,7 +677,7 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
 
-## Réglages imbriqués : `SavedFilter` (`SavedFilter`, 12 réglages)
+## Réglages imbriqués : `SavedFilter` (`SavedFilter`)
 
 Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/kotlin/fr/lillite/partage/wishes/SavedFilter.kt`.
 
@@ -693,7 +696,7 @@ Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/
 | `minRes` | `Int` | `0` | — |
 | `lang` | `String` | `""` | — |
 
-## Réglages imbriqués : `RateSchedule` (`RateSchedule`, 4 réglages)
+## Réglages imbriqués : `RateSchedule` (`RateSchedule`)
 
 Où : champ de type `RateSchedule` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtTools.kt`.
 
@@ -740,5 +743,3 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
-
-Total : 540 réglages documentés.
