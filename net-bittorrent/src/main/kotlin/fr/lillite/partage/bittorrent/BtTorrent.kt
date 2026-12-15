@@ -81,6 +81,10 @@ data class TorrentMeta(
     /** LD-8 to LD-10: its own limits while the shares set others (bytes/s, -1 = not saved). */
     val ownDownload: Int = -1,
     val ownUpload: Int = -1,
+    /** LC-4: a magnet held at « download nothing » until its file list is checked against the exclusion patterns. */
+    val heldForPatterns: Boolean = false,
+    /** LC-4: how many file priorities the add gave for that held magnet (the files chosen in the add window). */
+    val heldGiven: Int = 0,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
