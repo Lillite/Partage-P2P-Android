@@ -1555,6 +1555,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** RS-30: where an import of a public data set is (null when none runs). */
+    private val _indexImport = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val indexImport: kotlinx.coroutines.flow.StateFlow<String?> = _indexImport
+
+    /** RS-30: imports a data set the user picked (torrents-csv, CSV with a header, magnetico database). */
+    fun importIndex(uri: android.net.Uri) = runIndexImport { progress ->
+        app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress) }
+    }
+
+    /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
+    fun importTorrentsCsv() = runIndexImport { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
+
+    private fun runIndexImport(block: ((Int) -> Unit) -> Int) {
+        if (_indexImport.value != null) return
+        _indexImport.value = "Import en cours…"
+        app.io.launch {
+            _message.value = runCatching {
+                val added = block { read -> _indexImport.value = "Import en cours : $read torrents lus" }
+                "Import terminé : $added torrents ajoutés à l'index"
+            }.getOrElse { "Import impossible : " + (it.message ?: "erreur") }
+            _indexImport.value = null
+        }
+    }
+
     fun recheckKadFirewall() {
         background { if (!engines.ed2k.kadRecheckFirewall()) error("Kad n'est pas démarré") }
         _message.value = "Test de pare-feu Kad lancé"

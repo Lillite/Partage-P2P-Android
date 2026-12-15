@@ -962,6 +962,9 @@ class Ed2kEngine(
         proxyApplied = null
         applyProxy(s, now = true)
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
+        // The user's protections (filters, captcha, anti-leech) hold from the first connection:
+        // the session listens as soon as it starts, before the rest of start() (#109).
+        applySecurity()
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         startPortMapping()
