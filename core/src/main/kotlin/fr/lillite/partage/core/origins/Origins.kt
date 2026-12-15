@@ -18,8 +18,8 @@ enum class StatusKind(val label: String) {
     ;
 
     companion object {
-        /** Same prefixes as CATEGORIES in .github/scripts/verifier-origines.py, plus the dropped ones. */
-        private val PREFIXES = listOf(
+        /** Same prefixes, in the same order, as CATEGORIES in .github/scripts/verifier-origines.py (OriginsTest compares them). */
+        internal val PREFIXES = listOf(
             DONE to listOf("fait", "mesure", "couvert"),
             IN_PROGRESS to listOf("en cours", "partiel", "dans le moteur", "compile", "cache", "a afficher"),
             PLANNED to listOf("prevu", "a faire", "valide", "propose"),
@@ -140,13 +140,15 @@ class Origins(
                     FAMILY.matches(heading) -> features += rows.mapNotNull { feature(heading, it) }
                 }
             }
-            return Origins(families, features, dropped, notFound)
+            // DOC-16.10: a family's count is computed from its rows; the summary table only names it and its source.
+            val counted = families.map { f -> f.copy(count = features.count { it.family == f.code }) }
+            return Origins(counted, features, dropped, notFound)
         }
 
-        /** A line of the summary table: « | [ED](#ed) | source | 89 | … ». */
+        /** A line of the summary table: « | [ED](#ed) | source | »; its count is filled in by parse(). */
         private fun family(r: List<String>): Family? {
             val code = SUMMARY_CODE.find(r.getOrElse(0) { "" })?.groupValues?.get(1) ?: return null
-            return Family(code, r.getOrElse(1) { "" }, r.getOrElse(2) { "" }.toIntOrNull() ?: 0)
+            return Family(code, r.getOrElse(1) { "" }, 0)
         }
 
         /** A row of a family table, with its 11 columns, or null for anything else. */

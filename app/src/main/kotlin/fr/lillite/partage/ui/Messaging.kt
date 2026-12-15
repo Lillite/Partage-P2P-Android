@@ -237,7 +237,7 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
                     else DropdownMenuItem({ Text("Bloquer") }, { menu = false; vm.block(c.key) })
                     DropdownMenuItem({ Text("C'est un spam") }, { menu = false; confirmSpam = true })
                     if (friend == null) DropdownMenuItem({ Text("Ajouter en ami") }, { menu = false; vm.addFriend(c.name, c.host, c.port) })
-                    DropdownMenuItem({ Text("Ses fichiers") }, { menu = false; vm.askShared(c.host, c.port, c.name) })
+                    DropdownMenuItem({ Text("Ses fichiers") }, { menu = false; vm.askShared(c.host, c.port, c.name, c.key) })
                 } else DropdownMenuItem({ Text("Quitter le salon") }, { menu = false; vm.leaveRoom(roomName); vm.openChat("") })
                 DropdownMenuItem({ Text("Effacer la conversation") }, { menu = false; vm.forgetConversation(c.key); vm.openChat("") })
             }

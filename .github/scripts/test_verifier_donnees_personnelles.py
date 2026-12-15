@@ -17,6 +17,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(os.path.dirname(ICI))
 SCRIPT = os.path.join(ICI, "verifier-donnees-personnelles.py")
 WORKFLOW = os.path.join(RACINE, ".github", "workflows", "donnees-personnelles.yml")
+WORKFLOW_TEXTES = os.path.join(RACINE, ".github", "workflows", "donnees-personnelles-textes.yml")
 
 spec = importlib.util.spec_from_file_location("vdp", SCRIPT)
 vdp = importlib.util.module_from_spec(spec)
@@ -260,30 +261,46 @@ class DP12Workflow(unittest.TestCase):
     def setUp(self):
         with open(WORKFLOW, encoding="utf-8") as f:
             self.wf = f.read()
+        with open(WORKFLOW_TEXTES, encoding="utf-8") as f:
+            self.textes = f.read()
 
     def test_securite(self):
-        self.assertIn("pull_request_target:", self.wf)
-        # Aucun fichier de la PR n'est jamais récupéré dans le contexte privilégié.
-        self.assertNotIn("github.event.pull_request.head", self.wf)
-        textes = self.wf[self.wf.index("  textes:"):self.wf.index("  publie:")]
-        self.assertIn("if: github.event_name == 'pull_request_target'", textes)
-        self.assertIn("ref: ${{ github.event.repository.default_branch }}", textes)
-        self.assertEqual(1, textes.count("uses: actions/checkout@"))
-        fichiers = self.wf[self.wf.index("  fichiers:"):self.wf.index("  textes:")]
-        self.assertIn("if: github.event_name != 'pull_request_target'", fichiers)
-        self.assertEqual(self.wf.count("uses: actions/checkout@"), self.wf.count("persist-credentials: false"))
-        self.assertEqual(self.wf.count("python3 .github"), 0)
-        # Le titre et la description ne passent jamais par une expression dans un script (injection).
-        self.assertNotRegex(self.wf, r"\$\{\{\s*github\.event\.pull_request\.(title|body|head)")
-        # Le secret n'est donné que par env:.
-        for ligne in self.wf.splitlines():
-            if "secrets.PARTAGE_NOMS_PRIVES" in ligne:
-                self.assertRegex(ligne, r"^\s*PARTAGE_NOMS_PRIVES: \$\{\{ secrets\.PARTAGE_NOMS_PRIVES \}\}$")
-        self.assertRegex(self.wf, r"(?m)^permissions:\n  contents: read$")
+        for wf in (self.wf, self.textes):
+            # Jamais de contexte privilégié : pull_request_target est refusé par GitHub sur un
+            # dépôt public (le job des textes n'a jamais tourné tant qu'il en dépendait).
+            self.assertNotRegex(wf, r"(?m)^  pull_request_target:")
+            self.assertNotIn("github.event.pull_request.head", wf)
+            self.assertEqual(wf.count("uses: actions/checkout@"), wf.count("persist-credentials: false"))
+            self.assertEqual(wf.count("python3 .github"), 0)
+            # Le titre et la description ne passent jamais par une expression dans un script (injection).
+            self.assertNotRegex(wf, r"\$\{\{\s*github\.event\.pull_request\.(title|body|head)")
+            # Le secret n'est donné que par env:.
+            for ligne in wf.splitlines():
+                if "secrets.PARTAGE_NOMS_PRIVES" in ligne:
+                    self.assertRegex(ligne, r"^\s*PARTAGE_NOMS_PRIVES: \$\{\{ secrets\.PARTAGE_NOMS_PRIVES \}\}$")
+            self.assertRegex(wf, r"(?m)^permissions:\n  contents: read$")
+        # Les textes sont lus avec le script de main, jamais avec celui de la PR.
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.textes)
+        self.assertEqual(1, self.textes.count("uses: actions/checkout@"))
+        self.assertIn("--evenement \"$GITHUB_EVENT_PATH\" --commits", self.textes)
+        self.assertIn("pulls/$NUMERO/commits?per_page=100&page=$page", self.textes)
+        # Le workflow des fichiers ne relit plus les textes (sinon deux exécutions d'un même
+        # workflow pour un commit, et le verdict ne lit que la dernière).
+        self.assertNotIn("--evenement", self.wf)
 
     def test_declencheurs(self):
-        for d in ("pull_request:", "opened", "edited", "reopened", "synchronize", "push:", "schedule:", "workflow_dispatch:"):
+        for d in ("pull_request:", "push:", "schedule:", "workflow_dispatch:", "merge_group:"):
             self.assertIn(d, self.wf)
+        # Sans « edited », un titre ou une description modifié après coup ne serait jamais relu.
+        self.assertRegex(self.textes, r"(?m)^  pull_request:\n    types: \[opened, edited, reopened, synchronize, ready_for_review\]\n    branches: \[main\]$")
+
+    def test_verdict(self):
+        """Le verdict « Tous les robots » est recalculé à la fin de chacun des deux workflows."""
+        with open(os.path.join(RACINE, ".github", "workflows", "verdict.yml"), encoding="utf-8") as f:
+            verdict = f.read()
+        for wf in (self.wf, self.textes):
+            nom = re.search(r"(?m)^name: (.+)$", wf).group(1)
+            self.assertIn("      - " + nom + "\n", verdict)
 
 
 class DP19Documentation(unittest.TestCase):
@@ -331,7 +348,7 @@ class DP15Concurrence(unittest.TestCase):
     def test_concurrence(self):
         with open(WORKFLOW, encoding="utf-8") as f:
             wf = f.read()
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}", wf)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", wf)
         self.assertIn("${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}", wf)
         self.assertIn("--commits-pousses", wf)
         self.assertIn("select(.pull_request == null)", wf)

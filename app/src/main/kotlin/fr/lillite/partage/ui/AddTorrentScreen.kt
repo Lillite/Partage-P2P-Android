@@ -43,7 +43,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.AddOptions
+import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.bittorrent.TorrentFileEntry
+import fr.lillite.partage.bittorrent.TorrentPreview
 import fr.lillite.partage.core.Format
 
 /** Full-screen add screen: torrent details, files to download, folder, category and options. */
@@ -63,6 +66,14 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
     var skipCheck by remember { mutableStateOf(false) }
     var superSeed by remember { mutableStateOf(false) }
     val categories = remember { vm.bt.meta.categories.toList() }
+    // Lot 1b: name and layout (LB-2, LB-3), first/last (LB-4), limits (LB-5), tree (LB-1, LB-20)
+    var name by remember(preview?.id) { mutableStateOf(preview?.name.orEmpty()) }
+    var layout by remember { mutableStateOf(fr.lillite.partage.bittorrent.BtLayout.Mode.ORIGINAL) }
+    var firstLast by remember { mutableStateOf(vm.btSettings().firstLastPiecesFirst) }
+    var limits by remember { mutableStateOf(AddLimits()) }
+    val tree = remember(preview?.id) { FileTreeState() }
+    val treeBuilt = rememberTreeRows(leavesOf(files, priorities), tree)
+    val treeRoot = treeBuilt?.first
 
     Dialog(onDismissRequest = { vm.cancelAdd() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -84,6 +95,18 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                                     superSeeding = superSeed,
                                     category = category.trim(),
                                     tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                                    downloadLimit = limits.downKb() * 1024,
+                                    uploadLimit = limits.upKb() * 1024,
+                                    renames = if (preview != null) {
+                                        fr.lillite.partage.bittorrent.BtLayout.renames(
+                                            files.map { it.path }, files.map { it.padding }, preview.name, name, layout,
+                                        )
+                                    } else emptyMap(),
+                                    maxConnections = limits.connections(),
+                                    maxUploads = limits.uploads(),
+                                    firstLast = firstLast.takeIf { it != vm.btSettings().firstLastPiecesFirst },
+                                    ratioTarget = limits.ratio(),
+                                    seedMinutes = limits.seedMinutes(),
                                 ),
                             )
                         },
@@ -140,6 +163,12 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         Option("Placer en haut de la file d'attente", top) { top = it }
                         if (req.magnet == null) Option("Ne pas vérifier les fichiers déjà présents", skipCheck) { skipCheck = it }
                         Option("Super-seeding (pour diffuser un fichier qu'on est seul à avoir)", superSeed) { superSeed = it }
+                        Option("Premiers et derniers morceaux d'abord (aperçu plus tôt)", firstLast) { firstLast = it }
+                        if (preview != null) {
+                            AddNameAndLayout(name, { name = it }, layout, { layout = it }, savePath, preview)
+                            FreeSpaceLine(savePath, preview, priorities)
+                        }
+                        AddLimitsFields(limits) { limits = it }
 
                         if (preview != null) {
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -148,9 +177,36 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                                 TextButton({ files.indices.forEach { if (!files[it].padding) priorities[it] = FilePriority.NORMAL } }) { Text("Tout") }
                                 TextButton({ files.indices.forEach { priorities[it] = FilePriority.SKIP } }) { Text("Rien") }
                             }
+                            FileTreeTools(tree, treeRoot)
                         }
                     }
-                    itemsIndexed(files.filter { !it.padding }, key = { _, f -> f.index }) { _, f ->
+                    if (preview != null && tree.asTree) {
+                        fileTreeRows(
+                            treeBuilt?.second.orEmpty(), tree,
+                            FileTreeActions(
+                                check = { folder, file, wanted ->
+                                    if (folder != null) {
+                                        val next = BtFileTree.withFolderChecked(priorities.toList(), folder, wanted)
+                                        next.forEachIndexed { i, p -> if (priorities[i] != p) priorities[i] = p }
+                                    } else if (file != null) priorities[file.index] = if (wanted) FilePriority.NORMAL else FilePriority.SKIP
+                                },
+                                priority = { folder, file, p ->
+                                    if (folder != null) {
+                                        val next = BtFileTree.withFolderPriority(priorities.toList(), folder, p)
+                                        next.forEachIndexed { i, q -> if (priorities[i] != q) priorities[i] = q }
+                                    } else if (file != null) priorities[file.index] = p
+                                },
+                            ),
+                        )
+                    }
+                    if (!tree.asTree || preview == null) itemsIndexed(
+                        files.filter { !it.padding }.let { all ->
+                            val keep = BtFileTree.flat(leavesOf(all, priorities), tree.sort, tree.query, tree.kinds).map { it.index }
+                            val byIndex = all.associateBy { it.index }
+                            keep.mapNotNull { byIndex[it] }
+                        },
+                        key = { _, f -> f.index },
+                    ) { _, f ->
                         val p = priorities.getOrElse(f.index) { FilePriority.NORMAL }
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(p != FilePriority.SKIP, { on -> priorities[f.index] = if (on) FilePriority.NORMAL else FilePriority.SKIP })
@@ -191,4 +247,88 @@ private fun Option(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(value, onChange)
     }
+}
+
+/** The files of the add window as tree leaves, padding files left out. */
+internal fun leavesOf(files: List<TorrentFileEntry>, priorities: List<FilePriority>): List<BtFileTree.Leaf> =
+    files.filter { !it.padding }.map { BtFileTree.Leaf(it.index, it.path, it.size, priority = priorities.getOrElse(it.index) { FilePriority.NORMAL }) }
+
+/** Limits typed on the add window (LB-5); blank = the general setting. */
+data class AddLimits(
+    val down: String = "",
+    val up: String = "",
+    val conns: String = "",
+    val slots: String = "",
+    val ratioText: String = "",
+    val minutes: String = "",
+) {
+    fun downKb() = down.trim().toIntOrNull()?.coerceIn(0, MAX_KIB) ?: 0
+    fun upKb() = up.trim().toIntOrNull()?.coerceIn(0, MAX_KIB) ?: 0
+    fun connections() = conns.trim().toIntOrNull()?.takeIf { it > 0 }
+    fun uploads() = slots.trim().toIntOrNull()?.takeIf { it > 0 }
+    fun ratio() = ratioText.trim().replace(',', '.').toFloatOrNull()?.takeIf { it > 0f }
+    fun seedMinutes() = minutes.trim().toIntOrNull()?.takeIf { it > 0 }
+
+    companion object {
+        /** KiB/s that still fit in libtorrent's int of bytes per second once multiplied. */
+        const val MAX_KIB = Int.MAX_VALUE / 1024
+    }
+}
+
+@Composable
+private fun AddLimitsFields(l: AddLimits, set: (AddLimits) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = !open }) { Text(if (open) "Masquer les limites de ce torrent" else "Limites de ce torrent (débits, connexions, partage)") }
+    if (!open) return
+    val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+    val decimal = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+    Text("Vide = réglage général.", style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(l.down, { set(l.copy(down = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Réception (Ko/s)") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.up, { set(l.copy(up = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Envoi (Ko/s)") }, singleLine = true, keyboardOptions = digits)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(l.conns, { set(l.copy(conns = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Connexions") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.slots, { set(l.copy(slots = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Envois simultanés") }, singleLine = true, keyboardOptions = digits)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(l.ratioText, { set(l.copy(ratioText = it.filter { c -> c.isDigit() || c == ',' || c == '.' })) }, Modifier.weight(1f), label = { Text("Ratio puis pause") }, singleLine = true, keyboardOptions = decimal)
+        OutlinedTextField(l.minutes, { set(l.copy(minutes = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Partage (minutes)") }, singleLine = true, keyboardOptions = digits)
+    }
+}
+
+@Composable
+private fun AddNameAndLayout(
+    name: String,
+    setName: (String) -> Unit,
+    layout: fr.lillite.partage.bittorrent.BtLayout.Mode,
+    setLayout: (fr.lillite.partage.bittorrent.BtLayout.Mode) -> Unit,
+    savePath: String,
+    preview: TorrentPreview,
+) {
+    OutlinedTextField(name, setName, label = { Text("Nom du torrent") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+    Text("Disposition du contenu", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        fr.lillite.partage.bittorrent.BtLayout.Mode.entries.forEach { m ->
+            androidx.compose.material3.FilterChip(m == layout, { setLayout(m) }, label = { Text(m.label) })
+        }
+    }
+    val where = remember(savePath, name, layout, preview.id) {
+        fr.lillite.partage.bittorrent.BtLayout.preview(savePath, preview.files.map { it.path }, preview.files.map { it.padding }, preview.name, name, layout)
+    }
+    Text("Arrivera dans : $where", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+/** LB-6: the space the chosen files need against what is free where they land. */
+@Composable
+private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities: List<FilePriority>) {
+    val free = remember(savePath) { runCatching { java.io.File(savePath).let { f -> generateSequence(f) { it.parentFile }.first { it.exists() } }.usableSpace }.getOrDefault(-1L) }
+    val wanted = preview.files.indices.filter { priorities.getOrNull(it) != FilePriority.SKIP && !preview.files[it].padding }.sumOf { preview.files[it].size }
+    if (free < 0) return
+    val short = wanted > free
+    Text(
+        (if (short) "Espace insuffisant : " else "Espace libre : ") + "${Format.size(free)} disponibles, ${Format.size(wanted)} nécessaires",
+        color = if (short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }

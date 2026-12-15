@@ -30,7 +30,7 @@ object EmuleHealthWatch {
                 delay(30_000)
                 runCatching {
                     val s = app.prefs.settings.value
-                    val due = repair.due(System.currentTimeMillis(), app.engines.ed2k.state.value, serversOn = s.ed2k && s.emule.servers, kadOn = s.kad)
+                    val due = repair.due(System.currentTimeMillis(), app.engines.ed2k.state.value, serversOn = s.ed2k && s.emule.servers && !app.engines.ed2k.serversStoppedByUser, kadOn = s.kad)
                     for (r in due) {
                         when (r) {
                             EmuleSelfRepair.Repair.RELOAD_KAD -> {
@@ -38,9 +38,16 @@ object EmuleHealthWatch {
                                 Journal.i("eMule", "Réparation automatique : Kad sans contact depuis 2 min, $n contacts de la liste livrée rechargés")
                             }
 
-                            // the server connection already tries the next servers by itself (Ed2kServers.connectNext);
-                            // a forced reconnection waits for Ed2kEngine.reconnectServer (connection specification, lot 2)
-                            EmuleSelfRepair.Repair.RECONNECT -> Journal.i("eMule", "Aucun serveur depuis 3 min : la connexion automatique continue d'essayer les suivants")
+                            // the server connection also tries the next servers by itself (Ed2kServers.connectNext);
+                            // reconnectServer keeps the servers' anti-ban rule (one login per server in 2 min)
+                            EmuleSelfRepair.Repair.RECONNECT -> {
+                                val wait = app.engines.ed2k.reconnectServer()
+                                Journal.i(
+                                    "eMule",
+                                    if (wait == 0L) "Réparation automatique : aucun serveur depuis 3 min, nouvelle connexion lancée"
+                                    else "Réparation automatique : aucun serveur depuis 3 min, pas de reconnexion forcée avant ${(wait + 999) / 1000} s (anti-bannissement), la connexion automatique continue",
+                                )
+                            }
                         }
                     }
                 }

@@ -1,5 +1,8 @@
 name: Compilation et tests
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   # Les branches de travail passent par leur PR (événement pull_request) : ne pas tout compiler
   # deux fois. Un push ne compte que sur main (pré-version) et les étiquettes v* (version).
   push:
@@ -122,7 +125,7 @@ jobs:
       - name: Listes eMule fraîches dans l'APK
         # server.met et nodes.dat d'eMule Security du jour, après contrôle (10 serveurs, 50 contacts
         # au moins) ; en cas d'échec, les fichiers du dépôt restent (testés par BundledDataTest).
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         run: python3 -I .github/scripts/sources_emule.py refresh app/src/main/assets
       - name: APK de débogage
         env:

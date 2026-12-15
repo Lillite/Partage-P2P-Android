@@ -105,6 +105,29 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+| Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec |
+
+### File de fusion
+
+Une PR ne fusionne plus directement : elle entre dans la file de fusion de GitHub (auto-fusion
+activée), qui la recombine avec `main` à jour et relance **tous** les robots déclarés pour
+`merge_group` (compilation et tests, émulateurs, qualité, performances, CodeQL, Lint, sécurité de
+la CI, origines, données personnelles, fuzzing, eMuleAI, relais, nœuds DHT, audit de l'APK,
+releases). La file ne fusionne que si le statut « Tous les robots » est vert sur ce commit
+recombiné. Il n'y a donc plus à refusionner `main` dans une PR à la main : un conflit réel reste à
+corriger dans la PR, mais une PR simplement en retard sur `main` est testée à jour par la file.
+Les étapes réservées à `main` (pré-release, listes eMule fraîches, graphe de dépendances,
+déploiement du relais, veille DHT) ne tournent jamais dans la file.
+
+Dans la file, les robots tournent avec les secrets du dépôt (clé de signature comprise), comme sur
+`main`. Une PR venue d'un fork n'y entre donc qu'après relecture complète de son code par le
+mainteneur (jamais d'auto-fusion pour un contributeur extérieur) : sur sa PR, elle n'avait aucun
+secret. Le fuzzing, l'audit de l'APK et l'interopérabilité eMuleAI, qui sur une PR ne tournent que
+si elle touche leur domaine, tournent et bloquent dans la file comme les autres tests.
+
+Réglage du dépôt (une fois, par le mainteneur) : dans la règle « Protection de main », cocher
+« Require merge queue » (méthode Squash, délai des contrôles 360 minutes, les tests lourds
+dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux contrôles exigés.
 
 Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou

@@ -733,12 +733,20 @@ public class Session extends Thread {
 
     /** Publishes [files] on every server we are logged on to. */
     public void offerFiles(final List<OfferedFile> files) {
+        offerFiles(files, java.util.Collections.<String>emptySet());
+    }
+
+    /**
+     * Publishes [files] on every server we are logged on to, except those whose identifier is in
+     * [skip] (Partage P2P: never on a less safe server).
+     */
+    public void offerFiles(final List<OfferedFile> files, final java.util.Set<String> skip) {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverReady()) serverConection.offerFiles(files);
+                if (serverReady() && !skip.contains(serverConection.getIdentifier())) serverConection.offerFiles(files);
                 for (final ServerConnection sc: secondaryServers) {
-                    if (sc.isHandshakeCompleted()) sc.offerFiles(files);
+                    if (sc.isHandshakeCompleted() && !skip.contains(sc.getIdentifier())) sc.offerFiles(files);
                 }
             }
         });
@@ -1049,6 +1057,33 @@ public class Session extends Thread {
         }
 
         return null;
+    }
+
+    /**
+     * A connection to this client that finished its Hello, whichever side opened it (VF-10):
+     * by the endpoint we dialled, then by the address and listen port of its Hello (a client
+     * that connected to us, a low ID one included), then by its user hash. Session thread.
+     */
+    public PeerConnection findLivePeer(Endpoint listen, Hash userHash) {
+        if (listen != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && p.hasEndpoint() && listen.compareTo(p.getEndpoint()) == 0) return p;
+            }
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && listen.compareTo(p.remoteListenEndpoint()) == 0) return p;
+            }
+        }
+        if (userHash != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && userHash.equals(p.remote().userHash)) return p;
+            }
+        }
+        return null;
+    }
+
+    /** Peer connections open now, both directions (tests, diagnosis). Session thread. */
+    public int peerConnectionCount() {
+        return connections.size();
     }
 
     /**

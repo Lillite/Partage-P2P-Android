@@ -46,6 +46,6 @@ jobs:
           [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
           gh issue create --title "$title" --body "La liste des trackers privés connus a changé chez Prowlarr : ${added} domaine(s) ajouté(s), ${removed} retiré(s).
 
-          Pour mettre à jour : relancer \`core/outils/trackers-prives.py\` comme dans \`.github/workflows/veille-trackers-prives.yml\` et proposer \`$f\` dans une PR. Un domaine retiré par Prowlarr peut rester (un tracker fermé ne gêne pas).
+          Pour mettre à jour : relancer \`core/outils/trackers-prives.py\` comme dans \`.github/workflows/veille-trackers-prives.yml\` et proposer \`$f\` dans une PR. Un domaine que Prowlarr ne liste plus n'est jamais retiré : le script le garde, dans une section marquée en fin de fichier.
 
           _Ouvert par le robot « Veille trackers privés »._"
