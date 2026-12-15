@@ -31,7 +31,15 @@ data class TrackerRow(
     val addedByApp: Boolean = false,
 )
 
-data class FileRow(val index: Int, val path: String, val size: Long, val done: Long, val priority: FilePriority) {
+data class FileRow(
+    val index: Int,
+    val path: String,
+    val size: Long,
+    val done: Long,
+    val priority: FilePriority,
+    /** Copies of the file in the swarm, the lowest over its pieces (LB-28); -1 = unknown. */
+    val availability: Float = -1f,
+) {
     val progress: Float get() = if (size <= 0) 1f else (done.toFloat() / size).coerceIn(0f, 1f)
 }
 

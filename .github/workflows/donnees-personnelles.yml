@@ -12,6 +12,9 @@
 #    commits, lus par l'API avec le script de main ; aucun fichier de la PR n'est récupéré.
 name: Données personnelles
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   pull_request:
     branches: [main]
   pull_request_target:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré : seuls l'API et l'événement sont lus, avec le script de main
