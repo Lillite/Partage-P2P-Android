@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import java.io.File
 
 /** Notification « coupure générale » (CF-83). */
@@ -495,7 +496,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
             if (killStoppedBt) {
                 killStoppedBt = false
-                startErrors.value = startErrors.value - fr.lillite.partage.core.NetworkId.BITTORRENT
+                startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
                 if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             }
             applyEd2kLink()
@@ -616,22 +617,39 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) {
-                applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
-                val bt = torrentSettings(link)
-                if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+            // CX-15: BitTorrent and eMule start at the same time (BitTorrent on its own thread,
+            // eMule on this one); each still reports its own failure and never stops the other.
+            // Nothing on the BitTorrent thread may take this object's lock (held here until both
+            // are done): applyI2p() is @Synchronized, so it runs here first, as before torrent.start().
+            if (s.bittorrent) applyI2p()
+            val steps = ArrayList<fr.lillite.partage.core.ParallelStart.Step>()
+            if (s.bittorrent) steps += fr.lillite.partage.core.ParallelStart.Step("BitTorrent") {
+                android.os.Trace.beginSection("demarrage-bittorrent")
+                try {
+                    startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                    // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                    val bt = torrentSettings(link)
+                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                } finally { android.os.Trace.endSection() }
             }
-            applyServerRules()
-            if (ed2kAllowed()) {
-                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
-                updateServerList()
-                updateIpFilterIfDue()
-                updateGeoIpIfDue()
-            } else if (s.ed2k) {
-                val why = ed2kPauseReason
-                if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
-                Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+            steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
+                android.os.Trace.beginSection("demarrage-emule")
+                try {
+                    applyServerRules()
+                    if (ed2kAllowed()) {
+                        startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
+                        updateServerList()
+                        updateIpFilterIfDue()
+                        updateGeoIpIfDue()
+                    } else if (s.ed2k) {
+                        val why = ed2kPauseReason
+                        if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
+                        Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+                    }
+                } finally { android.os.Trace.endSection() }
+            }
+            fr.lillite.partage.core.ParallelStart.run(steps, parallel = s.parallelStart).forEachIndexed { i, e ->
+                if (e != null) Journal.e("Réseaux", "Démarrage de ${steps[i].name}", e)
             }
             if (!vpnWatched) {
                 vpnWatched = true
@@ -652,17 +670,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
-        startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
+        startPhase.update { it + 1 } // the screens now show « démarrage en cours… »
         // CF-83: no network starts while the kill switch holds it (VPN down)
         killSwitchReason()?.let { why ->
-            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.value = startErrors.value + (id to why); return }
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.update { it + (id to why) }; return }
         }
         try {
             block()
-            startErrors.value = startErrors.value - id
+            startErrors.update { it - id }
         } catch (e: Throwable) {
             if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
-            startErrors.value = startErrors.value + (id to (e.message ?: e.javaClass.simpleName))
+            startErrors.update { it + (id to (e.message ?: e.javaClass.simpleName)) }
             Journal.e("Réseaux", "$name n'a pas pu démarrer", e)
             runCatching { onStartFailure(name, e) }
         }
@@ -898,7 +916,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 } else {
                     val why = ed2kPauseReason
                     Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
-                    if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
+                    if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
                     runCatching { ed2k.stop() }
                 }
                 Unit

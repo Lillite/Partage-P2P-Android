@@ -7,6 +7,7 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -282,14 +283,14 @@ class Ed2kEngine(
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
     /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
-    private val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
     /** Our recent keyword and notes searches, for the Kad screen. */
     private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
     /** Contacts once a minute over 24 h. */
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy)
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"))
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -451,7 +452,7 @@ class Ed2kEngine(
 
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
-    val directory = Directory({ kad }, ::directoryMe)
+    val directory = Directory({ kad }, ::directoryMe, file = File(dataDir, "annuaire.tsv"))
 
     /** Searches between users of the app in their shared DHT indexes (core SharedIndex). */
     val indexExchange = IndexExchange({ session })
@@ -821,11 +822,20 @@ class Ed2kEngine(
     }
 
     /** Runs one Kad search and waits for its answers (40 s at most). */
-    private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
+    private suspend fun kadAsk(
+        onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
+        start: (org.dkf.jed2k.kad.Listener) -> Unit,
+    ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
+        // VF-20: each node's answer can be shown as it comes, the full list still ends the search
+        val listener: org.dkf.jed2k.kad.Listener = if (onPartial == null) org.dkf.jed2k.kad.Listener { data -> done.complete(data?.toList() ?: emptyList()) }
+        else object : org.dkf.jed2k.kad.PartialListener {
+            override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
+            override fun partial(data: List<KadSearchEntry>?) { if (!done.isCompleted && data != null) runCatching { onPartial(data) } }
+        }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
-        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
@@ -869,7 +879,7 @@ class Ed2kEngine(
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
-        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null
+        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null; kadFallbackDone = false
         Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val st = Settings().apply {
@@ -966,6 +976,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.stopBrowse() } // VF-4: a list request ends with « eMule arrêté »
         runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
@@ -1017,6 +1028,25 @@ class Ed2kEngine(
     fun connect(server: ServerEntry) {
         if (session == null) return
         srv.connect(server)
+    }
+
+    /**
+     * « Reconnecter »: logs in to the current server again, at most once in 2 minutes per server
+     * (anti-ban). Returns 0 when it started, else the ms to wait before it is allowed.
+     */
+    fun reconnectServer(): Long = if (session == null) 0 else srv.reconnectPrimary()
+
+    /**
+     * « Réessayer l'ouverture du port »: forgets what is known of the box and opens the ports again,
+     * without restarting eMule; once they are open, a low-ID login gets its one reconnection for a
+     * high ID (same rules as at start). False when eMule is stopped or the setting is off.
+     */
+    fun retryPortMapping(): Boolean {
+        if (session == null || !options.portMapping) return false
+        Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé")
+        mappingJob?.cancel()
+        mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+        return true
     }
 
     /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
@@ -1578,6 +1608,8 @@ class Ed2kEngine(
 
     private suspend fun loop(s: Session) {
         var tick = 0
+        // VF-21: the members kept on the phone are read here, off the main thread
+        runCatching { directory.loadSaved() }
         while (scope.isActive) {
             // One failing step must not end the loop: the status would freeze on "stopped".
             try {
@@ -1592,6 +1624,8 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
+                // VF-23: the directory is searched once in the background as soon as Kad is ready
+                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh(auto = true) } }
                 if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -1603,11 +1637,15 @@ class Ed2kEngine(
                 if (tick % 3000 == 60) mediaExtractor?.let { ex -> scope.launch(Dispatchers.IO) { runCatching { mediaInfo.fill(shared.files.value.map { it.known }, ex) } } }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                // CX-13: 20 s after the start, no contact answered (all the saved ones are gone):
+                // nodes.dat (user's, then the app's) joins in, whatever the bootstrap timer says.
+                if (!kadFallbackDone && tick >= KAD_FALLBACK_TICK) kad?.let { kadFallbackDone = true; kadFallback(it) }
                 if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 5 == 0) community.browseTick() // VF-4, VF-5: a list request always ends
                 if (tick % 25 == 6) {
                     community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
                     community.reportedByMembers = Directory.reported(directory.members.value)
@@ -1723,6 +1761,8 @@ class Ed2kEngine(
             upRate = rates.right,
             ports = ports(),
             portMapping = mappingNote,
+            portStatus = portStatus(),
+            portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
             transfers = _transfers.value.size,
         )
@@ -2169,6 +2209,20 @@ class Ed2kEngine(
     }
 
     /** Opens or forgets the router's ports after [Ed2kOptions.portMapping] changed while running. */
+    /** Structured twin of [mappingNote], for the screens. */
+    private fun portStatus(): PortStatus {
+        if (session == null) return PortStatus.UNKNOWN
+        if (!options.portMapping) return PortStatus.OFF
+        val open = mappings.size
+        return when {
+            open == 0 && mappingJob?.isActive == true -> PortStatus.PENDING
+            open == 0 && mappingNote == null -> PortStatus.UNKNOWN
+            open == 0 -> PortStatus.CLOSED
+            open < runCatching { wantedMappings().size }.getOrDefault(open) -> PortStatus.PARTIAL
+            else -> PortStatus.OPEN
+        }
+    }
+
     private fun applyPortMapping() {
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
@@ -2362,12 +2416,28 @@ class Ed2kEngine(
         return DirectoryMe(userHash(), host, options.tcpPort, shared.files.value.size, !kadTcpOpen())
     }
 
-    /** Lists the Partage P2P directory members on Kad (40 s at most). */
-    suspend fun directoryRefresh(): List<DirectoryEntry> {
+    /**
+     * Lists the Partage P2P directory members on Kad (40 s at most). Members show as each Kad
+     * node answers (VF-20); the search has its own slot instead of queueing behind the
+     * background Kad searches (VF-22), and one directory search runs at a time.
+     */
+    suspend fun directoryRefresh(auto: Boolean = false): List<DirectoryEntry> {
         awaitSession()
         val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
-        return directory.refresh({ key -> kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(key, l) } } }, KadId(userHash()).toString().lowercase())
+        // a background refresh never queues behind one in progress nor repeats a fresh one (VF-23)
+        if (auto) {
+            val st = directory.state.value
+            if (st.searching || System.currentTimeMillis() - st.lastSearch < DIRECTORY_FRESH_MS || !directorySlot.tryAcquire()) return directory.members.value
+            try { return directoryRound(k) } finally { directorySlot.release() }
+        }
+        return directorySlot.withPermit { directoryRound(k) }
     }
+
+    private suspend fun directoryRound(k: org.dkf.jed2k.kad.DhtTracker): List<DirectoryEntry> =
+        directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
+
+    /** One directory search at a time, apart from the background Kad searches (VF-22). */
+    private val directorySlot = kotlinx.coroutines.sync.Semaphore(1)
 
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
@@ -2556,6 +2626,22 @@ class Ed2kEngine(
         }
     }
 
+    /** Saved contacts all silent 20 s after the start: the nodes.dat contacts are added too (CX-13). */
+    internal fun kadFallback(t: DhtTracker): Boolean {
+        val live = runCatching { t.routingTableSize.left }.getOrDefault(0)
+        if (live > 0) return false
+        Journal.i(TAG, "Kad : aucun contact enregistré n'a répondu en 20 s, ajout des nodes.dat")
+        runCatching { t.bootstrap(emptyList()) }
+        userNodes()?.let { addNodesDat(t, it) }
+        bundledNodes()?.let { addNodesDat(t, it) }
+        kadFallbacks++
+        return true
+    }
+    @Volatile internal var kadFallbacks = 0
+        private set
+    /** The 20 s check ran for this start (reset by start()). */
+    @Volatile private var kadFallbackDone = false
+
     private fun userNodes(): ByteArray? = runCatching { userNodesFile.takeIf { it.isFile }?.readBytes() }.getOrNull()
 
     private fun addNodesDat(t: DhtTracker, bytes: ByteArray) {
@@ -2582,13 +2668,25 @@ class Ed2kEngine(
         return null
     }
 
+    /** Test hook run halfway through the Kad state write, to stand for a kill there (CX-12). */
+    @Volatile internal var kadWriteCut: (() -> Unit)? = null
+
+    /** Writes the Kad state now (test hook). */
+    internal fun saveKadNow() { kad?.let { saveKad(it) } }
+
     private fun saveKad(t: DhtTracker) {
         val data = DhtInitialData()
         data.target = kadId ?: return
         data.entries = t.trackerState
         val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         data.put(buf)
-        kadFile.writeBytes(buf.array())
+        // Atomic (CX-12): a kill during the write used to leave a cut file, and the next start lost its Kad id and contacts.
+        val bytes = buf.array()
+        kadFile.writeAtomically { out ->
+            out.write(bytes, 0, bytes.size / 2)
+            kadWriteCut?.invoke() // test hook: a kill in the middle of the write
+            out.write(bytes, bytes.size / 2, bytes.size - bytes.size / 2)
+        }
     }
 
     // ---- persistence ----
@@ -2669,6 +2767,8 @@ class Ed2kEngine(
     companion object {
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
+        /** Engine ticks (200 ms each) after the start at which a silent Kad gets the nodes.dat contacts (20 s, CX-13). */
+        const val KAD_FALLBACK_TICK = 100
         const val CHRONO_START = "eMule · démarrage"
         const val CHRONO_NETWORK = "eMule · changement de réseau"
 
@@ -2705,6 +2805,8 @@ class Ed2kEngine(
         }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        /** A background directory search is skipped when the last one is younger (VF-23). */
+        const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
         const val SEARCH_WAIT_START = 15_000L

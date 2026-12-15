@@ -1869,11 +1869,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearMetClients() = background { engines.ed2k.metClients.clear() }
     val directoryMembers get() = engines.ed2k.directory.members
     val directoryState get() = engines.ed2k.directory.state
-    fun directoryRefresh() {
+    /** [quiet]: the refresh made on opening the directory (VF-23) shows no message. */
+    fun directoryRefresh(quiet: Boolean = false) {
         app.io.launch {
-            runCatching { engines.ed2k.directoryRefresh() }
-                .onSuccess { if (it.isEmpty()) _message.value = "Personne dans l'annuaire pour l'instant" }
-                .onFailure { _message.value = "Annuaire : " + (it.message ?: "erreur") }
+            runCatching { engines.ed2k.directoryRefresh(auto = quiet) }
+                .onSuccess { if (it.isEmpty() && !quiet) _message.value = "Personne dans l'annuaire pour l'instant" }
+                .onFailure { if (!quiet) _message.value = "Annuaire : " + (it.message ?: "erreur") }
         }
     }
     fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
@@ -1885,7 +1886,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
     fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
     fun answerCaptcha(key: String, answer: String) = background { engines.ed2k.community.answerCaptcha(key, answer) }
-    fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
+    fun askShared(host: String, port: Int, name: String, userHash: String? = null) = background { engines.ed2k.community.askShared(host, port, name, userHash) }
+    /** Asks the last client again (VF-15). */
+    fun retryRemoteFiles() = background { engines.ed2k.community.retryBrowse() }
     fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
 
     /** Bans an eMule client (by user hash and address) for [hours]: no exchange at all with it. */
