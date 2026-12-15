@@ -726,7 +726,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * IPv6 firewall its list (CX-53). A future network only adds its declaration below.
      */
     val portRegistry = fr.lillite.partage.core.net.PortRegistry(
-        fr.lillite.partage.core.net.PortMapper(gateway = { gateway() }, log = { Journal.i("Réseaux", it) }),
+        fr.lillite.partage.core.net.PortMapper(
+            gateway = { gateway() }, log = { Journal.i("Réseaux", it) }, networkKey = ::networkKey,
+            // CX-31: only the methods left on for BitTorrent (the registry opens BitTorrent's ports)
+            methods = {
+                val bt = btSettings()
+                buildSet {
+                    if (bt.upnp) add(fr.lillite.partage.core.net.MapMethod.UPNP)
+                    if (bt.natpmp) { add(fr.lillite.partage.core.net.MapMethod.NAT_PMP); add(fr.lillite.partage.core.net.MapMethod.PCP) }
+                }
+            },
+        ),
         log = { Journal.i("Réseaux", it) },
     )
 
@@ -746,6 +756,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.core.net.PortDecl("BitTorrent", tcp, bt, "pairs (TCP)", ipv4 = btIpv4, opener = btOpener),
                 fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
             ),
+            // libtorrent's answers on this box (forgotten at each network change and box restart)
             opened = { d -> torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort },
             onBoxRestart = { torrent.remapPorts() },
         )
@@ -773,10 +784,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     fun syncIpv6Firewall() {
         val s = prefs.settings.value
-        val onBox = started && link == Link.WIFI
+        // the box is asked even once the networks are stopped: nothing is declared any more, so a
+        // tick still under way closes what it had opened instead of forgetting it
+        val onBox = link == Link.WIFI
         runCatching { declarePorts(s) }.onFailure { Journal.w("Réseaux", "Registre des ports", it) }
         runCatching { portRegistry.tick(onBox) }.onFailure { Journal.w("Réseaux", "Ouverture des ports", it) }
-        val ports = if (s.ipv6Firewall && onBox) portRegistry.ipv6Ports() else emptySet()
+        val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
     }
@@ -986,11 +999,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     private val networkDebouncer = fr.lillite.partage.core.net.NetworkChangeDebouncer(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
         if (!started) return@NetworkChangeDebouncer
-        // CX-45: the registry's rules stay on the old box (out of reach); the new box is asked afresh
-        portRegistry.networkChanged()
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
         if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+        // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
+        // box afresh (returns at once, never waits for a tick in progress)
+        portRegistry.networkChanged()
     }
 
     /**

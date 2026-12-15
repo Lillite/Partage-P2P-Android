@@ -593,6 +593,8 @@ class PortMapper(
     /** Removes a mapping; failures are ignored (the lease expires anyway). */
     fun unmap(m: PortMapping) {
         val gw = gateway() ?: return
+        // a fresh mapper (or one that forgot the box) finds this box's control point again
+        if (igd == null) runCatching { igdOf?.takeIf { it.first == boxKey(gw) }?.let { igd = it.second } }
         runCatching {
             when (m.method) {
                 MapMethod.PCP -> pcp(gw, m.protocol, m.internalPort, m.externalPort, 0)

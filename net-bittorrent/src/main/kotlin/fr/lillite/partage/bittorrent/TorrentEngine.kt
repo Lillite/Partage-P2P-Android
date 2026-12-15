@@ -501,8 +501,9 @@ class TorrentEngine(
      * box's epoch and its UPnP only renews at the end of the lease, so the ports are asked again
      * now (the registry of the ports noticed the restart, PortRegistry).
      */
-    fun remapPorts() = synchronized(sessionLock) {
+    fun remapPorts(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return@synchronized
+        insights.forgetMappings()
         session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
         remappedAfterRestart++
     }
@@ -521,6 +522,7 @@ class TorrentEngine(
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
         // rather than left to the default argument of libtorrent's reopen_network_sockets.
+        insights.forgetMappings() // the old box's answers say nothing of the new one
         session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
         reopenedWithMapping++
         var n = 0

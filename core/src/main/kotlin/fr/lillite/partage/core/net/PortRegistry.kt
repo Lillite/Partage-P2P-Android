@@ -76,15 +76,24 @@ class PortRegistry(
     /** The registry's own openings, by declaration key. */
     private val mine = LinkedHashMap<String, PortMapping>()
 
+    /** When each of ours was obtained, on [clock] (monotonic: a wall clock set back at boot does not delay a renewal). */
+    private val openedAt = HashMap<String, Long>()
+
     /** Why a port of ours is closed, by declaration key. */
     private val notes = HashMap<String, String>()
 
     /** Public port each of ours got last time (CX-34: a moved port is asked first). */
     private val lastExternal = HashMap<String, Int>()
 
+    /** A refused port is asked again after a growing wait (CX-35 steps), not at every tick: key to (failures, not before). */
+    private val failed = HashMap<String, Pair<Int, Long>>()
+
     private var lastCheck = Long.MIN_VALUE / 2
 
     @Volatile private var boxRestarted = false
+
+    /** Set by [networkChanged] without waiting for a tick in progress; the next tick starts afresh on the new box. */
+    @Volatile private var newNetwork = false
 
     init { mapper.onBoxRestart = { boxRestarted = true } }
 
@@ -110,7 +119,7 @@ class PortRegistry(
     @Synchronized
     fun ipv6Ports(): Set<Pair<MapProtocol, Int>> = declared().filter { it.ipv6 }.map { it.protocol to it.port }.toSet()
 
-    /** Every declared port and where it stands. */
+    /** Every declared port and where it stands (for the screens of lot 6e and the diagnostic). */
     @Synchronized
     fun states(): List<PortState> = owners.values.flatMap { o ->
         o.decls.map { d ->
@@ -131,48 +140,47 @@ class PortRegistry(
     @Synchronized
     fun tick(boxReachable: Boolean) {
         val now = clock()
-        if (!boxReachable) { mine.clear(); notes.clear(); return }
-        val wanted = wantedByUs(now)
-        // no longer wanted (withdrawn, or the network opened it itself): closed
-        for (k in mine.keys - wanted.keys) mine.remove(k)?.let { mapper.unmap(it) }
+        if (newNetwork) freshBox(now)
+        if (!boxReachable) { mine.clear(); openedAt.clear(); notes.clear(); return }
+        val wanted = wantedByUs(owners.values, mine.keys, now, fallbackAfterMs)
+        // no longer wanted (withdrawn, or the setting turned off): closed
+        for (k in mine.keys - wanted.keys) { mine.remove(k)?.let { mapper.unmap(it) }; openedAt.remove(k) }
         notes.keys.retainAll(wanted.keys)
-        if (boxRestarted || (now - lastCheck >= checkEveryMs && check(now))) restarted(wanted)
-        for ((k, d) in wanted) {
-            val have = mine[k]
-            if (have != null && System.currentTimeMillis() < have.renewAtMillis()) continue
-            open(k, d, have)
-        }
+        failed.keys.retainAll(wanted.keys)
+        // the box is watched only when a port of ours, or one a network opens first, may need it
+        // (eMule watches its box itself)
+        val watch = mine.isNotEmpty() || owners.values.any { o -> o.decls.any { it.ipv4 && it.opener == Opener.OWNER_THEN_REGISTRY } }
+        val checkDue = watch && now - lastCheck >= checkEveryMs
+        if (boxRestarted || (checkDue && check(now))) restarted(wanted)
+        for ((k, d) in wanted) if (due(mine[k], openedAt[k], failed[k]?.second, now)) open(k, d, mine[k], now)
     }
 
-    /** The declarations the registry opens itself now. */
-    private fun wantedByUs(now: Long): Map<String, PortDecl> = owners.values.flatMap { o ->
-        o.decls.filter { d ->
-            d.ipv4 && when (d.opener) {
-                Opener.REGISTRY -> true
+    /** The new box (another network): everything learnt on the old one is dropped. */
+    private fun freshBox(now: Long) {
+        newNetwork = false
+        mine.clear(); openedAt.clear(); notes.clear(); failed.clear()
+        mapper.forgetBox()
+        lastCheck = Long.MIN_VALUE / 2 // the new box's epoch is learnt at once
+        // the networks get their fallback wait again on the new box
+        for ((name, o) in owners.entries.toList()) owners[name] = Owner(o.decls, o.opened, o.onBoxRestart, now)
+    }
 
-                Opener.OWNER -> false
-
-                // once ours, kept while declared: the network opening the same port later must not
-                // see its rule deleted by ours (same port, same phone: the box holds a single rule)
-                Opener.OWNER_THEN_REGISTRY -> d.key in mine ||
-                    (now - o.since >= fallbackAfterMs && runCatching { o.opened(d) }.getOrNull() == null)
-            }
-        }
-    }.associateBy { it.key }
-
-    private fun open(k: String, d: PortDecl, have: PortMapping?) {
+    private fun open(k: String, d: PortDecl, have: PortMapping?, now: Long) {
         val ext = have?.externalPort ?: lastExternal[k] ?: d.port
         when (val r = mapper.map(d.protocol, d.port, leaseSeconds, ext)) {
             is MapResult.Mapped -> {
                 if (have == null) log("Ports : ${d.owner} ${d.port} ${d.protocol.name} ouvert par l'appli (${r.mapping.method.label})")
                 mine[k] = r.mapping
+                openedAt[k] = now
                 lastExternal[k] = r.mapping.externalPort
-                notes.remove(k)
+                notes.remove(k); failed.remove(k)
             }
 
             is MapResult.Failed -> {
-                mine.remove(k)
+                mine.remove(k); openedAt.remove(k)
                 notes[k] = r.reasons.joinToString(" · ")
+                val n = (failed[k]?.first ?: 0) + 1
+                failed[k] = n to now + RETRY_STEPS_MS[(n - 1).coerceAtMost(RETRY_STEPS_MS.lastIndex)]
             }
         }
     }
@@ -180,12 +188,11 @@ class PortRegistry(
     /** CX-32/33: true when the box restarted (its epoch went back); lost UPnP rules of ours are dropped to be opened again. */
     private fun check(now: Long): Boolean {
         lastCheck = now
-        if (owners.isEmpty()) return false
         if (mapper.checkEpoch() == true) return true
         for ((k, m) in mine.entries.toList()) {
             if (mapper.stillMapped(m) == false) {
                 log("Ports : ${m.internalPort} ${m.protocol.name} disparu de la box, rouvert")
-                mine.remove(k)
+                mine.remove(k); openedAt.remove(k)
             }
         }
         return false
@@ -195,29 +202,60 @@ class PortRegistry(
     private fun restarted(wanted: Map<String, PortDecl>) {
         boxRestarted = false
         log("Ports : la box a redémarré, tous les ports sont rouverts")
-        mine.clear() // gone from the box: asked again below, nothing to close
+        mine.clear(); openedAt.clear(); failed.clear() // gone from the box: asked again below, nothing to close
         for (o in owners.values) if (o.decls.any { it.ipv4 && it.opener != Opener.REGISTRY }) runCatching { o.onBoxRestart() }
         notes.keys.retainAll(wanted.keys)
     }
 
-    /** The phone left this box (another network): our rules there are forgotten, not closed (out of reach). */
-    @Synchronized
-    fun networkChanged() {
-        mine.clear(); notes.clear()
-        mapper.forgetBox()
-        // the networks get their fallback wait again on the new box
-        for ((name, o) in owners.entries.toList()) owners[name] = Owner(o.decls, o.opened, o.onBoxRestart, clock())
-    }
+    /**
+     * The phone left this box (another network): our rules there are forgotten, not closed (out of
+     * reach). Returns at once, even while a tick asks the box: the next tick does the work.
+     */
+    fun networkChanged() { newNetwork = true }
 
-    /** Closes every opening of the registry (networks stopped). */
+    /** Closes every opening of the registry and withdraws every declaration (networks stopped). */
     @Synchronized
     fun closeAll() {
         for (m in mine.values) mapper.unmap(m)
-        mine.clear(); notes.clear()
+        mine.clear(); openedAt.clear(); notes.clear(); failed.clear()
+        owners.clear()
     }
 
     /** Openings of the registry itself (tests, diagnostic). */
     val ownOpenings: List<PortMapping> @Synchronized get() = mine.values.toList()
+
+    private companion object {
+        /** The declarations the registry opens itself now. */
+        private fun wantedByUs(owners: Collection<Owner>, mine: Set<String>, now: Long, fallbackAfterMs: Long): Map<String, PortDecl> =
+            owners.flatMap { o ->
+                o.decls.filter { d ->
+                    d.ipv4 && when (d.opener) {
+                        Opener.REGISTRY -> true
+
+                        Opener.OWNER -> false
+
+                        // once ours, kept while declared: the network opening the same port later must not
+                        // see its rule deleted by ours (same port, same phone: the box holds a single rule)
+                        Opener.OWNER_THEN_REGISTRY -> d.key in mine ||
+                            (now - o.since >= fallbackAfterMs && runCatching { o.opened(d) }.getOrNull() == null)
+                    }
+                }
+            }.associateBy { it.key }
+
+        /**
+         * Whether a port of ours is to be asked now: renewed at half the lease (a permanent lease,
+         * 0 on some UPnP boxes, is not asked again), a refused one after its wait.
+         */
+        private fun due(have: PortMapping?, openedAt: Long?, notBefore: Long?, now: Long): Boolean = when {
+            have == null -> (notBefore ?: Long.MIN_VALUE) <= now
+            openedAt == null -> true
+            have.lifetimeSeconds <= 0 -> false
+            else -> now >= openedAt + have.lifetimeSeconds * 500
+        }
+
+        /** CX-35: waits before a refused port is asked again (the last one repeats). */
+        val RETRY_STEPS_MS = longArrayOf(60_000, 120_000, 600_000, 1_800_000)
+    }
 }
 
 private val PortDecl.key: String get() = "${protocol.name}:$port"

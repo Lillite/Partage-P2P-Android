@@ -23,7 +23,11 @@ class PortRegistryTest {
     private val closers = mutableListOf<AutoCloseable>()
     private val now = AtomicLong(1_000_000)
 
-    @After fun tearDown() { closers.forEach { c -> runCatching { c.close() } } }
+    @After fun tearDown() {
+        for (c in closers) {
+            try { c.close() } catch (_: Exception) { }
+        }
+    }
 
     private fun udpServer(answer: (ByteArray) -> ByteArray?): Int {
         val s = DatagramSocket(0, loopback)
@@ -40,12 +44,15 @@ class PortRegistryTest {
     }
 
     /** A PCP box: MAP requests (lifetime asked) and epoch ([epoch], seconds since its start). */
-    private class Pcp(val lifetimes: MutableList<Int> = CopyOnWriteArrayList(), val epoch: AtomicInteger = AtomicInteger(50_000))
+    private class Pcp(val lifetimes: MutableList<Int> = CopyOnWriteArrayList(), val epoch: AtomicInteger = AtomicInteger(50_000), val epochAsked: AtomicInteger = AtomicInteger())
 
     private fun pcpBox(box: Pcp) = udpServer { req ->
         if (req[0].toInt() != 2) return@udpServer null
         val b = ByteBuffer.wrap(req)
-        if (req[1].toInt() == 0) return@udpServer ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(box.epoch.get()).array()
+        if (req[1].toInt() == 0) {
+            box.epochAsked.incrementAndGet()
+            return@udpServer ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(box.epoch.get()).array()
+        }
         box.lifetimes += b.getInt(4)
         val r = ByteBuffer.allocate(60)
         r.put(2).put(0x81.toByte()).put(0).put(0).putInt(3600).putInt(box.epoch.get()).put(ByteArray(12))
@@ -86,21 +93,95 @@ class PortRegistryTest {
         assertTrue(reg.ownOpenings.isEmpty())
     }
 
-    /** CX-45: renewed at half the lease. */
+    /** CX-45: renewed at half the lease granted (PCP gave 3600 s), on the registry's monotonic clock. */
     @Test fun renewedAtHalfTheLease() {
         val box = Pcp()
         val reg = registry(pcpBox(box))
         reg.declare("Essai", listOf(decl(40002)))
         reg.tick(true)
-        val m = reg.ownOpenings.single()
-        assertEquals(1_800_000L, m.renewAtMillis() - m.obtainedAtMillis) // PCP gave 3600 s
-        val old = reg.ownOpenings.single().copy(obtainedAtMillis = 0)
-        // a lease taken long ago is due: the next tick renews it
-        val f = PortRegistry::class.java.getDeclaredField("mine").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        (f.get(reg) as MutableMap<String, PortMapping>)["TCP:40002"] = old
+        now.addAndGet(1_800_000 - 1)
+        reg.tick(true)
+        assertEquals("pas avant la moitié du bail", 1, box.lifetimes.size)
+        now.addAndGet(1)
+        reg.tick(true)
+        assertEquals(listOf(7200, 7200), box.lifetimes)
+    }
+
+    /** A refused port is asked again after 1, 2, 10 then 30 min, not at every tick; a new network starts afresh. */
+    @Test fun refusedPortWaitsBeforeAskingAgain() {
+        var asked = 0
+        val refusing = udpServer { req ->
+            if (req[0].toInt() != 2 || req[1].toInt() == 0) return@udpServer null
+            asked++
+            ByteBuffer.allocate(60).put(2).put(0x81.toByte()).put(0).put(2).array() // NOT_AUTHORIZED
+        }
+        val reg = registry(refusing)
+        reg.declare("Essai", listOf(decl(40006)))
+        reg.tick(true)
+        val first = asked
+        assertTrue(first > 0)
+        reg.tick(true)
+        assertEquals("pas redemandé à la minute suivante", first, asked)
+        assertTrue(reg.states().single().note != null)
+        now.addAndGet(60_000)
+        reg.tick(true)
+        assertEquals(2 * first, asked)
+        now.addAndGet(60_000)
+        reg.tick(true)
+        assertEquals("2 min après le 2e refus", 2 * first, asked)
+        reg.networkChanged()
+        reg.tick(true)
+        assertEquals("nouvelle box : demandé tout de suite", 3 * first, asked)
+    }
+
+    /** Another network: the old box's rules are forgotten (not closed), the new box is asked at once. */
+    @Test fun networkChangeAsksTheNewBox() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.declare("Essai", listOf(decl(40007)))
+        reg.tick(true)
+        reg.networkChanged()
+        assertEquals("rien fermé tant qu'aucun tour n'est passé", listOf(7200), box.lifetimes)
+        reg.tick(true)
+        assertEquals("rouvert sur la nouvelle box, l'ancienne règle n'est pas fermée", listOf(7200, 7200), box.lifetimes)
+    }
+
+    /** Networks stopped: our rules are closed and the declarations withdrawn (a restart gets its fallback wait again). */
+    @Test fun closeAllClosesAndWithdraws() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.declare("Essai", listOf(decl(40008)))
+        reg.tick(true)
+        reg.closeAll()
+        assertEquals(listOf(7200, 0), box.lifetimes)
+        assertTrue(reg.declared().isEmpty())
         reg.tick(true)
         assertEquals(2, box.lifetimes.size)
+    }
+
+    /** The openings turned off in the settings (ipv4 = false): our rule is closed, the IPv6 hole stays. */
+    @Test fun settingOffClosesOurRule() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.declare("Essai", listOf(decl(40009)))
+        reg.tick(true)
+        reg.declare("Essai", listOf(PortDecl("Essai", MapProtocol.TCP, 40009, "port d'essai", ipv4 = false)))
+        reg.tick(true)
+        assertEquals(listOf(7200, 0), box.lifetimes)
+        assertEquals(setOf(MapProtocol.TCP to 40009), reg.ipv6Ports())
+    }
+
+    /** CX-33: a UPnP rule of ours the box lost is seen at the 10-minute check and opened again. */
+    @Test fun lostUpnpRuleIsOpenedAgain() {
+        val rules = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val reg = registry(udpServer { null }, ssdp = igdKeeping(rules), methods = setOf(MapMethod.UPNP))
+        reg.declare("Essai", listOf(decl(40010)))
+        reg.tick(true)
+        assertEquals("127.0.0.1|40010", rules["TCP:40010"])
+        rules.clear() // the box lost it (no restart seen: UPnP only)
+        now.addAndGet(600_000)
+        reg.tick(true)
+        assertEquals("127.0.0.1|40010", rules["TCP:40010"])
     }
 
     /** CX-47: a network opening its own ports (libtorrent) gets 60 s; then the registry opens them too, and stops once the network has. */
@@ -138,7 +219,10 @@ class PortRegistryTest {
         assertEquals(7200, box.lifetimes.last())
     }
 
-    /** CX-45: a port the network opens itself (eMule) is never asked by the registry; a box restart tells it. */
+    /**
+     * CX-45: a port the network opens itself (eMule) is never asked by the registry, and the box is
+     * not even watched for it (eMule watches its box itself): no packet at all.
+     */
     @Test fun ownerPortsAreOnlyListed() {
         val box = Pcp()
         val reg = registry(pcpBox(box))
@@ -149,8 +233,9 @@ class PortRegistryTest {
         now.addAndGet(600_000)
         box.epoch.set(2)
         reg.tick(true)
-        assertEquals("le réseau est prévenu du redémarrage", 1, restarts.get())
+        assertEquals("eMule surveille sa box lui-même", 0, restarts.get())
         assertTrue(box.lifetimes.isEmpty())
+        assertEquals("aucune demande d'époque", 0, box.epochAsked.get())
     }
 
     /**
