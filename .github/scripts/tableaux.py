@@ -287,6 +287,9 @@ MESURES = {
     "memoryHeapSizeLastKb": ("Mémoire Java finale", "Java heap last", "Ko"),
     "memoryRssAnonMaxKb": ("Mémoire totale max", "Total memory max", "Ko"),
     "memoryRssAnonLastKb": ("Mémoire totale finale", "Total memory last", "Ko"),
+    # Changement d'onglet, du toucher à la page affichée (cahier PF-C12)
+    "Partage.ongletMaxMs": ("Changement d'onglet, le plus lent", "Tab switch, slowest", "ms"),
+    "Partage.ongletAverageMs": ("Changement d'onglet, moyenne", "Tab switch, average", "ms"),
 }
 # Débits écrits par PerformanceTest (plus grand = mieux)
 DEBITS = {
