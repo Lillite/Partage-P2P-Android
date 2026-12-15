@@ -15,7 +15,8 @@ compris, et pas seulement les trois contrôles requis historiques.
   relance redéclenche ce verdict.
 - Dans la file de fusion, chaque robot déclaré pour « merge_group » doit avoir tourné : un robot
   absent est un échec (jamais un succès par oubli).
-- Pour une PR, les contrôles lancés par « pull_request_target » (textes de la PR) comptent aussi.
+- Pour une PR, une exécution « pull_request_target » compterait avec la PR (aucun robot n'en
+  utilise : GitHub refuse cet événement par défaut sur un dépôt public).
 - Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
 """
 import datetime
