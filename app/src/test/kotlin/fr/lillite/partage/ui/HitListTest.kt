@@ -36,9 +36,11 @@ class HitListTest {
     @Test fun offTheMainThreadTheListIsTheSame() {
         // PF-C13: worked out off the main thread, the list is exactly the one shown before.
         val keeps: (MergedHit) -> Boolean = { it.size >= 20 }
-        for (sort in ResultSort.entries) for (hide in listOf(false, true)) {
-            assertEquals(shownHits(hits, sort, hide), showHits(hits, null, sort, hide, names = true))
-            assertEquals(shownHits(hits.filter(keeps), sort, hide), showHits(hits, keeps, sort, hide, names = false))
+        for (sort in ResultSort.entries) {
+            for (hide in listOf(false, true)) {
+                assertEquals(shownHits(hits, sort, hide), showHits(hits, null, sort, hide, names = true))
+                assertEquals(shownHits(hits.filter(keeps), sort, hide), showHits(hits, keeps, sort, hide, names = false))
+            }
         }
     }
 

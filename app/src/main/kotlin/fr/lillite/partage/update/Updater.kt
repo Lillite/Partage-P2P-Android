@@ -141,13 +141,11 @@ class Updater(private val app: PartageApp) {
         if (ask) check(auto = true)
     }
 
-    private fun askOnOpen(): Boolean {
-        return UpdatePolicy.checkOnOpen(
-            enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
-            due = due(),
-            announced = prefs.getString("annoncee", null).let { UpdatePolicy.announcedNewer(it, versionCode(installed())) && it != null && offered(it) },
-        )
-    }
+    private fun askOnOpen(): Boolean = UpdatePolicy.checkOnOpen(
+        enabled = enabled, dailyCheck = app.prefs.settings.value.autoUpdateCheck, idle = _state.value is State.Idle,
+        due = due(),
+        announced = prefs.getString("annoncee", null).let { UpdatePolicy.announcedNewer(it, versionCode(installed())) && it != null && offered(it) },
+    )
 
     /** One download or installation at a time: a second touch on the button waits, then finds it done. */
     private val busy = Mutex()
