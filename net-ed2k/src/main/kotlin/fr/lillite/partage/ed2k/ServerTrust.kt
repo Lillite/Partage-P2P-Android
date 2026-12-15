@@ -21,20 +21,20 @@ object ServerTrust {
     )
 
     /** Origins that wait in quarantine until the checks pass. */
-    val QUARANTINED = setOf(ServerOrigin.SERVER, ServerOrigin.CLIENT, ServerOrigin.LINK, ServerOrigin.SECONDARY)
+    val QUARANTINED = setOf(ServerOrigin.SERVER, ServerOrigin.CLIENT, ServerOrigin.LINK, ServerOrigin.SECONDARY, ServerOrigin.RISKY)
 
     /** UDP status answers, at least a minute apart, before a learnt server is used. */
     const val ANSWERS_NEEDED = 2
 
     /** A server that claims this many users and no file at all is not a real index. */
-    private const val EMPTY_INDEX_USERS = 1_000L
+    internal const val EMPTY_INDEX_USERS = 1_000L
 
     fun isMainList(url: String): Boolean =
         runCatching { URI(url.trim()).host?.lowercase()?.trimEnd('.') }.getOrNull() in MAIN_LIST_HOSTS
 
     /**
-     * Servers never added from a list, a server or a link (the user may still add one by hand),
-     * each with the reason shown to the user.
+     * Servers never used on their own (SV-6: they are kept in the list and shown as less safe; the
+     * user may still connect to one or force it), each with the reason shown to the user.
      */
     private val EXCLUDED_NAMES = listOf(
         Regex("""^\W*razorback\s*[23](\b|[.\s])""", RegexOption.IGNORE_CASE) to
@@ -57,7 +57,7 @@ object ServerTrust {
         for (prefix in listOf("83.233.30.", "83.233.165.", "195.242.152.", "195.242.153.", "194.126.175.", "83.140.191.")) put(prefix, dead2010)
     }
 
-    /** Why [e] is never taken from a list, a server or a link; null when it may be. */
+    /** Why [e] is never used on its own (shown as less safe, SV-2); null when it may be. */
     fun excluded(e: ServerEntry): String? {
         EXCLUDED_NAMES.firstOrNull { (re, _) -> re.containsMatchIn(e.name) }?.let { return it.second }
         EXCLUDED_HOSTS[e.host]?.let { return it }
@@ -76,9 +76,21 @@ object ServerTrust {
      */
     fun quarantine(e: ServerEntry, all: List<ServerEntry>): String? {
         if (e.origin == ServerOrigin.USER || e.static || e.forced) return null
-        excluded(e)?.let { return it }
-        if (e.origin !in QUARANTINED) return null
-        if (e.answers < ANSWERS_NEEDED) return "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
+        return checks(e, all)
+    }
+
+    /** The quarantine checks, whatever the user chose (so that the level stays shown, SV-2). */
+    private fun checks(e: ServerEntry, all: List<ServerEntry>): String? = excluded(e) ?: when {
+        e.origin == ServerOrigin.RISKY -> RiskyServers.of(e)?.reason ?: OLD_CATALOGUE
+        e.origin !in QUARANTINED -> null
+        e.answers < ANSWERS_NEEDED -> checkingReason(e)
+        else -> failedCheck(e, all)
+    }
+
+    internal fun checkingReason(e: ServerEntry) = "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
+
+    /** A check that a learnt server failed although it answered: empty index or borrowed name. */
+    internal fun failedCheck(e: ServerEntry, all: List<ServerEntry>): String? {
         if (e.users >= EMPTY_INDEX_USERS && e.files == 0L) return "annonce ${e.users} utilisateurs et aucun fichier : pas un vrai index"
         val n = norm(e.name)
         if (n.isNotEmpty() && e.name != e.host && !GENERIC_NAME.matches(e.name.trim())) {
@@ -86,5 +98,98 @@ object ServerTrust {
                 ?.let { return "porte le nom de ${it.name} (${it.id}) sans en avoir l'adresse" }
         }
         return null
+    }
+
+    /** Reason shown for a server whose address eMule Security's IP filter blocks (SV-9). */
+    const val IP_FILTER_REASON = "adresse bloquée par le filtre IP (il contient la liste des faux serveurs connus d'eMule Security)"
+
+    /**
+     * SV-1 to SV-4: the level shown for [e], its reason and the cautious signals. [all] is the
+     * whole list, [ipFiltered] whether the IP filter blocks its address. The level says what the
+     * server is, not whether it is used: a server the user added, made static or forced keeps its
+     * level (and stays used, SV-5).
+     */
+    fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean = false): SafetyVerdict =
+        ServerVerdicts.safety(e, all, ipFiltered, all.groupBy { it.files })
+
+    /** SV-1 for a whole list: the file-count index is built once (no O(n²) on big lists). */
+    fun safetyOfAll(all: List<ServerEntry>, ipFiltered: (ServerEntry) -> Boolean = { false }): Map<String, SafetyVerdict> {
+        val byFiles = all.groupBy { it.files }
+        return all.associate { it.id to ServerVerdicts.safety(it, all, ipFiltered(it), byFiles) }
+    }
+
+    /** Reason of an entry saved from an older catalogue whose address is no longer in it. */
+    const val OLD_CATALOGUE = "ancienne entrée du catalogue des serveurs moins sûrs"
+
+    /** SV-4: cautious signals; they never keep a server out (SV-5). */
+    fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = ServerVerdicts.signals(e, all.groupBy { it.files })
+}
+
+/** SV-1: what the app knows of a server's trustworthiness. */
+enum class ServerSafety(val label: String) {
+    SAFE("Sûr"), CHECKING("En vérification"), RISKY("Moins sûr"),
+}
+
+/** SV-1: a server's level, its reason (null when safe), its cautious signals and, for the catalogue, the source. */
+data class SafetyVerdict(
+    val level: ServerSafety,
+    val reason: String?,
+    val signals: List<String> = emptyList(),
+    val source: String? = null,
+)
+
+/** SV-1 to SV-4: the level, reason and cautious signals behind [ServerTrust.safety]. */
+internal object ServerVerdicts {
+    fun safety(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, byFiles: Map<Long, List<ServerEntry>>): SafetyVerdict {
+        val signals = signals(e, byFiles)
+        val learnt = e.origin in ServerTrust.QUARANTINED
+        val answered = e.answers >= ServerTrust.ANSWERS_NEEDED
+        val risky = riskyReason(e, all, ipFiltered, learnt && answered)
+        val chosen = e.static || e.forced
+        return when {
+            risky != null -> SafetyVerdict(ServerSafety.RISKY, risky.first, signals, risky.second)
+            learnt && !answered && !chosen -> SafetyVerdict(ServerSafety.CHECKING, ServerTrust.checkingReason(e), signals)
+            else -> SafetyVerdict(ServerSafety.SAFE, null, signals)
+        }
+    }
+
+    /** Reason and source of a less safe server, or null; the first match wins. */
+    private fun riskyReason(e: ServerEntry, all: List<ServerEntry>, ipFiltered: Boolean, checked: Boolean): Pair<String, String?>? {
+        RiskyServers.of(e)?.let { return it.reason to it.source }
+        val reason = ServerTrust.excluded(e)
+            ?: ServerTrust.OLD_CATALOGUE.takeIf { e.origin == ServerOrigin.RISKY }
+            ?: ServerTrust.IP_FILTER_REASON.takeIf { ipFiltered }
+            ?: if (checked) ServerTrust.failedCheck(e, all) else null
+        return reason?.let { it to null }
+    }
+
+    /** A famous name taken again: it gives no trust (Razorback 4, see the sources report). */
+    private val FAMOUS_NAME = Regex("""razorback|e-?mule\W*security|lugdunum""", RegexOption.IGNORE_CASE)
+
+    /** Words that reassure without proving anything. */
+    // Word edges by lookarounds: \b is ASCII-only on the JVM and would miss « sécurisé ».
+    private val REASSURING = Regex(
+        """(?<![\p{L}\p{N}])(security|secure|s[eé]curis[eé]|official|officiel|safe|trusted|legal|l[eé]gal|verified|v[eé]rifi[eé]|fake[\s-]*free|no[\s-]*fakes?)(?![\p{L}\p{N}])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Below this many files per user, a server with [EMPTY_INDEX_USERS] users or more looks thin. */
+    private const val FEW_FILES_PER_USER = 5L
+
+    /** Two servers with this many files or more and exactly the same count copy one index. */
+    private const val MIRROR_MIN_FILES = 10_000L
+
+    fun signals(e: ServerEntry, byFiles: Map<Long, List<ServerEntry>>): List<String> = buildList {
+        if (FAMOUS_NAME.containsMatchIn(e.name)) add("reprend un nom célèbre : un nom ne prouve rien")
+        if (REASSURING.containsMatchIn(e.name)) add("nom rassurant (« sûr », « officiel »…) : un nom n'est pas une garantie")
+        if (e.lastSeen > 0 && !e.supportsObfuscation) add("ne gère pas l'obfuscation (aucun faux serveur connu ne la gérait)")
+        if (e.lastSeen > 0 && e.version.isEmpty()) add("version du logiciel inconnue")
+        if (e.users >= ServerTrust.EMPTY_INDEX_USERS && e.files > 0 && e.files < e.users * FEW_FILES_PER_USER) {
+            add("beaucoup d'utilisateurs pour peu de fichiers (${e.files / maxOf(1, e.users)} par utilisateur)")
+        }
+        if (e.files >= MIRROR_MIN_FILES) {
+            byFiles[e.files]?.firstOrNull { o -> o.host != e.host }
+                ?.let { add("exactement autant de fichiers que ${it.name} (${it.id}) : copie ou miroir d'un autre index") }
+        }
     }
 }
