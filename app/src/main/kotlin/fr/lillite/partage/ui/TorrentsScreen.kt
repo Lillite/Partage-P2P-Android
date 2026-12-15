@@ -112,6 +112,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var tracker by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(SortKey.QUEUE) }
     var selected by remember { mutableStateOf(setOf<String>()) }
+    var movingMany by remember { mutableStateOf(setOf<String>()) }
     var actionsFor by remember { mutableStateOf<BtTorrent?>(null) }
     var deleting by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryFor by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -165,6 +166,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             DropdownMenuItem({ Text("Bas de la file") }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
                             DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
                             DropdownMenuItem({ Text("Enregistrer les fichiers .torrent…") }, { torrentFiles.manyTransfers(ids); moreMenu = false })
+                            // LB-9: move the files of every selected torrent at once
+                            DropdownMenuItem({ Text("Déplacer…") }, { movingMany = ids; moreMenu = false })
                         }
                     }
                 }
@@ -287,6 +290,16 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 }, enabled = link.isNotBlank()) { Text("Continuer") }
             },
             dismissButton = { TextButton({ pasteLink = false }) { Text("Annuler") } },
+        )
+    }
+
+    if (movingMany.isNotEmpty()) {
+        FolderBrowserDialog(
+            vm = vm,
+            title = "Déplacer ${movingMany.size} torrent(s) vers…",
+            start = torrents.firstOrNull { it.id in movingMany }?.savePath,
+            close = { movingMany = emptySet() },
+            pick = { f -> val p = f.absolutePath; val m = movingMany; vm.background { vm.bt.moveMany(m, p) }; movingMany = emptySet() },
         )
     }
 
