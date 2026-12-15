@@ -48,7 +48,7 @@ class ActionsTest {
             assertEquals(FilePriority.SKIP, leecher.filePriorities(id)[prios.indexOf(FilePriority.SKIP)])
 
             leecher.forceStart(id)
-            leecher.connectPeer(id, "127.0.0.1", seedPort)
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
             waitFor(120) { File(leechDl, "album/a.bin").let { it.isFile && it.length() == a.size.toLong() && it.readBytes().contentEquals(a) } }
             waitFor(60) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertFalse("b.bin must not be downloaded", File(leechDl, "album/b.bin").let { it.isFile && it.length() == 700_000L && it.readBytes().any { b -> b != 0.toByte() } })
