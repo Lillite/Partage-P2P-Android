@@ -205,12 +205,15 @@ def catalogue_bt():
     """Libellé et aide affichés dans l'appli pour chaque réglage BitTorrent."""
     texte = lire(CATALOGUE)
     res = {}
-    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"(.*)')
+    # l'aide peut être coupée en plusieurs chaînes « "…" + "…" » pour les lignes longues
+    chaine = r'"(?:[^"\\]|\\.)*"'
+    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*((?:' + chaine + r'\s*\+\s*)*' + chaine + ')(.*)')
     for m in rx.finditer(texte):
         # le champ est celui que lit l'accesseur « { it.champ } » (la clé peut différer du nom du champ)
         g = re.search(r"\{\s*\(?\s*it\.(\w+)", m.group(5))
         champ = g.group(1) if g else m.group(1)
-        res[champ] = (m.group(3), m.group(4).replace('\\"', '"'), m.group(2))
+        aide = "".join(p[1:-1] for p in re.findall(chaine, m.group(4)))
+        res[champ] = (m.group(3), aide.replace('\\"', '"'), m.group(2))
     sections = dict(re.findall(r'^\s*(\w+)\("([^"]+)",\s*"[^"]*"\)', texte, re.M))
     return res, sections
 

@@ -139,4 +139,35 @@ class SqliteTorrentStoreTest {
         // Only an exclusion: the newest torrents without that word (eMule's meaning of a leading NOT).
         assertEquals(listOf(h(2)), hashes("NOT near"))
     }
+
+    /** RS-58: a « name only » torrent is replaced by its full entry: one row, its old words gone, the new ones found. */
+    @Test fun rs58ReplaceSwapsANameOnlyEntryForTheFullOne() {
+        store.put(IndexedTorrent(h(1), "Nom donne par la DHT", 0, 0))
+        assertTrue(store.get(h(1))!!.nameOnly)
+        assertTrue(store.replace(t(1, "Sintel Director Cut", listOf("sintel/movie.mkv"))))
+        assertEquals(1, store.size)
+        assertEquals(false, store.get(h(1))!!.nameOnly)
+        assertEquals(listOf(h(1)), hashes("director"))
+        assertEquals(emptyList<String>(), hashes("dht"))
+        assertTrue("absent : ajouté", store.replace(t(2, "Autre")))
+        assertEquals(2, store.size)
+    }
+
+    /** RS-31/RS-58: what is given to others is filtered by the store itself (pages stay full), and a torrent can be taken out. */
+    @Test fun rs31SharingFiltersInTheStoreAndRemoveTakesATorrentOut() {
+        (1..10).forEach { store.put(t(it, "Linux $it")) }
+        (11..20).forEach { store.put(IndexedTorrent(h(it), "Linux nom $it", 0, 0)) }
+        val q = IndexQuery("linux", withFiles = true, excluded = setOf(h(1), "pas une empreinte' OR 1=1 --"))
+        val page = store.search(q, 5, 0).map { it.hash }
+        assertEquals(5, page.size)
+        val all = store.search(q, 50, 0).map { it.hash }
+        assertEquals((2..10).map(::h).toSet(), all.toSet())
+        assertTrue(store.hasMetadata(h(2)))
+        assertEquals(false, store.hasMetadata(h(12)))
+        assertEquals(false, store.hasMetadata(h(99)))
+        assertTrue(store.remove(h(12)))
+        assertEquals(false, store.remove(h(12)))
+        assertEquals(19, store.size)
+        assertEquals(emptyList<String>(), hashes("nom 12"))
+    }
 }
