@@ -321,7 +321,6 @@ class TorrentEngine(
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         if (h.torrentFile() != null) applyFirstLast(h)
-                        runCatching { connectRemembered(h) }
                         // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
@@ -1377,6 +1376,7 @@ class TorrentEngine(
                 AddResult(hash, duplicate = true)
             } else {
                 if (opts.topOfQueue) topOfQueue += hash
+                if (!opts.skipHashCheck && !opts.startPaused) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
                 AddResult(hash, duplicate = false)
             }
@@ -2591,24 +2591,32 @@ class TorrentEngine(
 
     /**
      * CX-23: a public torrent that is still downloading comes back (start, or added again): the
-     * peers that were fastest for it last time are contacted at once, before libtorrent's own
-     * order. Only the order changes: every other peer is still tried, as before.
+     * peers that were fastest for it last time go into its add parameters, so they are in its
+     * peer list from the very first connection round (libtorrent connects up to
+     * [BtSettings.torrentConnectBoost] peers at once), before any tracker or DHT answer. They are
+     * labelled as what they are (resume data). Only the order changes: every other peer is still
+     * tried, as before. Returns how many were added.
      */
-    private fun connectRemembered(h: TorrentHandle) {
-        if (isPrivate(h) || runCatching { h.status().isFinished }.getOrDefault(true)) return
-        val best = peerSpeeds.fastest(idOf(h), REMEMBERED_PEERS)
-        var asked = 0
+    private fun addRemembered(atp: add_torrent_params): Int {
+        if (isPrivate(atp)) return 0
+        val id = atp.info_hashes.get_best().to_hex()
+        val best = peerSpeeds.fastest(id, REMEMBERED_PEERS)
+        if (best.isEmpty()) return 0
+        // a view on the parameters' own list: what is added here goes to libtorrent
+        val peers = atp.peers
+        var added = 0
         for ((peer, _) in best) {
             val port = peer.substringAfterLast(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
-            val ec = org.libtorrent4j.swig.error_code()
+            val ec = error_code()
             val a = org.libtorrent4j.swig.address.from_string(hostOf(peer), ec)
             if (ec.value() != 0) continue
-            if (runCatching { h.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port)) }.isSuccess) asked++
+            peers.add(org.libtorrent4j.swig.tcp_endpoint(a, port)); added++
         }
-        if (asked > 0) {
-            rememberedConnects += asked
-            Journal.i(TAG, "${idOf(h)} : $asked pair(s) rapide(s) de la dernière fois contacté(s) en premier")
+        if (added > 0) {
+            rememberedConnects += added
+            Journal.i(TAG, "$id : $added pair(s) rapide(s) de la dernière fois contacté(s) dès la 1re vague")
         }
+        return added
     }
 
     /**
@@ -2855,6 +2863,7 @@ class TorrentEngine(
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
                 }
+                if (isActiveDownload(atp)) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
             } else {
                 Journal.w(TAG, "Données de reprise illisibles, mises de côté : ${f.name} (${ec.message()})")

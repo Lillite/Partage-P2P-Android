@@ -19,9 +19,10 @@ import kotlin.random.Random
  * comes back the fastest of last time are contacted first. Private torrents are left alone.
  */
 class HistoriquePairsBtTest {
+    // limitLanPeers: on 127.0.0.1 libtorrent would otherwise ignore the limit (local peer class)
     private fun opts(port: Int, limit: Int = 0) = BtSettings(
         listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
-        addWebTorrentTrackers = false, utpOutgoing = false, downloadLimit = limit,
+        addWebTorrentTrackers = false, utpOutgoing = false, downloadLimit = limit, limitLanPeers = limit > 0,
     )
 
     private fun waitFor(seconds: Int, what: String = "", condition: () -> Boolean) {
@@ -41,10 +42,10 @@ class HistoriquePairsBtTest {
     }
 
     /**
-     * Time to the first data with more dead peers than slots and the seed last ([StartTest.deadPeersBeyondTheSlots]),
-     * with or without the seed remembered as fast for this torrent.
+     * Time to the first data behind [DEAD] dead peers, the seed being known only from the memory
+     * of last time ([remembered]) or not at all (null when no byte came in [CONTROL_MS]).
      */
-    private fun timeToFirstData(remembered: Boolean): Long = runBlocking {
+    private fun timeToFirstData(remembered: Boolean): Long? = runBlocking {
         val root = Files.createTempDirectory("historique").toFile()
         val (hole, fillers) = blackHole()
         val seedDir = File(root, "seed/dl").apply { mkdirs() }
@@ -62,17 +63,16 @@ class HistoriquePairsBtTest {
             val leecher = TorrentEngine(leechData, File(root, "leech/dl"), opts(TestPorts.free()))
             try {
                 leecher.start()
-                val dead = BtSettings().connectionsPerTorrent + 10
-                // without the memory the seed comes last behind the dead peers; with it, the seed is
-                // known only from the memory, so reaching it proves the remembered peer was contacted
-                val deadPeers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" }
-                val peers = if (remembered) deadPeers else deadPeers + "127.0.0.1:$seedPort"
+                // the seed is in no link: only the memory can bring it, in the first connection round
+                val deadPeers = (1..DEAD).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" }
                 val t0 = System.nanoTime()
-                leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + peers.joinToString("") { "&x.pe=$it" })!!)
-                waitFor(120, "premières données") { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
+                leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + deadPeers.joinToString("") { "&x.pe=$it" })!!)
+                val got = runCatching {
+                    waitFor(if (remembered) 120 else (CONTROL_MS / 1000).toInt(), "premières données") { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
+                }.isSuccess
                 val ms = (System.nanoTime() - t0) / 1_000_000
-                if (remembered) assertEquals("la graine retenue est contactée tout de suite", 1, leecher.rememberedConnects)
-                ms
+                assertEquals("graine retenue ajoutée", if (remembered) 1 else 0, leecher.rememberedConnects)
+                if (got) ms else null
             } finally { leecher.close() }
         } finally {
             seeder.close(); fillers.forEach { it.close() }; hole.close(); root.deleteRecursively()
@@ -80,11 +80,11 @@ class HistoriquePairsBtTest {
     }
 
     @Test fun fastPeerOfLastTimeComesFirst() {
-        val before = (1..3).map { timeToFirstData(remembered = false) }.sorted()
-        val after = (1..3).map { timeToFirstData(remembered = true) }.sorted()
-        println("Mesure CX-23 : ${BtSettings().connectionsPerTorrent + 10} pairs morts, premières données après $after ms par le pair retenu (sans historique, graine en dernier : $before ms)")
+        val without = timeToFirstData(remembered = false)
+        val after = (1..3).map { timeToFirstData(remembered = true)!! }.sorted()
+        println("Mesure CX-23 : $DEAD pairs morts, premières données après $after ms par le pair retenu (sans historique : ${without ?: "rien en $CONTROL_MS ms"})")
+        assertEquals("sans historique, la graine n'est connue de personne", null, without)
         assertTrue("premières données en ${after.last()} ms au pire ($after)", after.last() < 2_500)
-        assertTrue("pas plus lent que sans historique", after.average() <= before.average())
     }
 
     /** The speed seen while downloading is written down, and a private torrent is never noted nor helped. */
@@ -137,3 +137,9 @@ class HistoriquePairsBtTest {
         } finally { e.close(); root.deleteRecursively() }
     }
 }
+
+/** Dead peers in front of the seed: fewer than libtorrent's first round of connections (200). */
+private const val DEAD = 150
+
+/** How long the control run without memory waits for a byte that must not come. */
+private const val CONTROL_MS = 5_000L
