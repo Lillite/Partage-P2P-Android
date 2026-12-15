@@ -28,6 +28,7 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 | Fenêtre « Sites » : publics, privés, autres ; filtre ; tout cocher | bouton Sites | RE |
 | Pages à la demande, tri, masquer ce qui est déjà là, filtres enregistrés | barre de résultats | CF (lot R) |
 | Fiche d'œuvre (film, série, anime) depuis les bases de médias | appui sur une œuvre | RE, CF |
+| Recherche d'œuvre élargie (plus de bases, nouvel essai sans accents, article ou sous-titre) et recherche des fichiers sous tous les titres et toutes les langues de l'œuvre | Œuvres › fiche › « Titres cherchés ensemble » | OE |
 | Historique des recherches (supprimable, désactivable) | champ de recherche | RE |
 | Recherches enregistrées, liste de souhaits et séries suivies | Réglages › Liste de souhaits et séries | ED, CF |
 | Recherche vocale, sélection multiple | barre de recherche | CF |
