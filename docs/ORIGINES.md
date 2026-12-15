@@ -59,8 +59,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 15 | 0 | 56 | 2 |
-| **Total** | | **1011** | **728** | **31** | **242** | **10** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accepté d'avance le 10 déc. 2026, étendu le 11 déc.) | 73 | 15 | 0 | 58 | 0 |
+| **Total** | | **1011** | **728** | **31** | **244** | **8** |
 
 Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
@@ -1232,9 +1232,9 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-72 (accept
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
 | RS-22 |Stockage DHT élargi (torrents, pairs et éléments gardés pour les autres nœuds) | Cahier RS (chapitre « Chercher partout ») | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
-| RS-23 |Éléments DHT BEP 44 (renvoi) | BEP 44 | — | libtorrent | — | BEP 44 | net-bittorrent | — | Réimplémentation | Renvoi à BU-86 (fil BitTorrent) |
+| RS-23 |Éléments DHT BEP 44 (renvoi) | BEP 44 | — | libtorrent | — | BEP 44 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
 | RS-24 |Abonnement BEP 46 dans l'onglet Flux | BEP 46 | — | libtorrent | — | BEP 46 | app + net-bittorrent | — | Réimplémentation | Prévu, lot 7 (sur l'API de BU-86) |
-| RS-25 |Publication BEP 46 (renvoi) | BEP 46 | — | libtorrent | — | BEP 46 | net-bittorrent | — | Réimplémentation | Renvoi à BU-86 (fil BitTorrent) |
+| RS-25 |Publication BEP 46 (renvoi) | BEP 46 | — | libtorrent | — | BEP 46 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
 | RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | search + net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
 | RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
 | RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
