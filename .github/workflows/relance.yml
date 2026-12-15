@@ -27,25 +27,56 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      actions: write   # relancer les jobs en échec
+      actions: write   # relancer les jobs en échec (et lire leurs journaux)
+      contents: read        # tête de la branche
+      pull-requests: read   # tête actuelle de la PR
     steps:
       - name: Panne passagère ou vrai échec ?
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           NOM: ${{ github.event.workflow_run.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENEMENT: ${{ github.event.workflow_run.event }}
+          BRANCHE: ${{ github.event.workflow_run.head_branch }}
+          PROPRIO: ${{ github.event.workflow_run.head_repository.full_name }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           # Signes d'une panne de l'infrastructure (pas du code).
           panne='The runner has received a shutdown signal|lost communication with the server|Runner .* did not respond|No space left on device|Could not resolve host|Connection reset by peer|Connection timed out|Received status code 429|status code 5[0-9][0-9]|Could not GET .*(429|50[0-9])|Read timed out|Failed to download|unable to access .*github.com|L.émulateur n.est jamais devenu prêt|Timeout waiting for emulator to boot|failed to start the emulator'
           # Signes d'un vrai échec : on ne relance jamais dans ce cas.
-          vrai='tests completed, [0-9]+ failed|There were failing tests|FAILED$|Compilation error|e: file://|Analysis failed|::error::Le singe|Aucun test n.a tourné'
+          vrai='tests completed, [0-9]+ failed|There were failing tests|Compilation error|e: file://|Analysis failed|Le singe a fait planter|Seulement [0-9]+ tests sur|tests sur l.émulateur sont bloqués|Aucun test n.a tourné|Tests encore en cours après'
+          # Une exécution périmée n'est jamais relancée : si la PR (ou la branche) a reçu un
+          # nouveau commit, l'exécution de ce commit est la seule qui compte, et relancer
+          # l'ancienne l'annulerait (même groupe de concurrence). Vu sur la PR 50, 10 déc.
+          if [ "$EVENEMENT" = pull_request ]; then
+            branche=$(jq -rn --arg b "$BRANCHE" '$b|@uri')
+            tete=$(gh api "repos/$REPO/pulls?state=open&head=${PROPRIO%%/*}:$branche&per_page=1" --jq '.[0].head.sha // empty' || true)
+          else
+            tete=$(gh api "repos/$REPO/commits/$BRANCHE" --jq .sha 2>/dev/null || true)
+          fi
+          if [ -z "$tete" ] || [ "$tete" != "$SHA" ]; then
+            echo "Exécution périmée ou PR fermée (commit $SHA, tête actuelle ${tete:-aucune}) : pas de relance."
+            exit 0
+          fi
+          # Une tâche Gradle en échec (« > Task … FAILED ») sans signe de panne tombe dans le
+          # dernier cas ci-dessous : vrai échec, pas de relance. Avec un 429 ou une coupure, relance.
           relancer=0
           for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
-            journal=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/dev/null || true)
+            journal=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/tmp/erreur-journal | tr -d '\r' || true)
             if [ -z "$journal" ]; then
-              echo "Job $job : aucun journal (machine perdue) : panne."
+              # Journal illisible : on ne conclut PAS à une panne pour autant (c'est ce qui a fait
+              # relancer un vrai échec de test). On regarde les étapes : une étape terminée en
+              # échec = le code a parlé, pas de relance. Machine perdue = aucune étape en échec.
+              echo "Job $job : journal illisible ($(head -c 200 /tmp/erreur-journal))."
+              etape=$(gh api "repos/$REPO/actions/jobs/$job" --jq '[.steps[]? | select(.conclusion == "failure") | .name] | first // "aucune"' || echo "(job illisible)")
+              if [ "$etape" != aucune ]; then
+                echo "Job $job : l'étape « $etape » a échoué : vrai échec, pas de relance."
+                relancer=0
+                break
+              fi
+              echo "Job $job : aucune étape en échec (machine perdue) : panne."
               relancer=1
             elif grep -Eq "$vrai" <<<"$journal"; then
               echo "Job $job : vrai échec, pas de relance."
@@ -61,6 +92,16 @@ jobs:
             fi
           done
           if [ "$relancer" = 1 ]; then
+            # Nouveau commit arrivé pendant l'analyse ? La relance l'annulerait.
+            if [ "$EVENEMENT" = pull_request ]; then
+              tete=$(gh api "repos/$REPO/pulls?state=open&head=${PROPRIO%%/*}:$branche&per_page=1" --jq '.[0].head.sha // empty' || true)
+            else
+              tete=$(gh api "repos/$REPO/commits/$BRANCHE" --jq .sha 2>/dev/null || true)
+            fi
+            if [ "$tete" != "$SHA" ]; then
+              echo "Nouveau commit pendant l'analyse : pas de relance."
+              exit 0
+            fi
             echo "::notice::$NOM : panne passagère, jobs en échec relancés."
             gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
           fi

@@ -376,10 +376,115 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- eMule profiles and settings backup (ED-78) ----
 
+    /** A profile picked by hand: the automatic choice stops (EM-3). */
     fun applyEmuleProfile(p: EmuleProfile) {
-        updateEmule { p.applyTo(it) }
+        updateEmule { p.applyTo(it).copy(profileAuto = false, profileAutoChecked = true) }
         _message.value = "Profil « ${p.label} » appliqué"
     }
+
+    /** EM-1: back to the profile the app chooses for this phone and network. */
+    fun applyEmuleAuto() {
+        val choice = emuleAutoChoice()
+        updateEmule { EmuleAuto.applyAuto(choice.profile, it).copy(profileAuto = true, profileAutoChecked = true) }
+        _message.value = "Profil automatique : ${choice.profile.label}"
+    }
+
+    /** EM-30: the eMule settings « Réglages recommandés » would give now. */
+    fun emuleRecommended(): EmuleSettings = EmuleSettingsCatalog.recommended(app.prefs.settings.value.emule, emuleAutoChoice())
+
+    /** EM-31: what « Réglages recommandés » would change now. */
+    fun emuleRecommendedChanges(): List<EmuleSettingsCatalog.Change> =
+        app.prefs.settings.value.emule.let { EmuleSettingsCatalog.changes(it, EmuleSettingsCatalog.recommended(it, emuleAutoChoice())) }
+
+    /** EM-30, EM-32: applies the recommended eMule settings; « Annuler » puts back the ones from before for 30 s. */
+    fun applyEmuleRecommended() {
+        val before = app.prefs.settings.value.emule
+        val choice = emuleAutoChoice()
+        val n = EmuleSettingsCatalog.changes(before, EmuleSettingsCatalog.recommended(before, choice)).size
+        updateEmule { EmuleSettingsCatalog.recommended(it, choice) }
+        fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés appliqués ($n changement(s))")
+        val text = if (n == 0) "Les réglages eMule étaient déjà ceux recommandés" else "Réglages recommandés appliqués ($n changement(s))"
+        _undo.value = if (n == 0) null else text to {
+            updateEmule { before }
+            fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés annulés")
+            _message.value = "Réglages d'avant remis"
+        }
+        _message.value = text
+    }
+
+    // ---- EM-10 to EM-18: « État d'eMule » ----
+
+    /** What the eMule health check looks at, now. */
+    fun emuleHealthInput(clockSkew: Long? = null): fr.lillite.partage.ed2k.HealthInput {
+        val s = settings.value
+        val e = s.emule
+        val st = engines.ed2k.state.value
+        val mobile = app.link.value == Link.MOBILE
+        val pausedForMobile = emulePausedForMobile(s, mobile, st.running)
+        val paused = emulePausedReason(st.running, pausedForMobile, engines.ed2kStatus.value)
+        val dir = runCatching { engines.ed2k.downloadFolders().first() }.getOrNull()
+        return fr.lillite.partage.ed2k.HealthInput(
+            enabled = s.ed2k || s.kad, serversOn = s.ed2k && e.servers, kadOn = s.kad,
+            pausedReason = paused, pausedForMobile = pausedForMobile, onMobileData = mobile, viaVpn = e.vpnOnly,
+            state = st, sinceStartMs = EmuleHealthWatch.sinceStart(),
+            lastPortTest = _portTest.value,
+            ipFilterOn = e.ipFilter, ipFilterRanges = runCatching { ipFilterInfo().ranges }.getOrDefault(0),
+            folderWritable = emuleFoldersWritable(dir, e.finishedFolder),
+            freeBytes = dir?.usableSpace ?: Long.MAX_VALUE, minFreeBytes = e.minFreeMb.toLong() * 1_048_576,
+            uploadOn = e.uploadEnabled, clockSkewSeconds = clockSkew,
+            portActions = false,
+        )
+    }
+
+    /** eMule (servers or Kad) is off only because mobile data is not allowed for it. */
+    private fun emulePausedForMobile(s: UserSettings, mobile: Boolean, running: Boolean): Boolean =
+        (s.ed2k || s.kad) && !s.emule.runsOnMobile() && mobile && !running
+
+    private fun emulePausedReason(running: Boolean, pausedForMobile: Boolean, status: fr.lillite.partage.core.EngineStatus): String? = when {
+        running -> null
+        pausedForMobile -> "coupé en données mobiles pour ménager ton forfait"
+        status.headline.endsWith("en pause") -> status.details.firstOrNull() ?: "en pause"
+        else -> null
+    }
+
+    /** The download folder, and the folder for finished files when one is chosen, can still be written. */
+    private fun emuleFoldersWritable(dir: java.io.File?, finished: String): Boolean {
+        val downloads = dir != null && dir.isDirectory && dir.canWrite()
+        val finishedOk = finished.isEmpty() || app.contentResolver.persistedUriPermissions.any { it.uri.toString() == finished && it.isWritePermission }
+        return downloads && finishedOk
+    }
+
+    /** EM-11: phone clock minus Cloudflare's, in seconds (null when unreachable); asked only from « État d'eMule ». */
+    suspend fun emuleClockSkew(): Long? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val body = String(fr.lillite.partage.ed2k.ServerList.download("https://www.cloudflare.com/cdn-cgi/trace", 4096))
+            val ts = Regex("""(?m)^ts=(\d+)""").find(body)!!.groupValues[1].toLong()
+            System.currentTimeMillis() / 1000 - ts
+        }.getOrNull()
+    }
+
+    /** EM-14: runs a one-tap fix of the « État d'eMule » screen (folder and VPN help are the screen's own). */
+    fun emuleHealthAction(a: fr.lillite.partage.ed2k.HealthAction) {
+        fr.lillite.partage.core.Journal.i("eMule", "État d'eMule : ${a.label}")
+        when (a) {
+            fr.lillite.partage.ed2k.HealthAction.START -> runCatching { ensureRunning() }
+            fr.lillite.partage.ed2k.HealthAction.ALLOW_MOBILE -> allowEmuleOnMobile()
+            fr.lillite.partage.ed2k.HealthAction.TEST_PORTS -> testPorts()
+            fr.lillite.partage.ed2k.HealthAction.UPDATE_SERVER_LIST -> updateServerList()
+            fr.lillite.partage.ed2k.HealthAction.RELOAD_KAD -> background {
+                val n = engines.ed2k.kadReloadBundled()
+                _message.value = if (n > 0) "$n contacts Kad rechargés" else "Kad n'est pas démarré"
+            }
+            fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER -> updateIpFilterNow()
+            fr.lillite.partage.ed2k.HealthAction.ENABLE_UPLOAD -> { updateEmule { it.copy(uploadEnabled = true) }; _message.value = "Envoi activé" }
+            fr.lillite.partage.ed2k.HealthAction.RECOMMENDED -> applyEmuleRecommended()
+            // RECONNECT and RETRY_PORTS come with the connection specification (lot 2): not offered before
+            else -> Unit
+        }
+    }
+
+    /** What the automatic profile picks now, and why (EM-5). */
+    fun emuleAutoChoice(): EmuleAuto.Choice = EmuleAutoProfile.choice(app)
 
     fun exportEmuleSettings(uri: android.net.Uri) {
         background {
@@ -782,13 +887,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var feedJob: Job? = null
 
     /** The feed on screen: its sites are asked for their latest files (3 times less often on mobile data). */
+    private val feedLock = Any()
+
     fun setFeedOpen(open: Boolean) {
-        feedJob?.cancel(); feedJob = null
-        if (!open) return
-        feedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
-                .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
-            engines.feed.poll(engines.feedSources(), active)
+        synchronized(feedLock) {
+            feedJob?.cancel(); feedJob = null
+            // DG-31: while the screen reads, the background reading of the Flux waits (same pace, shared).
+            engines.liveScreenOpen = open
+            if (!open) return
+            feedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                val active = app.link.map { if (it == Link.NONE) 0 else if (it == Link.MOBILE) 3 else 1 }
+                    .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+                val sources = fr.lillite.partage.core.feed.FeedBackground.screenSources(settings.value.fluxLiveMode, engines.feedSources())
+                val me = coroutineContext[kotlinx.coroutines.Job]
+                try { engines.feed.poll(sources, active) } finally { synchronized(feedLock) { if (feedJob === me || feedJob == null) engines.liveScreenOpen = false } }
+            }
         }
     }
 
@@ -1360,6 +1473,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Saves what only the screens use (recent and favourite folders): no engine is reconfigured. */
     fun updateUiOnly(change: (UserSettings) -> UserSettings) = app.prefs.update(change)
 
+    /** AF-22: the display to go back to and when the change was made, while « Garder cet affichage ? » waits. */
+    private val _displayKeep = MutableStateFlow<Pair<DisplaySettings, Long>?>(null)
+    val displayKeep: StateFlow<Pair<DisplaySettings, Long>?> = _displayKeep.asStateFlow()
+    private var displayKeepJob: Job? = null
+
+    /**
+     * AF-22: a size changed; without « Garder » within [Display.CONFIRM_SECONDS] s the display
+     * before it comes back. Kept here, not in the page, so a rotation or leaving the page does not
+     * lose the way back.
+     */
+    fun askKeepDisplay(before: DisplaySettings) {
+        val target = Display.revertTarget(_displayKeep.value?.first, before)
+        _displayKeep.value = target to System.currentTimeMillis()
+        displayKeepJob?.cancel()
+        displayKeepJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(Display.CONFIRM_SECONDS * 1000L)
+            update { it.copy(display = target) }
+            _displayKeep.value = null
+        }
+    }
+
+    /** AF-22: « Garder » ([keep]) or « Revenir ». */
+    fun keepDisplay(keep: Boolean) {
+        displayKeepJob?.cancel()
+        val pending = _displayKeep.value
+        _displayKeep.value = null
+        if (!keep && pending != null) update { it.copy(display = pending.first) }
+    }
+
+    /** AF-23, AF-24: the display goes elsewhere; nothing left to confirm. */
+    fun forgetKeepDisplay() { displayKeepJob?.cancel(); _displayKeep.value = null }
+
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)
         app.io.launch { runCatching { engines.applySettings() }.onFailure { fr.lillite.partage.core.Journal.e("Réglages", "Application des réglages", it) } }
@@ -1370,7 +1515,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }
 
-    fun messageShown() { _message.value = null }
+    fun messageShown() { _message.value = null; _undo.value = null }
+
+    private val _undo = MutableStateFlow<Pair<String, () -> Unit>?>(null)
+    /** EM-32: the message that offers « Annuler », and what it does. */
+    val undo: StateFlow<Pair<String, () -> Unit>?> = _undo.asStateFlow()
 
     private val _localNetwork = MutableStateFlow(LocalNetwork.granted(app))
     /** False on Android 17+ when the user refused access to the home network. */

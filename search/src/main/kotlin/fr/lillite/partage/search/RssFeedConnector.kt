@@ -36,10 +36,35 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
 
     override fun latest(): List<FeedItem> {
         val at = now()
-        return rss.feeds.flatMap { f -> rss.items[f.url].orEmpty().map { toItem(f.url, f.name, it, at) } }
+        return rss.feeds.flatMap { f -> distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at) }, owners.getOrPut(f.url) { java.util.concurrent.ConcurrentHashMap() }) }
     }
 
+    /**
+     * DG-28: per feed, which GUID owns each usual key, remembered between readings (the first seen,
+     * oldest first). Per feed: the same release from two feeds (two GUIDs) stays one item.
+     */
+    private val owners = java.util.concurrent.ConcurrentHashMap<String, MutableMap<String, String>>()
+
     companion object {
+        /**
+         * DG-28: two items of one feed with the same name and size but different GUIDs and no
+         * hash (two uploads of the same name) both stay: the second one gets a key from its GUID.
+         * The oldest keeps its usual key ([owners] remembers it between readings), so nothing already
+         * stored changes when a newer upload of the same name appears.
+         */
+        fun distinct(list: List<Pair<RssItem, FeedItem>>, owners: MutableMap<String, String> = HashMap()): List<FeedItem> {
+            if (owners.size > 100_000) owners.clear()
+            // Feeds list the newest first: the oldest upload takes the usual key, and keeps it at the
+            // next readings even when a newer one of the same name comes above it.
+            val out = list.asReversed().map { (raw, item) ->
+                if (item.infoHash != null) return@map item
+                val owner = owners.putIfAbsent(item.key, raw.guid)
+                if (owner == null || owner == raw.guid) item
+                else item.copy(key = item.key + "|g:" + RssAutomation.hashGuid(raw.guid).take(16))
+            }
+            return out.asReversed()
+        }
+
         fun toItem(sourceId: String, sourceName: String, i: RssItem, at: Long): FeedItem {
             // always the 40-character hex form: a base32 hash of the same torrent is the same item
             val raw = i.infoHash?.takeIf { it.isNotBlank() }

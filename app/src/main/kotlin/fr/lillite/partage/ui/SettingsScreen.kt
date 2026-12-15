@@ -46,6 +46,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
@@ -83,10 +87,11 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
             "emule" -> EmuleSettingsScreen(vm)
-            "app" -> AppSettings(vm)
+            "app" -> AppSettings(vm) { page = "display" }
+            "display" -> AppearanceScreen(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
-            "trackers" -> PublicTrackersScreen(vm)
+            SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
@@ -99,7 +104,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
             // Private trackers: the sites list, those with an account first; closing it goes back.
-            "trackers" -> SitesDialog(vm, accountsFirst = true) { page = null }
+            // own key: « trackers » is the public trackers page, which used to win both entries
+            SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
@@ -114,6 +120,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "raw" -> RawEditor(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
+            "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
@@ -123,12 +130,19 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     }
 }
 
-private fun pageTitle(p: String) = when (p) {
+/** Keys of the settings pages that other screens open by name; each key leads to one page only. */
+internal object SettingsPages {
+    /** Kept as it was: a page opened by its old key still finds the public trackers. */
+    const val PUBLIC_TRACKERS = "trackers"
+    const val PRIVATE_TRACKERS = "privatetrackers"
+}
+
+internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
-    "trackers" -> "Trackers privés"
+    SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
@@ -141,9 +155,10 @@ private fun pageTitle(p: String) = when (p) {
     "space" -> "Place occupée"
     "fingerprint" -> "Empreintes d'un fichier"
     "app" -> "Application, batterie et stockage"
+    "display" -> "Apparence et affichage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
-    "trackers" -> "Trackers publics"
+    SettingsPages.PUBLIC_TRACKERS -> "Trackers publics"
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
@@ -152,6 +167,7 @@ private fun pageTitle(p: String) = when (p) {
     "raw" -> "Éditeur brut libtorrent"
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
@@ -170,7 +186,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         }
         if (query.isNotBlank()) {
             val found = BtSettingsCatalog.search(query)
-            if (found.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            // AF-1: « police », « taille », « compact »… find the Apparence page
+            val display = Display.matches(query)
+            if (display) item { Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent") { open("display") } }
+            if (found.isEmpty() && !display) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
@@ -184,10 +203,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
-            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
+            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
-            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
+            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
@@ -201,6 +220,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Corbeille", "Fichiers supprimés gardés quelques jours, à restaurer") { open("trash") }
             HorizontalDivider()
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
             Entry("eMule", "Données mobiles, serveurs secondaires, recherche et sources sur tous les serveurs, liste de serveurs") { open("emule") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
@@ -214,6 +234,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
@@ -245,9 +266,12 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
 
 @Composable
 private fun Entry(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // AF-10: « Masquer les descriptions » ; TalkBack still reads the description
+        val shown = Display.summary(LocalDisplay.current, summary)
+        if (shown != null) Text(shown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (summary.isNotBlank()) Spacer(Modifier.semantics { contentDescription = summary })
     }
 }
 
@@ -266,13 +290,13 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     Row(
         Modifier.fillMaxWidth().clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
-        }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        }.padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         HelpButton(item.label + " " + item.help)
@@ -413,7 +437,7 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
 }
 
 @Composable
-private fun AppSettings(vm: MainViewModel) {
+private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
     val s by vm.settings.collectAsState()
     val ctx = LocalContext.current
     var themeDialog by remember { mutableStateOf(false) }
@@ -428,6 +452,7 @@ private fun AppSettings(vm: MainViewModel) {
         item {
             Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
             Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, noir AMOLED, couleur d'accent, police") { openDisplay() }
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
             Entry(
                 "Ordre des onglets et barre du bas",
@@ -527,12 +552,12 @@ private fun AppSettings(vm: MainViewModel) {
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
         Switch(value, onChange)

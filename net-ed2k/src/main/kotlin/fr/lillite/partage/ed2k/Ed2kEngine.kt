@@ -817,9 +817,13 @@ class Ed2kEngine(
     /** Runs one Kad search and waits for its answers (40 s at most). */
     private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
-        runCatching { start { data -> done.complete(data?.toList() ?: emptyList()) } }
-            .onFailure { Journal.w(TAG, "Recherche Kad impossible : ${it.message}"); return emptyList() }
-        return withTimeoutOrNull(KAD_SEARCH_WAIT) { done.await() } ?: emptyList()
+        val started = System.currentTimeMillis()
+        // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+            ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
+        // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
+        val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
+        return withTimeoutOrNull(left) { done.await() } ?: emptyList()
     }
 
     private fun recordKadSearch(i: KadSearchInfo) = synchronized(kadSearches) {
@@ -2416,6 +2420,28 @@ class Ed2kEngine(
         kad?.let { t -> runCatching { t.addKadEntries(all) } }
         Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
         return all.size
+    }
+
+    /**
+     * EM-14, EM-18: puts the contacts of the nodes.dat shipped with the app (and of the last one
+     * the user imported) back into the live Kad table. At start they are only used when the saved
+     * table is empty; a saved table whose contacts all went away leaves Kad with nobody to ask.
+     * Returns the number of contacts given to Kad (0 when Kad is off).
+     */
+    fun kadReloadBundled(): Int {
+        val t = kad ?: return 0
+        var n = 0
+        for (bytes in listOfNotNull(userNodes(), bundledNodes())) {
+            runCatching {
+                val nodes = KadNodesDat()
+                nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+                val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+                t.addKadEntries(all)
+                n += all.size
+            }
+        }
+        Journal.i(TAG, "Contacts Kad rechargés depuis la liste livrée : $n")
+        return n
     }
 
     /** ed2k://|nodeslist|URL|/ : downloads the nodes.dat (1 Mio at most) and imports it. */

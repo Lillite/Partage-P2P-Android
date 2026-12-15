@@ -49,6 +49,17 @@ class PremierLancementTest {
     }
 
     @Test
+    fun leRetourNeFermePasLAssistant() {
+        // Comme avant (fenêtre non fermable par « Retour ») : l'assistant se quitte par « Passer »
+        // ou « Commencer », jamais par erreur avec le bouton Retour.
+        compose.onNodeWithText("Passer").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Passer").assertIsDisplayed()
+        assertTrue("« Retour » ne doit pas marquer l'assistant comme vu", !prefs.settings.value.onboardingDone)
+    }
+
+    @Test
     fun uneToucheDuClavierNeFaitPasPlanterLAssistant() {
         // Le singe (graines 20 et 22, Android 9) a fait planter l'appli au premier lancement : un doigt
         // sur l'écran puis une touche (clavier, manette, boule de commande) qui fait quitter le mode
@@ -62,19 +73,24 @@ class PremierLancementTest {
     fun uneToucheDuClavierNeFaitPasPlanterLesNouveautes() {
         // Même geste sur la fenêtre « Nouveautés de la version … » (AlertDialog), montrée après une mise à jour.
         prefs.update { it.copy(onboardingDone = true, newsSeen = emptyList()) }
-        compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Nouveautés de la version", substring = true).fetchSemanticsNodes().isNotEmpty() }
         Clavier.quitterLeModeTactile(compose)
-        // Le titre (« Nouveautés de la version … ») et parfois une ligne du contenu contiennent ce mot.
-        compose.onAllNodesWithText("Nouveautés", substring = true).onFirst().assertIsDisplayed()
+        // Le titre de la fenêtre elle-même (un autre écran peut contenir le mot « Nouveautés »).
+        compose.onAllNodesWithText("Nouveautés de la version", substring = true).onFirst().assertIsDisplayed()
     }
 
     @Test
     fun chaqueEtapeSOuvreJusquAuBout() {
-        // « Suivant » sur chaque étape (réseaux, dossier, autorisations, port), puis « Commencer ».
-        repeat(4) {
+        // « Suivant » sur chaque étape (réseaux, dossier, autorisations, port, puis eMule quand eMule
+        // est activé : EM-20), puis « Commencer ». L'étape eMule démarre eMule : on attend le bouton.
+        var etapes = 0
+        while (compose.onAllNodesWithText("Commencer").fetchSemanticsNodes().isEmpty()) {
+            assertTrue("trop d'étapes dans l'assistant", etapes++ < 8)
+            compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText("Suivant").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Suivant").performClick()
             compose.waitForIdle()
         }
+        assertTrue("au moins les 4 étapes de base", etapes >= 4)
         compose.onNodeWithText("Commencer").performClick()
         compose.waitForIdle()
         assertTrue("« Commencer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
