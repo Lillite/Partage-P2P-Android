@@ -26,11 +26,16 @@ class MeasureLogTest {
     }
 
     @Test fun nothingIsWrittenOutsideTheCi() {
-        // the app never sets PERF_RESULTATS: note() writes nowhere (and does not fail)
-        if (System.getenv("PERF_RESULTATS") == null) {
-            MeasureLog.note("cx_ports_memoire_ms" to 1)
-            assertFalse(java.io.File("debits.json").exists())
-        }
+        val dir = Files.createTempDirectory("mesures").toFile()
+        try {
+            // the app never sets PERF_RESULTATS: nothing is written anywhere (and nothing fails)
+            MeasureLog.noteTo(null, "cx_ports_memoire_ms" to 1)
+            MeasureLog.noteTo("  ", "cx_ports_memoire_ms" to 1)
+            assertEquals(0, dir.listFiles()!!.size)
+            val f = java.io.File(dir, "debits.json")
+            MeasureLog.noteTo(f.path, "cx_ports_memoire_ms" to 1)
+            assertFalse(f.readText().isBlank())
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun twoThreadsAtOnceLoseNothing() {

@@ -149,15 +149,17 @@ jobs:
       - name: Débits BitTorrent
         env:
           PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*PerformanceTest*'
+        # sans cache de build : un test repris du cache ne mesure rien
+        run: ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest --tests '*PerformanceTest*'
       # Cahier « Connexion et démarrage », ligne CX-26 : les tests de mesure du cahier écrivent leurs
       # chiffres (ms, place) dans le même fichier (MeasureLog), seuils des tests inchangés.
+      # Un module après l'autre (pas de mesures faussées par les autres) et sans cache de build.
       - name: Connexion et démarrage des réseaux (CX-26)
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
         run: >-
-          ./gradlew
+          ./gradlew --no-build-cache --no-parallel --max-workers=1
           :core:test --tests '*PortMapperTest.rememberedMethodIsTriedFirst' --tests '*PortMapperTest.portsAreOpenedTogether'
           :search:test --tests '*HappyEyeballsTest.deadFirstAddressFallsBackQuickly'
           :net-ed2k:testDebugUnitTest --tests '*ConnexionRapideTest.highIdFromTheFirstLogin' --tests '*ConnexionRapideTest.restartedBoxGetsItsPortsBack'

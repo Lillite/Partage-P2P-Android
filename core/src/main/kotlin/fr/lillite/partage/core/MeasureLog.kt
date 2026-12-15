@@ -16,8 +16,11 @@ object MeasureLog {
     private val ENTRY = Regex(""""([a-z0-9_]+)"\s*:\s*([0-9.eE+-]+)""")
 
     /** Writes [values] into the file named by PERF_RESULTATS; keys in lower case, finite numbers only. */
-    fun note(vararg values: Pair<String, Number>) {
-        val path = System.getenv("PERF_RESULTATS")?.takeIf { it.isNotBlank() } ?: return
+    fun note(vararg values: Pair<String, Number>) = noteTo(System.getenv("PERF_RESULTATS"), *values)
+
+    /** [note] with the variable's value given (tests): null or blank writes nothing. */
+    internal fun noteTo(path: String?, vararg values: Pair<String, Number>) {
+        if (path.isNullOrBlank()) return
         noteIn(File(path), *values)
     }
 
