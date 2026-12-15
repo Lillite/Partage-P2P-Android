@@ -19,6 +19,8 @@
    français. Exceptions : DOCS_SANS_TRADUCTION.
 8. Chaque lien relatif d'un document de docs/ mène à un fichier ou un dossier qui existe, et son
    ancre (« #titre ») à un titre de ce document tel que GitHub le transforme en ancre.
+9. Le résumé d'ORIGINES.md (fonctions, faites, en cours, prévues, autres par famille, et le
+   total) correspond aux lignes, avec les catégories de statut de l'appli.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -343,6 +345,69 @@ def liens_internes_casses(racine):
     return erreurs
 
 
+# Résumé d'ORIGINES.md : chaque famille et le total recomptés sur les lignes, avec les mêmes
+# catégories de statut que la page « Origines » de l'appli (StatusKind, core/…/origins/Origins.kt :
+# les deux doivent rester identiques ; OriginsTest compare l'appli à ce résumé).
+CATEGORIES = [
+    ("fait", "mesure", "couvert"),
+    ("en cours", "partiel", "dans le moteur", "compile", "cache", "a afficher"),
+    ("prevu", "a faire", "valide", "propose"),
+]
+
+
+def plier(texte):
+    import unicodedata
+    t = unicodedata.normalize("NFD", texte.lower())
+    return re.sub(r"[*`]", "", "".join(c for c in t if not unicodedata.combining(c)))
+
+
+def categorie(statut):
+    s = plier(statut.strip())
+    for i, debuts in enumerate(CATEGORIES):
+        if s.startswith(debuts):
+            return i
+    return 3
+
+
+def comptes_reels(origines):
+    comptes, famille = {}, None
+    for ligne in origines.splitlines():
+        m = re.match(r"## ([A-Z]{1,4})\s*$", ligne)
+        if m:
+            famille = m.group(1)
+            continue
+        if ligne.startswith("## "):
+            famille = None
+        if famille and re.match(r"\|\s*[A-Z]{1,4}-[0-9A-Z-]+\s*\|", ligne):
+            statut = ligne.rstrip().rstrip("|").split("|")[-1]
+            c = comptes.setdefault(famille, [0, 0, 0, 0, 0])
+            c[0] += 1
+            c[1 + categorie(statut)] += 1
+    return comptes
+
+
+def resume_faux(origines):
+    erreurs, vus = [], set()
+    reels = comptes_reels(origines)
+    total = [0, 0, 0, 0, 0]
+    for famille, c in reels.items():
+        total = [a + b for a, b in zip(total, c)]
+    for ligne in origines.splitlines():
+        m = re.match(r"\|\s*\[(\w+)\]\(#\w+\)\s*\|[^|]*\|" + r"\s*(\d+)\s*\|" * 5, ligne)
+        if m:
+            famille, annonce = m.group(1), [int(x) for x in m.groups()[1:]]
+            vus.add(famille)
+            if annonce != reels.get(famille, [0] * 5):
+                erreurs.append("Résumé d'ORIGINES.md faux pour %s : %s annoncé, %s compté (fonctions, faites, en cours, prévues, autres)"
+                               % (famille, annonce, reels.get(famille, [0] * 5)))
+        m = re.match(r"\|\s*\*\*Total\*\*\s*\|[^|]*\|" + r"\s*\*\*(\d+)\*\*\s*\|" * 5, ligne)
+        if m and [int(x) for x in m.groups()] != total:
+            erreurs.append("Total du résumé d'ORIGINES.md faux : %s annoncé, %s compté" % ([int(x) for x in m.groups()], total))
+    for famille in sorted(set(reels) - vus):
+        erreurs.append("Famille %s d'ORIGINES.md absente du résumé" % famille)
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -357,6 +422,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    if "## Résumé" in origines:
+        erreurs += resume_faux(origines)
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
     erreurs += specs_manquantes(racine)
