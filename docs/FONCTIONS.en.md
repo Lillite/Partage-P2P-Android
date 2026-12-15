@@ -75,7 +75,9 @@ all networks (every network and sub-network: BitTorrent, I2P and the i2pd router
 filter and banned peers, RSS feeds, wish list and series, seedbox, create a torrent, file hashes,
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
 opening tab, tab order, battery optimisation), keep the app alive, log and diagnostics, app health,
-crash reports, report a bug, updates, what's new, help and glossary, replay the start-up assistant.
+crash reports, report a bug, updates, what's new, help and glossary, origins, projects and licences
+(read from [ORIGINES.md](ORIGINES.md) and [PROJETS.md](PROJETS.md), copied into the app at build
+time), replay the start-up assistant.
 
 ## Cross-cutting functions
 
