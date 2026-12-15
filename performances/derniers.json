@@ -1,0 +1,98 @@
+{
+  "apk_arm64-v8a_octets": {
+    "build": 1059,
+    "commit": "c90ceebd82fdbf0d3325e71dc1eae53f1ae24a93",
+    "date": "2026-12-15T11:17:57Z",
+    "valeur": 122940287
+  },
+  "apk_armeabi-v7a_octets": {
+    "build": 1059,
+    "commit": "c90ceebd82fdbf0d3325e71dc1eae53f1ae24a93",
+    "date": "2026-12-15T11:17:57Z",
+    "valeur": 116791561
+  },
+  "apk_extension_rar_octets": {
+    "build": 1059,
+    "commit": "c90ceebd82fdbf0d3325e71dc1eae53f1ae24a93",
+    "date": "2026-12-15T11:17:57Z",
+    "valeur": 2225215
+  },
+  "apk_r8_arm64-v8a_octets": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 40683064.0
+  },
+  "apk_universal_octets": {
+    "build": 1059,
+    "commit": "c90ceebd82fdbf0d3325e71dc1eae53f1ae24a93",
+    "date": "2026-12-15T11:17:57Z",
+    "valeur": 175561322
+  },
+  "apk_x86_64_octets": {
+    "build": 1059,
+    "commit": "c90ceebd82fdbf0d3325e71dc1eae53f1ae24a93",
+    "date": "2026-12-15T11:17:57Z",
+    "valeur": 124590222
+  },
+  "demarrageAvecProfil.memoryHeapSizeLastKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 17752.0
+  },
+  "demarrageAvecProfil.memoryRssAnonLastKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 82852.0
+  },
+  "demarrageAvecProfil.timeToInitialDisplayMs": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 858.421595
+  },
+  "demarrageSansProfil.memoryHeapSizeLastKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 19418.0
+  },
+  "demarrageSansProfil.memoryRssAnonLastKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 82904.0
+  },
+  "demarrageSansProfil.timeToInitialDisplayMs": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 948.221225
+  },
+  "fluiditeDesOnglets.frameDurationCpuMs": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 4.419493
+  },
+  "fluiditeDesOnglets.frameOverrunMs": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": -11.693162
+  },
+  "fluiditeDesOnglets.memoryHeapSizeMaxKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 14733.0
+  },
+  "fluiditeDesOnglets.memoryRssAnonMaxKb": {
+    "build": 1170,
+    "commit": "fd3e8128fbc2f720c8688e888de05058d3343025",
+    "date": "2026-12-15T22:02:26+00:00",
+    "valeur": 88624.0
+  }
+}
