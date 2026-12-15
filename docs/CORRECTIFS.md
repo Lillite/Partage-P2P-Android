@@ -165,11 +165,16 @@ compilée pour `linux-x86_64`.
   sans limite, comme avant le correctif.
 - **Amont.** Non proposé.
 
-## Liaisons ajoutées sans correctif
+## Liaisons maison sans correctif
 
-Certaines fonctions de libtorrent existent déjà mais n'étaient pas exposées en Java. Elles sont
-ajoutées dans `third-party/libtorrent4j/swig` seulement, sans toucher aux sources de libtorrent :
+Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dans
+`third-party/libtorrent4j/swig/libtorrent.hpp` ou dans les fichiers `.i` de ce dossier (suffixe `_ex`) et régénérées comme les autres.
 
+- `bdecode_string_bytes_ex` (lot 2 du cahier RS, RS-10) : rend les octets bruts d'une chaîne
+  bencodée. `string_value_ex` passe par une `String` Java et abîme les données binaires (filtres
+  BEP 33 `BFsd`/`BFpe`, listes de nœuds compactes). Le scrape BEP 33 lui-même n'a pas besoin de
+  correctif : libtorrent répond aux scrapes, et l'appli envoie les siens par `dht_direct_request`
+  (recherche Kademlia écrite en Kotlin, `DhtScrape.kt`). Tests : `DhtScrapeAnswerTest`, `DhtScrapeTest`.
 - lot 3b (LD-11) : `session_handle::create_peer_class_ex(char const*)`,
   `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` et, sur
   `peer_class_type_filter`, `add_ex(socket_type_t, int)` et `remove_ex(socket_type_t, int)`. Ils

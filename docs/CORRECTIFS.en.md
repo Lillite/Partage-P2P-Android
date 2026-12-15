@@ -162,11 +162,16 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   thread cannot be created, the exchange runs without a limit, as before the patch.
 - **Upstream.** Not proposed.
 
-## Bindings added without a patch
+## In-house bindings without a patch
 
-Some libtorrent functions already exist but were not exposed to Java. They are added in
-`third-party/libtorrent4j/swig` only, without touching libtorrent's sources:
+Some native functions do not touch libtorrent: they are written in
+`third-party/libtorrent4j/swig/libtorrent.hpp` or in the `.i` files of that folder (`_ex` suffix) and regenerated like the others.
 
+- `bdecode_string_bytes_ex` (lot 2 of the RS spec, RS-10): returns the raw bytes of a bencoded
+  string. `string_value_ex` goes through a Java `String` and breaks binary data (BEP 33 `BFsd`/`BFpe`
+  filters, compact node lists). The BEP 33 scrape itself needs no patch: libtorrent answers scrapes,
+  and the app sends its own through `dht_direct_request` (a Kademlia lookup written in Kotlin,
+  `DhtScrape.kt`). Tests: `DhtScrapeAnswerTest`, `DhtScrapeTest`.
 - lot 3b (LD-11): `session_handle::create_peer_class_ex(char const*)`,
   `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` and, on
   `peer_class_type_filter`, `add_ex(socket_type_t, int)` and `remove_ex(socket_type_t, int)`. They
