@@ -78,7 +78,7 @@ def ids_documentes(origines):
 def familles_cherchees(origines):
     """Familles des titres « ## XX » d'ORIGINES.md, plus les historiques. P a sa propre
     expression (P_RE, plus stricte car « P-n » est trop court)."""
-    titres = {t for t in re.findall(r"^## ([A-Z]+)[ \t]*$", origines, flags=re.M)}
+    titres = set(sections_familles(origines))  # même règle que les comptes du résumé
     return sorted((titres | set(FAMILLES_HISTORIQUES)) - {"P"})
 
 

@@ -85,8 +85,13 @@ class TestOrigines(DepotFactice):
         ecrire(self.r, "core/A.kt", "// ZZ-1 documenté, ZZ-2 non\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 1)
-        self.assertIn("ZZ-2", sortie)
-        self.assertNotIn("ZZ-1 ", sortie)
+        self.assertIn("Identifiant ZZ-2 ", sortie)
+        self.assertNotIn("Identifiant ZZ-1 ", sortie)
+
+    def test_titre_famille_avec_espaces_compte_aussi(self):
+        # Même règle que le résumé : « ##  ZZ » (espaces en trop) est une famille contrôlée.
+        ecrire(self.r, "docs/ORIGINES.md", "##  ZZ \n\n| ID | F |\n|---|---|\n| ZZ-1 | x |\n")
+        self.assertIn("ZZ", origines.familles_cherchees(open(os.path.join(self.r, "docs/ORIGINES.md"), encoding="utf-8").read()))
 
     def test_famille_sans_section_non_cherchee(self):
         # Sans section « ## ZZ », ZZ-2 n'est pas un identifiant de cahier.
@@ -104,7 +109,7 @@ class TestOrigines(DepotFactice):
 
     def test_familles_des_titres_du_vrai_document(self):
         # Les titres non familles (Résumé, Colonnes…) et P (expression à part) sont écartés ;
-        # les familles prefixes l'une de l'autre (LA/LB, BT/BU, OPT/OUT) sont reconnues entières.
+        # une famille courte contenue dans une autre (T dans BT) ne capture pas l'autre.
         racine = os.path.normpath(os.path.join(ICI, "..", ".."))
         with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
             texte = fh.read()
@@ -113,8 +118,8 @@ class TestOrigines(DepotFactice):
         self.assertTrue(set(origines.FAMILLES_HISTORIQUES) <= set(familles))
         self.assertTrue(set(origines.sections_familles(texte)) - {"P"} <= set(familles))
         motif = origines.id_re(familles)
-        self.assertEqual([m.groups() for m in motif.finditer("MOD-3 BEP-52 T-4 CX-12")],
-                         [("MOD", "3"), ("BEP", "52"), ("T", "4"), ("CX", "12")])
+        self.assertEqual([m.groups() for m in motif.finditer("MOD-3 BEP-52 T-4 CX-12 BT-4 OPT-2")],
+                         [("MOD", "3"), ("BEP", "52"), ("T", "4"), ("CX", "12"), ("BT", "4"), ("OPT", "2")])
 
     def test_docs_non_lues_pour_les_identifiants(self):
         ecrire(self.r, "docs/notes.md", "CF-500 cité dans la doc seulement\n")
