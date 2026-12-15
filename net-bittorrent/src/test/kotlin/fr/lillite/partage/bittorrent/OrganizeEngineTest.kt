@@ -63,7 +63,10 @@ class OrganizeEngineTest {
             val state = {
                 leecher.transfers.value.filter { it.id == id }.toString() + " savePath=" + leecher.torrents.value.filter { it.id == id }.map { it.savePath } +
                     " incomplets=" + inc.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList() +
-                    " final=" + dl.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList()
+                    " final=" + dl.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList() +
+                    // the engine's own view: names, bytes done, priorities, and its log (renames…)
+                    " moteur=" + leecher.detail(id)?.files?.map { "${it.index}:${it.path}:${it.done}/${it.size}:${it.priority}" } +
+                    " journal=" + leecher.torrentLog.of(id).map { it.text }
             }
             waitFor(120, state) { File(dl, "pack/a.bin").isFile && File(dl, "pack/b.bin").isFile }
             waitFor(30) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
