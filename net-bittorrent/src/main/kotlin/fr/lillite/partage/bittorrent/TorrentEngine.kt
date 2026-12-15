@@ -225,6 +225,8 @@ class TorrentEngine(
                         if (topOfQueue.remove(idOf(h))) h.swig().queue_position_top()
                         applyPerTorrent(h)
                         if (h.torrentFile() != null) applyFirstLast(h)
+                        // LC-4: back after a stop between its metadata and the end of its hold
+                        if (h.torrentFile() != null && meta[idOf(h)].heldForPatterns) resumeHeld(h)
                         // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
                         // LC-11: « stop at metadata » for a .torrent: it already has them
@@ -1451,32 +1453,58 @@ class TorrentEngine(
         val m = meta[id]
         val fs = h.torrentFile()?.files() ?: return
         val paths = (0 until fs.numFiles()).map { fs.filePath(it) }
-        organizeExclusions(h, id, fs, paths)
+        val release = organizeExclusions(h, id, fs, paths)
         if (m.partSuffix) paths.forEachIndexed { i, p -> if (!fs.padFileAt(i) && !p.endsWith(PartSuffix.SUFFIX)) suffixRename(h, i, PartSuffix.add(p)) }
+        // a held magnet starts once its « .!pp » names are in place: its files then complete
+        // under the suffixed name, and lose it at their completion (LC-5)
+        if (release != null) {
+            if (m.partSuffix && !pendingRenames[id].isNullOrEmpty()) afterRenames[id] = release else applyRelease(h, id, release)
+        }
         if (m.stopCondition == StopCondition.METADATA) stopNow(h, id, "Arrêt demandé à la réception des métadonnées")
         // LC-6: a magnet's .torrent exists now (from its info dictionary)
         val dir = settings.organize.copyTorrentOnAdd
         if (dir.isNotBlank()) Thread({ Thread.sleep(3_000); copyTorrentTo(dir, id, null) }, "copie-torrent").start()
     }
 
-    /** LC-4: the exclusion patterns on a magnet's files, and the end of its « download nothing » hold. */
-    private fun organizeExclusions(h: TorrentHandle, id: String, fs: org.libtorrent4j.FileStorage, paths: List<String>) {
+    /**
+     * LC-4: the exclusion patterns on a magnet's files. Returns the priorities to give it (which also
+     * end a « download nothing » hold), or null when nothing changes.
+     */
+    private fun organizeExclusions(h: TorrentHandle, id: String, fs: org.libtorrent4j.FileStorage, paths: List<String>): List<FilePriority>? {
         val patterns = settings.organize.excludePatterns
         // held at the add: also looked for under its id before the metadata (hybrid renamed to v2)
         val ids = heldIds(h, id)
         val held = ids.any { meta[it].heldForPatterns }
-        if (patterns.isEmpty() && !held) return
+        if (patterns.isEmpty() && !held) return null
         val before = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
         val current = if (held) heldBase(fs, before, ids.maxOf { meta[it].heldGiven }) else before
         val next = ExcludePatterns.apply(paths, current, patterns)
-        if (next != before) {
-            h.prioritizeFiles(next.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
-            // the file priorities reset the piece priorities: first and last pieces again (LB-4)
-            applyFirstLast(h)
-        }
-        if (held) clearHeld(ids)
         val excluded = next.count { it == FilePriority.SKIP } - current.count { it == FilePriority.SKIP }
         if (excluded > 0) torrentLog.add(id, "Fichiers exclus par motif : $excluded")
+        return next.takeIf { held || it != before }
+    }
+
+    /** LC-4: held magnets waiting for their suffix renames before they start: their priorities. */
+    private val afterRenames = ConcurrentHashMap<String, List<FilePriority>>()
+
+    private fun applyRelease(h: TorrentHandle, id: String, next: List<FilePriority>) {
+        if (!h.isValid) return
+        h.prioritizeFiles(next.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+        // the file priorities reset the piece priorities: first and last pieces again (LB-4)
+        applyFirstLast(h)
+        clearHeld(heldIds(h, id))
+        // the resume data written at the metadata still had the hold's zero priorities
+        h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+    }
+
+    /** LC-4: a held magnet restored with its file list (stopped before its hold ended): it is released now. */
+    private fun resumeHeld(h: TorrentHandle) {
+        val id = idOf(h)
+        runCatching {
+            val fs = h.torrentFile()?.files() ?: return@runCatching
+            val next = organizeExclusions(h, id, fs, (0 until fs.numFiles()).map { fs.filePath(it) })
+            if (next != null) applyRelease(h, id, next) else clearHeld(heldIds(h, id))
+        }.onFailure { releaseHeld(h) }
     }
 
     private fun heldIds(h: TorrentHandle, id: String): List<String> =
@@ -1543,7 +1571,7 @@ class TorrentEngine(
         when (alert) {
             is org.libtorrent4j.alerts.FileCompletedAlert -> if (alert.handle().isValid) onFileCompleted(alert.handle(), alert.index())
             is org.libtorrent4j.alerts.FileRenamedAlert -> if (alert.handle().isValid) onFileRenamed(alert.handle(), alert.index(), alert.newName())
-            is org.libtorrent4j.alerts.FileRenameFailedAlert -> if (alert.handle().isValid) renameDone(idOf(alert.handle()), alert.getIndex(), null)
+            is org.libtorrent4j.alerts.FileRenameFailedAlert -> if (alert.handle().isValid) renameDone(alert.handle(), idOf(alert.handle()), alert.getIndex(), null)
             else -> Unit
         }
     }
@@ -1556,14 +1584,19 @@ class TorrentEngine(
         if (!h.isValid) return
         val id = idOf(h)
         pendingRenames.computeIfAbsent(id) { ConcurrentHashMap() }[index] = name
-        runCatching { h.renameFile(index, name) }.onFailure { renameDone(id, index, name) }
+        runCatching { h.renameFile(index, name) }.onFailure { renameDone(h, id, index, name) }
     }
 
     /** Only the answer to one of our suffix renames clears it (other renames of the file are not ours). */
-    private fun renameDone(id: String, index: Int, name: String?) {
+    private fun renameDone(h: TorrentHandle, id: String, index: Int, name: String?) {
         val left = pendingRenames[id] ?: return
         if (name == null) left.remove(index) else left.remove(index, name)
-        if (left.isEmpty()) pendingRenames.remove(id, left)
+        if (left.isEmpty()) {
+            pendingRenames.remove(id, left)
+            // LC-4: the held magnet waited for these renames: it starts now
+            // (the handle of the alert: no session lock taken from the alert thread)
+            afterRenames.remove(id)?.let { next -> applyRelease(h, id, next) }
+        }
     }
 
     /**
@@ -1573,7 +1606,7 @@ class TorrentEngine(
      */
     private fun onFileRenamed(h: TorrentHandle, index: Int, newName: String) {
         val id = idOf(h)
-        renameDone(id, index, newName)
+        renameDone(h, id, index, newName)
         if (!newName.endsWith(PartSuffix.SUFFIX)) return
         // whole checked pieces only: a file is complete when its last piece passed the hash check
         val done = h.fileProgress(TorrentHandle.PIECE_GRANULARITY).getOrElse(index) { 0L }
@@ -2047,7 +2080,7 @@ class TorrentEngine(
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
-        pendingHarvest.remove(id); pendingRenames.remove(id)
+        pendingHarvest.remove(id); pendingRenames.remove(id); afterRenames.remove(id)
         // lot 3b: what the automation kept about this torrent
         healthCache.remove(id); ownLimits.remove(id); shared.remove(id); smartForced.remove(id)
         lastReplies.keys.removeIf { it.startsWith("$id|") }
