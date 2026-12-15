@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -128,7 +129,11 @@ class DetailTorrentTest {
         compose.onAllNodesWithText("Copier le rapport").onFirst().performScrollTo()
         compose.onNode(hasContentDescription("Plus d'actions")).performClick()
         compose.onNodeWithText("Code QR du lien magnet…").performScrollTo().performClick()
-        compose.waitForIdle()
+        // Waited for instead of read at once: on the Android 9 emulator the code was missing
+        // right after the click (15 Dec. 2026, three runs on unrelated pull requests). Likely the
+        // dialog window still attaching, or the detail refreshed a second later; if the code
+        // never comes, the wait times out here, which tells the two apart.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qr-magnet", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("qr-magnet", useUnmergedTree = true).assertExists()
         capturer("detail-torrent-qr")
     }
