@@ -103,6 +103,16 @@
 - Une fois créé : empreintes, pièces, enregistrer ou partager le .torrent, copier le magnet, envoyer à ta seedbox. Tes derniers choix sont gardés pour la fois suivante.
 - Un torrent privé ne reçoit jamais de tracker public ni de nœud DHT.
 
+# L'onglet BitTorrent, complet comme celui d'eMule
+- Un bandeau toujours visible : débits, pairs, DHT, port, espace libre, mode tortue, et si les autres peuvent te joindre. Touche-le pour la fenêtre Connexion : ports, box, test du port, conseils.
+- Six sous-onglets : Torrents (la liste habituelle), Pairs et envois, Statistiques, Journal, DHT et Outils.
+- Pairs et envois : tous les pairs de tous tes torrents, avec pays et client, filtres et tri ; appui long pour bannir.
+- Statistiques : graphiques sur 1 heure, 24 heures et 30 jours, volumes par jour et par mois (Wi-Fi et données mobiles à part), par tracker et par catégorie, compteurs du moteur expliqués.
+- Notifications : téléchargement terminé, torrent en erreur, disque presque plein.
+- La liste à ton goût : Confortable, Compacte ou Détaillée (barre des morceaux), informations au choix, couleurs selon l'état, glisser pour mettre en pause, « Retirer les terminés de la liste ».
+- Badge Public, I2P ou I2P + public sur les torrents et les résultats de recherche (quand I2P est activé).
+- Unités au choix (Ko, Kio, ko ; Mbit/s) et raccourcis de l'icône « Ajouter un magnet », « Tout mettre en pause », « Tout reprendre ».
+
 # Protection et vie privée
 - Verrou de l'appli par empreinte, visage ou code du téléphone, à l'ouverture ou seulement pour les messages, avec un délai au choix (coupé tant que tu ne l'actives pas).
 - Écran protégé : aperçu masqué dans les applis récentes, et captures d'écran bloquées si tu le veux.
@@ -122,3 +132,19 @@
 - Police, texte plus gras et coins carrés ou arrondis.
 - Après un changement de taille, « Garder cet affichage ? » : sans réponse, l'affichage d'avant revient en 15 secondes.
 - « Annuler les changements », « Réinitialiser l'affichage », et en secours l'appui long sur l'icône : « Affichage par défaut ».
+
+# Ajout et détail d'un torrent
+- Fenêtre d'ajout : les fichiers en arbre de dossiers (case d'un dossier pour tout son contenu, filtre par nom ou par type, tri), le nom du torrent modifiable et la disposition du contenu (original, sous-dossier ou sans sous-dossier) avec le chemin final affiché.
+- Toujours à l'ajout : espace libre face à la taille choisie, premiers et derniers morceaux d'abord, et limites propres au torrent (débits, connexions, envois, ratio et durée de partage).
+- Le détail d'un torrent passe à huit onglets : Graphique (débits sur deux minutes et sur une heure), Journal (ce qui arrive à ce torrent) et Avancé (données gaspillées, pièces ratées, derniers échanges) s'ajoutent.
+- Onglet Fichiers en arbre : priorité ou renommage d'un dossier entier, renommage en lot (texte ou expression régulière, numérotation, aperçu), disponibilité de chaque fichier, ouvrir ou partager un fichier terminé. La liste à plat reste à un geste.
+- Pairs triés et filtrés, fiche de chaque pair avec ses drapeaux expliqués et son nom d'hôte à la demande ; vue de l'essaim et priorité d'une plage de pièces dans l'onglet Pièces.
+- Infos : commentaire, auteur, date et source du torrent, temps restant avant le ratio visé, DHT, PEX et découverte locale par torrent (grisés pour un torrent privé), I2P seulement, super-seeding, rapport à copier ou partager.
+- Code QR du lien magnet, plus de valeurs à copier, et « Déplacer… » pour plusieurs torrents sélectionnés à la fois.
+
+# Origines, projets et licences
+- Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
+- Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.
+- Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
+- Le texte complet de la licence GPL de l'appli, lisible hors connexion.
+- « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.

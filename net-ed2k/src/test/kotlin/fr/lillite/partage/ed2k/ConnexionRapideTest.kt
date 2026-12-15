@@ -43,6 +43,16 @@ class ConnexionRapideTest {
         root.deleteRecursively()
     }
 
+    /**
+     * The link opened after the network change is logged in and the state shows a server (ticket
+     * #115). The state is taken every 500 ms and equal states are not published again: right after
+     * the new login it may still be the one taken before the drop (old link, same server, same ID),
+     * then one taken between the login and its ID (no server). The engine marks the new link's ID
+     * in the network chrono; from then on every state taken shows the new link.
+     */
+    private fun newLinkShown(e: Ed2kEngine): Boolean =
+        Chrono.snapshot()[Ed2kEngine.CHRONO_NETWORK]?.get("1re connexion serveur") != null && e.state.value.server != null
+
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!cond()) {
@@ -201,7 +211,7 @@ class ConnexionRapideTest {
         gone.set(true)
         val t0 = System.currentTimeMillis()
         e.networkChanged()
-        waitFor(what = "nouvelle connexion au même serveur") { srv.logins.get() == 2 && e.state.value.server != null }
+        waitFor(what = "nouvelle connexion au même serveur") { srv.logins.get() == 2 && newLinkShown(e) }
         val ms = System.currentTimeMillis() - t0
         println("Mesure CX-1 : serveur reconnecté $ms ms après le changement de réseau (avant : attente de l'expiration du lien mort)")
         assertTrue("$ms ms", ms < 5_000)
@@ -285,7 +295,7 @@ class ConnexionRapideTest {
         waitFor(what = "connexion") { e.state.value.server != null }
         gone.set(true)
         e.networkChanged()
-        waitFor(what = "1re reprise") { srv.logins.get() == 2 && e.state.value.server != null }
+        waitFor(what = "1re reprise") { srv.logins.get() == 2 && newLinkShown(e) }
         e.networkChanged()
         Thread.sleep(3_000)
         assertEquals("pas de 3e connexion dans la minute", 2, srv.logins.get())

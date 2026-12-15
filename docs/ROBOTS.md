@@ -23,6 +23,24 @@ for c in android-arm64 android-arm android-x86_64; do native/build-native.sh "$c
 Sans `native/out/linux-x86_64/libtorrent4j.so`, les tests de `net-bittorrent` s'arrêtent avec le
 message « Moteur natif absent ». La CI ne recompile le moteur que si le script natif, `native/versions.properties`, les correctifs, `native/i2pd/` ou les fichiers SWIG de libtorrent4j changent (clé de cache).
 
+### Vérification rapide sans le SDK Android
+
+Là où Google Maven est inaccessible (conteneurs, proxy), le build complet ne se configure pas.
+`scripts/verifier-local.py` construit à part un miroir JVM des modules qui n'ont besoin que de la
+JVM (core, search, net-i2p, net-ed2k, net-bittorrent, jed2k, libtorrent4j), avec les dépendances
+lues dans leurs `build.gradle.kts` et `gradle/libs.versions.toml`, et lance les contrôles Python,
+la compilation, les tests JVM et Detekt (règles ktlint, ligne de base du dépôt : seuls les
+nouveaux défauts comptent). Il lui faut une commande `gradle` (8.14 ou plus) et Python 3.11.
+
+```sh
+python3 scripts/verifier-local.py                  # modules touchés par rapport à origin/main
+python3 scripts/verifier-local.py --tout           # tous les modules JVM
+python3 scripts/verifier-local.py core --tests '*CatalogFetchTest*'
+```
+
+La CI reste la référence (émulateurs, Lint, APK, natif Android, aMule) : ce script évite seulement
+un aller-retour pour une erreur visible avant de pousser.
+
 ### Tests d'interopérabilité en local
 
 Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur adversaire manque :
@@ -51,6 +69,12 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **libtorrent et les signaux** : son gestionnaire `SIGSEGV`/`SIGBUS` ne chaîne pas ; les tests
   JVM préchargent `libjsig.so` (configuré dans `net-bittorrent/build.gradle.kts`). Un plantage
   natif laisse un rapport `hs_err` dans `build/hs_err/`.
+- **Detekt `--auto-correct`** : ne jamais le lancer sur tout le dépôt. Les défauts de forme anciens
+  sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
+  250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
+  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+- **`gradlew.bat`** est rangé en fins de ligne Windows (CRLF) et marqué `-text` dans
+  `.gitattributes` : sinon Git le voyait modifié dans chaque copie de travail.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
@@ -81,6 +105,29 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+| Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec |
+
+### File de fusion
+
+Une PR ne fusionne plus directement : elle entre dans la file de fusion de GitHub (auto-fusion
+activée), qui la recombine avec `main` à jour et relance **tous** les robots déclarés pour
+`merge_group` (compilation et tests, émulateurs, qualité, performances, CodeQL, Lint, sécurité de
+la CI, origines, données personnelles, fuzzing, eMuleAI, relais, nœuds DHT, audit de l'APK,
+releases). La file ne fusionne que si le statut « Tous les robots » est vert sur ce commit
+recombiné. Il n'y a donc plus à refusionner `main` dans une PR à la main : un conflit réel reste à
+corriger dans la PR, mais une PR simplement en retard sur `main` est testée à jour par la file.
+Les étapes réservées à `main` (pré-release, listes eMule fraîches, graphe de dépendances,
+déploiement du relais, veille DHT) ne tournent jamais dans la file.
+
+Dans la file, les robots tournent avec les secrets du dépôt (clé de signature comprise), comme sur
+`main`. Une PR venue d'un fork n'y entre donc qu'après relecture complète de son code par le
+mainteneur (jamais d'auto-fusion pour un contributeur extérieur) : sur sa PR, elle n'avait aucun
+secret. Le fuzzing, l'audit de l'APK et l'interopérabilité eMuleAI, qui sur une PR ne tournent que
+si elle touche leur domaine, tournent et bloquent dans la file comme les autres tests.
+
+Réglage du dépôt (une fois, par le mainteneur) : dans la règle « Protection de main », cocher
+« Require merge queue » (méthode Squash, délai des contrôles 360 minutes, les tests lourds
+dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux contrôles exigés.
 
 Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou

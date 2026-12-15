@@ -11,6 +11,9 @@
 # Chaque semaine (et à la demande), les liens de PROJETS.md sont aussi vérifiés.
 name: Origines et confidentialité de la doc
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:

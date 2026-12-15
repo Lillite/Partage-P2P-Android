@@ -283,7 +283,7 @@ class Ed2kEngine(
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
     /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
-    private val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
     /** Our recent keyword and notes searches, for the Kad screen. */
     private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
     /** Contacts once a minute over 24 h. */
@@ -452,7 +452,7 @@ class Ed2kEngine(
 
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
-    val directory = Directory({ kad }, ::directoryMe)
+    val directory = Directory({ kad }, ::directoryMe, file = File(dataDir, "annuaire.tsv"))
 
     /** Searches between users of the app in their shared DHT indexes (core SharedIndex). */
     val indexExchange = IndexExchange({ session })
@@ -816,11 +816,20 @@ class Ed2kEngine(
     }
 
     /** Runs one Kad search and waits for its answers (40 s at most). */
-    private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
+    private suspend fun kadAsk(
+        onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
+        start: (org.dkf.jed2k.kad.Listener) -> Unit,
+    ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
+        // VF-20: each node's answer can be shown as it comes, the full list still ends the search
+        val listener: org.dkf.jed2k.kad.Listener = if (onPartial == null) org.dkf.jed2k.kad.Listener { data -> done.complete(data?.toList() ?: emptyList()) }
+        else object : org.dkf.jed2k.kad.PartialListener {
+            override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
+            override fun partial(data: List<KadSearchEntry>?) { if (!done.isCompleted && data != null) runCatching { onPartial(data) } }
+        }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
-        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
@@ -961,6 +970,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.stopBrowse() } // VF-4: a list request ends with « eMule arrêté »
         runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
@@ -1032,6 +1042,9 @@ class Ed2kEngine(
         mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
         return true
     }
+
+    /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
+    fun askServerStatus(id: String) = srv.askStatus(id)
 
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
@@ -1589,6 +1602,8 @@ class Ed2kEngine(
 
     private suspend fun loop(s: Session) {
         var tick = 0
+        // VF-21: the members kept on the phone are read here, off the main thread
+        runCatching { directory.loadSaved() }
         while (scope.isActive) {
             // One failing step must not end the loop: the status would freeze on "stopped".
             try {
@@ -1603,6 +1618,8 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
+                // VF-23: the directory is searched once in the background as soon as Kad is ready
+                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh(auto = true) } }
                 if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -1622,6 +1639,7 @@ class Ed2kEngine(
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 5 == 0) community.browseTick() // VF-4, VF-5: a list request always ends
                 if (tick % 25 == 6) {
                     community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
                     community.reportedByMembers = Directory.reported(directory.members.value)
@@ -1860,8 +1878,22 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        s.offerFiles(ordered.take(max))
-        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+    }
+
+    /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
+        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
+        s.offerFiles(files, skip)
+        Journal.i(
+            TAG,
+            when {
+                skip.isEmpty() -> "$n fichier(s) publié(s) sur les serveurs"
+                skip.size >= linked.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
+                else -> "$n fichier(s) publié(s) sur les serveurs, pas sur ${skip.size} serveur(s) moins sûr(s)"
+            },
+        )
     }
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)
@@ -2378,12 +2410,28 @@ class Ed2kEngine(
         return DirectoryMe(userHash(), host, options.tcpPort, shared.files.value.size, !kadTcpOpen())
     }
 
-    /** Lists the Partage P2P directory members on Kad (40 s at most). */
-    suspend fun directoryRefresh(): List<DirectoryEntry> {
+    /**
+     * Lists the Partage P2P directory members on Kad (40 s at most). Members show as each Kad
+     * node answers (VF-20); the search has its own slot instead of queueing behind the
+     * background Kad searches (VF-22), and one directory search runs at a time.
+     */
+    suspend fun directoryRefresh(auto: Boolean = false): List<DirectoryEntry> {
         awaitSession()
         val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
-        return directory.refresh({ key -> kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(key, l) } } }, KadId(userHash()).toString().lowercase())
+        // a background refresh never queues behind one in progress nor repeats a fresh one (VF-23)
+        if (auto) {
+            val st = directory.state.value
+            if (st.searching || System.currentTimeMillis() - st.lastSearch < DIRECTORY_FRESH_MS || !directorySlot.tryAcquire()) return directory.members.value
+            try { return directoryRound(k) } finally { directorySlot.release() }
+        }
+        return directorySlot.withPermit { directoryRound(k) }
     }
+
+    private suspend fun directoryRound(k: org.dkf.jed2k.kad.DhtTracker): List<DirectoryEntry> =
+        directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
+
+    /** One directory search at a time, apart from the background Kad searches (VF-22). */
+    private val directorySlot = kotlinx.coroutines.sync.Semaphore(1)
 
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
@@ -2459,6 +2507,28 @@ class Ed2kEngine(
         kad?.let { t -> runCatching { t.addKadEntries(all) } }
         Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
         return all.size
+    }
+
+    /**
+     * EM-14, EM-18: puts the contacts of the nodes.dat shipped with the app (and of the last one
+     * the user imported) back into the live Kad table. At start they are only used when the saved
+     * table is empty; a saved table whose contacts all went away leaves Kad with nobody to ask.
+     * Returns the number of contacts given to Kad (0 when Kad is off).
+     */
+    fun kadReloadBundled(): Int {
+        val t = kad ?: return 0
+        var n = 0
+        for (bytes in listOfNotNull(userNodes(), bundledNodes())) {
+            runCatching {
+                val nodes = KadNodesDat()
+                nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+                val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+                t.addKadEntries(all)
+                n += all.size
+            }
+        }
+        Journal.i(TAG, "Contacts Kad rechargés depuis la liste livrée : $n")
+        return n
     }
 
     /** ed2k://|nodeslist|URL|/ : downloads the nodes.dat (1 Mio at most) and imports it. */
@@ -2729,6 +2799,8 @@ class Ed2kEngine(
         }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        /** A background directory search is skipped when the last one is younger (VF-23). */
+        const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
         const val SEARCH_WAIT_START = 15_000L

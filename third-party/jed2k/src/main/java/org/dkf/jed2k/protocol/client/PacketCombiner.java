@@ -114,6 +114,8 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
      */
     public int serviceSize(PacketHeader ph) {
         int size = ph.sizePacket();
+        // A compressed packet is read whole (its key ignores the protocol: never the fixed size of a part header).
+        if (ph.key().protocol == ProtocolType.OP_PACKEDPROT.value) return size;
         if (ph.key().compareTo(pkClientSendingPart) == 0)
             size = SendingPart32.SIZE;
         else if (ph.key().compareTo(pkClientSendingPart64) == 0) // add protocol type check

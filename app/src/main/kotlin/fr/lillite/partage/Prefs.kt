@@ -76,6 +76,14 @@ data class EmuleSettings(
     /** Servers tried first on Wi-Fi and on mobile data (by host:port). */
     val wifiFavorites: Set<String> = emptySet(),
     val mobileFavorites: Set<String> = emptySet(),
+    /** SV-24: less safe servers (excluded, IP filter, catalogue) are shown on the Servers screen. */
+    val showRiskyServers: Boolean = true,
+    /** SV-15: our shared files are never published on a less safe server, even when connected to it. */
+    val protectSharesOnRisky: Boolean = true,
+    /** SV-16: less safe servers are asked for their status too (off: a status request gives them our address). */
+    val statusOfRiskyServers: Boolean = false,
+    /** SV-18: the Servers screen shows a table (off: the list of cards). */
+    val serversTable: Boolean = true,
     // ---- Sharing and upload (step 3) ----
     /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
     val shareFolders: List<String> = emptyList(),
@@ -340,6 +348,13 @@ data class EmuleSettings(
     // ---- Profile and display (step 10, ED-78) ----
     /** Last profile applied (EmuleProfile name). */
     val profile: String = "MAX_SPEED",
+    /**
+     * EM-1: the profile is chosen by the app for this phone and this network (EmuleAuto). Turns
+     * off by itself as soon as the user picks a profile or changes a setting a profile sets.
+     */
+    val profileAuto: Boolean = true,
+    /** EM-4: whether an install from before EM-1 was looked at once (factory values → automatic). */
+    val profileAutoChecked: Boolean = false,
     /** Expert mode: every setting; simple mode shows the lines marked (simple) in the specification. */
     val expert: Boolean = false,
     /** 1 once the limits of 9 Dec. 2026 were lifted (see [unlimited]). */
@@ -519,6 +534,8 @@ data class UserSettings(
     val barVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
+    /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
+    val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
     // ---- Lot N (notifications et Android) ----
@@ -538,6 +555,8 @@ data class UserSettings(
     val autoDownloadUpdate: Boolean = true,
     /** What happens to finished files (lot F). */
     val files: FilesSettings = FilesSettings(),
+    /** The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). */
+    val btTab: BtTabSettings = BtTabSettings(),
     /**
      * 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before
      * ([maxed]); 2 once the DHT routers added that day were given to them.
@@ -730,7 +749,12 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
-    // one change at a time: BitTorrent and eMule start on two threads and both may save settings (CX-15)
+    /**
+     * Reads, changes and writes the settings as one step: two threads updating at once (the app
+     * on its IO threads, the screen on the main one) each keep the other's change instead of
+     * writing back a copy read before it.
+     * BitTorrent and eMule also start on two threads (CX-15).
+     */
     @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
@@ -769,3 +793,38 @@ fun keepUnknownKeys(old: String?, encoded: String): String {
         merge(Json.parseToJsonElement(old), Json.parseToJsonElement(encoded)).toString()
     }.getOrDefault(encoded)
 }
+
+/** How the BitTorrent tab looks and what it tells (lot 1a). By default each row keeps its historical content, with a state stripe, the swipe gesture and (I2P on) the network badge added around it. */
+@Serializable
+data class BtTabSettings(
+    /** LA-14: « COMFORTABLE » (the historical rows), « COMPACT » (two lines) or « DETAILED » (piece bar, folder, trackers). */
+    val density: String = "COMFORTABLE",
+    /** LA-14: what the rows show. */
+    val showRates: Boolean = true,
+    val showPeers: Boolean = true,
+    val showRatio: Boolean = true,
+    val showEta: Boolean = true,
+    val showLabels: Boolean = true,
+    val showQueue: Boolean = true,
+    val showSize: Boolean = true,
+    /** LA-16: progress bars and states coloured by state. */
+    val stateColors: Boolean = true,
+    /** LA-17: the Public / I2P / I2P + public badge on rows and results. */
+    val networkBadge: Boolean = true,
+    /** LA-18: swipe a row sideways to pause or resume. */
+    val swipeToPause: Boolean = true,
+    /** LA-21: « CLASSIC » (Ko, Mo by 1 024, as before), « IEC » (Kio, Mio) or « SI » (ko, Mo by 1 000). */
+    val sizeUnits: String = "CLASSIC",
+    /** LA-21: rates in bits per second (kbit/s, Mbit/s). */
+    val bitRates: Boolean = false,
+    /** LA-21: refresh of the list and of the tab's screens, in seconds (1 to 10). */
+    val refreshSeconds: Int = 1,
+    /** LA-4: a notification when a torrent finishes. */
+    val notifyFinished: Boolean = true,
+    /** LA-4: a notification when a torrent stops on an error (disk, file, tracker refusal). */
+    val notifyError: Boolean = true,
+    /** LA-4: a notification when downloads stop because the storage is full. */
+    val notifyDiskFull: Boolean = true,
+    /** LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. */
+    val keepGraphs: Boolean = true,
+)

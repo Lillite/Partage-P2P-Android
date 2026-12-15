@@ -4,7 +4,7 @@
 Les réglages de l'appli sont des classes Kotlin @Serializable (UserSettings et tout ce
 qu'elle contient). Ce script les lit, avec la valeur par défaut écrite dans le code, le
 commentaire du code, le libellé et l'aide affichés dans l'appli quand le catalogue des
-réglages BitTorrent les donne, et les valeurs des profils BitTorrent.
+réglages BitTorrent ou eMule les donne, et les valeurs des profils BitTorrent.
 
     python3 .github/scripts/reglages.py            # vérifie que docs/REGLAGES.md est à jour
     python3 .github/scripts/reglages.py --ecrire   # le régénère
@@ -21,6 +21,7 @@ DOC = os.path.join("docs", "REGLAGES.md")
 PREFS = "app/src/main/kotlin/fr/lillite/partage/Prefs.kt"
 BT = "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt"
 CATALOGUE = "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettingsCatalog.kt"
+CATALOGUE_EMULE = "app/src/main/kotlin/fr/lillite/partage/EmuleSettingsCatalog.kt"
 
 # Classes documentées, dans l'ordre, avec leur titre et où on les règle dans l'appli.
 CLASSES = [
@@ -28,6 +29,7 @@ CLASSES = [
     ("EmuleSettings", PREFS, "eMule (eD2k et Kad)", "Réglages › eMule ; champ `emule` de UserSettings"),
     ("BtSettings", BT, "BitTorrent (moteur libtorrent)", "Réglages › BitTorrent ; champ `bt` de UserSettings"),
     ("FilesSettings", PREFS, "Fichiers terminés", "Réglages › Fichiers ; champ `files` de UserSettings"),
+    ("BtTabSettings", PREFS, "Onglet BitTorrent (affichage, notifications, graphiques)", "Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings"),
     ("DisplaySettings", "app/src/main/kotlin/fr/lillite/partage/Display.kt", "Apparence et affichage", "Réglages › Apparence et affichage ; champ `display` de UserSettings"),
     ("AddPreset", PREFS, "Préréglages d'ajout de liens ed2k", "Réglages › eMule › Préréglages d'ajout"),
     ("NameRule", PREFS, "Règles de nettoyage des noms", "Réglages › Fichiers › Noms"),
@@ -213,6 +215,19 @@ def catalogue_bt():
     return res, sections
 
 
+def catalogue_emule():
+    """Libellé, aide et genre (technique, personnel, interne) de chaque réglage eMule (EM-36)."""
+    genres = {"T": "technique", "P": "personnel", "I": "interne"}
+    # l'aide peut être coupée en plusieurs chaînes « "…" + "…" » pour les lignes longues
+    chaine = r'"(?:[^"\\]|\\.)*"'
+    rx = re.compile(r'\bs\(\s*"(\w+)",\s*([TPI]),\s*"((?:[^"\\]|\\.)*)",\s*((?:' + chaine + r'\s*\+\s*)*' + chaine + ')')
+
+    def aide(m):
+        return "".join(p[1:-1] for p in re.findall(chaine, m.group(4))).replace('\\"', '"')
+
+    return {m.group(1): (m.group(3), aide(m), genres[m.group(2)]) for m in rx.finditer(lire(CATALOGUE_EMULE))}
+
+
 def profils_bt():
     """{profil: {champ: valeur}} lus dans BtSettings.preset()."""
     texte = lire(BT)
@@ -301,21 +316,36 @@ def generer():
     o.append("  (`rawOverrides`).")
     o.append("- La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas")
     o.append("  d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.")
+    o.append("- Le nombre de réglages de chaque classe et le total sont affichés par le contrôle (journal et résumé du")
+    o.append("  robot « Origines et confidentialité de la doc »), jamais écrits ici : deux pull requests qui ajoutaient")
+    o.append("  chacune un réglage se heurtaient sur ces nombres.")
     o.append("")
     cat, sections = catalogue_bt()
+    cat_emule = catalogue_emule()
     total = 0
     autres = [(n, c, "Réglages imbriqués : `%s`" % n, "champ de type `%s` d'un réglage ci-dessus" % n)
               for n, c in classes_imbriquees([n for n, _, _, _ in CLASSES])]
     for nom, chemin, titre, ou in CLASSES + autres:
         liste = champs(nom, chemin)
         total += len(liste)
-        o.append("## %s (`%s`, %d réglages)" % (titre, nom, len(liste)))
+        # Pas de nombre dans le titre ni de total en bas : deux PR qui ajoutent chacune un réglage
+        # se heurtaient sur ces lignes. Les comptes sont affichés par le contrôle (journal et résumé).
+        COMPTES.append((titre, nom, len(liste)))
+        o.append("## %s (`%s`)" % (titre, nom))
         o.append("")
         o.append("Où : %s. Code : `%s`." % (ou, chemin))
         o.append("")
         if nom == "BtSettings":
             o.append("| Réglage | Type | Défaut | Libellé dans l'appli | Aide affichée ou commentaire du code |")
             o.append("|---|---|---|---|---|")
+        elif nom == "EmuleSettings":
+            o.append("« Genre » : un réglage technique revient à sa valeur conseillée avec le bouton « Réglages recommandés »")
+            o.append("(Réglages › eMule) ; un réglage personnel n'est jamais changé par ce bouton ; un réglage interne est tenu")
+            o.append("par l'appli. Valeur conseillée : celle du profil automatique du téléphone (défaut ci-dessous sur un")
+            o.append("téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Catalogue : `%s`." % CATALOGUE_EMULE)
+            o.append("")
+            o.append("| Réglage | Type | Défaut | Genre | Libellé dans l'appli | Aide affichée ou commentaire du code |")
+            o.append("|---|---|---|---|---|---|")
         else:
             o.append("| Réglage | Type | Défaut | Description (commentaire du code) |")
             o.append("|---|---|---|---|")
@@ -328,6 +358,12 @@ def generer():
                     section = sec_titre
                     o.append("| **%s** | | | | |" % cellule(section))
                 o.append("| `%s` | `%s` | `%s` | %s | %s |" % (c["nom"], cellule(c["type"]), cellule(c["defaut"]), cellule(libelle), cellule(aide or c["doc"])))
+            elif nom == "EmuleSettings":
+                libelle, aide, genre = cat_emule.get(c["nom"], ("", "", ""))
+                if c["section"] and c["section"] != section:
+                    section = c["section"]
+                    o.append("| **%s** | | | | | |" % cellule(section))
+                o.append("| `%s` | `%s` | `%s` | %s | %s | %s |" % (c["nom"], cellule(c["type"]), cellule(c["defaut"]), cellule(genre), cellule(libelle), cellule(aide or c["doc"])))
             else:
                 if c["section"] and c["section"] != section:
                     section = c["section"]
@@ -353,13 +389,27 @@ def generer():
             return "`%s` (= %s)" % (v, consts[v]) if v in consts else "`%s`" % v
         o.append("| `%s` | " % k + " | ".join(cellule(valeur(profils[n][k])) if k in profils[n] else "—" for n in noms) + " |")
     o.append("")
-    o.append("Total : %d réglages documentés." % total)
-    o.append("")
+    COMPTES.append(("Total", None, total))
     return "\n".join(o)
 
 
+COMPTES = []
+
+
+def afficher_comptes():
+    lignes = ["| Classe | Réglages |", "|---|---|"]
+    lignes += ["| %s | %d |" % ("**Total**" if nom is None else "%s (`%s`)" % (titre, nom), n) for titre, nom, n in COMPTES]
+    texte = "\n".join(lignes) + "\n"
+    print("Réglages documentés (calculés depuis le code) :\n" + texte)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write("## Réglages documentés\n\n" + texte)
+
+
 def main():
+    del COMPTES[:]
     attendu = generer()
+    afficher_comptes()
     chemin = os.path.join(RACINE, DOC)
     if "--ecrire" in sys.argv:
         with open(chemin, "w", encoding="utf-8") as fh:
