@@ -113,7 +113,7 @@ public class ServerConnection extends Connection {
 
         login.hash = session.settings.userAgent;
         login.point.setIP(0);
-        login.point.setPort((short)session.settings.listenPort);
+        login.point.setPort((short)session.getAdvertisedPort());
 
         // LowID to LowID through the server (Lugdunum 0x1000 + ed2k-server's extension 0x100000),
         // announced only when the application can punch: the server then wakes us for requesters.
@@ -607,7 +607,7 @@ public class ServerConnection extends Connection {
                 if (markers) {
                     b.putInt(f.complete ? 0xFBFBFBFB : 0xFCFCFCFC).putShort((short) (f.complete ? 0xFBFB : 0xFCFC));
                 } else if (reachable) {
-                    b.putInt(clientId).putShort((short) session.getListenPort());
+                    b.putInt(clientId).putShort((short) session.getAdvertisedPort());
                 } else {
                     b.putInt(0).putShort((short) 0);
                 }

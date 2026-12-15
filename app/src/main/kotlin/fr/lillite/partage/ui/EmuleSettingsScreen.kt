@@ -133,6 +133,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                 vm.updateEmule { it.copy(portLeaseMinutes = LEASE_CHOICES.firstOrNull { m -> m > it.portLeaseMinutes } ?: LEASE_CHOICES.first()) }
             }
             Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
+            Switch2("Changer de port en cas de conflit", "Port déjà pris sur la box par un autre appareil : le suivant est pris et annoncé", e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
         }
         Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
         Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }

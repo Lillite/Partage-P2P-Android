@@ -234,7 +234,7 @@ public class Session extends Thread {
                                 // TAG_SERVERIP is the buddy's address in eD2k (network) order, like Endpoint
                                 try {
                                     dht.callback(new Endpoint(serverIp, serverPort).toInetSocketAddress(),
-                                            id, transfer.getHash(), session.getListenPort());
+                                            id, transfer.getHash(), session.getAdvertisedPort());
                                 } catch (JED2KException e) {
                                     log.debug("[session] kad callback to buddy failed {}", e);
                                 }
@@ -247,7 +247,7 @@ public class Session extends Thread {
                                 if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
                                 session.hashCallbacks.put(new Hash(target), transfer.getHash());
                                 java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(19).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                                b.putShort((short) session.getListenPort());
+                                b.putShort((short) session.getAdvertisedPort());
                                 b.put(session.settings.userAgent.getValue());
                                 b.put((byte) session.connectOptions());
                                 try {
@@ -1544,6 +1544,17 @@ public class Session extends Thread {
     /** Applies [f] to the settings under the session lock. */
     public synchronized void configure(java.util.function.Consumer<Settings> f) { f.accept(settings); }
     public int getListenPort() { return settings.listenPort; }
+
+    /**
+     * TCP port given to the server, to Kad callbacks and to other clients (CX-36): the public port the
+     * router forwards to {@link #getListenPort()} when it chose another one (NAT-PMP, PCP, or a UPnP
+     * conflict with another device), else the listening port itself. 0 = the listening port.
+     */
+    private volatile int advertisedPort = 0;
+
+    public int getAdvertisedPort() { final int a = advertisedPort; return a > 0 ? a : settings.listenPort; }
+
+    public void setAdvertisedPort(final int port) { advertisedPort = (port > 0 && port <= 0xFFFF) ? port : 0; }
 
     /** eMule connect options: bit 0 crypt supported, 1 requested, 2 required. */
     public int connectOptions() {

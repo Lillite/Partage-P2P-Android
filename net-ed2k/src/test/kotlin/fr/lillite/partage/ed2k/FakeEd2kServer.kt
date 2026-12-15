@@ -38,6 +38,8 @@ class FakeEd2kServer(
     private val server = ServerSocket(0, 10, bind)
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
+    /** TCP port each login announced, in order (CX-36: the public one). */
+    val loginPorts = CopyOnWriteArrayList<Int>()
     val sourceRequests = ConcurrentHashMap.newKeySet<String>()
     /** Opcodes received, in order ("zlib:15" for a compressed OP_OFFERFILES). */
     val packets = CopyOnWriteArrayList<String>()
@@ -96,6 +98,7 @@ class FakeEd2kServer(
                 0x01 -> { // OP_LOGINREQUEST: hash, ID, port, tags
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                    loginPorts += port
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)

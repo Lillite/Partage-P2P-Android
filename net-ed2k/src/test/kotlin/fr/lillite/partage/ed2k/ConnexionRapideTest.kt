@@ -81,6 +81,9 @@ class ConnexionRapideTest {
         /** CX-31: lease of the last MAP request, seconds. */
         val lastLease = java.util.concurrent.atomic.AtomicLong(-1)
 
+        /** CX-36: public TCP port given for any TCP port asked; 0 = the one suggested. */
+        val tcpPublic = AtomicInteger(0)
+
         fun setEpoch(v: Long) { epochBase = v; epochSetAt = System.currentTimeMillis() }
 
         fun epochNow(): Int = (epochBase + (System.currentTimeMillis() - epochSetAt) / 1000).toInt()
@@ -109,7 +112,9 @@ class ConnexionRapideTest {
                 Thread.sleep(delayMs)
                 val r = ByteBuffer.allocate(60)
                 r.put(2).put(0x81.toByte()).put(0).put(0).putInt(3600).putInt(epochNow()).put(ByteArray(12))
-                r.put(req, 24, 12).put(req[36]).put(ByteArray(3)).put(req, 40, 2).put(req, 42, 2)
+                r.put(req, 24, 12).put(req[36]).put(ByteArray(3)).put(req, 40, 2)
+                val pub = tcpPublic.get()
+                if (req[36].toInt() == 6 && pub > 0) r.putShort(pub.toShort()) else r.put(req, 42, 2)
                 r.put(ByteArray(10)).put(-1).put(-1).put(byteArrayOf(203.toByte(), 0, 113, 7))
                 mapped.set(true)
                 runCatching { socket.send(DatagramPacket(r.array(), 60, from)) }
@@ -471,5 +476,62 @@ class ConnexionRapideTest {
         val after = box.requests.get()
         Thread.sleep(2_000)
         assertEquals("plus d'essai une fois tout ouvert", after, box.requests.get())
+    }
+
+    /**
+     * CX-36: the box gives another public TCP port (14662 for the local one): eMule announces it at
+     * the first login (high ID, one login), in its state, and the port test asks for it.
+     */
+    @Test fun publicPortIsAnnounced() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 300).also { closers += it }
+        box.tcpPublic.set(14662)
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        val local = e.currentOptions.tcpPort
+        e.start()
+        waitFor(what = "connexion avec l'ID haute") { e.state.value.server?.highId == true }
+        assertEquals(14662, e.advertisedTcpPort())
+        assertEquals("le serveur reçoit le port public dès la 1re connexion", listOf(14662), srv.loginPorts)
+        waitFor(what = "port public dans l'état") { e.state.value.externalTcpPort == 14662 }
+        assertEquals("le port local reste celui d'écoute", local, e.state.value.ports.tcp)
+        assertEquals(local, e.runningTcpPort)
+    }
+
+    /**
+     * CX-36: the public port changes while logged in (the box restarted and gave another one): one
+     * new login with it, after the 2-minute anti-ban wait, never a second one.
+     */
+    @Test fun publicPortChangeLogsInAgain() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 0).also { closers += it }
+        box.setEpoch(50_000)
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val ahead = java.util.concurrent.atomic.AtomicLong(0)
+        val e = Ed2kEngine(
+            File(root, "data"), File(root, "dl"), serverList = serverList(srv), bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = true),
+            serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) },
+            gateway = { InetAddress.getLoopbackAddress() }, serverClock = { System.currentTimeMillis() + ahead.get() },
+        ).also { engine = it }
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.announcePort = DatagramSocket(0).use { it.localPort }
+        val local = e.currentOptions.tcpPort
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server?.highId == true }
+        Thread.sleep(300) // the listener is up
+        assertEquals(listOf(local), srv.loginPorts.toList())
+        // the box restarts and now gives 24662: announced at once on 5350
+        box.tcpPublic.set(24662)
+        box.setEpoch(3)
+        val announce = ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(3).put(ByteArray(12)).array()
+        DatagramSocket(0, InetAddress.getLoopbackAddress()).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(InetAddress.getLoopbackAddress(), e.announcePort))) }
+        waitFor(what = "nouveau port public") { e.advertisedTcpPort() == 24662 }
+        Thread.sleep(1_500)
+        assertEquals("pas de reconnexion avant 2 min (anti-ban)", 1, srv.logins.get())
+        ahead.set(Ed2kServers.RETRY_DELAY + 1_000)
+        waitFor(what = "nouvelle connexion avec le port public") { srv.loginPorts.lastOrNull() == 24662 }
+        waitFor(what = "ID haute de nouveau") { e.state.value.server?.highId == true }
+        Thread.sleep(2_000)
+        assertEquals("une seule nouvelle connexion", listOf(local, 24662), srv.loginPorts.toList())
     }
 }

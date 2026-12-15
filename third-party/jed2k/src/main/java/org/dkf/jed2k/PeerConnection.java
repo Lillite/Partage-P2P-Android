@@ -475,7 +475,8 @@ public class PeerConnection extends Connection {
         hello.hash.assign(session.getUserAgent());
         //Utils.fingerprint(hello.getHash, (byte)'M', (byte)'L');
         hello.point.setIP(session.getClientId());
-        hello.point.setPort(session.getListenPort());
+        // CX-36: the public port to the Internet; a peer of the local network reaches the listening port itself
+        hello.point.setPort(hasEndpoint() && Utils.isLocalAddress(endpoint) ? session.getListenPort() : session.getAdvertisedPort());
 
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));

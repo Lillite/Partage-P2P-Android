@@ -80,6 +80,10 @@ object EmuleSettingsCatalog {
         )
         s("portCheck", T, "Vérifier les ports toutes les 10 min", "L'appli demande à la box si elle garde bien les ports ouverts (une petite requête locale par port) et les rouvre si elle les a oubliés, par exemple après un redémarrage.")
         s(
+            "portConflictMove", T, "Changer de port en cas de conflit",
+            "Si la box redirige déjà le port vers un autre appareil, l'appli prend le port public libre suivant (jusqu'à 10) et l'annonce aux serveurs et à Kad. Une ancienne règle de ce téléphone est simplement remplacée.",
+        )
+        s(
             "networkMode", P, "Réseau utilisé",
             "Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement.",
             choices = listOf("Wi-Fi et données mobiles", "Wi-Fi seulement", "Données mobiles seulement"),
