@@ -401,6 +401,17 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `natpmpLeaseSeconds` | `Int` | `3600` | NAT-PMP et PCP : durée du bail | Durée de l'ouverture du port, renouvelée automatiquement. |
 | `upnpLeaseSeconds` | `Int` | `3600` | UPnP : durée du bail | 0 = permanent, pour les box qui refusent une durée. Sinon, pas moins de 300 s. |
 | `upnpIgnoreNonRouters` | `Boolean` | `false` | UPnP : ignorer les appareils hors du sous-réseau | Évite d'ouvrir un port sur la box de quelqu'un d'autre (réseau partagé). |
+| `maxFailcount` | `Int` | `3` | Échecs avant d'oublier un pair | Nombre de connexions ratées avant qu'un pair soit retiré de la liste. Plus haut : on garde plus longtemps les pairs difficiles à joindre. |
+| `minReconnectSeconds` | `Int` | `30` | Attente avant de réessayer un pair | Temps avant de recontacter un pair qui n'a pas répondu. |
+| `handshakeTimeout` | `Int` | `10` | Délai de la poignée de main | Temps laissé à un pair connecté pour se présenter (protocole BitTorrent). |
+| `inactivityTimeout` | `Int` | `600` | Délai sans intérêt mutuel | Temps sans rien à échanger avant de libérer la place d'un pair. |
+| `closeRedundantConnections` | `Boolean` | `true` | Fermer les connexions inutiles | Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile. |
+| `smoothConnects` | `Boolean` | `true` | Connexions étalées | Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box. |
+| `utpConnectTimeoutMs` | `Int` | `3000` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande. |
+| `utpSynResends` | `Int` | `2` | µTP : renvois du premier paquet | Nombre de nouveaux envois de la première demande µTP avant d'abandonner. |
+| `pausedPeerlistSize` | `Int` | `0` | Pairs gardés pour un torrent en pause | Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif. |
+| `maxRetryPortBind` | `Int` | `10` | Ports essayés si le port est pris | Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés. |
+| `listenSystemPortFallback` | `Boolean` | `true` | Port du système en dernier recours | Si tous ces ports sont pris, le système en donne un libre plutôt que de ne pas écouter du tout. |
 | **Découverte de pairs** | | | | |
 | `dht` | `Boolean` | `true` | DHT | Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie. |
 | `dhtIndexer` | `Boolean` | `false` | Index DHT local | Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie. |
@@ -529,6 +540,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
+| **Fin CX-42** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 
 ## Fichiers terminés (`FilesSettings`)
