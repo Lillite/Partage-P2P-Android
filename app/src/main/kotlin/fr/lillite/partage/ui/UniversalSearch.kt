@@ -50,14 +50,16 @@ private data class Found(val kind: String, val title: String, val detail: String
 private data class IndexedSetting(val page: String, val section: String, val title: String, val summary: String)
 
 /** Main settings pages, by their title in the list. */
-private val PAGES = listOf(
+internal val PAGES = listOf(
     "Réseaux et sources" to "networks", "eMule" to "emule", "Application, batterie et stockage" to "app",
     "Apparence et affichage" to "display",
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
+    "Trackers publics" to SettingsPages.PUBLIC_TRACKERS, "Trackers privés" to SettingsPages.PRIVATE_TRACKERS,
     "Statistiques" to "stats", "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
     "Journal et diagnostic" to "journal", "Éditeur brut libtorrent" to "raw", "Sauvegarde" to "backup", "Aide et glossaire" to "help",
     // JD-3: the single page by its name and by the names of the four pages it gathers
     DIAGNOSTIC_TITLE to "diagnostic", "Santé de l'appli" to "health", "Signaler un bug" to "bug",
+    "Origines, projets et licences" to "origins",
 )
 
 /**

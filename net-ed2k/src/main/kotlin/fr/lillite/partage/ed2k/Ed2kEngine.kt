@@ -1013,6 +1013,9 @@ class Ed2kEngine(
         srv.connect(server)
     }
 
+    /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
+    fun askServerStatus(id: String) = srv.askStatus(id)
+
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
 
@@ -1835,8 +1838,22 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        s.offerFiles(ordered.take(max))
-        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+    }
+
+    /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
+        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
+        s.offerFiles(files, skip)
+        Journal.i(
+            TAG,
+            when {
+                skip.isEmpty() -> "$n fichier(s) publié(s) sur les serveurs"
+                skip.size >= linked.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
+                else -> "$n fichier(s) publié(s) sur les serveurs, pas sur ${skip.size} serveur(s) moins sûr(s)"
+            },
+        )
     }
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)
@@ -2420,6 +2437,28 @@ class Ed2kEngine(
         kad?.let { t -> runCatching { t.addKadEntries(all) } }
         Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
         return all.size
+    }
+
+    /**
+     * EM-14, EM-18: puts the contacts of the nodes.dat shipped with the app (and of the last one
+     * the user imported) back into the live Kad table. At start they are only used when the saved
+     * table is empty; a saved table whose contacts all went away leaves Kad with nobody to ask.
+     * Returns the number of contacts given to Kad (0 when Kad is off).
+     */
+    fun kadReloadBundled(): Int {
+        val t = kad ?: return 0
+        var n = 0
+        for (bytes in listOfNotNull(userNodes(), bundledNodes())) {
+            runCatching {
+                val nodes = KadNodesDat()
+                nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+                val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+                t.addKadEntries(all)
+                n += all.size
+            }
+        }
+        Journal.i(TAG, "Contacts Kad rechargés depuis la liste livrée : $n")
+        return n
     }
 
     /** ed2k://|nodeslist|URL|/ : downloads the nodes.dat (1 Mio at most) and imports it. */

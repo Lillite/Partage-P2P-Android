@@ -1111,7 +1111,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.internetArchive) list += InternetArchiveSource()
             if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
-            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex)
+            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
             if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
             if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
@@ -1829,7 +1829,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** List rules and the user's block list, applied to the server list. */
     private fun applyServerRules() {
         val e = prefs.settings.value.emule
-        ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers)
+        ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(
+            maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers,
+            protectSharesOnRisky = e.protectSharesOnRisky, statusOfRisky = e.statusOfRiskyServers,
+        )
         val patterns = e.blockedServers.map { it.trim() }.filter { it.isNotEmpty() }.map { p ->
             Regex("^" + p.split('*').joinToString(".*") { Regex.escape(it) } + "$", RegexOption.IGNORE_CASE)
         }

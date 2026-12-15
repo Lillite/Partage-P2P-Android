@@ -76,7 +76,9 @@ filter and banned peers, RSS feeds, wish list and series, seedbox, create a torr
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
 opening tab, tab order, battery optimisation), keep the app alive, log, crashes and reports (a single
 page: diagnostic file with chosen contents, saved to Downloads or shared, crash reports, app health,
-bug report, live log), updates, what's new, help and glossary, replay the start-up assistant.
+bug report, live log), updates, what's new, help and glossary, origins, projects and licences
+(read from [ORIGINES.md](ORIGINES.md) and [PROJETS.md](PROJETS.md), copied into the app at build
+time), replay the start-up assistant.
 
 ## Cross-cutting functions
 

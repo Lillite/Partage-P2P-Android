@@ -75,8 +75,9 @@ d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauv
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
 optimisation de la batterie), Garder l'appli active, Journal, plantages et rapports (une seule page :
 fichier de diagnostic au contenu choisi, enregistré dans Téléchargements ou partagé, rapports de
-plantage, santé de l'appli, signalement de bug, journal en direct), Mises à jour, Nouveautés, Aide et glossaire, Revoir
-l'assistant de démarrage.
+plantage, santé de l'appli, signalement de bug, journal en direct), Mises à jour, Nouveautés, Aide et glossaire, Origines,
+projets et licences (lue depuis [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) copiés dans
+l'appli à la compilation), Revoir l'assistant de démarrage.
 
 ## Fonctions transversales
 
