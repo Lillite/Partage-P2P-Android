@@ -1,0 +1,132 @@
+package fr.lillite.partage.ed2k
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** EM-10 to EM-13, EM-16 and EM-18: the eMule health check and its gentle self-repair. */
+class EmuleHealthTest {
+    private val ports = Ed2kPorts(4662, 4672, 4672)
+    private val server = Ed2kServer("Serveur test", "203.0.113.7", 4661)
+    private val high = ServerLink(server, clientId = 0x0A0B0C0D, users = 1_000, files = 5_000)
+    private val low = ServerLink(server, clientId = 1_234, users = 1_000, files = 5_000)
+    private val running = Ed2kState(running = true, ports = ports, knownServers = 120, portMapping = "Ports ouverts sur la box (UPnP)")
+    private val base = HealthInput(enabled = true, serversOn = true, kadOn = true, state = running, sinceStartMs = 600_000, ipFilterRanges = 300_000, freeBytes = 10L shl 30, minFreeBytes = 2L shl 30)
+
+    private fun points(i: HealthInput) = EmuleHealth.check(i).associateBy { it.id }
+
+    /** EM-12: the six typical situations and their sentence. */
+    @Test fun summaries() {
+        assertEquals("eMule est coupé", EmuleHealth.summary(base.copy(enabled = false)).text)
+        assertEquals(HealthLevel.FIX, EmuleHealth.summary(base.copy(state = running.copy(running = false))).level)
+        assertEquals("eMule est arrêté", EmuleHealth.summary(base.copy(state = running.copy(running = false))).text)
+        assertEquals("eMule est en pause : données mobiles non autorisées", EmuleHealth.summary(base.copy(pausedReason = "données mobiles non autorisées")).text)
+        assertEquals("eMule se connecte…", EmuleHealth.summary(base.copy(sinceStartMs = 10_000, state = running.copy(kad = KadInfo(0, true)))).text)
+        assertEquals("eMule ne trouve aucun serveur", EmuleHealth.summary(base.copy(state = running.copy(kad = KadInfo(0, true)))).text)
+        val good = EmuleHealth.summary(base.copy(state = running.copy(server = high, kad = KadInfo(300, false))))
+        assertEquals(HealthLevel.GOOD, good.level)
+        assertEquals("eMule marche bien", good.text)
+        assertEquals("eMule marche, avec moins de sources (ID basse)", EmuleHealth.summary(base.copy(state = running.copy(server = low, kad = KadInfo(300, true)))).text)
+    }
+
+    /** EM-11: each point with the right numbers and level. */
+    @Test fun points() {
+        val p = points(base.copy(state = running.copy(server = high, kad = KadInfo(321, false))))
+        assertEquals(HealthLevel.GOOD, p.getValue("running").level)
+        assertTrue(p.getValue("list").simple.contains("120"))
+        assertTrue(p.getValue("server").simple.contains("1000"))
+        assertEquals(HealthLevel.GOOD, p.getValue("id").level)
+        assertTrue(p.getValue("kad").simple.contains("321"))
+        assertEquals(HealthLevel.GOOD, p.getValue("ports").level)
+        assertTrue(p.getValue("ipFilter").simple.contains("300000"))
+        assertEquals(HealthLevel.GOOD, p.getValue("folder").level)
+        assertTrue(p.getValue("folder").simple.contains("10 Go"))
+        assertEquals(HealthAction.TEST_PORTS, p.getValue("portTest").action)
+        assertNull("heure inconnue : pas de point", p["clock"])
+        // problems
+        val bad = points(
+            base.copy(
+                state = running.copy(knownServers = 0, kad = KadInfo(0, true), portMapping = "Ports non ouverts sur la box : ouverture automatique refusée ou absente"),
+                ipFilterRanges = 0, uploadOn = false, folderWritable = false, clockSkewSeconds = 900,
+                lastPortTest = PortTestResult(publicIp = "198.51.100.4", tcpOpen = false, tcpDetail = "refusé", highId = false, kadOpen = null, mapping = null, cgnat = false, advice = emptyList()),
+            ),
+        )
+        assertEquals(HealthAction.UPDATE_SERVER_LIST, bad.getValue("list").action)
+        assertEquals(HealthLevel.FIX, bad.getValue("server").level)
+        assertEquals(HealthAction.RELOAD_KAD, bad.getValue("kad").action)
+        assertEquals(HealthLevel.INFO, bad.getValue("ports").level)
+        assertEquals(HealthAction.UPDATE_IP_FILTER, bad.getValue("ipFilter").action)
+        assertEquals(HealthAction.ENABLE_UPLOAD, bad.getValue("upload").action)
+        assertEquals(HealthAction.PICK_FOLDER, bad.getValue("folder").action)
+        assertEquals(HealthLevel.FIX, bad.getValue("clock").level)
+        assertTrue(bad.getValue("clock").simple.contains("15 min"))
+        assertEquals("Test du port : fermé", bad.getValue("portTest").title)
+        // partial mapping is not « open »
+        assertEquals(HealthLevel.INFO, points(base.copy(state = running.copy(portMapping = "Ports ouverts en partie (UPnP) ; échec : UDP 4672"))).getValue("ports").level)
+    }
+
+    /** EM-13: every point has a plain sentence; mobile data explains CGNAT. */
+    @Test fun plainWords() {
+        val inputs = listOf(
+            base, base.copy(enabled = false), base.copy(pausedReason = "hors VPN", viaVpn = true),
+            base.copy(state = running.copy(server = low, kad = KadInfo(10, true)), onMobileData = true),
+            base.copy(state = null), base.copy(ipFilterOn = false, uploadOn = false, clockSkewSeconds = 10),
+        )
+        for (i in inputs) {
+            for (pt in EmuleHealth.check(i)) {
+                assertTrue("${pt.id} sans phrase simple", pt.simple.length >= 10)
+                assertFalse("${pt.id} : jargon sans explication", pt.simple.startsWith("ID") || pt.simple.startsWith("UPnP"))
+            }
+        }
+        val mobile = points(base.copy(state = running.copy(server = low, kad = KadInfo(10, true)), onMobileData = true))
+        assertTrue(mobile.getValue("id").simple.contains("CGNAT"))
+        assertEquals(HealthAction.VPN_HELP, mobile.getValue("ports").action)
+    }
+
+    /** EM-14: actions offered only where they can run. */
+    @Test fun actions() {
+        val noServer = base.copy(state = running.copy(kad = KadInfo(50, false)))
+        assertNull("sans les fonctions du fil connexion, pas de « Reconnecter »", points(noServer).getValue("server").action)
+        assertEquals(HealthAction.RECONNECT, points(noServer.copy(portActions = true)).getValue("server").action)
+        val lowId = base.copy(state = running.copy(server = low))
+        assertEquals(HealthAction.TEST_PORTS, points(lowId).getValue("id").action)
+        assertEquals(HealthAction.RETRY_PORTS, points(lowId.copy(portActions = true)).getValue("id").action)
+        assertEquals(HealthAction.ALLOW_MOBILE, points(base.copy(pausedReason = "données mobiles non autorisées", pausedForMobile = true)).getValue("allowed").action)
+        assertEquals(HealthAction.START, points(base.copy(state = running.copy(running = false))).getValue("running").action)
+    }
+
+    /** EM-16: the copied diagnostic has no address and no nickname. */
+    @Test fun reportMasked() {
+        val i = base.copy(
+            state = running.copy(server = high, kad = KadInfo(5, false), externalAddress = "198.51.100.23"),
+            lastPortTest = PortTestResult(publicIp = "198.51.100.23", tcpOpen = true, tcpDetail = "ouvert depuis 198.51.100.23", highId = true, kadOpen = true, mapping = null, cgnat = false, advice = emptyList()),
+        )
+        val r = EmuleHealth.report(i, listOf("Adresse publique : 198.51.100.23", "IPv6 : 2001:db8:85a3:0:0:8a2e:370:7334", "Pseudo : Bernard42"), nickname = "Bernard42")
+        assertFalse(r, r.contains("198.51.100.23"))
+        assertFalse(r, r.contains("203.0.113.7"))
+        assertFalse(r, r.contains("2001:db8"))
+        assertFalse(r, r.contains("Bernard42"))
+        assertTrue(r, r.startsWith("État d'eMule : eMule marche bien"))
+        assertTrue(r.contains("198.51.x.x"))
+    }
+
+    /** EM-18: repairs at the right moments, never more than once per 10 min. */
+    @Test fun selfRepair() {
+        val r = EmuleSelfRepair()
+        val noServer = running.copy(kad = KadInfo(0, true))
+        assertTrue(r.due(0, noServer, serversOn = true, kadOn = true).isEmpty())
+        assertEquals(listOf(EmuleSelfRepair.Repair.RELOAD_KAD), r.due(120_000, noServer, true, true))
+        assertEquals(listOf(EmuleSelfRepair.Repair.RECONNECT), r.due(180_000, noServer, true, true))
+        assertTrue("pas deux fois en 10 min", r.due(300_000, noServer, true, true).isEmpty())
+        assertEquals(2, r.due(780_000, noServer, true, true).size)
+        // connected again: the timers start over
+        assertTrue(r.due(800_000, running.copy(server = high, kad = KadInfo(20, false)), true, true).isEmpty())
+        assertTrue(r.due(900_000, noServer, true, true).isEmpty())
+        // empty server list: nothing to reconnect to
+        assertTrue(EmuleSelfRepair().let { it.due(0, running.copy(knownServers = 0), true, false); it.due(600_000, running.copy(knownServers = 0), true, false) }.isEmpty())
+        // stopped: nothing
+        assertTrue(r.due(2_000_000, noServer.copy(running = false), true, true).isEmpty())
+    }
+}
