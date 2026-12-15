@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
@@ -18,7 +19,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -80,6 +80,9 @@ class DetailTorrentTest {
         return id
     }
 
+    private fun etape(quoi: String, action: () -> Unit) =
+        compose.waitUntil(quoi, 10_000) { runCatching(action).isSuccess }
+
     @Test
     fun lb30Lb34HuitOngletsClairEtSombre() {
         val id = torrentLocal()
@@ -123,13 +126,15 @@ class DetailTorrentTest {
             compose.activity.setContent { MaterialTheme { TorrentDetailScreen(vm, id, onClose = {}, onDelete = {}, onCategory = {}) } }
         }
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Commentaire du lot 1b").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Pairs trouvés par").performScrollTo()
-        compose.onNodeWithText("DHT").performScrollTo()
-        compose.onAllNodesWithText("Copier le rapport").onFirst().performScrollTo()
-        compose.onNode(hasContentDescription("Plus d'actions")).performClick()
-        compose.onNodeWithText("Code QR du lien magnet…").performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("qr-magnet", useUnmergedTree = true).assertExists()
+        // each step waits under its own name: a failure says which one never came (Android 9 once)
+        etape("ligne « Pairs trouvés par » (LB-29)") { compose.onNodeWithText("Pairs trouvés par").performScrollTo() }
+        etape("interrupteur DHT (LB-29)") { compose.onNodeWithText("DHT").performScrollTo() }
+        etape("bouton « Copier le rapport » (LB-11)") { compose.onAllNodesWithText("Copier le rapport").onFirst().performScrollTo() }
+        etape("menu « Plus d'actions »") { compose.onNode(hasContentDescription("Plus d'actions")).performClick() }
+        etape("entrée « Code QR du lien magnet… »") { compose.onNodeWithText("Code QR du lien magnet…").performScrollTo().performClick() }
+        compose.waitUntil("code QR affiché (LB-7)", 10_000) {
+            compose.onAllNodes(hasTestTag("qr-magnet"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         capturer("detail-torrent-qr")
     }
 
