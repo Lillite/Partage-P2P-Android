@@ -20,6 +20,30 @@ class TestVerifierLocal(unittest.TestCase):
                 self.assertIn(conf, vl.CONFIGS)
                 self.assertRegex(notation, r'^(project\("[:\w-]+"\)|platform\("[\w.-]+:[\w.-]+:[\w.-]+"\)|"[\w.-]+:[\w.-]+(:[\w.-]+)?")$', m)
 
+    def test_dependance_de_forme_inconnue_arrete(self):
+        import tempfile
+        ancienne = vl.RACINE
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "m"))
+            with open(os.path.join(d, "m", "build.gradle.kts"), "w", encoding="utf-8") as fh:
+                fh.write("dependencies {\n    implementation(libs.okhttp) { because(\"x\") }\n}\n")
+            vl.RACINE = d
+            try:
+                with self.assertRaises(SystemExit):
+                    vl.dependances(self.cat, "m")
+            finally:
+                vl.RACINE = ancienne
+
+    def setUp(self):
+        self.cat = vl.catalogue()
+
+    def test_jeu_de_sources_robot_compile(self):
+        texte = vl.script_module(self.cat, "core")
+        self.assertIn('create("robot")', texte)
+        self.assertIn('dependsOn("compileRobotKotlin")', texte)
+        self.assertIn('"robotImplementation"(', texte)
+        self.assertIn("JVM_17", texte)
+
     def test_version_du_catalogue_et_equivalent_jvm(self):
         cat = vl.catalogue()
         self.assertEqual(vl.coordonnees(cat, "okhttp"), "com.squareup.okhttp3:okhttp:" + cat["versions"]["okhttp"])

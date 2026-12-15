@@ -41,8 +41,12 @@ MIROIR_MAVEN = "https://maven-central.storage-download.googleapis.com/maven2/"
 MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "search", "net-i2p", "net-ed2k", "net-bittorrent"]
 # Les dépendances Android n'existent pas sur la JVM : leur équivalent JVM (même bibliothèque).
 EQUIVALENTS = {"coroutines-android": "coroutines-core"}
-CONFIGS = ("api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testRuntimeOnly", "testCompileOnly")
-DEP = re.compile(r"^\s*(%s)\((.+)\)\s*$" % "|".join(CONFIGS), re.M)
+CONFIGS = ("api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testRuntimeOnly", "testCompileOnly",
+           "robotImplementation")
+DEP = re.compile(r'^[ \t]*"?(%s)"?\((.+)\)[ \t]*$' % "|".join(CONFIGS), re.M)
+# Toute ligne qui ressemble à une dépendance sans avoir la forme reconnue arrête le script : une
+# dépendance oubliée en silence donnerait un « OK » local et un échec en CI.
+RESSEMBLE = re.compile(r'^[ \t]*"?(\w*(Implementation|implementation|Only|api|Api))"?\s*\(|^[ \t]*add\(\s*"', re.M)
 
 
 def catalogue():
@@ -68,7 +72,14 @@ def dependances(cat, module):
     with open(os.path.join(RACINE, module, "build.gradle.kts"), encoding="utf-8") as fh:
         texte = re.sub(r"//[^\n]*", "", fh.read())
     sortie = []
-    for conf, arg in DEP.findall(texte):
+    bloc = "\n".join(re.findall(r"^dependencies\s*\{(.*?)^\}", texte, flags=re.M | re.S))
+    reconnues = {m.start() for m in DEP.finditer(bloc)}
+    for m in RESSEMBLE.finditer(bloc):
+        debut = bloc.rfind("\n", 0, m.start()) + 1
+        if debut not in reconnues:
+            ligne = bloc[debut:bloc.find("\n", m.start())].strip()
+            raise SystemExit("%s/build.gradle.kts : dépendance de forme inconnue pour le miroir : %s" % (module, ligne))
+    for conf, arg in DEP.findall(bloc):
         arg = arg.strip()
         m = re.fullmatch(r'project\("([^"]+)"\)', arg)
         if m:
@@ -100,24 +111,34 @@ def script_module(cat, module):
     src = os.path.join(RACINE, module, "src")
     p = plugins(module)
     lignes = ["plugins {"] + ['    id("%s")' % i for i in p] + ["}", ""]
+    jeux = ["main", "test"] + (["robot"] if os.path.isdir(os.path.join(src, "robot")) else [])
     lignes += ["sourceSets {"]
-    for jeu in ("main", "test"):
+    if "robot" in jeux:
+        lignes.append('    create("robot") {')
+        lignes.append("        compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath")
+        lignes.append("        runtimeClasspath += output + compileClasspath + sourceSets.main.get().runtimeClasspath")
+        lignes.append("    }")
+    for jeu in jeux:
         dossiers = {k: os.path.join(src, jeu, k) for k in ("kotlin", "java", "resources")}
-        lignes.append("    %s {" % jeu)
+        lignes.append(('    named("%s") {' if jeu == "robot" else "    %s {") % jeu)
         if "org.jetbrains.kotlin.jvm" in p:
             lignes.append('        kotlin.setSrcDirs(listOf(%s))' % ", ".join('"%s"' % d for k, d in dossiers.items() if k != "resources"))
         lignes.append('        java.setSrcDirs(listOf("%s"))' % dossiers["java"])
         lignes.append('        resources.setSrcDirs(listOf("%s"))' % dossiers["resources"])
         lignes.append("    }")
     lignes += ["}", ""]
-    lignes.append("java { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }")
+    # Comme le vrai build : code Java et Kotlin en version 17 (un appel Java 21 doit échouer ici aussi).
+    lignes.append("java { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }; sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }")
+    lignes.append("tasks.withType<JavaCompile>().configureEach { options.release.set(17) }")
     if "org.jetbrains.kotlin.jvm" in p:
-        lignes.append("kotlin { compilerOptions { freeCompilerArgs.add(\"-Xcontext-parameters\") } }")
+        lignes.append("kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }")
     lignes.append('tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8"; options.compilerArgs.addAll(listOf("-Xlint:none", "-nowarn")) }')
     lignes += ["", "dependencies {"]
-    lignes += ["    %s(%s)" % (c, n) for c, n in dependances(cat, module)]
+    lignes += ['    "%s"(%s)' % (c, n) if c == "robotImplementation" else "    %s(%s)" % (c, n) for c, n in dependances(cat, module)]
     lignes += ["}", ""]
     # Réglages de test des vrais modules qui changent le résultat (encodage, moteur natif, signaux).
+    if "robot" in jeux:
+        lignes.append('tasks.named("test") { dependsOn("compileRobotKotlin") }')
     lignes.append("tasks.withType<Test>().configureEach {")
     lignes.append('    jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")')
     lignes.append('    testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }')
@@ -128,6 +149,10 @@ def script_module(cat, module):
         lignes.append('    systemProperty("i2psnark.classes", "%s")' % os.path.join(RACINE, "build", "i2psnark", "classes"))
         lignes.append('    val jsig = File(System.getProperty("java.home"), "lib/libjsig.so"); if (jsig.isFile) environment("LD_PRELOAD", jsig.absolutePath)')
         lignes.append('    rootProject.findProject(":net-ed2k")?.let { mustRunAfter(it.tasks.withType<Test>()) }')
+    if module == "net-i2p":
+        natif = os.path.join(RACINE, "native", "out", "linux-x86_64", "libi2pd4j.so")
+        lignes.append('    doFirst { check(file("%s").isFile) { "Moteur natif absent : lancer native/build-native.sh linux-x86_64" } }' % natif)
+        lignes.append('    systemProperty("i2pd4j.jni.path", "%s")' % natif)
     lignes.append("}")
     return "\n".join(lignes) + "\n"
 
@@ -167,6 +192,7 @@ def modules_touches():
     try:
         sortie = subprocess.run(["git", "diff", "--name-only", "origin/main...HEAD"], cwd=RACINE, capture_output=True, text=True, check=True).stdout
         sortie += subprocess.run(["git", "diff", "--name-only", "HEAD"], cwd=RACINE, capture_output=True, text=True, check=True).stdout
+        sortie += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=RACINE, capture_output=True, text=True, check=True).stdout
     except (subprocess.CalledProcessError, FileNotFoundError):
         return list(MODULES)
     fichiers = set(sortie.split())
@@ -185,12 +211,22 @@ def lancer(titre, commande, **kw):
 
 
 def principal(args):
-    options = {a for a in args if a.startswith("--") and a != "--tests"}
     tests = []
-    if "--tests" in args:
-        i = args.index("--tests")
-        tests = ["--tests", args[i + 1]]
-        args = args[:i] + args[i + 2:]
+    for i, a in enumerate(list(args)):
+        if a.startswith("--tests="):
+            tests = ["--tests", a.split("=", 1)[1]]
+            args = args[:i] + args[i + 1:]
+            break
+        if a == "--tests":
+            if i + 1 >= len(args):
+                raise SystemExit("--tests attend un motif (exemple : core --tests '*NomTest*')")
+            tests = ["--tests", args[i + 1]]
+            args = args[:i] + args[i + 2:]
+            break
+    connues = {"--tout", "--sans-tests", "--sans-detekt", "--sans-python", "--garder"}
+    options = {a for a in args if a.startswith("--")}
+    if options - connues:
+        raise SystemExit("Option inconnue : %s (options : %s, --tests)" % (", ".join(sorted(options - connues)), ", ".join(sorted(connues))))
     noms = [a for a in args if not a.startswith("--")]
     if tests and len(noms) != 1:
         raise SystemExit("--tests s'utilise avec un seul module nommé (exemple : core --tests '*Nom*')")
@@ -214,6 +250,8 @@ def principal(args):
     else:
         dossier = tempfile.mkdtemp(prefix="partage-verif-")
         generer(dossier, catalogue())
+        if not modules:
+            print("\nAucun module JVM touché par rapport à origin/main : compilation et tests sautés (--tout pour tout lancer).")
         taches = []
         for m in modules:
             p = ":" + m.replace("/", ":")
