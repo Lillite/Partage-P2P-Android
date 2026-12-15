@@ -75,14 +75,20 @@ object IndexText {
      */
     fun ftsQuery(e: SearchExpr, withEquivalents: Boolean = true): String? = when (e) {
         is SearchExpr.Term -> termQuery(e.text, withEquivalents)
+
         is SearchExpr.And -> group(e.items, " AND ", withEquivalents)
+
         is SearchExpr.Or -> group(e.items, " OR ", withEquivalents)
+
         is SearchExpr.Not -> {
             val base = e.base?.let { ftsQuery(it, withEquivalents) }
             val ex = ftsQuery(e.excluded, withEquivalents = false)
             when {
                 base == null -> null
-                ex == null -> base // « linux NOT - »: nothing to exclude
+
+                // « linux NOT - »: nothing to exclude.
+                ex == null -> base
+
                 else -> "($base) NOT ($ex)"
             }
         }
@@ -99,8 +105,10 @@ object IndexText {
         val words = norm(text).split(' ').filter { it.isNotEmpty() }
         return when {
             words.isEmpty() -> null
+
             // A quoted phrase: the words in that order.
             words.size > 1 -> "\"" + words.joinToString(" ") + "\"*"
+
             else -> {
                 val w = words[0]
                 // One letter as a prefix would read most of the index: whole word then.

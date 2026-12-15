@@ -47,8 +47,8 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 |---|---|---|---|---|---|
 | libtorrent (libtorrent-rasterbar, Arvid Norberg) | [github.com/arvidn/libtorrent](https://github.com/arvidn/libtorrent) | 2.1.3, commit 87b77c039e98200e0e7625ddc5bdc55b44c7f2c1 | BSD-3-Clause | compilé, corrigé | Moteur BitTorrent. Sept correctifs maison dans `native/patches/libtorrent/` (tampon UDP minimal, drapeau WebRTC des pairs, `retry in` du BEP 31, sous-sessions de datagrammes et DHT I2P, pas de perçage de NAT pour les torrents privés, retrait d'un tracker, échange de trackers BEP 28), décrits dans `native/README.md`. |
 | libdatachannel (Paul-Louis Ageneau) | [github.com/paullouisageneau/libdatachannel](https://github.com/paullouisageneau/libdatachannel) | sous-module de libtorrent 2.1.3 | MPL-2.0 | compilé | WebRTC pour les pairs WebTorrent. |
-| try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | à confirmer (voir le dépôt) | compilé | Gestion des signaux d'accès disque de libtorrent. |
-| Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.92.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
+| try_signal (Arvid Norberg) | [github.com/arvidn/try_signal](https://github.com/arvidn/try_signal) | sous-module de libtorrent 2.1.3 | BSD-3-Clause ([LICENSE](https://github.com/arvidn/try_signal/blob/master/LICENSE)) | compilé | Gestion des signaux d'accès disque de libtorrent. |
+| Boost | [github.com/boostorg/boost](https://github.com/boostorg/boost) | 1.93.0, SHA-256 dans `native/versions.properties` | BSL-1.0 | compilé | Asio, Multiprecision et autres en-têtes requis par libtorrent et i2pd. |
 | OpenSSL | [github.com/openssl/openssl](https://github.com/openssl/openssl) | 4.1.1, SHA-256 dans `native/versions.properties` | Apache-2.0 | compilé | TLS des trackers et des seeds HTTPS, chiffrement d'i2pd. |
 | i2pd (PurpleI2P) | [github.com/PurpleI2P/i2pd](https://github.com/PurpleI2P/i2pd) | 3.0.0.1, commit 56958857c9f00b1de2cbbe55dd3a853310e608be | BSD-3-Clause | compilé, corrigé ; aussi adversaire de test (image Docker) | Routeur I2P embarqué (SAM). Correctif `native/patches/i2pd/0001-sam-subsession-datagram-version.patch`. |
 | SWIG | [github.com/swig/swig](https://github.com/swig/swig) | 4.5.1 | GPL-3.0 pour l'outil (le code généré n'est pas couvert) | outil | Génère les liaisons Java de libtorrent4j. |
@@ -58,7 +58,7 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 
 | Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
 |---|---|---|---|---|---|
-| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.2, deux SHA-256 acceptées (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
+| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.3, SHA-256 recoupée (Termux, MSYS2) (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
 
 ## 4. Bibliothèques (Gradle)
 
@@ -66,15 +66,16 @@ Versions fixées dans `gradle/libs.versions.toml`.
 
 | Bibliothèque | Coordonnées | Lien | Version | Licence | Utilisée par |
 |---|---|---|---|---|---|
+| Bibliothèque standard Kotlin | org.jetbrains.kotlin:kotlin-stdlib (ajoutée par le compilateur Kotlin) | [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin) | 2.5.0 | Apache-2.0 | tous les modules, présente dans l'appli |
 | Kotlin coroutines | org.jetbrains.kotlinx:kotlinx-coroutines-core, kotlinx-coroutines-android, kotlinx-coroutines-test | [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 1.11.0 | Apache-2.0 | tous les modules ; `-test` pour les tests |
 | Kotlin serialization | org.jetbrains.kotlinx:kotlinx-serialization-json | [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 1.13.0 | Apache-2.0 | core, search, app |
 | Jetpack Compose (BOM) | androidx.compose:compose-bom, androidx.compose.ui:ui, ui-tooling-preview, androidx.compose.material3:material3, androidx.compose.material:material-icons-extended | [github.com/androidx/androidx](https://github.com/androidx/androidx) | BOM 2026.12.00 | Apache-2.0 | interface de l'appli |
 | AndroidX Activity | androidx.activity:activity-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.13.0 | Apache-2.0 | app |
 | AndroidX Lifecycle | androidx.lifecycle:lifecycle-runtime-compose, lifecycle-viewmodel-compose, lifecycle-service | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.11.1 | Apache-2.0 | app (service de fond) |
-| AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | app |
+| AndroidX Navigation | androidx.navigation:navigation-compose | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.10.2 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
 | AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.19.1 | Apache-2.0 | app |
-| AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | réglages |
+| AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
 | OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
@@ -83,6 +84,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
 | Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
 | SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
+| MaterialKolor material-color-utilities | com.materialkolor:material-color-utilities | [github.com/jordond/MaterialKolor](https://github.com/jordond/MaterialKolor) | 6.1.0 | MIT (portage) et Apache-2.0 (code d'origine de Google) | Réglages › Apparence (cahier AF) : couleur d'accent, styles de palette, contraste, noir AMOLED, couleur tirée d'une image (portage Kotlin de material-color-utilities de Google) |
 | ZXing | com.google.zxing:core | [github.com/zxing/zxing](https://github.com/zxing/zxing) | 3.5.4 | Apache-2.0 | QR codes (ajout d'amis, liens) |
 | I2P (Java) | net.i2p:i2p | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | 2.14.1 | licences multiples (domaine public, BSD, GPL ; voir `LICENSE.txt` du dépôt) | tests seulement : interopérabilité de la DHT I2P avec i2psnark |
 | JUnit 4 | junit:junit | [github.com/junit-team/junit4](https://github.com/junit-team/junit4) | 4.13.2 | EPL-1.0 | tests |
@@ -90,7 +92,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | Jazzer | com.code-intelligence:jazzer-junit | [github.com/CodeIntelligenceTesting/jazzer](https://github.com/CodeIntelligenceTesting/jazzer) | 0.30.0 | Apache-2.0 | module `fuzz` (analyseurs de protocoles) |
 | AndroidX ProfileInstaller | androidx.profileinstaller:profileinstaller | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.1 | Apache-2.0 | app (installe le profil de référence au premier lancement) |
 | AndroidX Benchmark (Macrobenchmark) | androidx.benchmark:benchmark-macro-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.5.0 | Apache-2.0 | module `baselineprofile` : mesures de démarrage et de fluidité, génération du profil |
-| AndroidX Test (runner, rules, ext.junit, orchestrator) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test |
+| AndroidX Test (runner, rules, ext.junit, orchestrator, services) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator, androidx.test.services:test-services, androidx.test.services:storage | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator), 1.6.0 (services) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test, captures d'écran rapatriées (TestStorage, AF-30) |
 | UI Automator | androidx.test.uiautomator:uiautomator | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.4.1 | Apache-2.0 | parcours du profil de référence et des mesures |
 | Compose UI Test | androidx.compose.ui:ui-test-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | tests d'interface sur émulateur |
 | Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
@@ -108,6 +110,8 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | JDOM | org.jdom:jdom2 | [github.com/hunterhacker/jdom](https://github.com/hunterhacker/jdom) | 2.0.6.1 | licence JDOM (type Apache) |
 | Apache Commons Lang | org.apache.commons:commons-lang3 | [github.com/apache/commons-lang](https://github.com/apache/commons-lang) | 3.22.0 | Apache-2.0 |
 | Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
+| Apache FreeMarker | org.freemarker:freemarker | [github.com/apache/freemarker](https://github.com/apache/freemarker) | 2.3.35 | Apache-2.0 |
+| Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 6.4.7 | Apache-2.0 |
 
 ## 5. Outils de compilation
 
@@ -197,6 +201,8 @@ envoyée à ces sites.
 | Listes nodes.dat | emulemods.altervista.org, nodes-dat.com | conditions des sites | contacts Kad d'amorçage | Kad |
 | DavidMoore/ipfilter | [github.com/DavidMoore/ipfilter](https://github.com/DavidMoore/ipfilter) | à confirmer | liste de filtrage IP | filtre IP |
 | DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
+| IMDb Non-Commercial Datasets | [developer.imdb.com/non-commercial-datasets](https://developer.imdb.com/non-commercial-datasets/) | usage personnel et non commercial | `title.basics` (titres) et `title.akas` (tous les titres par pays et langue), option coupée par défaut, Wi-Fi seulement | recherche par œuvre (RE, OE-25) |
+| anime-offline-database | [github.com/manami-project/anime-offline-database](https://github.com/manami-project/anime-offline-database) | ODbL 1.0 (attribution, base dérivée partagée) | fiches et synonymes d'anime de plusieurs bases, option coupée par défaut, Wi-Fi seulement | recherche par œuvre (OE-36) |
 | I2P : tracker Postman | tracker2.postman.i2p (réseau I2P) | service du réseau I2P | tracker I2P public | torrents I2P |
 
 ### Sites publics interrogés par la recherche
@@ -204,8 +210,30 @@ envoyée à ces sites.
 L'appli interroge des sites publics (méta-moteurs, index DHT publics, sites de sorties libres,
 bases de médias). Ils sont listés avec leur fonction dans les familles RE et SE de
 [ORIGINES.md](ORIGINES.md). Les bases de médias à clé (TMDB, TheTVDB, Trakt, OMDb, MyAnimeList,
-Discogs, Last.fm, IGDB, RAWG, Comic Vine, VirusTotal) ne sont appelées qu'avec la clé personnelle
+Discogs, Last.fm, IGDB, RAWG, Comic Vine, Simkl, VirusTotal) ne sont appelées qu'avec la clé personnelle
 de l'utilisateur, et chaque écran de saisie explique comment l'obtenir.
+
+### Inventaire des bases ajoutées pour la recherche par œuvre (OE-44)
+
+Chaque API a été inventoriée une fois (documentation officielle) ; ce qui est exploité et ce qui
+ne l'est pas est noté ici. Les API non officielles d'IMDb sont écartées (conditions d'IMDb) :
+IMDb est couvert par ses fichiers officiels ci-dessus.
+
+| Base | Documentation | Exploité | Non exploité (raison) |
+|---|---|---|---|
+| Wikidata | [wikidata.org/wiki/Wikidata:Data_access](https://www.wikidata.org/wiki/Wikidata:Data_access) | `wbsearchentities` en plusieurs langues, recherche plein texte, `wbgetentities` (libellés et alias de toutes les langues, identifiants externes : IMDb, TMDB, TVDB, MAL, AniList, Steam, IGDB, Open Library), livres et jeux | SPARQL (trop lourd sur téléphone) |
+| TVmaze | [tvmaze.com/api](https://www.tvmaze.com/api) | recherche, `/lookup/shows`, `/shows/{id}/akas` | horaires, distribution (hors sujet) |
+| TMDB | [developer.themoviedb.org/docs](https://developer.themoviedb.org/docs) | `/find`, `alternative_titles`, `translations` | listes, comptes (hors sujet) |
+| Jikan (MyAnimeList) | [docs.api.jikan.moe](https://docs.api.jikan.moe/) | `/anime/{id}` : titres de chaque type et langue | critiques, forums |
+| Trakt | [trakt.docs.apiary.io](https://trakt.docs.apiary.io/) | `/aliases` des films et séries | historique, listes de l'utilisateur |
+| TheTVDB v4 | [thetvdb.github.io/v4-api](https://thetvdb.github.io/v4-api/) | `/series/{id}/extended` : alias et traductions | artworks, épisodes détaillés |
+| iTunes Search | [performance-partners.apple.com/search-api](https://performance-partners.apple.com/search-api) | films, séries, albums, livres, livres audio, pays de l'appareil | aperçus audio (inutiles ici) |
+| MangaDex | [api.mangadex.org/docs](https://api.mangadex.org/docs/) | `/manga` : titres et titres alternatifs de toutes les langues, couverture, liens AniList/MAL/Kitsu | chapitres (lecture, hors sujet) |
+| AniList (manga) | [docs.anilist.co](https://docs.anilist.co/) | GraphQL `Media(type: MANGA)` : titres romaji/anglais/natif, synonymes | comptes utilisateur |
+| Shikimori | [shikimori.io/api/doc/graphql](https://shikimori.io/api/doc/graphql) | GraphQL `animes` : titres russe, anglais, japonais, synonymes | comptes, forums |
+| Deezer | [developers.deezer.com/api](https://developers.deezer.com/api) | `/search/album` | lecture (extraits seulement, inutile) |
+| Gutendex (Projet Gutenberg) | [gutendex.com](https://gutendex.com/) | `/books?search=` : livres libres, auteurs | téléchargement direct des livres (déjà possible par le lien) |
+| Simkl | [simkl.docs.apiary.io](https://simkl.docs.apiary.io/) | `/search/all` (clé client), tous les titres, identifiants croisés | synchronisation de listes (compte) |
 
 ## 9. Logiciels étudiés (modèles de fonctions)
 
@@ -257,7 +285,7 @@ dans [ORIGINES.md](ORIGINES.md).
 | FlexGet | [github.com/Flexget/Flexget](https://github.com/Flexget/Flexget) | MIT | règles de flux |
 | bitmagnet | [github.com/bitmagnet-io/bitmagnet](https://github.com/bitmagnet-io/bitmagnet) | MIT | index DHT, source personnelle |
 | magnetico | [github.com/boramalper/magnetico](https://github.com/boramalper/magnetico) | AGPL-3.0 | index DHT local |
-| PeerTube | [github.com/Chocobozzz/PeerTube](https://github.com/Chocobozzz/PeerTube) | AGPL-3.0 | recherche de vidéos (Sepia Search) |
+| PeerTube | [github.com/Chocobozzz/PeerTube](https://github.com/Chocobozzz/PeerTube) | AGPL-3.0 | recherche de vidéos (Sepia Search) ; dernières vidéos de Framatube dans le Flux sans serveur ajouté (DG-32) |
 | Jellyfin, Kodi, Plex | [github.com/jellyfin/jellyfin](https://github.com/jellyfin/jellyfin), [github.com/xbmc/xbmc](https://github.com/xbmc/xbmc), Plex (fermé) | GPL-2.0, GPL-2.0, propriétaire | rangement des médias, envoi vers un lecteur |
 | SABnzbd, NZBGet | [github.com/sabnzbd/sabnzbd](https://github.com/sabnzbd/sabnzbd), [github.com/nzbgetcom/nzbget](https://github.com/nzbgetcom/nzbget) | GPL-2.0 | Usenet (prévu plus tard) |
 | Inoreader, Feedly, Synology Download Station, Telegram | services fermés | propriétaires | ergonomie des flux, téléchargement à distance, notifications |

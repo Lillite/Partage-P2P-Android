@@ -52,7 +52,7 @@ class IndexRecallTest {
             }
             table.append("\nTrouvées : avant $before / ${searches.size}, après $after / ${searches.size}.\n")
             println(table)
-            System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText("### Banc RS lot 12 (rappel de la recherche locale)\n\n$table\n") }
+            System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(buildString { appendLine("### Banc RS lot 12 (rappel de la recherche locale)"); appendLine(); appendLine(table) }) }
             assertTrue("rien de moins qu'avant : $before puis $after", after >= before)
             assertTrue("au moins 10 % de recherches trouvées en plus : $before puis $after", after * 10 >= before * 11)
         } finally {

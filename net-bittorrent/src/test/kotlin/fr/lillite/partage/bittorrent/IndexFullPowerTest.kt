@@ -39,27 +39,33 @@ class IndexFullPowerTest {
                     send(0, Bencode.encode(mapOf("m" to m, "metadata_size" to info.size)))
                     if (mode == Peer.NO_EXTENSION || mode == Peer.NO_UT_METADATA) { runCatching { input.read() }; return@use }
                     // Their extension handshake, then one request per piece.
-                    val pieces = (info.size + Bep9Fetcher.PIECE - 1) / Bep9Fetcher.PIECE
-                    var answered = 0
-                    while (answered < pieces) {
-                        val len = input.readInt()
-                        val body = ByteArray(len).also { input.readFully(it) }
-                        if (body[0].toInt() != 20 || body[1].toInt() != theirUt) continue
-                        @Suppress("UNCHECKED_CAST")
-                        val req = Bencode.decode(body.copyOfRange(2, body.size)) as Map<String, Any>
-                        val i = (req["piece"] as Long).toInt()
-                        if (mode == Peer.REJECTS) { send(Bep9Fetcher.OUR_UT_METADATA, Bencode.encode(mapOf("msg_type" to 2, "piece" to i))); return@use }
-                        val from = i * Bep9Fetcher.PIECE
-                        val data = info.copyOfRange(from, minOf(info.size, from + Bep9Fetcher.PIECE))
-                        if (mode == Peer.WRONG_DATA) data[0] = (data[0] + 1).toByte()
-                        send(Bep9Fetcher.OUR_UT_METADATA, Bencode.encode(mapOf("msg_type" to 1, "piece" to i, "total_size" to info.size)) + data)
-                        answered++
-                    }
+                    if (!answerPieces(input, info, mode, theirUt, ::send)) return@use
                     runCatching { input.read() }
                 }
             }
         }.apply { isDaemon = true }.start()
         return server.localPort
+    }
+
+    /** Answers each metadata request of the reader; false when the peer stops early ([Peer.REJECTS]). */
+    private fun answerPieces(input: DataInputStream, info: ByteArray, mode: Peer, theirUt: Int, send: (Int, ByteArray) -> Unit): Boolean {
+        val pieces = (info.size + Bep9Fetcher.PIECE - 1) / Bep9Fetcher.PIECE
+        var answered = 0
+        while (answered < pieces) {
+            val len = input.readInt()
+            val body = ByteArray(len).also { input.readFully(it) }
+            if (body[0].toInt() != 20 || body[1].toInt() != theirUt) continue
+            @Suppress("UNCHECKED_CAST")
+            val req = Bencode.decode(body.copyOfRange(2, body.size)) as Map<String, Any>
+            val i = (req["piece"] as Long).toInt()
+            if (mode == Peer.REJECTS) { send(Bep9Fetcher.OUR_UT_METADATA, Bencode.encode(mapOf("msg_type" to 2, "piece" to i))); return false }
+            val from = i * Bep9Fetcher.PIECE
+            val data = info.copyOfRange(from, minOf(info.size, from + Bep9Fetcher.PIECE))
+            if (mode == Peer.WRONG_DATA) data[0] = (data[0] + 1).toByte()
+            send(Bep9Fetcher.OUR_UT_METADATA, Bencode.encode(mapOf("msg_type" to 1, "piece" to i, "total_size" to info.size)) + data)
+            answered++
+        }
+        return true
     }
 
     private fun info(size: Int): ByteArray {

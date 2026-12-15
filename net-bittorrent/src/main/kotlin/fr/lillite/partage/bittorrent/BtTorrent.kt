@@ -54,6 +54,12 @@ data class TorrentMeta(
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,
     val completedAt: Long = 0,
+    /** First and last pieces first for this torrent (LB-4); null = the general setting. */
+    val firstLast: Boolean? = null,
+    /** Ratio to reach for this torrent (LB-5, LB-22); null = the general setting. */
+    val ratioTarget: Float? = null,
+    /** Minutes to share this torrent once complete (LB-5); null = the general setting. */
+    val seedMinutes: Int? = null,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

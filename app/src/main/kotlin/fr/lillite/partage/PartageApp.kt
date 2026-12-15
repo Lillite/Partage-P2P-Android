@@ -31,6 +31,10 @@ class PartageApp : Application() {
     /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
     val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
+    lateinit var btMonitor: BtMonitor
+        private set
+
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
@@ -65,6 +69,8 @@ class PartageApp : Application() {
         engines = Engines(this, prefs)
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
+        // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
+        btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
@@ -83,10 +89,18 @@ class PartageApp : Application() {
         }
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
-            kotlinx.coroutines.flow.combine(engines.ed2k.community.conversations, prefs.settings.map { it.discreetMessages }.distinctUntilChanged()) { c, d -> c to d }
-                .onEach { (c, d) -> runCatching { Shortcuts.update(this, c, d) } }
+            kotlinx.coroutines.flow.combine(
+                engines.ed2k.community.conversations,
+                prefs.settings.map { it.discreetMessages }.distinctUntilChanged(),
+                prefs.settings.map { Display.offersRescue(it.display) }.distinctUntilChanged(), // AF-25
+            ) { c, d, a -> Triple(c, d, a) }
+                .onEach { (c, d, a) -> runCatching { Shortcuts.update(this, c, d, a) } }
                 .launchIn(scope)
         }
+        // EM-1: the eMule profile follows this phone and the network until the user picks one
+        EmuleAutoProfile.install(this)
+        // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
+        EmuleHealthWatch.install(this)
         watchNetwork()
     }
 

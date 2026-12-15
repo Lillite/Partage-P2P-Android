@@ -242,6 +242,28 @@ public class PeerConnection extends Connection {
     @Override
     protected void onBytesRead(int n) { session.consumeDownload(n); }
 
+    /**
+     * Largest list of shared files a client may send us: eMule and aMule accept up to 2,000,000
+     * bytes (aMule EMSocket.cpp, MAX_PACKET_SIZE). Without it, a list of more than about 1,500
+     * files went past one block (190 KB) and the connection was cut (VF-1).
+     */
+    public static final int MAX_LIST_PACKET = 2_000_000;
+
+    /**
+     * We asked this client for its list of shared files and wait for it: only then may a list
+     * packet go past one block (VF-1). Anything else, or a list nobody asked for, keeps the
+     * 190 KB limit, so a peer cannot make us hold 2 MB buffers at will.
+     */
+    public volatile boolean expectingList = false;
+
+    @Override
+    protected int maxPacketSize(org.dkf.jed2k.protocol.PacketHeader h) {
+        org.dkf.jed2k.protocol.PacketKey k = h.key();
+        if (expectingList && remotePeerInfo.handshake
+                && k.protocol == org.dkf.jed2k.protocol.PacketHeader.OP_EDONKEYPROT && k.packet == 0x4B) return MAX_LIST_PACKET;
+        return super.maxPacketSize(h);
+    }
+
     @Override
     public void onReadable() {
         // Download limit: wait for the bucket to refill (requests and hellos are tiny,

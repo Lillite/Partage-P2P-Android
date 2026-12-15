@@ -571,7 +571,7 @@ private fun HitRow(
     }
     val touch = if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier.clickable(onClick = onClick)
     val back = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
-    Column(Modifier.fillMaxWidth().then(back).then(touch).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().then(back).then(touch).rowPadding(16.dp, 10.dp)) {
         Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = titleColor)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)
@@ -592,6 +592,9 @@ private fun HitRow(
         val release = remember(hit.title) { Classifier.classify(hit.title) }
         FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
+            // LA-17: a result reachable on I2P says so; public results keep their usual look
+            val badgeOn = btBadgeShown((androidx.compose.ui.platform.LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs.settings.collectAsState().value)
+            if (badgeOn) remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
             if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }

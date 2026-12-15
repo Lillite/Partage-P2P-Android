@@ -99,8 +99,10 @@ class ScrapeLookup(
     private val asked = HashSet<String>()
     private val inFlight = HashSet<String>()
     private val answers = ArrayList<Answer>()
+
     /** RS-50: peers given in "values" (peer search only), first seen first. */
     private val found = LinkedHashSet<Pair<String, Int>>()
+
     /** RS-58: the name a node keeps for the torrent ("n", given by libtorrent with get_peers). */
     var name: String? = null
         private set
@@ -221,6 +223,7 @@ class DhtScraper(
     /** Scrapes run and requests sent since start (diagnostics and bench). */
     val scrapes = AtomicLong()
     val questions = AtomicLong()
+
     /** RS-50: peer searches run for the index. */
     val peerSearches = AtomicLong()
 

@@ -72,7 +72,7 @@ class StreamTest {
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
             leecher.addTorrentBytesEx(torrent, AddOptions(startPaused = true))
             val url = leecher.streamUrl(id, 0)!!
-            leecher.connectPeer(id, "127.0.0.1", seedPort)
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
             val c = URI(url).toURL().openConnection() as HttpURLConnection
             c.setRequestProperty("Range", "bytes=2000000-")
             assertEquals(206, c.responseCode)

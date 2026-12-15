@@ -28,6 +28,7 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 | Fenêtre « Sites » : publics, privés, autres ; filtre ; tout cocher | bouton Sites | RE |
 | Pages à la demande, tri, masquer ce qui est déjà là, filtres enregistrés | barre de résultats | CF (lot R) |
 | Fiche d'œuvre (film, série, anime) depuis les bases de médias | appui sur une œuvre | RE, CF |
+| Recherche d'œuvre élargie (plus de bases, nouvel essai sans accents, article ou sous-titre) et recherche des fichiers sous tous les titres et toutes les langues de l'œuvre | Œuvres › fiche › « Titres cherchés ensemble » | OE |
 | Historique des recherches (supprimable, désactivable) | champ de recherche | RE |
 | Recherches enregistrées, liste de souhaits et séries suivies | Réglages › Liste de souhaits et séries | ED, CF |
 | Recherche vocale, sélection multiple | barre de recherche | CF |
@@ -69,13 +70,14 @@ Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**,
 
 ### Réglages
 
-Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publics et privés, Filtre
+Tous les réseaux (chaque réseau et sous-réseau : BitTorrent, I2P et le routeur i2pd, eMule, Kad, IRC, annuaire…, activé ou non, son état réel et un test pour chacun, famille RX), Profil BitTorrent, Réseaux et sources, eMule, Fichiers terminés, Trackers publics et privés, Filtre
 IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un torrent, Empreintes
 d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
 optimisation de la batterie), Garder l'appli active, Journal et diagnostic, Santé de l'appli,
-Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Revoir
-l'assistant de démarrage.
+Rapports de plantage, Signaler un bug, Mises à jour, Nouveautés, Aide et glossaire, Origines,
+projets et licences (lue depuis [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) copiés dans
+l'appli à la compilation), Revoir l'assistant de démarrage.
 
 ## Fonctions transversales
 

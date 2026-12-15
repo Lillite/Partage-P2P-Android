@@ -18,6 +18,11 @@ data class I2pConfig(
     /** Fetch the first router list from the reseed servers when the local one is too short. */
     val reseed: Boolean = true,
 ) {
+    companion object {
+        /** Never created: the reseed asked for when reseeding is off, which fails at once. */
+        const val NO_RESEED_FILE = "aucun-reseed.su3"
+    }
+
     /** i2pd command-line options. Only local services, nothing reachable from outside but I2P itself. */
     fun args(dataDir: File): Array<String> = listOfNotNull(
         "--datadir=${dataDir.absolutePath}",
@@ -33,6 +38,11 @@ data class I2pConfig(
         if (ipv6) "--ipv6" else null,
         "--reseed.verify=true",
         if (!reseed) "--reseed.threshold=0" else null,
+        // i2pd also reseeds at start when it knows too few floodfills, whatever the threshold, and
+        // does so on the calling thread (the CI test hung an hour on a reseed server that never
+        // answered). A reseed file that does not exist is tried first and nothing else: no network.
+        // Never an empty value (« --reseed.urls= »): Boost rejects it and i2pd exits the process.
+        if (!reseed) "--reseed.file=${File(dataDir, NO_RESEED_FILE).absolutePath}" else null,
     ).toTypedArray()
 }
 
@@ -101,9 +111,12 @@ object I2pRouter {
     }
 
     /** True when a SAM bridge answers on [port] (built-in router or another I2P app). */
-    fun samAnswers(port: Int = 7656, timeoutMs: Int = 2000): Boolean = runCatching {
+    fun samAnswers(port: Int = 7656, timeoutMs: Int = 2000): Boolean = samAnswers("127.0.0.1", port, timeoutMs)
+
+    /** True when a SAM bridge answers at [host]:[port], such as another I2P app given as proxy. */
+    fun samAnswers(host: String, port: Int, timeoutMs: Int = 2000): Boolean = runCatching {
         Socket().use { s ->
-            s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            s.connect(InetSocketAddress(host, port), timeoutMs)
             s.soTimeout = timeoutMs
             s.getOutputStream().write("HELLO VERSION MIN=3.1 MAX=3.3\n".toByteArray())
             val reply = s.getInputStream().bufferedReader().readLine().orEmpty()
