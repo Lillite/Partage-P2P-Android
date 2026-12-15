@@ -158,6 +158,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // On mobile data there is no box: the operator's NAT (CGNAT) opens nothing, and every
             // try only costs seconds and battery.
             portMapping = e.portMapping && link != Link.MOBILE,
+            mapMethods = buildSet {
+                if (e.mapPcp) add(fr.lillite.partage.core.net.MapMethod.PCP)
+                if (e.mapNatPmp) add(fr.lillite.partage.core.net.MapMethod.NAT_PMP)
+                if (e.mapUpnp) add(fr.lillite.partage.core.net.MapMethod.UPNP)
+            },
+            portLeaseSeconds = e.portLeaseMinutes.coerceIn(5, 24 * 60) * 60L,
+            portCheck = e.portCheck,
             noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, 1_000),

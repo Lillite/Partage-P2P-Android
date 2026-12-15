@@ -161,6 +161,8 @@ class PortMapper(
     val memory: MethodMemory = MethodMemory.InMemory(),
     /** Tells two networks with the same gateway address apart (another Wi-Fi at 192.168.1.1); null = gateway only. */
     private val networkKey: () -> String? = { null },
+    /** CX-31: the methods the user left on; the others are never asked (not even to check a « yes »). */
+    private val methods: () -> Set<MapMethod> = { MapMethod.entries.toSet() },
 ) {
     private val random = SecureRandom()
 
@@ -173,6 +175,22 @@ class PortMapper(
     /** CX-37: boxes where the check of a NAT-PMP or PCP « yes » found no UPnP, until when it is not searched again. */
     private val noUpnpUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /**
+     * CX-32: the box restarted (its NAT-PMP or PCP epoch went back): what it forwarded is gone.
+     * Called with the box key, from the thread that saw it; keep it short (set a flag).
+     */
+    @Volatile var onBoxRestart: ((String) -> Unit)? = null
+
+    /** CX-32: last epoch each box gave (seconds since its start) and when, to see it go back. */
+    private val epochs = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    private val frozenEpoch = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * PCP nonce per mapping (RFC 6887, 11.2): a renewal or a removal must carry the nonce of the
+     * request that created the mapping, or the box answers « not authorised ».
+     */
+    private val pcpNonces = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
@@ -181,8 +199,10 @@ class PortMapper(
 
     /** Methods in the order to try on this box: the one that worked last time first (CX-9). */
     fun order(gw: InetAddress): List<MapMethod> {
-        val known = memory.get(boxKey(gw)) ?: return MapMethod.entries
-        return listOf(known) + MapMethod.entries.filter { it != known }
+        val on = methods()
+        val all = MapMethod.entries.filter { it in on }
+        val known = memory.get(boxKey(gw))?.takeIf { it in on } ?: return all
+        return listOf(known) + all.filter { it != known }
     }
 
     /** Nothing opened a port on the current box last time (CX-7): no reason to wait for it. */
@@ -190,6 +210,9 @@ class PortMapper(
 
     /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
     fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null }
+
+    /** CX-35: a new try on a box that did not answer: the cached « nothing found » is dropped, the rest kept. */
+    fun forgetFailures() { discoveryFailed = null; noUpnpUntil.clear() }
 
     /**
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
@@ -212,7 +235,9 @@ class PortMapper(
         val reasons = mutableListOf<String>()
         val key = boxKey(gw)
         val tried = mutableSetOf<MapMethod>()
-        for (method in order(gw)) {
+        val order = order(gw)
+        if (order.isEmpty()) return MapResult.Failed(listOf("Toutes les méthodes d'ouverture sont coupées dans les réglages"))
+        for (method in order) {
             tried += method
             val r = runCatching {
                 when (method) {
@@ -257,7 +282,7 @@ class PortMapper(
     private fun confirm(gw: InetAddress, m: PortMapping, lifetime: Long): PortMapping {
         val key = boxKey(gw)
         // a box without UPnP is not searched again for half an hour (the search waits 2.5 s)
-        if ((noUpnpUntil[key] ?: 0L) > System.currentTimeMillis()) return m
+        if (MapMethod.UPNP !in methods() || (noUpnpUntil[key] ?: 0L) > System.currentTimeMillis()) return m
         val u = runCatching { upnpAdd(gw, m.protocol, m.internalPort, lifetime) }
             .onFailure { e -> if (e !is MappingException || e.upnpCode == null) noUpnpUntil[key] = System.currentTimeMillis() + NO_UPNP_MS }
             .getOrNull() ?: return m
@@ -291,7 +316,7 @@ class PortMapper(
     /** NAT-PMP then PCP, after a UPnP « yes » the box does not show: the first that answers, not confirmed. */
     private fun natFallback(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long, reasons: MutableList<String>, tried: Set<MapMethod>): PortMapping? {
         // the ones already tried before UPnP said no: not asked twice
-        for (method in listOf(MapMethod.NAT_PMP, MapMethod.PCP) - tried) {
+        for (method in listOf(MapMethod.NAT_PMP, MapMethod.PCP).filter { it in methods() } - tried) {
             val r = runCatching {
                 if (method == MapMethod.NAT_PMP) natPmp(gw, p, port, port, lifetime) else pcp(gw, p, port, port, lifetime)
             }
@@ -300,6 +325,101 @@ class PortMapper(
         }
         return null
     }
+
+    /**
+     * CX-33: is [m] still on the box? UPnP rules are read back (GetSpecificPortMappingEntry, one
+     * local request): false when the box lost it. NAT-PMP and PCP have no read-back (their
+     * restart shows in the epoch, see [checkEpoch]): null, like a box that cannot be read.
+     */
+    fun stillMapped(m: PortMapping): Boolean? {
+        val upnp = when {
+            m.method == MapMethod.UPNP -> m
+            m.alsoBy == MapMethod.UPNP -> m.copy(method = MapMethod.UPNP, externalPort = m.internalPort)
+            else -> return null
+        }
+        if (igd == null) runCatching { gateway()?.let { gw -> igdOf?.takeIf { it.first == boxKey(gw) }?.let { igd = it.second } } }
+        return upnpHas(upnp)
+    }
+
+    /**
+     * CX-32: asks the box its epoch (NAT-PMP external address request, else PCP ANNOUNCE): one
+     * small local packet. True when the box restarted since the last answer ([onBoxRestart]
+     * is called), false when not, null when it did not answer.
+     */
+    fun checkEpoch(): Boolean? {
+        val gw = gateway() ?: return null
+        val key = boxKey(gw)
+        val (epoch, method) = runCatching {
+            DatagramSocket().use { s ->
+                s.connect(InetSocketAddress(gw, natPort))
+                exchange(s, byteArrayOf(0, 0), minLength = 12) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 }
+                    ?.let { (ByteBuffer.wrap(it).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP }
+                    ?: exchange(s, pcpAnnounce(s.localAddress), minLength = 24) { it[0].toInt() == 2 && it[1].toInt() and 0xFF == 0x80 }
+                        ?.let { (ByteBuffer.wrap(it).getInt(8).toLong() and 0xFFFFFFFFL) to MapMethod.PCP }
+            }
+        }.getOrNull() ?: return null
+        return sawEpoch(key, epoch, method)
+    }
+
+    /**
+     * CX-32: an unsolicited announcement (RFC 6886 3.2.1, RFC 6887 14.1.3) sent by the box to
+     * 224.0.0.1:5350 when it starts or its address changes. Only the current gateway is believed.
+     */
+    fun announced(from: InetAddress, data: ByteArray) {
+        val gw = gateway() ?: return
+        if (from != gw) return
+        when {
+            data.size >= 12 && data[0].toInt() == 0 && data[1].toInt() and 0xFF == 128 ->
+                sawEpoch(boxKey(gw), ByteBuffer.wrap(data).getInt(4).toLong() and 0xFFFFFFFFL, MapMethod.NAT_PMP)
+
+            data.size >= 24 && data[0].toInt() == 2 && data[1].toInt() and 0xFF == 0x80 ->
+                sawEpoch(boxKey(gw), ByteBuffer.wrap(data).getInt(8).toLong() and 0xFFFFFFFFL, MapMethod.PCP)
+        }
+    }
+
+    /**
+     * CX-32: listens for the box's announcements on [port] (5350, the all-hosts group 224.0.0.1)
+     * on a daemon thread until closed. Where the port is taken or the system drops multicast,
+     * the restart is still seen by [checkEpoch] and at each renewal.
+     */
+    fun listenAnnouncements(port: Int = 5350): AutoCloseable? = runCatching {
+        val s = java.net.MulticastSocket(null).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(port))
+        }
+        runCatching { s.joinGroup(InetSocketAddress(InetAddress.getByName("224.0.0.1"), 0), null) }
+        Thread({
+            val buf = ByteArray(1100)
+            while (!s.isClosed) {
+                val pkt = DatagramPacket(buf, buf.size)
+                try { s.receive(pkt) } catch (_: java.io.IOException) { break }
+                runCatching { announced(pkt.address, buf.copyOf(pkt.length)) }
+            }
+        }, "annonces-box").apply { isDaemon = true; start() }
+        AutoCloseable { s.close() }
+    }.onFailure { log("Annonces de la box non écoutées (port $port) : ${it.message}") }.getOrNull()
+
+    /**
+     * Records the [epoch] a box gave (RFC 6886 3.6, RFC 6887 8.5): when it is lower than the last
+     * one plus 7/8 of the time since, minus 2 s, the box lost its state. True then.
+     */
+    internal fun sawEpoch(key: String, epoch: Long, method: MapMethod, now: Long = System.currentTimeMillis()): Boolean {
+        // NAT-PMP and PCP may be two programs on the box, each with its own counter
+        val k = key + "|" + method.name
+        val prev = if (k in frozenEpoch) null else epochs.put(k, longArrayOf(epoch, now))
+        val elapsed = prev?.let { (now - it[1]).coerceAtLeast(0) / 1000 } ?: 0
+        // a box whose counter never moves (some answer 0 forever) says nothing about restarts
+        if (prev != null && epoch == prev[0] && elapsed >= FROZEN_AFTER_S) frozenEpoch += k
+        val restarted = prev != null && epoch != prev[0] && epoch + 2 < prev[0] + elapsed * 7 / 8
+        if (restarted) {
+            log("Box redémarrée (compteur ${method.label} revenu de ${prev!![0]} à $epoch s) : ports à rouvrir")
+            runCatching { onBoxRestart?.invoke(key) }
+        }
+        return restarted
+    }
+
+    private fun pcpAnnounce(client: InetAddress): ByteArray =
+        ByteBuffer.allocate(24).put(2).put(0).putShort(0).putInt(0).put(mapped(client)).array()
 
     /**
      * NAT-PMP on a given gateway, the way VPN providers forward a port (Proton VPN: gateway
@@ -353,7 +473,7 @@ class PortMapper(
     private fun pcp6(gw: InetAddress, p: MapProtocol, client: java.net.Inet6Address, port: Int, lifetime: Long): Pinhole {
         DatagramSocket(InetSocketAddress(client, 0)).use { s ->
             s.connect(InetSocketAddress(gw, natPort))
-            val nonce = ByteArray(12).also(random::nextBytes)
+            val nonce = pcpNonces.getOrPut("${client.hostAddress}|6${p.name}:$port") { ByteArray(12).also(random::nextBytes) }
             val req = ByteBuffer.allocate(60)
             req.put(2).put(1).putShort(0).putInt(lifetime.toInt())
             req.put(client.address)
@@ -439,7 +559,7 @@ class PortMapper(
         DatagramSocket().use { s ->
             s.connect(InetSocketAddress(gw, natPort))
             val client = s.localAddress
-            val nonce = ByteArray(12).also(random::nextBytes)
+            val nonce = pcpNonces.getOrPut("${client.hostAddress}|${p.name}:$internal") { ByteArray(12).also(random::nextBytes) }
             val req = ByteBuffer.allocate(60)
             req.put(2).put(1).putShort(0).putInt(lifetime.toInt())
             req.put(mapped(client))
@@ -449,6 +569,7 @@ class PortMapper(
             val res = exchange(s, req.array(), minLength = 60) { r -> r[0].toInt() == 2 && r[1].toInt() and 0xFF == 0x81 && r.copyOfRange(24, 36).contentEquals(nonce) }
                 ?: throw MappingException("pas de réponse")
             val b = ByteBuffer.wrap(res)
+            sawEpoch(boxKey(gw), b.getInt(8).toLong() and 0xFFFFFFFFL, MapMethod.PCP)
             val result = res[3].toInt() and 0xFF
             if (result != 0) throw MappingException(PCP_ERRORS[result] ?: "erreur $result")
             val life = b.getInt(4).toLong() and 0xFFFFFFFFL
@@ -470,6 +591,7 @@ class PortMapper(
             val res = exchange(s, req, minLength = 16) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 + p.natPmpOp }
                 ?: throw MappingException("pas de réponse")
             val b = ByteBuffer.wrap(res)
+            sawEpoch(boxKey(gw), b.getInt(4).toLong() and 0xFFFFFFFFL, MapMethod.NAT_PMP)
             val result = b.getShort(2).toInt() and 0xFFFF
             if (result != 0) throw MappingException(NATPMP_ERRORS[result] ?: "erreur $result")
             return PortMapping(p, internal, b.getShort(10).toInt() and 0xFFFF, external, MapMethod.NAT_PMP, b.getInt(12).toLong() and 0xFFFFFFFFL)
@@ -671,6 +793,9 @@ class PortMapper(
     companion object {
         /** UPnP NoSuchEntryInArray: the box has no rule for this port. */
         private const val NO_SUCH_ENTRY = 714
+
+        /** Seconds after which an epoch that did not move marks a box whose counter is frozen (CX-32). */
+        private const val FROZEN_AFTER_S = 10L
 
         /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
         private const val NO_UPNP_MS = 30 * 60_000L

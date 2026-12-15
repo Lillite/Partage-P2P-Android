@@ -45,6 +45,14 @@ data class EmuleSettings(
     val udpPort: Int = 0,
     /** Open the ports on the home router (UPnP, NAT-PMP, PCP). */
     val portMapping: Boolean = true,
+    /** CX-31: each method of opening, on its own (all on). */
+    val mapPcp: Boolean = true,
+    val mapNatPmp: Boolean = true,
+    val mapUpnp: Boolean = true,
+    /** CX-31: lease asked of the box, minutes (renewed at half). */
+    val portLeaseMinutes: Int = 120,
+    /** CX-33: check every 10 min that the box still forwards the ports, and open again what it lost. */
+    val portCheck: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,
