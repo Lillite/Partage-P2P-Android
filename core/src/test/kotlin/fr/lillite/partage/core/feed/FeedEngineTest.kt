@@ -247,4 +247,23 @@ class FeedEngineTest {
         hub.collect()
         assertEquals(listOf("Nouveau"), hub.store.query(FeedFilter(), FeedSort.DATE).map { it.title })
     }
+
+    /** RS-79: a torrent first stored by its name alone takes its full title and size when they come; a removed one is gone for good. */
+    @Test fun rs79NameOnlyIsCompletedThenAPrivateOneIsForgotten() {
+        val s = store()
+        val mark = fr.lillite.partage.core.NAME_ONLY_MARK
+        s.add(listOf(item("Film$mark", hash = "ab01", size = 0)))
+        s.add(listOf(item("Film 1080p", "b", hash = "ab01", size = 4_000)))
+        val got = s.get("btih:ab01")!!
+        assertEquals("Film 1080p", got.title)
+        assertEquals(4_000L, got.size)
+        // a complete title is never replaced by a later one
+        s.add(listOf(item("Autre titre", "c", hash = "ab01", size = 5)))
+        assertEquals("Film 1080p", s.get("btih:ab01")!!.title)
+        s.setFavorite("btih:ab01", true)
+        assertTrue(s.remove("btih:ab01"))
+        assertNull("même en favori", s.get("btih:ab01"))
+        assertNull("oublié aussi sur le disque", store().get("btih:ab01"))
+        assertFalse(s.remove("btih:ab01"))
+    }
 }

@@ -51,27 +51,35 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
                 changed += item
                 if (this.known.add(it.key)) { fresh += item; newKeys += it.key }
             } else {
-                val newSeen = it.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
-                // a later source may know more: fill what the first one left empty
-                val merged = known.copy(
-                    seen = known.seen + newSeen,
-                    size = if (known.size < 0) it.size else known.size,
-                    magnet = known.magnet ?: it.magnet,
-                    torrentUrl = known.torrentUrl ?: it.torrentUrl,
-                    infoHash = known.infoHash ?: it.infoHash,
-                    page = known.page ?: it.page,
-                    seeders = maxOf(known.seeders, it.seeders),
-                    peers = maxOf(known.peers, it.peers),
-                    attrs = it.attrs + known.attrs,
-                    category = known.category.ifEmpty { it.category },
-                    description = known.description.ifEmpty { it.description },
-                )
+                val merged = merge(known, it)
                 if (merged != known) { items[it.key] = merged; changed += merged }
             }
         }
         write(changed)
         if (newKeys.isNotEmpty()) runCatching { knownFile.appendText(newKeys.joinToString("\n", postfix = "\n")) }
         return fresh
+    }
+
+    /** [known] with what [new], a later sighting of the same release, adds to it. */
+    private fun merge(known: FeedItem, new: FeedItem): FeedItem {
+        val newSeen = new.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
+        // a later source may know more: fill what the first one left empty
+        // RS-79: a torrent first known by its name alone takes the full title and size when they come.
+        val completes = known.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK) && !new.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK)
+        return known.copy(
+            title = if (completes) new.title else known.title,
+            seen = known.seen + newSeen,
+            size = if (known.size < 0 || (completes && new.size > 0)) new.size else known.size,
+            magnet = known.magnet ?: new.magnet,
+            torrentUrl = known.torrentUrl ?: new.torrentUrl,
+            infoHash = known.infoHash ?: new.infoHash,
+            page = known.page ?: new.page,
+            seeders = maxOf(known.seeders, new.seeders),
+            peers = maxOf(known.peers, new.peers),
+            attrs = new.attrs + known.attrs,
+            category = known.category.ifEmpty { new.category },
+            description = known.description.ifEmpty { new.description },
+        )
     }
 
     /** Changes the state of some items (read, favourite, later, hidden). */
@@ -145,6 +153,13 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
 
     /** Forgets every item (from the settings, after a confirmation). */
     @Synchronized fun clear() { items.clear(); compact() }
+
+    /** RS-79: forgets one item for good (a torrent whose metadata showed it private or banned), favourite or not. */
+    @Synchronized fun remove(key: String): Boolean {
+        if (items.remove(key) == null) return false
+        compact()
+        return true
+    }
 
     /** Forgets the items of a source the user removed, except favourites. */
     @Synchronized fun forgetSource(sourceId: String) {

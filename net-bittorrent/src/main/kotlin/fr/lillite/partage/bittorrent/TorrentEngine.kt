@@ -107,6 +107,7 @@ class TorrentEngine(
     /** Torrents being restored at start: their public trackers are added by [trackerLoop], spread out. */
     private val restoring = ConcurrentHashMap.newKeySet<String>()
     private var trackerJob: Job? = null
+    private var fullScrapeJob: Job? = null
     @Volatile var settings: BtSettings = settings
         private set
 
@@ -329,6 +330,7 @@ class TorrentEngine(
                         if (h.torrentFile() != null) applyFirstLast(h)
                         // LC-4: back after a stop between its metadata and the end of its hold
                         if (h.torrentFile() != null && meta[idOf(h)].heldForPatterns) resumeHeld(h)
+                        if (h.torrentFile() != null) indexOwnLater(h)
                         // a restored torrent gets them from trackerLoop, one every 2 s; a magnet once its file list is in
                         if (idOf(h) !in restoring) addPublicTrackers(h)
                         // LC-11: « stop at metadata » for a .torrent: it already has them
@@ -422,6 +424,7 @@ class TorrentEngine(
         restoreTorrents()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         trackerJob = scope.launch(Dispatchers.IO) { trackerLoop() }
+        fullScrapeJob = scope.launch(Dispatchers.IO) { fullScrapeLoop() }
         ticker = scope.launch { tick() }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
         // Loading the index parses the whole file: done here in the background, not by the first search.
@@ -446,6 +449,8 @@ class TorrentEngine(
         ticker = null
         trackerJob?.cancel()
         trackerJob = null
+        fullScrapeJob?.cancel()
+        fullScrapeJob = null
         restoring.clear()
         ftpSeeds.stopAll()
         i2pDht.stop()
@@ -1018,6 +1023,9 @@ class TorrentEngine(
     /** Called for each torrent the DHT crawler adds to the index (the live feed). */
     @Volatile var onDhtFound: ((DhtEntry) -> Unit)? = null
 
+    /** RS-79: a « name only » torrent taken out of the index (private or banned): the feeds forget it too. */
+    @Volatile var onDhtRemoved: ((String) -> Unit)? = null
+
     val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
 
     data class CrawlStatus(
@@ -1190,11 +1198,11 @@ class TorrentEngine(
     }
 
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
-    private fun isKnownOrQueuedFull(h: String) = h in dhtIndex || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
+    private fun isKnownOrQueuedFull(h: String) = dhtIndex.known(h) || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
     /** One sampled torrent: queued if new (seen again while waiting is one more point, RS-11). */
     private fun queueSampled(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
-        if (metaQueue.bump(h) || h in dhtIndex) return false
+        if (metaQueue.bump(h) || dhtIndex.known(h)) return false
         // RS-50: that node keeps the torrent's peers: asked first, with one question. Written before
         // the hash is queued, so the worker that takes it finds the hint.
         from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
@@ -1254,6 +1262,8 @@ class TorrentEngine(
                 if (on) {
                     // RS-53: torrents without peers an hour ago get their second chance.
                     parked.due(crawlRate()).forEach { h -> if (metaQueue.offer(h)) funnel.retried.incrementAndGet() }
+                    // RS-57: the full scrape's torrents come in as the queue has room, never pushing others out.
+                    drainScrapeBacklog()
                     adjustPace()
                 } else {
                     pace.reset()
@@ -1322,22 +1332,114 @@ class TorrentEngine(
         paceFetchedAt = fetched.get()
     }
 
+    /** RS-58: names given before the metadata (sites, feeds, DHT nodes), for torrents whose metadata cannot be read. */
+    private val nameHints = NameHints()
+
+    /** RS-58: the metadata could not be read: the torrent is kept by its name, when one was given. */
+    internal fun keepByName(h: String) {
+        if (!settings.dhtNames) return
+        val (name, size) = nameHints.take(h) ?: return
+        if (!dhtIndex.addNameOnly(h, name, size)) return
+        funnel.nameOnly.incrementAndGet()
+        // RS-79: shown in the live feed with its mark; completed in place if its file list comes later.
+        dhtIndex.get(h)?.let { e -> onDhtFound?.let { f -> runCatching { f(e) } } }
+    }
+
+    /** RS-80: hashes the app saw on a public site, feed or shared index (not on the DHT), most recent kept. */
+    private val elsewhere: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>(1024, 0.75f, false) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > ELSEWHERE_MAX
+        }),
+    )
+
+    /** RS-80: true when the live feed should say the torrent was first seen outside the DHT. */
+    fun foundElsewhere(hash: String): Boolean = hash.lowercase() in elsewhere
+
+    /**
+     * RS-56: a public torrent the app saw elsewhere (a public site's result, a public feed's entry,
+     * another user's shared index): its metadata is read for the index like a sampled one. [name]
+     * and [size] are kept in case the metadata cannot be read (RS-58). Never called for a private
+     * source: the app only passes public sites and feeds.
+     */
+    fun noteSeen(hex: String, name: String? = null, size: Long = 0, score: Int = 1): Boolean {
+        val h = hex.lowercase()
+        if (!seenWanted(h) || dhtIndex.known(h)) return false
+        elsewhere += h
+        name?.let { nameHints.put(h, it, size) }
+        if (metaQueue.bump(h, score) || !queueHasRoom()) return false
+        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, score)) {
+            // Already tried (its metadata did not come): kept by its name at least.
+            if (h !in dhtIndex) keepByName(h)
+            return false
+        }
+        funnel.seenElsewhere.incrementAndGet()
+        funnel.queued.incrementAndGet()
+        return true
+    }
+
+    private fun seenWanted(h: String): Boolean {
+        val on = settings.dhtIndexer && settings.indexEverything && settings.dht
+        return on && h.length == 40 && h.all { it in '0'..'9' || it in 'a'..'f' }
+    }
+
+    /** RS-56: [noteSeen] for many at once (a page of results, a feed). */
+    fun noteSeen(torrents: List<Triple<String, String?, Long>>): Int = torrents.count { (h, n, size) -> noteSeen(h, n, size) }
+
+    /**
+     * RS-56: the user's own torrent joins the index; only the disk write leaves the alert thread.
+     * The entry is read here, on the alert thread: an alert's handle points into the alert's memory,
+     * which libtorrent frees at the next pop, so it must never be kept for later (that crashed in
+     * torrent_handle::is_valid under coverage).
+     */
+    private fun indexOwnLater(h: TorrentHandle) {
+        val entry = runCatching { ownEntryOf(h) }.getOrNull() ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                // Never given to other users (RS-31), even when the DHT brought it too.
+                dhtIndex.markOwn(entry.hash)
+                if (dhtIndex.add(entry)) funnel.ownTorrents.incrementAndGet()
+            }
+        }
+    }
+
+    /** RS-56: the user's own public torrent as an index entry (its v1 hash), or null (private, no v1, unknown). */
+    private fun ownEntryOf(h: TorrentHandle): DhtEntry? {
+        val indexed = settings.dhtIndexer && settings.indexEverything && h.isValid && !isPrivate(h)
+        if (!indexed) return null
+        val ti = h.torrentFile() ?: return null
+        val hashes = ti.swig().info_hashes()
+        if (!hashes.has_v1()) return null
+        val fs = ti.files()
+        val files = (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { fs.filePath(it) to fs.fileSize(it) }
+        val release = fr.lillite.partage.core.Classifier.classify(ti.name(), files.take(500).map { fr.lillite.partage.core.Classifier.File(it.first, it.second) })
+        return DhtEntry(hashes.getV1().to_hex(), ti.name(), ti.totalSize(), files.size, files.take(20).map { it.first }, kind = release.kind.name)
+    }
+
     /** Fetches one queued torrent's metadata and adds it to the DHT index (never a banned or private one). */
     private suspend fun indexHash(h: String) {
-        if (!settings.dhtIndexer || !session.isRunning || h in dhtIndex) return
+        if (!settings.dhtIndexer || !session.isRunning || dhtIndex.known(h)) return
         metaTried.incrementAndGet()
         funnel.tried.incrementAndGet()
-        val p = metadataOf(h) ?: return
+        val p = metadataOf(h) ?: return keepByName(h)
         fetched.incrementAndGet()
         val files = p.files.filter { !it.padding }
         val release = fr.lillite.partage.core.Classifier.classify(p.name, files.take(500).map { fr.lillite.partage.core.Classifier.File(it.path, it.size) })
         // A private torrent seen on the DHT leaked from its tracker: never spread further.
-        if (release.banned || p.isPrivate) return
+        if (release.banned || p.isPrivate) return forgetLeaked(h)
         val entry = DhtEntry(h, p.name, p.totalSize, files.size, files.take(20).map { it.path }, kind = release.kind.name)
+        nameHints.take(h)
+        val wasNameOnly = dhtIndex.get(h)?.files == 0
         if (dhtIndex.add(entry)) {
+            if (wasNameOnly) funnel.nameCompleted.incrementAndGet()
             onDhtFound?.let { f -> runCatching { f(entry) } }
             scrapeSoon(listOf(h), fromSearch = false)
         }
+    }
+
+    /** RS-58: a « name only » entry made before for a private or banned torrent goes too (never a private torrent's name). */
+    private fun forgetLeaked(h: String) {
+        if (dhtIndex.get(h)?.files == 0 && dhtIndex.remove(h)) onDhtRemoved?.let { f -> runCatching { f(h) } }
+        nameHints.take(h)
     }
 
     /** RS-50: our own BEP 9 reader first, then libtorrent; a torrent without peers is set aside (RS-53). */
@@ -1379,7 +1481,12 @@ class TorrentEngine(
     private val announcers = PeerHints()
 
     /** RS-50: full DHT searches at once; the shortcuts above need none (the crawler keeps its share). */
-    private val fullSearches = kotlinx.coroutines.sync.Semaphore(FULL_SEARCHES_MAX)
+    @Volatile private var fullSearches = kotlinx.coroutines.sync.Semaphore(FULL_SEARCHES_MAX)
+
+    /** Bench only (lot 13): another number of full searches at once. */
+    internal fun fixedFullSearches(n: Int) {
+        fullSearches = kotlinx.coroutines.sync.Semaphore(n.coerceIn(1, META_WORKERS_MAX))
+    }
 
     /**
      * RS-50: the peer that announced the torrent, then one get_peers to the node that sampled it,
@@ -1391,6 +1498,8 @@ class TorrentEngine(
         fromAnnouncer(h, hash)?.let { return it }
         funnel.peerSearches.incrementAndGet()
         val search = findPeersOf(h)
+        // RS-58: the name a node keeps for it (« n »), used if the metadata cannot be read.
+        if (settings.dhtNames) search?.name?.let { nameHints.put(h, it) }
         return when {
             search == null || (search.peers.isEmpty() && !search.answered) -> FastFetch.NotTried
             search.peers.isEmpty() -> FastFetch.NoPeers.also { funnel.noPeers.incrementAndGet() }
@@ -1929,6 +2038,7 @@ class TorrentEngine(
         if (idOf(h) !in fetching) {
             applyFirstLast(h)
             rememberMetadata(h)
+            indexOwnLater(h)
         }
     }
 
@@ -3205,6 +3315,142 @@ class TorrentEngine(
         }
     }
 
+    /**
+     * RS-30: imports a public data set into the DHT index: a torrents-csv file, a CSV with a header
+     * (a bitmagnet export, for instance), a magnetico database, each possibly gzipped. [scratch]
+     * holds a database while it is read (SQLite needs a file), then is deleted. Returns the number
+     * of torrents added; names of child abuse material are dropped as always.
+     */
+    fun importDataSet(input: java.io.InputStream, scratch: File, onProgress: (Int) -> Unit = {}): Int {
+        var buf = java.io.BufferedInputStream(input, IMPORT_BUFFER)
+        if (headOf(buf).let { it.size >= 2 && it[0] == 0x1f.toByte() && it[1] == 0x8b.toByte() }) {
+            buf = java.io.BufferedInputStream(java.util.zip.GZIPInputStream(buf, IMPORT_BUFFER), IMPORT_BUFFER)
+        }
+        return when (fr.lillite.partage.core.index.IndexImport.detect(headOf(buf))) {
+            fr.lillite.partage.core.index.IndexImport.Format.CSV -> dhtIndex.importAll(fr.lillite.partage.core.index.IndexImport.csv(buf), onProgress = onProgress)
+            fr.lillite.partage.core.index.IndexImport.Format.MAGNETICO -> try {
+                scratch.parentFile?.mkdirs()
+                scratch.outputStream().use { buf.copyTo(it) }
+                fr.lillite.partage.core.index.IndexImport.magnetico(scratch) { dhtIndex.importAll(it, onProgress = onProgress) }
+            } finally {
+                scratch.delete()
+            }
+            null -> error("Format inconnu : un fichier torrents-csv, un CSV avec en-tête ou une base magnetico est attendu")
+        }
+    }
+
+    private fun headOf(buf: java.io.BufferedInputStream): ByteArray {
+        buf.mark(HEAD_BYTES)
+        // readNBytes needs Android 13: read by hand.
+        val head = ByteArray(HEAD_BYTES)
+        var n = 0
+        while (n < HEAD_BYTES) {
+            val r = buf.read(head, n, HEAD_BYTES - n)
+            if (r < 0) break
+            n += r
+        }
+        buf.reset()
+        return head.copyOf(n)
+    }
+
+    /**
+     * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
+     * arrives: nothing is stored but the index itself. Through the app's proxy; blocking.
+     */
+    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}): Int {
+        if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
+        val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
+        val c = java.net.URI(TORRENTS_CSV_URL).toURL().openConnection(proxy) as HttpURLConnection
+        c.connectTimeout = 30_000
+        c.readTimeout = 60_000
+        c.setRequestProperty("Accept-Encoding", "gzip")
+        try {
+            if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
+            val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
+            return body.use { importDataSet(it, scratch, onProgress) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** RS-57: where the full scrape state is kept (the bench shares one across its engines, so no tracker is asked twice). */
+    @Volatile internal var fullScrapeDir: File = dataDir
+
+    /** RS-57: what public trackers said about their full scrape (kept across restarts). */
+    internal val fullScrape by lazy { FullScrape(fullScrapeDir) { url -> FullScrape.httpGet(url, settings.sideProxy() ?: error("proxy avec identifiant")) } }
+
+    /**
+     * RS-57: the full scrape, a few minutes after start (the app knows by then whether the link is
+     * Wi-Fi or mobile data), then every 6 h; each tracker is asked once a day at most.
+     */
+    private suspend fun fullScrapeLoop() {
+        delay(FULL_SCRAPE_FIRST_DELAY_MS)
+        while (scope.isActive) {
+            runCatching { fullScrapeRound() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            delay(6 * 3_600_000L)
+        }
+    }
+
+    /**
+     * RS-57: the full scrape of the catalogue's public HTTP trackers that are due (once a day each),
+     * on Wi-Fi only, with the DHT index on. Only the curated catalogue (never a harvested address,
+     * which could be a private tracker's). Their best torrents (most complete sources) wait in a
+     * bounded backlog and enter the queue as it has room. [sink] sees each torrent (bench).
+     */
+    internal fun fullScrapeRound(maxTrackers: Int = FULL_SCRAPE_TRACKERS, sink: (FullScrape.Torrent) -> Unit = {}): Int {
+        if (!settings.trackerFullScrape || !settings.dhtIndexer || !settings.dht) return 0
+        if (runCatching { onMetered() }.getOrDefault(true) || settings.sideProxy() == null) return 0
+        var kept = 0
+        for (url in fullScrape.due(publicTrackers.catalog.usable.map { it.url }).take(maxTrackers)) {
+            val outcome = fullScrape.run(url, keep = FULL_SCRAPE_KEEP, maxBytes = FULL_SCRAPE_MAX_BYTES) { torrents ->
+                torrents.forEach { t ->
+                    runCatching { sink(t) }
+                    if (keepScraped(t)) kept++
+                }
+            }
+            Journal.i(TAG, "Scrape complet ${java.net.URI(url).host} : $outcome")
+        }
+        drainScrapeBacklog()
+        return kept
+    }
+
+    /** RS-57: torrents of the full scrape waiting for room in the queue, most complete sources first. */
+    private val scrapeBacklog = java.util.PriorityQueue<FullScrape.Torrent>(compareByDescending { it.seeds })
+
+    /** RS-57: into the backlog (bounded: past it, the least seeded go). */
+    internal fun keepScraped(t: FullScrape.Torrent): Boolean = synchronized(scrapeBacklog) {
+        if (scrapeBacklog.size >= SCRAPE_BACKLOG_MAX) return@synchronized false
+        scrapeBacklog.add(t)
+    }
+
+    /** RS-57: moves backlog torrents into the queue while it is less than half full. */
+    internal fun drainScrapeBacklog(): Int {
+        var moved = 0
+        while (metaQueue.size < META_QUEUE_MAX / 2) {
+            val t = synchronized(scrapeBacklog) { scrapeBacklog.poll() } ?: break
+            if (queueScraped(t)) moved++
+        }
+        return moved
+    }
+
+    /**
+     * RS-57: one torrent of a full scrape: queued with a head start that grows with its complete
+     * sources, only while the queue has room (it never pushes out a sampled torrent).
+     */
+    internal fun queueScraped(t: FullScrape.Torrent): Boolean {
+        val h = t.hash
+        val score = (31 - Integer.numberOfLeadingZeros(t.seeds.coerceAtLeast(1))).coerceIn(1, FULL_SCRAPE_SCORE_MAX)
+        if (metaQueue.bump(h, score)) return false
+        if (!queueHasRoom() || dhtIndex.known(h)) return false
+        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, score)) return false
+        funnel.fromFullScrape.incrementAndGet()
+        funnel.queued.incrementAndGet()
+        return true
+    }
+
+    /** RS-56/RS-57: torrents from outside the DHT never fill the last tenth of the queue (the crawler's). */
+    private fun queueHasRoom() = metaQueue.size < META_QUEUE_MAX * 9 / 10
+
     fun publicTrackersStatus(): PublicTrackers.Status = publicTrackers.status()
 
     /** « Actualiser maintenant » : a new catalogue, then every public torrent completed at once. Blocking. */
@@ -3877,6 +4123,22 @@ private const val FAST_PEERS_TRIED = 9
 
 /** RS-50: full DHT peer searches at once (about 20 questions each), so the crawler keeps its DHT share. */
 private const val FULL_SEARCHES_MAX = 12
+
+/** RS-80: hashes remembered as seen outside the DHT. */
+private const val ELSEWHERE_MAX = 20_000
+
+/** RS-57: trackers asked for their full scrape per round (every 6 h), torrents kept from each, bytes read at most. */
+private const val FULL_SCRAPE_TRACKERS = 10
+private const val FULL_SCRAPE_KEEP = 20_000
+private const val FULL_SCRAPE_MAX_BYTES = 64L * 1024 * 1024
+private const val FULL_SCRAPE_SCORE_MAX = 10
+private const val SCRAPE_BACKLOG_MAX = 100_000
+private const val FULL_SCRAPE_FIRST_DELAY_MS = 5 * 60_000L
+
+/** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
+internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"
+private const val IMPORT_BUFFER = 1 shl 16
+private const val HEAD_BYTES = 4096
 
 /** Alerts too frequent for the debug log (DHT traffic of other nodes, cache flushes). */
 private fun isNoisyAlert(a: Alert<*>): Boolean =

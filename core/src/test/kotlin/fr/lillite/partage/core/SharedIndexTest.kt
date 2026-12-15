@@ -62,6 +62,40 @@ class SharedIndexTest {
         assertEquals(1, other.asked)
     }
 
+    @Test fun rs31AnOldAskerGetsVersion1AndANewOneThePopularity() {
+        val known = listOf(e(1, "Linux A").copy(seeds = 12, seen = 1_765_000_000_000L))
+        // What a version 1 asker sends: no byte after the text.
+        val old = java.io.ByteArrayOutputStream().also { b ->
+            java.io.DataOutputStream(b).use { o -> o.writeByte(1); o.writeInt(0); o.writeShort(10); o.writeUTF("linux") }
+        }.toByteArray()
+        val toOld = SharedIndex.serve(old) { _, _, _ -> known }!!
+        assertEquals(1, toOld[0].toInt())
+        assertNull(SharedIndex.decodeAnswer(toOld)!!.entries.single().seeds)
+        val toNew = SharedIndex.serve(SharedIndex.encodeRequest(SharedIndex.Request("linux", 0, 10))) { _, _, _ -> known }!!
+        assertEquals(2, toNew[0].toInt())
+        val got = SharedIndex.decodeAnswer(toNew)!!.entries.single()
+        assertEquals(12, got.seeds)
+        assertEquals(1_765_000_000_000L, got.seen)
+    }
+
+    @Test fun rs31PopularityIsCheckedAndOneUserCannotInflateIt() = runTest {
+        val modest = Peer2("a", listOf(e(1, "Linux A").copy(seeds = 5)))
+        val boaster = Peer2("b", listOf(e(1, "Linux A").copy(seeds = 5000), e(2, "Linux B").copy(seeds = 50_000_000, seen = 5L)))
+        val seen = ArrayList<SharedIndex.Entry>()
+        val src = RemoteIndexSource({ listOf(modest, boaster) }, onSeen = { seen += it })
+        val got = ArrayList<SearchHit>()
+        src.pager(SearchQuery("linux")).next { got += it }
+        assertEquals(5, got.first { (it.id as ContentId.BtInfoHash).hex == h(1) }.sources)
+        assertEquals(0, got.first { (it.id as ContentId.BtInfoHash).hex == h(2) }.sources) // impossible swarm: not believed
+        assertEquals(setOf(h(1), h(2)), seen.map { it.hash }.toSet())
+        assertTrue(seen.none { it.seeds == 50_000_000 || it.seen == 5L })
+    }
+
+    /** A user of the new version: answers with popularity. */
+    private class Peer2(override val id: String, val entries: List<SharedIndex.Entry>) : IndexPeer {
+        override suspend fun ask(request: ByteArray): ByteArray = SharedIndex.serve(request) { _, _, _ -> entries }!!
+    }
+
     @Test fun rateLimit() {
         val l = SharedIndex.RateLimit(perMinute = 2)
         assertTrue(l.allow("p", 0)); assertTrue(l.allow("p", 1)); assertFalse(l.allow("p", 2)); assertTrue(l.allow("p", 61_000))

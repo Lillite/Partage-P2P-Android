@@ -59,6 +59,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Partage">
 
+        <!-- Version optimisée : les outils de mesure d'Android (Macrobenchmark, profileur) peuvent la
+             mesurer depuis l'ordinateur (adb shell), sans la rendre débogable (cahier PF-A13). -->
+        <profileable android:shell="true" tools:targetApi="29" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

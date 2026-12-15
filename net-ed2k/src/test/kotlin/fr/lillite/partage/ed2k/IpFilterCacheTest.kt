@@ -48,6 +48,7 @@ class IpFilterCacheTest {
         var after = Long.MAX_VALUE; var cached: IpFilter? = null
         repeat(3) { val (f, ms) = timed { IpFilter(dir).also { it.load() } }; assertTrue(f.loadedFromCache); after = minOf(after, ms); cached = f }
         println("Mesure CX-29 : filtre IP de 176 000 plages chargé en $before ms depuis le texte, $after ms depuis le cache")
+        fr.lillite.partage.core.MeasureLog.note("cx_filtre_ip_ms" to after)
         assertEquals(parsed!!.size, cached!!.size)
         assertEquals("mêmes réponses", probe(parsed!!, samples), probe(cached!!, samples))
         assertTrue("au moins deux fois plus rapide ($before → $after ms)", after * 2 < before)
