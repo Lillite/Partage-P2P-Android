@@ -41,14 +41,14 @@ class MesuresDhtTest {
         } finally { e.close(); root.deleteRecursively() }
     }
 
-    /** Which bench runs: lot1, lot2 or tout (MESURES_BANC; all by default). */
+    /** Which bench runs: lot1, lot2, lot11 or tout (MESURES_BANC; all by default). */
     private fun wanted(lot: String) = (System.getenv("MESURES_BANC") ?: "tout").let { it == "tout" || it == lot }
 
     @Test fun dhtIndexAndPace() {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
         assumeTrue("banc du lot 1 non demandé", wanted("lot1"))
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
-        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, BUDGET_MIN / (2 * (minutes + 2))))
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, budgetMin() / (2 * (minutes + 2))))
         val rows = ArrayList<Row>()
         repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
         val out = File("build/mesures").apply { mkdirs() }
@@ -118,7 +118,7 @@ class MesuresDhtTest {
         assumeTrue("banc du lot 2 non demandé", wanted("lot2"))
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
         // A round is 3 runs (minutes + 2 for the probes) and the scrapes of B (about 15 min): the job has 300 min.
-        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, BUDGET_MIN / (3 * (minutes + 2) + 15)))
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, budgetMin() / (3 * (minutes + 2) + 15)))
         val rows = ArrayList<Row2>()
         val order = "BCD"
         repeat(rounds) { r -> order.indices.forEach { i -> rows += run2(order[(i + r) % order.length], minutes) } }
@@ -162,8 +162,177 @@ class MesuresDhtTest {
         }
     }
 
-    private companion object {
-        /** Minutes each bench may take, so both fit in the job's 300 (with the build). */
-        const val BUDGET_MIN = 135
+    data class Row11(val variant: String, val minutes: Int, val indexed: Int, val sampled: Long, val funnel: IndexFunnel.Snapshot, val workers: Int, val rate: Int)
+
+    /**
+     * Lot 11. E is lot 2's pace (libtorrent fetches, 8 workers, 10 requests per second; it shares lot 11's larger
+     * queue and its re-ask interval, so F/E measures the reader and the adaptive pace); F is the whole
+     * lot 11 at full power (our BEP 9 reader, adaptive workers and pace, RS-53); G is F without our reader
+     * (RS-50 off), to tell the reader's gain from the pace's.
+     */
+    private fun run11(variant: Char, minutes: Int): Row11 = runBlocking {
+        val root = Files.createTempDirectory("mesure11").toFile()
+        val s = BtSettings(
+            listenPort = TestPorts.free(), upnp = false, natpmp = false, lsd = false, addFallbackTrackers = false, addWebTorrentTrackers = false,
+            dhtIndexer = true, dhtUploadRateLimitKiB = 64, dhtFastMetadata = variant != 'E' && variant != 'G',
+        )
+        val e = TorrentEngine(File(root, "data"), File(root, "dl"), s)
+        e.appForeground = { true }
+        if (variant == 'E') e.fixedPace(META_WORKERS_BOOSTED, CRAWL_RATE_BOOSTED)
+        try {
+            e.start()
+            Thread.sleep(minutes * 60_000L)
+            val c = e.crawl.value
+            Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
+        } finally { e.close(); root.deleteRecursively() }
     }
+
+    @Test fun fullPowerIndex() {
+        assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
+        assumeTrue("banc du lot 11 non demandé", wanted("lot11"))
+        val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, budgetMin() / (3 * (minutes + 1))))
+        val rows = ArrayList<Row11>()
+        val order = "EFG"
+        repeat(rounds) { r -> order.indices.forEach { i -> rows += run11(order[(i + r) % order.length], minutes) } }
+        writeLot11(rows)
+        val table = lot11Table(rows, minutes, rounds)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun writeLot11(rows: List<Row11>) {
+        val out = File("build/mesures").apply { mkdirs() }
+        File(out, "rs-lot11.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
+            val f = r.funnel
+            """  {"variante":"${r.variant}","minutes":${r.minutes},"indexes":${r.indexed},"echantillons":${r.sampled},"enFile":${f.queued},""" +
+                """"essais":${f.tried},"avecPairs":${f.withPeers},"sansPairs":${f.noPeers},"lusAppli":${f.fastOk},"lusLibtorrent":${f.slowOk},""" +
+                """"parSource":${f.fromSource},"parAnnonceur":${f.fromAnnouncer},"recherchesCompletes":${f.fullSearches},"dhtEnvoyes":${f.dhtOut},"dhtRecus":${f.dhtIn},"dhtIgnores":${f.dhtInDropped},"pertesAlertes":${f.alertsDropped},""" +
+                """"ouvriers":${r.workers},"rythme":${r.rate},"echecs":{${f.failures.entries.joinToString(",") { "\"${it.key}\":${it.value}" }}}}"""
+        })
+    }
+
+    private fun lot11Table(rows: List<Row11>, minutes: Int, rounds: Int): String {
+        fun med(v: String) = rows.filter { it.variant == v }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
+        return buildString {
+            appendLine("### Banc RS lot 11 (DHT réelle, $minutes min par variante, $rounds tours)")
+            appendLine()
+            appendLine(
+                "| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Sans pairs | Lus appli | Lus libtorrent | " +
+                    "Par la source | Par l'annonceur | Recherches complètes | DHT envoyés | DHT reçus | DHT ignorés | Pertes d'alertes | Ouvriers | Requêtes/s | Échecs |",
+            )
+            appendLine("|" + " --- |".repeat(20))
+            rows.forEach { r ->
+                val f = r.funnel
+                appendLine(
+                    "| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${f.queued} | ${f.tried} | ${f.withPeers} | ${f.noPeers} | " +
+                        "${f.fastOk} | ${f.slowOk} | ${f.fromSource} | ${f.fromAnnouncer} | ${f.fullSearches} | ${f.dhtOut} | ${f.dhtIn} | ${f.dhtInDropped} | " +
+                        "${f.alertsDropped} | ${r.workers} | ${r.rate} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
+                )
+            }
+            val e = med("E")
+            val f = med("F")
+            val g = med("G")
+            appendLine()
+            appendLine("Médiane des indexés : E (lot 2) = $e, F (lot 11) = $f, G (lot 11 sans lecteur maison) = $g.")
+            appendLine("Gain F/E = ${if (e > 0) "${(f - e) * 100 / e} %" else "n.c."} ; part du lecteur maison F/G = ${if (g > 0) "${(f - g) * 100 / g} %" else "n.c."} (seuil de garde : 10 %).")
+        }
+    }
+
+    /**
+     * Lot 13. F is lot 11 as merged (12 full DHT searches at once); H gives the workers 32 full
+     * searches at once (the lot 11 funnel showed them waiting for those); I is H fed at start by the
+     * full scrape of the public trackers that offer one (RS-57).
+     */
+    private fun run13(variant: Char, minutes: Int): Row11 = runBlocking {
+        val root = Files.createTempDirectory("mesure13").toFile()
+        val s = BtSettings(
+            listenPort = TestPorts.free(), upnp = false, natpmp = false, lsd = false, addFallbackTrackers = false, addWebTorrentTrackers = false,
+            dhtIndexer = true, dhtUploadRateLimitKiB = 64, trackerFullScrape = variant == 'I',
+        )
+        val e = TorrentEngine(File(root, "data"), File(root, "dl"), s)
+        e.appForeground = { true }
+        // One state for the whole job: each tracker is asked once, whatever the rounds.
+        e.fullScrapeDir = scrapeState
+        if (variant != 'F') e.fixedFullSearches(LOT13_FULL_SEARCHES)
+        try {
+            e.start()
+            if (variant == 'I') {
+                Thread({
+                    if (scraped.isEmpty()) {
+                        runCatching { e.publicTrackers.refresh(force = true) }
+                        val kept = runCatching { e.fullScrapeRound(maxTrackers = 40) { scraped += it } }.getOrDefault(-1)
+                        println("Scrape complet : $kept torrents gardés, ${e.fullScrape.summary()} (trackers, torrents)")
+                    } else {
+                        // Later rounds reuse the first answers (no tracker asked twice).
+                        scraped.forEach { e.keepScraped(it) }
+                        e.drainScrapeBacklog()
+                    }
+                }, "banc-scrape").apply { isDaemon = true }.start()
+            }
+            Thread.sleep(minutes * 60_000L)
+            val c = e.crawl.value
+            Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
+        } finally { e.close(); root.deleteRecursively() }
+    }
+
+    /** Lot 13: the full scrape's state and answers, kept for the whole job. */
+    private val scrapeState: File by lazy { Files.createTempDirectory("scrape-banc").toFile() }
+    private val scraped: MutableList<FullScrape.Torrent> = java.util.Collections.synchronizedList(ArrayList())
+
+    @Test fun indexCoverage() {
+        assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
+        assumeTrue("banc du lot 13 non demandé", wanted("lot13"))
+        torrentsCsvCheck()
+        val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
+        val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4).coerceAtMost(maxOf(1, budgetMin() / (3 * (minutes + 1))))
+        val rows = ArrayList<Row11>()
+        val order = "FHI"
+        repeat(rounds) { r -> order.indices.forEach { i -> rows += run13(order[(i + r) % order.length], minutes) } }
+        val table = lot13Table(rows, minutes, rounds)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    /** RS-30: the torrents-csv address answers, and what it sends looks like the expected file (its first bytes only). */
+    private fun torrentsCsvCheck() {
+        val text = runCatching {
+            val c = java.net.URI(TORRENTS_CSV_URL).toURL().openConnection() as java.net.HttpURLConnection
+            c.setRequestProperty("Range", "bytes=0-299")
+            c.connectTimeout = 20_000
+            c.readTimeout = 20_000
+            val head = c.inputStream.use { it.readNBytes(300) }.toString(Charsets.UTF_8).lineSequence().first()
+            "torrents-csv : HTTP ${c.responseCode}, taille ${c.getHeaderField("Content-Range") ?: c.contentLengthLong}, en-tête « $head »"
+        }.getOrElse { "torrents-csv injoignable : ${it.message}" }
+        println(text)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(buildString { appendLine(); appendLine(text); appendLine() }) }
+    }
+
+    private fun lot13Table(rows: List<Row11>, minutes: Int, rounds: Int): String {
+        fun med(v: String) = rows.filter { it.variant == v }.map { it.indexed }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
+        fun gain(a: Int, b: Int) = if (b > 0) "${(a - b) * 100 / b} %" else "n.c."
+        return buildString {
+            appendLine("### Banc RS lot 13 (DHT réelle, $minutes min par variante, $rounds tours)")
+            appendLine()
+            appendLine("| Variante | Indexés | Indexés/heure | Échantillons | En file | Essais | Avec pairs | Lus appli | Lus libtorrent | Par la source | Recherches complètes | Scrape complet | Ouvriers | Échecs |")
+            appendLine("|" + " --- |".repeat(14))
+            rows.forEach { r ->
+                val f = r.funnel
+                appendLine(
+                    "| ${r.variant} | ${r.indexed} | ${r.indexed * 60 / r.minutes} | ${r.sampled} | ${f.queued} | ${f.tried} | ${f.withPeers} | ${f.fastOk} | ${f.slowOk} | " +
+                        "${f.fromSource} | ${f.fullSearches} | ${f.fromFullScrape} | ${r.workers} | ${f.failures.entries.joinToString(" ") { "${it.key}=${it.value}" }} |",
+                )
+            }
+            val (f, h, i) = listOf(med("F"), med("H"), med("I"))
+            appendLine()
+            appendLine("Médiane des indexés : F (lot 11) = $f, H ($LOT13_FULL_SEARCHES recherches complètes) = $h, I (H + scrape complet) = $i.")
+            appendLine("Gain H/F = ${gain(h, f)} ; gain du scrape complet I/H = ${gain(i, h)} (seuil de garde : 10 %).")
+        }
+    }
+
+    /** Minutes each bench may take: 135 alone, 65 when the four run (« tout »), so they fit in the job's 300. */
+    private fun budgetMin() = if ((System.getenv("MESURES_BANC") ?: "tout") == "tout") 65 else 135
 }
+
+/** Lot 13 bench: full DHT searches at once in variants H and I. */
+private const val LOT13_FULL_SEARCHES = 32

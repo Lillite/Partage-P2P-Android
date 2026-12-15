@@ -49,6 +49,14 @@ data class EmuleSettings(
     val udpPort: Int = 0,
     /** Open the ports on the home router (UPnP, NAT-PMP, PCP). */
     val portMapping: Boolean = true,
+    /** CX-31: each method of opening, on its own (all on). */
+    val mapPcp: Boolean = true,
+    val mapNatPmp: Boolean = true,
+    val mapUpnp: Boolean = true,
+    /** CX-31: lease asked of the box, minutes (renewed at half). */
+    val portLeaseMinutes: Int = 120,
+    /** CX-33: check every 10 min that the box still forwards the ports, and open again what it lost. */
+    val portCheck: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,
@@ -505,6 +513,12 @@ data class UserSettings(
     val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
+    /** Parts ticked in the diagnostic file, by id (JD-9); every part by default. */
+    val diagnosticParts: Set<String> = fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS,
+    /** The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). */
+    val diagnosticClean: Boolean = true,
+    /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
+    val diagnosticGzip: Boolean = false,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
@@ -525,6 +539,20 @@ data class UserSettings(
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
     val imdbFiles: Boolean = false,
+    /**
+     * Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7,
+     * OE-42): each source is asked them one after the other; private trackers 3 at most.
+     */
+    val workTitles: Int = 12,
+    /**
+     * Titles of a work sent to each site with an account (private trackers, OE-45), the main one
+     * included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least.
+     */
+    val carefulTitles: Int = 3,
+    /** IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. */
+    val imdbAkas: Boolean = false,
+    /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */
+    val animeOffline: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
     /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */
@@ -541,6 +569,11 @@ data class UserSettings(
      * « démarrage en cours… » until the user did something.
      */
     val startOnOpen: Boolean = true,
+    /**
+     * BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by
+     * default; off brings back the old order, kept as a fallback.
+     */
+    val parallelStart: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
@@ -774,6 +807,7 @@ class Prefs(context: Context) {
      * Reads, changes and writes the settings as one step: two threads updating at once (the app
      * on its IO threads, the screen on the main one, rules, network changes, backups) each keep
      * the other's change instead of writing back a copy read before it.
+     * BitTorrent and eMule also start on two threads (CX-15).
      */
     @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {

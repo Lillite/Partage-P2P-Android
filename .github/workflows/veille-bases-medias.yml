@@ -1,0 +1,80 @@
+# Veille des bases de médias (cahier OE, ligne OE-41) : chaque nuit, et sur les pull requests qui
+# touchent la recherche d'œuvres, chaque base sans clé (TVmaze, AniList, Kitsu, Jikan, Shikimori,
+# MusicBrainz, Deezer, Open Library, Gutendex, Google Books, MangaDex, Wikidata, iTunes) est
+# interrogée pour de vrai avec une œuvre connue, comme l'appli le ferait, et sa réponse est lue par
+# le code de l'appli. Si une base ne répond plus ou si sa réponse n'est plus lue, la nuit un ticket
+# est ouvert (un seul à la fois), fermé dès que tout répond de nouveau. Les tests ordinaires, eux,
+# ne dépendent jamais du réseau.
+name: Veille des bases de médias
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  pull_request:
+    paths:
+      - 'search/src/main/kotlin/fr/lillite/partage/search/media/**'
+      - 'search/src/test/kotlin/fr/lillite/partage/search/BasesMediasEnDirectTest.kt'
+      - '.github/workflows/veille-bases-medias.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: veille-bases-medias-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  veille:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Interroger chaque base
+        id: check
+        env:
+          PARTAGE_VEILLE_MEDIAS: '1'
+          PARTAGE_VEILLE_RAPPORT: ${{ runner.temp }}/rapport.md
+        run: |
+          set +e
+          ./gradlew :search:test --tests 'fr.lillite.partage.search.BasesMediasEnDirectTest' --rerun
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # le rapport dans le journal (lisible sans la page de résumé) et dans le résumé
+          if [ -f "$RUNNER_TEMP/rapport.md" ]; then
+            cat "$RUNNER_TEMP/rapport.md"
+            cat "$RUNNER_TEMP/rapport.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $code
+  ticket:
+    # la nuit seulement : un ticket par panne, fermé quand tout répond
+    needs: veille
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.veille.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Bases de médias : une base ne répond plus"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            [ -z "$n" ] || gh issue close "$n" --comment "Toutes les bases répondent de nouveau ($(date -u +%F)).
+
+          _Fermé par le robot « Veille des bases de médias »._"
+            exit 0
+          fi
+          body="Une base de médias sans clé n'a pas répondu, ou sa réponse n'est plus lue : voir le rapport de l'exécution $RUN.
+
+          Une seule panne peut être passagère : le robot repasse chaque nuit. Si la même base échoue deux nuits de suite, adapter sa lecture dans search/media (API changée) et le test enregistré correspondant.
+
+          _Ouvert par le robot « Veille des bases de médias »._"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

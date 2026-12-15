@@ -13,24 +13,41 @@ import java.text.Normalizer
  * share their index answers searches from other users found in the app's directory. Each answer
  * is checked here before it is shown: what a peer sends cannot be trusted.
  *
- * Messages (big-endian): request = version, offset (int), limit (short), text (UTF);
- * answer = version, more (bool), count (short), then per entry: hash (20 bytes), name (UTF),
- * size (long), files (int), kind (UTF, may be empty), up to 3 paths (byte count, UTF each).
+ * Messages (big-endian): request = version, offset (int), limit (short), text (UTF), then
+ * (RS-31) one byte: the highest answer version the asker reads (absent = 1; versions 1 readers
+ * stop before it). Answer = version, more (bool), count (short), then per entry: hash (20 bytes),
+ * name (UTF), size (long), files (int), kind (UTF, may be empty), up to 3 paths (byte count, UTF
+ * each); version 2 adds complete sources (int, -1 unknown) and when the torrent was last seen
+ * (long, ms) after the paths: the popularity each user knows, as in Tribler.
  */
 object SharedIndex {
     const val VERSION = 1
+    /** RS-31: answers with popularity. */
+    const val VERSION_POPULARITY = 2
     /** Entries per answer at most. */
     const val PAGE = 300
     const val MAX_TEXT = 200
 
-    data class Request(val text: String, val offset: Int, val limit: Int)
+    data class Request(val text: String, val offset: Int, val limit: Int, val answerVersion: Int = VERSION_POPULARITY)
 
-    data class Entry(val hash: String, val name: String, val size: Long, val files: Int, val kind: String? = null, val paths: List<String> = emptyList())
+    data class Entry(
+        val hash: String,
+        val name: String,
+        val size: Long,
+        val files: Int,
+        val kind: String? = null,
+        val paths: List<String> = emptyList(),
+        /** RS-31: complete sources the sharer last read (BEP 33), null when unknown. */
+        val seeds: Int? = null,
+        /** RS-31: when the sharer last saw the torrent (ms), null when unknown. */
+        val seen: Long? = null,
+    )
 
     data class Answer(val entries: List<Entry>, val more: Boolean)
 
     fun encodeRequest(r: Request): ByteArray = bytes { o ->
         o.writeByte(VERSION); o.writeInt(r.offset.coerceAtLeast(0)); o.writeShort(r.limit.coerceIn(1, PAGE)); o.writeUTF(r.text.take(MAX_TEXT))
+        o.writeByte(r.answerVersion.coerceIn(VERSION, VERSION_POPULARITY))
     }
 
     fun decodeRequest(b: ByteArray): Request? = runCatching {
@@ -39,14 +56,16 @@ object SharedIndex {
             val offset = i.readInt()
             val limit = i.readUnsignedShort()
             val text = i.readUTF()
-            if (offset !in 0..1_000_000 || limit !in 1..PAGE || text.isBlank() || text.length > MAX_TEXT) null else Request(text, offset, limit)
+            // RS-31: an asker of version 1 sends nothing more, and gets version 1 answers.
+            val reads = if (i.available() > 0) i.readUnsignedByte().coerceIn(VERSION, VERSION_POPULARITY) else VERSION
+            if (offset !in 0..1_000_000 || limit !in 1..PAGE || text.isBlank() || text.length > MAX_TEXT) null else Request(text, offset, limit, reads)
         }
     }.getOrNull()
 
     /** Answers stay under this size; entries that do not fit are left for the next page. */
     const val MAX_ANSWER = 64 * 1024
 
-    fun encodeAnswer(a: Answer): ByteArray {
+    fun encodeAnswer(a: Answer, version: Int = VERSION): ByteArray {
         val body = ByteArrayOutputStream()
         var count = 0
         DataOutputStream(body).use { o ->
@@ -56,6 +75,7 @@ object SharedIndex {
                     x.writeUTF(e.name.take(300)); x.writeLong(e.size); x.writeInt(e.files); x.writeUTF(e.kind.orEmpty().take(20))
                     val paths = e.paths.take(3)
                     x.writeByte(paths.size); paths.forEach { x.writeUTF(it.take(200)) }
+                    if (version >= VERSION_POPULARITY) { x.writeInt(e.seeds ?: -1); x.writeLong(e.seen ?: 0L) }
                 }
                 if (body.size() + one.size > MAX_ANSWER - 8) break
                 o.write(one)
@@ -63,14 +83,15 @@ object SharedIndex {
             }
         }
         val more = a.more || count < a.entries.size.coerceAtMost(PAGE)
-        return bytes { o -> o.writeByte(VERSION); o.writeBoolean(more); o.writeShort(count); o.write(body.toByteArray()) }
+        return bytes { o -> o.writeByte(version); o.writeBoolean(more); o.writeShort(count); o.write(body.toByteArray()) }
     }
 
     /** Null when the answer is malformed (the peer is then ignored for this search). */
     fun decodeAnswer(b: ByteArray): Answer? = runCatching {
         if (b.size > MAX_ANSWER) return null
         DataInputStream(b.inputStream()).use { i ->
-            if (i.readUnsignedByte() != VERSION) return null
+            val version = i.readUnsignedByte()
+            if (version !in VERSION..VERSION_POPULARITY) return null
             val more = i.readBoolean()
             val n = i.readUnsignedShort()
             if (n > PAGE) return null
@@ -79,7 +100,10 @@ object SharedIndex {
                 val h = ByteArray(20).also { i.readFully(it) }
                 val name = i.readUTF(); val size = i.readLong(); val files = i.readInt(); val kind = i.readUTF()
                 val paths = List(i.readUnsignedByte().coerceAtMost(3)) { i.readUTF() }
-                list += Entry(h.joinToString("") { "%02x".format(it) }, name, size, files, kind.ifEmpty { null }, paths)
+                val popular = version >= VERSION_POPULARITY
+                val seeds = if (popular) i.readInt() else -1
+                val seen = if (popular) i.readLong() else 0L
+                list += Entry(h.joinToString("") { "%02x".format(it) }, name, size, files, kind.ifEmpty { null }, paths, seeds.takeIf { it >= 0 }, seen.takeIf { it > 0 })
             }
             Answer(list, more)
         }
@@ -89,10 +113,10 @@ object SharedIndex {
      * What a peer's answer may contain: entries that hold every word searched (in the name or a
      * path), with a sane size and name, never a banned name, each hash once.
      */
-    fun validate(entries: List<Entry>, text: String): List<Entry> {
+    fun validate(entries: List<Entry>, text: String, now: Long = System.currentTimeMillis()): List<Entry> {
         val terms = norm(text).split(' ').filter { it.isNotEmpty() }
         val seen = HashSet<String>()
-        return entries.filter { e ->
+        return entries.map(::sanePopularity).map { e -> e.copy(seen = e.seen?.takeIf { it <= now + DAY }) }.filter { e ->
             e.hash.length == 40 && e.hash != "0".repeat(40) && seen.add(e.hash) &&
                 e.name.isNotBlank() && e.size in 1..(1L shl 50) && e.files in 1..1_000_000 &&
                 terms.all { t -> norm(e.name + " " + e.paths.joinToString(" ")).contains(t) } &&
@@ -104,8 +128,20 @@ object SharedIndex {
     fun serve(request: ByteArray, search: (text: String, limit: Int, offset: Int) -> List<Entry>): ByteArray? {
         val r = decodeRequest(request) ?: return null
         val found = search(r.text, r.limit + 1, r.offset)
-        return encodeAnswer(Answer(found.take(r.limit), found.size > r.limit))
+        return encodeAnswer(Answer(found.take(r.limit), found.size > r.limit), r.answerVersion)
     }
+
+    /** RS-31: a popularity out of reach of any real swarm or date is dropped, never believed. */
+    private fun sanePopularity(e: Entry) = e.copy(
+        seeds = e.seeds?.takeIf { it in 0..MAX_SEEDS },
+        seen = e.seen?.takeIf { it >= FIRST_SEEN },
+    )
+
+    /** RS-31: more complete sources than any torrent ever had: a lie. */
+    const val MAX_SEEDS = 1_000_000
+    private const val DAY = 86_400_000L
+    /** 1 Jan. 2001, before BitTorrent itself. */
+    private const val FIRST_SEEN = 978_307_200_000L
 
     /** At most [perMinute] requests a minute from one peer: answering costs the phone's battery. */
     class RateLimit(private val perMinute: Int = 20) {
@@ -144,6 +180,11 @@ class RemoteIndexSource(
     private val peers: suspend () -> List<IndexPeer>,
     private val maxPeers: Int = 8,
     private val timeoutMillis: Long = 12_000,
+    /**
+     * RS-31: the checked entries of each page, so they can join our own index. Their hashes only:
+     * what a peer says is never stored as such, the metadata is read from the swarm first.
+     */
+    private val onSeen: (List<SharedIndex.Entry>) -> Unit = {},
 ) : PagedSearchSource {
     override val name = "Index partagés (Partage P2P)"
     override val network = NetworkId.BITTORRENT
@@ -167,6 +208,9 @@ class RemoteIndexSource(
                 }.map { it.await() }
             }
             val votes = LinkedHashMap<String, Pair<SharedIndex.Entry, Int>>()
+
+            /** RS-31: the lowest popularity given for each torrent (one user alone cannot inflate it past the others). */
+            val seeds = HashMap<String, Int>()
             for ((p, bytes) in answers) {
                 val a = bytes?.let { SharedIndex.decodeAnswer(it) }
                 if (a == null) { dropped += p.id; continue }
@@ -175,7 +219,11 @@ class RemoteIndexSource(
                 if (a.entries.size >= 10 && ok.size * 2 < a.entries.size) { dropped += p.id; continue }
                 if (!a.more || a.entries.isEmpty()) done += p.id
                 offsets[p.id] = (offsets[p.id] ?: 0) + a.entries.size
-                ok.forEach { e -> votes[e.hash] = votes[e.hash]?.let { it.first to it.second + 1 } ?: (e to 1) }
+                ok.forEach { e ->
+                    votes[e.hash] = votes[e.hash]?.let { it.first to it.second + 1 } ?: (e to 1)
+                    e.seeds?.let { n -> seeds[e.hash] = minOf(seeds[e.hash] ?: n, n) }
+                }
+                runCatching { onSeen(ok) }
             }
             // Torrents given by several users first: a better sign than one alone.
             for ((hash, v) in votes.entries.sortedByDescending { it.value.second }.map { it.key to it.value }) {
@@ -184,6 +232,7 @@ class RemoteIndexSource(
                 val id = Links.btih(hash) ?: continue
                 emit(SearchHit(
                     title = e.name, size = e.size, network = NetworkId.BITTORRENT, origin = name, id = id,
+                    sources = seeds[hash] ?: 0, completeSources = seeds[hash] ?: 0,
                     link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(e.name, "UTF-8"),
                 ))
             }

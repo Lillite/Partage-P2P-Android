@@ -45,13 +45,17 @@ data class Work(
             .distinctBy { normalize(it) }.take(max)
 
     /** The file search for this work: its identifiers go to the sites that take them, with the title. */
-    fun query(title: String = this.title, season: Int = 0, episode: Int = 0): SearchQuery = SearchQuery(
+    fun query(title: String = this.title, season: Int = 0, episode: Int = 0, variants: List<String> = emptyList()): SearchQuery = SearchQuery(
         text = title,
         category = kind.category,
         ids = ids.copy(year = ids.year ?: year),
         season = season,
         episode = episode,
+        variants = variants,
     )
+
+    /** Every title known for this work, as language-less titles (the original first, then the others). */
+    fun knownTitles(): List<LangTitle> = (listOfNotNull(originalTitle) + altTitles).map { LangTitle(it) }
 }
 
 /** A media database (TMDB, TVmaze, AniList…). */
@@ -81,6 +85,14 @@ object WorkMerger {
         if (x.anilist != null && x.anilist == y.anilist) return true
         if (x.musicbrainz != null && x.musicbrainz == y.musicbrainz) return true
         if (x.tmdb != null && x.tmdb == y.tmdb && a.kind == b.kind) return true
+        // OE-40: the numbers of the databases added by the OE list
+        if (x.simkl != null && x.simkl == y.simkl) return true
+        if (x.kitsu != null && x.kitsu == y.kitsu) return true
+        if (x.mangadex != null && x.mangadex == y.mangadex) return true
+        if (x.steam != null && x.steam == y.steam) return true
+        if (x.igdb != null && x.igdb == y.igdb) return true
+        if (x.openlibrary != null && x.openlibrary == y.openlibrary) return true
+        if (x.itunes != null && x.itunes == y.itunes) return true
         return a.kind == b.kind && a.year != null && a.year == b.year && normalize(a.title) == normalize(b.title)
     }
 
@@ -95,6 +107,9 @@ object WorkMerger {
             tvmaze = a.ids.tvmaze ?: b.ids.tvmaze, trakt = a.ids.trakt ?: b.ids.trakt, douban = a.ids.douban ?: b.ids.douban,
             anilist = a.ids.anilist ?: b.ids.anilist, mal = a.ids.mal ?: b.ids.mal, anidb = a.ids.anidb ?: b.ids.anidb,
             musicbrainz = a.ids.musicbrainz ?: b.ids.musicbrainz, year = a.ids.year ?: b.ids.year,
+            simkl = a.ids.simkl ?: b.ids.simkl, kitsu = a.ids.kitsu ?: b.ids.kitsu, mangadex = a.ids.mangadex ?: b.ids.mangadex,
+            steam = a.ids.steam ?: b.ids.steam, igdb = a.ids.igdb ?: b.ids.igdb, openlibrary = a.ids.openlibrary ?: b.ids.openlibrary,
+            itunes = a.ids.itunes ?: b.ids.itunes,
         ),
         seasons = maxOf(a.seasons, b.seasons),
         episodes = maxOf(a.episodes, b.episodes),

@@ -133,6 +133,35 @@ Quality robots being added (Android emulator tests, performance, Detekt, coverag
 check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in
 `main`.
 
+### Stuck test: stacks and the known libtorrent hang
+
+The unit tests of `build.yml` and `qualite.yml` run through `.github/scripts/veille-tests.sh`.
+After 60 min (45 min for coverage), then every 10 min, it writes the Java (`jstack`) and native
+(`gdb`) stacks of every test process to the log. Native stacks are readable (libtorrent functions
+and lines) thanks to the symbols of the native engine's `symboles-linux-x86_64` artifact, found
+by their build ID.
+
+Only one case is stopped earlier: a test thread stuck for 10 min while closing a libtorrent
+session (`delete_session`), a known hang whose cause is tracked in
+[issue #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Its stacks are written,
+the error is reported (log, annotation, job summary), then the test process is stopped: the job
+fails right away instead of hanging until its 90 min timeout. Nothing is hidden or silently
+retried; a normal close takes under a second. Before the process is stopped, gdb also reads,
+without running anything in the process, the internal state of each session
+(`.github/scripts/etat-libtorrent.py`): remaining uTP sockets (state, write-stalled, still
+attached), "undead" peers, tracker requests and UDP sockets waiting to become writable, that is
+everything libtorrent waits for before its shutdown completes. It finally lists the Asio work
+still pending on each session's context: every socket operation (with its descriptor's target
+in `/proc`), every timer and every ready handler, named by the exact operation type, then the
+work without an operation (guards of disk threads and of peer connections still alive). The
+network thread only stops once this list is empty.
+This state is read on gdb's first attach, before the stacks: attaching a debugger interrupts the
+system calls in progress and once was enough to unblock the close (the network thread was only
+waiting for a wake-up). If the close completes within the next 20 s, the test process is not
+stopped and the tests go on, but the step still fails, with that finding. Likewise, a close seen
+on two checks in a row (a minute or more) that then completes is reported as an error: a
+periodic check may have unblocked it.
+
 ### Documentation checks (run before a PR)
 
 ```sh

@@ -26,6 +26,14 @@ public class Peer implements Comparable<Peer> {
     public boolean queueFull = false;
     /** Our place in its upload queue (0: unknown or not queued). */
     public int queueRank = 0;
+    /**
+     * CX-24: speed (bytes/s) this source reached for this file the last time (saved sources), and
+     * its place in its queue then. They only order the connection attempts among equal sources.
+     */
+    public long knownSpeed = 0;
+    public int knownRank = 0;
+    /** Best payload speed (bytes/s) this source gave in this run, saved for the next one. */
+    public long runPeakSpeed = 0;
     /** Software name and version seen in its hello (kept once disconnected). */
     public String clientName = null;
     /** Software and version seen at the last connection. */

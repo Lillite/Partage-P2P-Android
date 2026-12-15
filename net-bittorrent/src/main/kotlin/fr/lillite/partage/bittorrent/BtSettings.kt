@@ -150,6 +150,33 @@ data class BtSettings(
      */
     val dhtScrape: Boolean = true,
     /**
+     * RS-55: while the app is on screen, the index runs at full power (up to 50 nodes asked per
+     * second, up to 64 metadata fetches at once), even off the charger; it slows down when the phone
+     * warms up. In the background the usual pace stays.
+     */
+    val dhtFullPowerForeground: Boolean = true,
+    /** RS-55: the full power on screen applies on mobile data too (off: Wi-Fi only, for a small plan). */
+    val dhtFullPowerMobile: Boolean = true,
+    /**
+     * RS-50: the index reads metadata itself (BEP 9 over plain TCP, peers from a DHT search) instead
+     * of adding a temporary torrent to libtorrent. Never used with a proxy, a bound interface,
+     * forced encryption or anonymous mode: libtorrent fetches then, as before.
+     */
+    val dhtFastMetadata: Boolean = true,
+    /**
+     * RS-56: every public torrent the app sees elsewhere (public sites' results, public feeds, the
+     * user's own public torrents, other users' shared indexes) joins the DHT index. Never a private one.
+     */
+    val indexEverything: Boolean = true,
+    /**
+     * RS-57: once a day at most per tracker, on Wi-Fi only, the full scrape of the public HTTP
+     * trackers that offer one (opentracker) feeds the index with live torrents. A tracker that
+     * refuses is never asked again.
+     */
+    val trackerFullScrape: Boolean = true,
+    /** RS-58: a torrent whose metadata cannot be read is kept by the name a DHT node gives (« n »). */
+    val dhtNames: Boolean = true,
+    /**
      * RS-12: most bytes per second the DHT may send (libtorrent's dht_upload_rate_limit, 8 000 by
      * default). Mobile data keeps 8 Kio/s (Engines.torrentSettings).
      */

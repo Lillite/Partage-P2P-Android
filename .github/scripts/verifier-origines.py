@@ -3,7 +3,7 @@
 
 1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
    (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, AF-2, SE-19, MOD-30, BT-01,
-   RE-10, SB-2, OUT-5, CT-1, EM-12, LA-1, LB-1, RS-8, SV-3) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
+   RE-10, SB-2, OUT-5, CT-1, EM-12, LA-1, LB-1, RS-8, SV-3, RX-14, OE-3) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
    T-n (trackers publics) et PR-n (fonctions sans cahier) ne sont pas cherchées
    dans le code : « T-4 » ou « PR-3 » y désignent trop souvent autre chose.
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
@@ -37,7 +37,21 @@ import os, re, sys, urllib.parse, urllib.request
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|CT|DG|EM|LA|LB|RS|AF|SV)-(\d{1,3})(?!\d|\.\d)")
+# Les familles cherchées viennent des titres « ## XX » de docs/ORIGINES.md (voir
+# familles_cherchees) : une nouvelle famille n'a plus à être ajoutée ici à la main.
+# Les familles déjà contrôlées avant restent cherchées même si leur section
+# disparaissait, pour que le contrôle ne s'affaiblisse jamais en silence.
+FAMILLES_HISTORIQUES = ("CF", "BU", "ED", "JR", "OPT", "FX", "BB", "SE", "MOD", "BT", "RE", "SB",
+                        "OUT", "CT", "DG", "EM", "LA", "LB", "RS", "AF", "SV", "VF", "RX", "OE", "JD")
+
+
+def id_re(familles):
+    """Expression d'un identifiant FAMILLE-n pour ces familles (les plus longues d'abord)."""
+    alternance = "|".join(sorted(set(familles), key=lambda f: (-len(f), f)))
+    return re.compile(r"(?<![A-Za-z0-9_/.-])(%s)-(\d{1,3})(?!\d|\.\d)" % alternance)
+
+
+ID_RE = id_re(FAMILLES_HISTORIQUES)
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.
@@ -61,7 +75,15 @@ def ids_documentes(origines):
     return ids
 
 
-def ids_cites(racine):
+def familles_cherchees(origines):
+    """Familles des titres « ## XX » d'ORIGINES.md, plus les historiques. P a sa propre
+    expression (P_RE, plus stricte car « P-n » est trop court)."""
+    titres = set(sections_familles(origines))  # même règle que les comptes du résumé
+    return sorted((titres | set(FAMILLES_HISTORIQUES)) - {"P"})
+
+
+def ids_cites(racine, origines=None):
+    motif = id_re(familles_cherchees(origines)) if origines is not None else ID_RE
     cites = {}
     for dossier, sous, fichiers in os.walk(racine):
         sous[:] = [s for s in sous if s not in EXCLUS]
@@ -77,7 +99,7 @@ def ids_cites(racine):
                     texte = fh.read()
             except OSError:
                 continue
-            for m in ID_RE.finditer(texte):
+            for m in motif.finditer(texte):
                 cites.setdefault(normalise(m.group(1), m.group(2)), set()).add(os.path.relpath(chemin, racine))
             for m in P_RE.finditer(texte):
                 cites.setdefault("P-%d" % int(m.group(1)), set()).add(os.path.relpath(chemin, racine))
@@ -361,7 +383,7 @@ CATEGORIES = (
     ("prevues", ("prevu", "a faire", "valide", "propose")),
     ("autres", ("ecarte", "reporte", "non fait", "abandonne")),
 )
-LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
+LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?[A-Z]?\d+\s*\|")  # PF-A1 : une lettre de section avant le numéro
 
 
 def plier(texte):
@@ -509,7 +531,7 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     with open(os.path.join(racine, "docs", "PROJETS.md"), encoding="utf-8") as fh:
         projets = fh.read()
     connus = ids_documentes(origines)
-    for ident, ou in sorted(ids_cites(racine).items()):
+    for ident, ou in sorted(ids_cites(racine, origines).items()):
         if ident not in connus:
             erreurs.append("Identifiant %s cité dans %s, absent de docs/ORIGINES.md" % (ident, ", ".join(sorted(ou))))
     bas = projets.lower()

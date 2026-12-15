@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import java.io.File
 
 /** Notification « coupure générale » (CF-83). */
@@ -90,6 +91,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val btDownloadDir: File get() = torrent.downloadDir
 
+    /**
+     * Activities on screen (the app is « open »). Declared before [torrent]: its first settings
+     * ([torrentSettings], RS-55) already read [appVisible] while the engines are being built.
+     */
+    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
+    val appVisible: Boolean get() = visibleActivities.get() > 0
+
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = btFolder(),
@@ -102,6 +110,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // RS-9/RS-13: the DHT index runs faster only on Wi-Fi with the charger plugged in.
         t.onCharger = { link == Link.WIFI && charging() }
+        // RS-55: the app on screen (index at full power), the phone's thermal state, mobile data.
+        t.appForeground = { appVisible }
+        t.onMetered = { link == Link.MOBILE }
+        t.thermalOk = ::thermalOk
+    }
+
+    /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
+    private fun thermalOk(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
+        val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return true
+        return pm.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
     }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
@@ -139,6 +158,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // On mobile data there is no box: the operator's NAT (CGNAT) opens nothing, and every
             // try only costs seconds and battery.
             portMapping = e.portMapping && link != Link.MOBILE,
+            mapMethods = buildSet {
+                if (e.mapPcp) add(fr.lillite.partage.core.net.MapMethod.PCP)
+                if (e.mapNatPmp) add(fr.lillite.partage.core.net.MapMethod.NAT_PMP)
+                if (e.mapUpnp) add(fr.lillite.partage.core.net.MapMethod.UPNP)
+            },
+            portLeaseSeconds = e.portLeaseMinutes.coerceIn(5, 24 * 60) * 60L,
+            portCheck = e.portCheck,
             noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, 1_000),
@@ -505,7 +531,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
             if (killStoppedBt) {
                 killStoppedBt = false
-                startErrors.value = startErrors.value - fr.lillite.partage.core.NetworkId.BITTORRENT
+                startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
                 if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             }
             applyEd2kLink()
@@ -626,22 +652,39 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) {
-                applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
-                val bt = torrentSettings(link)
-                if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+            // CX-15: BitTorrent and eMule start at the same time (BitTorrent on its own thread,
+            // eMule on this one); each still reports its own failure and never stops the other.
+            // Nothing on the BitTorrent thread may take this object's lock (held here until both
+            // are done): applyI2p() is @Synchronized, so it runs here first, as before torrent.start().
+            if (s.bittorrent) applyI2p()
+            val steps = ArrayList<fr.lillite.partage.core.ParallelStart.Step>()
+            if (s.bittorrent) steps += fr.lillite.partage.core.ParallelStart.Step("BitTorrent") {
+                android.os.Trace.beginSection("demarrage-bittorrent")
+                try {
+                    startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                    // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                    val bt = torrentSettings(link)
+                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                } finally { android.os.Trace.endSection() }
             }
-            applyServerRules()
-            if (ed2kAllowed()) {
-                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
-                updateServerList()
-                updateIpFilterIfDue()
-                updateGeoIpIfDue()
-            } else if (s.ed2k) {
-                val why = ed2kPauseReason
-                if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
-                Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+            steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
+                android.os.Trace.beginSection("demarrage-emule")
+                try {
+                    applyServerRules()
+                    if (ed2kAllowed()) {
+                        startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
+                        updateServerList()
+                        updateIpFilterIfDue()
+                        updateGeoIpIfDue()
+                    } else if (s.ed2k) {
+                        val why = ed2kPauseReason
+                        if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
+                        Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+                    }
+                } finally { android.os.Trace.endSection() }
+            }
+            fr.lillite.partage.core.ParallelStart.run(steps, parallel = s.parallelStart).forEachIndexed { i, e ->
+                if (e != null) Journal.e("Réseaux", "Démarrage de ${steps[i].name}", e)
             }
             if (!vpnWatched) {
                 vpnWatched = true
@@ -662,17 +705,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
-        startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
+        startPhase.update { it + 1 } // the screens now show « démarrage en cours… »
         // CF-83: no network starts while the kill switch holds it (VPN down)
         killSwitchReason()?.let { why ->
-            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.value = startErrors.value + (id to why); return }
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.update { it + (id to why) }; return }
         }
         try {
             block()
-            startErrors.value = startErrors.value - id
+            startErrors.update { it - id }
         } catch (e: Throwable) {
             if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
-            startErrors.value = startErrors.value + (id to (e.message ?: e.javaClass.simpleName))
+            startErrors.update { it + (id to (e.message ?: e.javaClass.simpleName)) }
             Journal.e("Réseaux", "$name n'a pas pu démarrer", e)
             runCatching { onStartFailure(name, e) }
         }
@@ -724,7 +767,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         errs[id]?.startsWith("En pause") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name en pause",
             listOf(errs[id]!!.removePrefix("En pause : ").sentence()))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
-            listOf(errs[id]!!, "Rapport détaillé : Réglages › Rapports de plantage"))
+            listOf(errs[id]!!, "Rapport détaillé : Réglages › Journal, plantages et rapports"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
         !st.running && started -> st
         // Nothing has asked for the networks yet in this run (or « Tout arrêter » was touched):
@@ -762,7 +805,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     // ---- Built-in I2P router ----
 
-    private var i2pConnection: android.content.ServiceConnection? = null
+    @Volatile private var i2pConnection: android.content.ServiceConnection? = null
+
+    /** Why the router process could not be started (bindService refused), for Tous les réseaux; null otherwise. */
+    @Volatile private var i2pBindError: String? = null
     private var i2pConfig: Triple<Int, Int, Boolean>? = null
 
     /**
@@ -777,6 +823,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
             runCatching { context.unbindService(i2pConnection!!) }
             i2pConnection = null
+            i2pBinder = null
             i2pStoppedAt = System.currentTimeMillis()
         }
         // i2pd starts once per process: a new router waits for the old process to end (it saves
@@ -795,13 +842,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 .putExtra(I2pService.EXTRA_SHARE, config.second)
                 .putExtra(I2pService.EXTRA_TRANSIT, config.third)
             val conn = object : android.content.ServiceConnection {
-                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
-                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) { i2pBinder = service }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { i2pBinder = null; Journal.w("I2P", "Processus du routeur I2P arrêté") }
             }
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
                 i2pConfig = config
-            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+                i2pBindError = null
+            } else {
+                i2pBindError = "Android refuse de lancer le processus du routeur"
+                Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+            }
         }
     }
 
@@ -815,8 +866,52 @@ class Engines(private val context: Context, val prefs: Prefs) {
         am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
     }.getOrDefault(false)
 
-    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
-    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
+    /** The built-in router's process, while bound (RX: its state for Réglages › Tous les réseaux). */
+    @Volatile private var i2pBinder: android.os.IBinder? = null
+
+    /**
+     * State of the built-in I2P router, asked to its own process through the binder; null when
+     * it is not wanted. A blocking binder call: never on the main thread.
+     */
+    fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
+        // a refused start counts only while the router is still wanted
+        val wanted = started && prefs.settings.value.bittorrent && prefs.settings.value.bt?.i2pBuiltIn == true
+        val b = i2pBinder
+        return when {
+            wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
+            i2pConnection == null -> null
+            b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
+            else -> askI2pRouter(b)
+        }
+    }
+
+    private fun askI2pRouter(b: android.os.IBinder): fr.lillite.partage.networks.I2pRouterState {
+        val data = android.os.Parcel.obtain()
+        val reply = android.os.Parcel.obtain()
+        return try {
+            if (b.transact(I2pService.CODE_STATUS, data, reply, 0)) {
+                val error = reply.readString()
+                val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
+                fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+            } else {
+                fr.lillite.partage.networks.I2pRouterState(bound = false)
+            }
+        } catch (e: android.os.RemoteException) {
+            Journal.w("I2P", "État du routeur illisible : ${e.message}")
+            fr.lillite.partage.networks.I2pRouterState(bound = false)
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
+
+    /**
+     * True when the SAM bridge BitTorrent really uses answers: another I2P app given as proxy
+     * (its own address and port), else the built-in router on 127.0.0.1.
+     */
+    fun i2pReady(): Boolean {
+        val (host, port) = torrent.samBridge() ?: return false
+        return fr.lillite.partage.i2p.I2pRouter.samAnswers(host, port, 1000)
+    }
 
     @Volatile private var link = Link.WIFI
 
@@ -908,7 +1003,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 } else {
                     val why = ed2kPauseReason
                     Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
-                    if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
+                    if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
                     runCatching { ed2k.stop() }
                 }
                 Unit
@@ -952,6 +1047,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
         private set
+
+    /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
+    val webUiRunning: Boolean get() = webUi != null
 
     /** Passwords the running web interface was started with (a change restarts it). */
     private var webUiKeys = ""
@@ -1074,7 +1172,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     init {
         scope.launch { feed.pump() }
-        torrent.onDhtFound = { e -> e.toHit("DHT")?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) } }
+        // RS-80: a torrent first seen on a public site, feed or shared index says so.
+        torrent.onDhtFound = { e ->
+            val from = if (torrent.foundElsewhere(e.hash)) "DHT (vu sur un site, un flux ou un index partagé)" else "DHT"
+            e.toHit(from)?.let { feed.offer(fr.lillite.partage.core.FeedOrigin.DHT, it) }
+        }
+        // RS-79: never a private or banned torrent's name in the feeds, even shown before its metadata.
+        torrent.onDhtRemoved = { h ->
+            val key = "btih:$h"
+            feed.remove(key)
+            scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
+        }
         ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
     }
 
@@ -1122,7 +1230,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
             if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
             if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
-            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() })
+            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) {
+                // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).
+                list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() }, onSeen = { es ->
+                    scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(es.map { Triple(it.hash, null, 0L) }) } }
+                })
+            }
             if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
             s.indexers.filter { it.enabled }.forEach {
                 list += when (it.kind) {
@@ -1142,7 +1255,57 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val downloadLog by lazy { fr.lillite.partage.core.search.DownloadLog(File(context.filesDir, "telechargements-termines.tsv")) }
 
     /** [presentInspector], plus « Supprimé depuis » for a file finished here before and gone (CF-38). */
-    val searchInspector: fr.lillite.partage.core.HitInspector get() = downloadLog.inspector(presentInspector)
+    val searchInspector: fr.lillite.partage.core.HitInspector get() = downloadLog.inspector(presentInspector).let { base ->
+        fr.lillite.partage.core.HitInspector { links ->
+            noteSeenHits(links)
+            base.inspect(links)
+        }
+    }
+
+    /**
+     * RS-56: the torrents a search finds on public sites join the DHT index (their metadata is
+     * read from the swarm; the name and size are kept in case it cannot be). Never a private
+     * site's, never a magnet with a private tracker.
+     */
+    private fun noteSeenHits(links: List<fr.lillite.partage.core.SearchHit>) {
+        val public = publicOrigins()
+        links.filter { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && it.origin in public && !hasPrivateTracker(it.link) }
+            .forEach { h -> (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.let { seenBatch.add(Triple(it.hex, h.title, h.size)) } }
+        // One pass every 2 s for all the hits of a search, off the search's thread.
+        if (seenBatch.isNotEmpty() && seenFlushing.compareAndSet(false, true)) {
+            scope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(2_000)
+                seenFlushing.set(false)
+                val batch = generateSequence { seenBatch.poll() }.take(SEEN_BATCH_MAX).toList().distinctBy { it.first }
+                seenBatch.clear()
+                runCatching { torrent.noteSeen(batch) }
+            }
+        }
+    }
+
+    private val seenBatch = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, String?, Long>>()
+    private val seenFlushing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    @Volatile private var publicOriginsCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    /** RS-56: names of the search sources that are public sites (no account, no private tracker), read once a minute. */
+    private fun publicOrigins(): Set<String> {
+        val (at, names) = publicOriginsCache
+        if (System.currentTimeMillis() - at < 60_000) return names
+        val fresh = runCatching {
+            publicSources().map { it.name }.toSet() +
+                sites.sources().filterIsInstance<fr.lillite.partage.search.cardigann.CardigannSource>().filter { !it.careful }.map { it.name }
+        }.getOrDefault(names)
+        publicOriginsCache = System.currentTimeMillis() to fresh
+        return fresh
+    }
+
+    private fun hasPrivateTracker(link: String): Boolean {
+        if (!link.startsWith("magnet:", ignoreCase = true)) return false
+        val trs = link.substringAfter('?').split('&').filter { it.startsWith("tr=", ignoreCase = true) }
+            .mapNotNull { runCatching { java.net.URLDecoder.decode(it.substring(3), "UTF-8") }.getOrNull() }
+        return fr.lillite.partage.core.PrivateTrackers.isPrivate(false, trs)
+    }
 
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
     private val presentInspector = fr.lillite.partage.core.HitInspector { links ->
@@ -1168,7 +1331,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         mode: String = prefs.settings.value.emuleSearchMode,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        return UnifiedSearch(searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(
+            searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
+            carefulTitles = s.carefulTitles,
+        )
     }
 
     /**
@@ -1326,7 +1492,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun wishSearch(q: fr.lillite.partage.core.SearchQuery, emule: Boolean, bt: Boolean, denied: Set<String>): UnifiedSearch {
         val s = prefs.settings.value
         val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
-        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes)
+        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles)
     }
 
     /** A result's link as the engines take it: details pages and links needing the site's cookies read first. */
@@ -1385,6 +1551,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val mediaSearch = fr.lillite.partage.search.media.MediaSearch(wikidata)
     /** IMDb's files on the phone (option, Wi-Fi only). */
     val imdbFiles = fr.lillite.partage.search.media.ImdbDataset(File(mediaDir, "imdb"))
+    /** IMDb's titles in every language (OE-25, option, Wi-Fi only, needs [imdbFiles]). */
+    val imdbAkas = fr.lillite.partage.search.media.ImdbAkas(File(mediaDir, "imdb"), imdbFiles)
+    /** The anime offline database (OE-36, option, Wi-Fi only). */
+    val animeOffline = fr.lillite.partage.search.media.AnimeOfflineDb(File(mediaDir, "animes"))
+    /** Every title of a work, gathered from the databases that know it (OE-16). */
+    val workTitles = fr.lillite.partage.search.media.WorkTitles()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -1395,7 +1567,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
         val st = prefs.settings.value
-        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet())
+        val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet()) +
+            (if (st.animeOffline) setOf("animeoffline") else emptySet())
         val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
         // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
         // TheTVDB's tokens) is not thrown away at each search.
@@ -1403,7 +1576,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dbs = synchronized(mediaDbCache) {
             if (mediaDbCache.size > 64) mediaDbCache.clear()
             built.map { db ->
-                val sig = db.javaClass.name + "|" + keys.hashCode()
+                // the name too: iTunes is one class for several kinds of media (OE-29)
+                val sig = db.javaClass.name + "|" + db.name + "|" + keys.hashCode()
                 mediaDbCache.getOrPut(sig) { db }
             }
         }
@@ -1418,6 +1592,33 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private val mediaDbCache = HashMap<String, fr.lillite.partage.core.MediaDb>()
+
+    /**
+     * The databases that give every title of a work (OE-16): the active ones that can, Wikidata
+     * (when on) and IMDb's titles (when the option is on and its files are here).
+     */
+    fun titleSources(): List<fr.lillite.partage.core.TitleSource> {
+        val (dbs, bridge) = mediaDbs()
+        val st = prefs.settings.value
+        val extra = listOfNotNull(wikidata.takeIf { bridge }, imdbAkas.takeIf { st.imdbAkas && st.imdbFiles && it.ready })
+        return fr.lillite.partage.search.media.MediaCatalog.titleSources(dbs, extra)
+    }
+
+    /**
+     * The other files of the works search, when their option is on, the phone is on Wi-Fi and the copy
+     * is old enough (OE-25: IMDb's titles, a month; OE-36: the anime database, a week).
+     */
+    suspend fun refreshMediaFiles(onWifi: Boolean, force: Boolean = false): Boolean {
+        if (!onWifi) return false
+        val st = prefs.settings.value
+        var any = false
+        if (st.animeOffline && (force || animeOffline.needsRefresh()))
+            any = runCatching { animeOffline.refresh(force) }.onFailure { Journal.w("Médias", "Base des animés : ${it.message}") }.getOrDefault(false) || any
+        val akasWanted = st.imdbAkas && st.imdbFiles && imdbFiles.ready
+        if (akasWanted && (force || imdbAkas.needsRefresh()))
+            any = runCatching { imdbAkas.refresh(force) }.onFailure { Journal.w("Médias", "Titres IMDb : ${it.message}") }.getOrDefault(false) || any
+        return any
+    }
 
     @Volatile private var aniDb: Pair<String, fr.lillite.partage.search.media.AniDbUdp>? = null
 
@@ -1605,20 +1806,26 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
-    /** Activities on screen (the app is « open »). */
-    private val visibleActivities = java.util.concurrent.atomic.AtomicInteger()
-    val appVisible: Boolean get() = visibleActivities.get() > 0
-
     init {
         (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { visibleActivities.incrementAndGet() }
-            override fun onActivityStopped(a: android.app.Activity) { visibleActivities.updateAndGet { maxOf(0, it - 1) } }
+            override fun onActivityStarted(a: android.app.Activity) {
+                if (visibleActivities.incrementAndGet() == 1) onVisibilityChanged()
+            }
+            override fun onActivityStopped(a: android.app.Activity) {
+                val before = visibleActivities.getAndUpdate { maxOf(0, it - 1) }
+                if (before == 1) onVisibilityChanged()
+            }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
             override fun onActivityResumed(a: android.app.Activity) = Unit
             override fun onActivityPaused(a: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
             override fun onActivityDestroyed(a: android.app.Activity) = Unit
         })
+    }
+
+    /** RS-55: the app opened or left: the index's mobile-data rule depends on it. */
+    private fun onVisibilityChanged() {
+        scope.launch(Dispatchers.IO) { runCatching { torrent.apply(torrentSettings(link)) } }
     }
 
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
@@ -1643,6 +1850,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    /** RS-56: the entries of the public feeds join the DHT index (never a private feed's). */
+    private fun noteSeenFeeds() {
+        val seen = rss.feeds.filter { it.enabled && !rss.isPrivate(it) }.flatMap { rss.items[it.url].orEmpty() }.filter { feedSeen.add(it.guid) }.mapNotNull { item ->
+            val hex = item.infoHash?.let { fr.lillite.partage.core.Links.btih(it)?.hex }
+                ?: (item.magnet?.let { fr.lillite.partage.core.Links.parse(it) } as? fr.lillite.partage.core.ParsedLink.Magnet)?.infoHash?.hex
+            hex?.takeIf { !hasPrivateTracker(item.magnet.orEmpty()) }?.let { Triple(it, item.title, item.size) }
+        }
+        if (seen.isNotEmpty()) torrent.noteSeen(seen)
+    }
+
+    /** RS-56: feed entries already passed to the index (each once; the oldest forgotten past 20 000). */
+    private val feedSeen: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : java.util.LinkedHashMap<String, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 20_000
+        }),
+    )
+
     /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
 
@@ -1666,6 +1890,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
                 .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+                .also { _ -> runCatching { noteSeenFeeds() } }
         }
         for (m in matches) {
             val link = m.link ?: continue
@@ -1761,13 +1986,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
             l == Link.MOBILE && bt.profile in setOf(BtProfile.MAX_SPEED, BtProfile.BALANCED) -> bt.withProfile(BtProfile.MOBILE_DATA)
             else -> bt
         }
-        // The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
-        // the user allows mobile data too; never on a poor link nor without any network.
-        val indexerAllowed = !prefs.settings.value.poorLink && (l == Link.WIFI || (l == Link.MOBILE && bt.dhtIndexerOnMobile))
+        val indexerAllowed = indexerAllowed(l, bt)
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
         // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
         val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
         return capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
+    }
+
+    /**
+     * The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
+     * the user allows mobile data too; never on a poor link nor without any network.
+     * RS-55: with the app on screen, the index also runs on mobile data (unless the user excludes it).
+     */
+    private fun indexerAllowed(l: Link, bt: BtSettings): Boolean {
+        if (prefs.settings.value.poorLink) return false
+        val foregroundMobile = appVisible && bt.dhtFullPowerForeground && bt.dhtFullPowerMobile
+        return l == Link.WIFI || (l == Link.MOBILE && (bt.dhtIndexerOnMobile || foregroundMobile))
     }
 
     private fun bundledServers(): List<fr.lillite.partage.ed2k.ServerEntry> = runCatching {
@@ -2058,3 +2292,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
 /** First letter up, except brand names written lower-case on purpose (eMule). */
 private fun String.sentence(): String = if (startsWith("eMule")) this else replaceFirstChar { it.uppercase() }
+
+/** RS-56: search hits passed to the index at once at most. */
+private const val SEEN_BATCH_MAX = 2_000
