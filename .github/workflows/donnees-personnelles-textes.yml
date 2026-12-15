@@ -1,6 +1,8 @@
 # Données personnelles, textes d'une pull request (règle du mainteneur, cahier DP) : titre,
 # description, branche, messages et auteurs des commits, lus par l'API avec le script de main ;
 # aucun fichier de la PR n'est exécuté. Les fichiers sont relus par donnees-personnelles.yml.
+# Avec pull_request, ce fichier YAML est celui de la PR : comme pour tout robot, une PR peut le
+# modifier ; la relecture obligatoire avant fusion et le passage quotidien sur main le rattrapent.
 #
 # Workflow à part pour deux raisons :
 #  - il doit aussi tourner quand le titre ou la description change (« edited »), sans relancer
