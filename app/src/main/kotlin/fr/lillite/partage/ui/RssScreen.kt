@@ -121,6 +121,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
                         OutlinedTextField(again, { again = it.trim() }, label = { Text("Adresse du flux") }, singleLine = true)
                         TextButton({ vm.setRssAddress(f, again, changed) }, enabled = again.startsWith("https://")) { Text("Enregistrer") }
                     }
+                    RssFeedExtras.Section(vm, f) { ch -> edit(f, ch) }
                 }
                 vm.rss.items[f.url].orEmpty().take(100).forEach { i ->
                     Column(Modifier.fillMaxWidth().clickable { (i.magnet ?: i.torrentUrl)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS) } }.padding(start = 28.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {

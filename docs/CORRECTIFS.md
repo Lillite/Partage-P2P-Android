@@ -159,6 +159,17 @@ compilée pour `linux-x86_64`.
   le démarrage rend la main, l'arrêt aussi, et le démarrage finit seul.
 - **Amont.** Non proposé.
 
+## Liaisons ajoutées sans correctif
+
+Certaines fonctions de libtorrent existent déjà mais n'étaient pas exposées en Java. Elles sont
+ajoutées dans `third-party/libtorrent4j/swig` seulement, sans toucher aux sources de libtorrent :
+
+- lot 3b (LD-11) : `session_handle::create_peer_class_ex(char const*)`,
+  `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` et, sur
+  `peer_class_type_filter`, `add_ex(socket_type_t, int)` et `remove_ex(socket_type_t, int)`. Ils
+  donnent aux connexions µTP une classe de pairs à elles, avec leurs propres limites. Vérifié par
+  `AutomationEngineTest.ld8Ld11PriorityAndUtpClass`.
+
 ## Ajouter un correctif
 
 1. Écrire le correctif au format `git diff` (racine des sources du moteur), le nommer

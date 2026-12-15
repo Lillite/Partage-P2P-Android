@@ -77,14 +77,9 @@ object Http {
     internal fun maskPath(path: String): String = PATH_KEY.replace(path, "***")
     private val PATH_KEY = Regex("[A-Za-z0-9]{24,}")
 
-    suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P"): String =
+    /** A GET; LD-33: with a feed's own [headers] (cookies, identifiers), never logged. */
+    suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P", headers: Map<String, String> = emptyMap()): String =
         execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
-            .header("Accept-Language", "fr,en;q=0.8").build())
-
-    /** LD-33: a GET with a feed's own [headers] (cookies, identifiers); never logged. */
-    suspend fun getWith(client: OkHttpClient, url: String, headers: Map<String, String>, userAgent: String = "PartageP2P"): String =
-        if (headers.isEmpty()) get(client, url, userAgent)
-        else execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
             .header("Accept-Language", "fr,en;q=0.8").apply { headers.forEach { (k, v) -> header(k, v) } }.build())
 
     /** A JSON request with the site's [headers] (API keys), for trackers with an API. */

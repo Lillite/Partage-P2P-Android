@@ -2,12 +2,10 @@ package fr.lillite.partage.bittorrent
 
 import kotlinx.serialization.Serializable
 
-/**
- * Lot 3b, rates (LD-8 to LD-18). libtorrent 2.1 has no public way to put a torrent in a peer
- * class of its own, so priorities and shared limits are given as per-torrent limits, worked out
- * again every few seconds from what each torrent uses ([RateShare]). Speeds in bytes per second,
- * 0 = no limit.
- */
+// Lot 3b, rates (LD-8 to LD-18). libtorrent 2.1 has no public way to put a torrent in a peer
+// class of its own, so priorities and shared limits are given as per-torrent limits, worked out
+// again every few seconds from what each torrent uses (RateShare). Speeds in bytes per second,
+// 0 = no limit.
 
 /** LD-8: share of the bandwidth of one torrent against the others. */
 @Serializable
@@ -58,19 +56,19 @@ object RateShare {
             val weights = open.sumOf { it.weight }.toLong()
             val wants = open.associateWith { (it.used + it.used / 2).coerceAtLeast(FLOOR) }
             val satisfied = open.filter { wants.getValue(it) <= left * it.weight / weights }
-            if (satisfied.isEmpty()) {
-                open.forEach { out[it.id] = (left * it.weight / weights).coerceAtLeast(FLOOR) }
-                break
-            }
             satisfied.forEach { out[it.id] = wants.getValue(it); left -= wants.getValue(it) }
             open = open - satisfied.toSet()
-            if (left <= 0) { open.forEach { out[it.id] = FLOOR }; break }
+            // nobody else is under its share (or nothing is left): the rest get theirs, at least the floor
+            if (satisfied.isEmpty() || left <= 0) {
+                open.forEach { out[it.id] = if (left <= 0) FLOOR else (left * it.weight / weights).coerceAtLeast(FLOOR) }
+                open = emptyList()
+            }
         }
         // the torrents with nothing left to give get what is left, by weight: no bandwidth wasted
         val spare = limit - out.values.sum()
         if (spare > 0) {
             val w = demands.sumOf { it.weight }.coerceAtLeast(1)
-            demands.forEach { d -> out[d.id] = out.getValue(d.id) + spare * d.weight / w }
+            demands.forEach { d -> out[d.id] = (out[d.id] ?: 0L) + spare * d.weight / w }
         }
         return out
     }
@@ -142,6 +140,8 @@ data class NetworkLimits(
     val duringCall: CallMode = CallMode.NOTHING,
     val callUpload: Int = 16 * 1024,
     val callDownload: Int = 128 * 1024,
+    /** LD-18: sound played by another app (a video, music) counts as a call. */
+    val duringMedia: Boolean = false,
 ) {
     enum class Roaming(val label: String) { NOTHING("Comme ailleurs"), LIMIT("Limites réduites"), PAUSE("Tout en pause") }
     enum class CallMode(val label: String) { NOTHING("Rien"), LIMIT("Débits réduits"), PAUSE("Tout en pause") }
@@ -160,30 +160,33 @@ data class NetworkLimits(
     data class Decision(val download: Int, val upload: Int, val noUpload: Boolean, val pause: Boolean, val reason: String)
 
     fun decide(now: Now, generalDown: Int, generalUp: Int): Decision {
-        if (now.quotaPaused) return Decision(0, 0, true, true, "Quota de données mobiles atteint")
-        if (now.mobile && now.roaming && roaming == Roaming.PAUSE) return Decision(0, 0, true, true, "Itinérance")
-        if (now.inCall && duringCall == CallMode.PAUSE) return Decision(0, 0, true, true, "Appel en cours")
+        pauseOf(now)?.let { return Decision(0, 0, true, true, it) }
         var down = generalDown
         var up = generalUp
         val why = ArrayList<String>()
-        if (now.mobile && !now.wifi) {
-            if (mobileDownload > 0) down = RateShare.combine(down.toLong(), mobileDownload.toLong()).toInt()
-            if (mobileUpload > 0) up = RateShare.combine(up.toLong(), mobileUpload.toLong()).toInt()
-            if (mobileDownload > 0 || mobileUpload > 0) why += "Données mobiles"
-        }
-        if (now.mobile && now.roaming && roaming == Roaming.LIMIT) {
-            down = RateShare.combine(down.toLong(), roamingDownload.toLong()).toInt()
-            up = RateShare.combine(up.toLong(), roamingUpload.toLong()).toInt()
-            why += "Itinérance"
-        }
-        if (now.inCall && duringCall == CallMode.LIMIT) {
-            down = RateShare.combine(down.toLong(), callDownload.toLong()).toInt()
-            up = RateShare.combine(up.toLong(), callUpload.toLong()).toInt()
-            why += "Appel en cours"
+        for ((label, d, u) in reductions(now)) {
+            if (d > 0) down = RateShare.combine(down.toLong(), d.toLong()).toInt()
+            if (u > 0) up = RateShare.combine(up.toLong(), u.toLong()).toInt()
+            if (d > 0 || u > 0) why += label
         }
         val noUp = (uploadOnlyOnWifi && !now.wifi) || (uploadOnlyCharging && !now.charging)
         if (noUp) why += if (uploadOnlyOnWifi && !now.wifi) "Partage seulement en Wi-Fi" else "Partage seulement sur chargeur"
         return Decision(down, up, noUp, false, why.joinToString(", "))
+    }
+
+    /** Why everything stops now, null = it does not. */
+    private fun pauseOf(now: Now): String? = when {
+        now.quotaPaused -> "Quota de données mobiles atteint"
+        now.mobile && now.roaming && roaming == Roaming.PAUSE -> "Itinérance"
+        now.inCall && duringCall == CallMode.PAUSE -> "Appel en cours"
+        else -> null
+    }
+
+    /** The reduced limits that apply now: why, download, upload (0 = not reduced). */
+    private fun reductions(now: Now): List<Triple<String, Int, Int>> = buildList {
+        if (now.mobile && !now.wifi) add(Triple("Données mobiles", mobileDownload, mobileUpload))
+        if (now.mobile && now.roaming && roaming == Roaming.LIMIT) add(Triple("Itinérance", roamingDownload, roamingUpload))
+        if (now.inCall && duringCall == CallMode.LIMIT) add(Triple("Appel en cours", callDownload, callUpload))
     }
 }
 

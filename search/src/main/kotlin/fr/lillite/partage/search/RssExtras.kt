@@ -58,9 +58,11 @@ object FeedAuth {
     fun shown(name: String, value: String): String = if (isSecret(name)) "••••" else value
 
     /** How to get the cookie of a site, step by step (rule of the project for every key screen). */
-    const val COOKIE_GUIDE = "1. Ouvrez le site dans un navigateur sur ordinateur et connectez-vous.\n" +
-        "2. Ouvrez les outils de développement (touche F12), onglet « Réseau » (Network).\n" +
-        "3. Rechargez la page, touchez la première requête, puis « En-têtes de requête ».\n" +
-        "4. Copiez la valeur de la ligne « Cookie » et collez-la ici.\n" +
-        "Le cookie est gardé chiffré sur le téléphone et n'est jamais écrit dans le journal."
+    val COOKIE_GUIDE = """
+        1. Ouvrez le site dans un navigateur sur ordinateur et connectez-vous.
+        2. Ouvrez les outils de développement (touche F12), onglet « Réseau » (Network).
+        3. Rechargez la page, touchez la première requête, puis « En-têtes de requête ».
+        4. Copiez la valeur de la ligne « Cookie » et collez-la ici.
+        Le cookie est gardé chiffré sur le téléphone et n'est jamais écrit dans le journal.
+    """.trimIndent()
 }

@@ -7,7 +7,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 
-/** Lot 3b, security (LD-26 to LD-31). Pure pieces and the NAT-PMP client. */
+// Lot 3b, security (LD-26 to LD-31). Pure pieces and the NAT-PMP client.
 
 /**
  * LD-26: peers that take and never give, on top of the « excessive download » rule that already
@@ -41,18 +41,25 @@ object LeechRule {
      * Null: keep the peer. [before] is the same peer a while ago (null at the first look);
      * [torrentSize] the size of what is shared.
      */
-    fun judge(now: Seen, before: Seen?, torrentSize: Long): Why? {
-        if (now.gaveUs > 0) return null
-        val c = now.client.lowercase()
-        if (KNOWN.any { it in c } && now.tookFromUs > 0) return Why.KNOWN_CLIENT
-        if (before != null && now.progress + 0.01f < before.progress) return Why.PROGRESS_BACKWARDS
+    fun judge(now: Seen, before: Seen?, torrentSize: Long): Why? = when {
+        now.gaveUs > 0 -> null
+
+        KNOWN.any { it in now.client.lowercase() } && now.tookFromUs > 0 -> Why.KNOWN_CLIENT
+
+        before != null && now.progress + 0.01f < before.progress -> Why.PROGRESS_BACKWARDS
+
         // claims to have grown by more than it could have got from the whole swarm in that time is
         // not knowable; what is knowable: it says it has all, yet keeps taking from us
-        if (torrentSize > 0 && now.progress >= 1f && now.tookFromUs > torrentSize / 10 && before != null &&
-            now.tookFromUs > before.tookFromUs
-        ) return Why.IMPOSSIBLE_PROGRESS
-        return null
+        before != null && saysCompleteYetTakes(now, before, torrentSize) -> Why.IMPOSSIBLE_PROGRESS
+
+        else -> null
     }
+
+    private fun saysCompleteYetTakes(now: Seen, before: Seen, torrentSize: Long): Boolean =
+        torrentSize > 0 && now.progress >= 1f && takesStill(now, before, torrentSize)
+
+    private fun takesStill(now: Seen, before: Seen, torrentSize: Long): Boolean =
+        now.tookFromUs > torrentSize / 10 && now.tookFromUs > before.tookFromUs
 }
 
 /** LD-27: the user's own list of banned clients, as regular expressions on the client name. */

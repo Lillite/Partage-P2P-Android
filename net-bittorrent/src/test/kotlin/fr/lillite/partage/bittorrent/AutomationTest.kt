@@ -247,6 +247,16 @@ class AutomationTest {
         assertNull(here.finalRatio)
     }
 
+    @Test fun ld25ExtractionOfBitTorrentAndByCategory() {
+        assertTrue(BtAutomationSettings().extractChoice(true, "x"))
+        assertFalse(BtAutomationSettings().extractChoice(false, "x"))
+        assertTrue(BtAutomationSettings(extract = true).extractChoice(false, "x"))
+        assertFalse(BtAutomationSettings(extract = false).extractChoice(true, "x"))
+        val films = BtAutomationSettings(extractCategories = setOf("Films"))
+        assertTrue(films.extractChoice(true, "Films/HD"))
+        assertFalse(films.extractChoice(true, "Musique"))
+    }
+
     @Test fun ld26LeechersButNeverASource() {
         val x = LeechRule.Seen("Xunlei 0.0.1", 0f, 0, 10)
         assertEquals(LeechRule.Why.KNOWN_CLIENT, LeechRule.judge(x, null, 100))

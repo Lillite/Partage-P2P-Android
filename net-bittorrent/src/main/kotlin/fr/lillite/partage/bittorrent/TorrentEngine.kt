@@ -377,13 +377,8 @@ class TorrentEngine(
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         val a0 = settings.automation
-        val a1 = newSettings.automation
-        val utpChanged = a0.utpDownloadLimit != a1.utpDownloadLimit || a0.utpUploadLimit != a1.utpUploadLimit
-        val rangesChanged = a0.countryFilter != a1.countryFilter || a0.blocklistUrls != a1.blocklistUrls
         settings = newSettings
-        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0 }
-        if (rangesChanged && session.isRunning) applyIpFilter()
-        if (utpChanged && session.isRunning) applyUtpClass()
+        applyAutomationChange(a0, newSettings.automation)
         if (filterChanged && session.isRunning) applyIpFilter()
         if (lanChanged && session.isRunning) applyPeerClasses()
         if (portChanged) sessionPort = newSettings.listenPort
@@ -392,6 +387,15 @@ class TorrentEngine(
             session.applySettings(effectivePack())
             forEachHandle { applyPerTorrent(it) }
         }
+    }
+
+    /** Lot 3b: what changes in the session when the automation settings change (under [sessionLock]). */
+    private fun applyAutomationChange(a0: BtAutomationSettings, a1: BtAutomationSettings) {
+        val utpChanged = a0.utpDownloadLimit != a1.utpDownloadLimit || a0.utpUploadLimit != a1.utpUploadLimit
+        val rangesChanged = a0.countryFilter != a1.countryFilter || a0.blocklistUrls != a1.blocklistUrls
+        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0 }
+        if (rangesChanged && session.isRunning) applyIpFilter()
+        if (utpChanged && session.isRunning) applyUtpClass()
     }
 
     private fun altNow() = settings.altSpeed || settings.schedule.isActive(java.time.LocalDateTime.now())
@@ -3132,12 +3136,15 @@ class TorrentEngine(
         val list = _torrents.value
         val anyPriority = list.any { meta[it.id].priority != BandwidthPriority.NORMAL }
         if (!anyPriority && a.rateGroups.isEmpty()) {
-            if (shared.isNotEmpty()) forEachHandle { h ->
-                val id = idOf(h)
-                if (shared.remove(id)) ownLimits[id]?.let { (d, u) -> h.setDownloadLimit(d); h.setUploadLimit(u) }
-            }
+            if (shared.isNotEmpty()) applyShares(emptyMap(), emptyMap())
             return
         }
+        val (down, upl) = shares(list, anyPriority)
+        applyShares(down, upl)
+    }
+
+    /** LD-8 to LD-10: the limit of each torrent from the priorities and the groups (download, upload). */
+    private fun shares(list: List<BtTorrent>, anyPriority: Boolean): Pair<Map<String, Long>, Map<String, Long>> {
         val (gDown, gUp) = automationLimits(settings.downloadLimit, settings.uploadLimit)
         val active = list.filter { it.state == TransferState.DOWNLOADING || it.state == TransferState.SEEDING || it.state == TransferState.STALLED }
         fun demands(sel: List<BtTorrent>, up: Boolean) = sel.map { t ->
@@ -3149,11 +3156,16 @@ class TorrentEngine(
             RateShare.share(gDown.toLong(), demands(active, false)).forEach { (k, v) -> down[k] = v }
             RateShare.share(gUp.toLong(), demands(active, true)).forEach { (k, v) -> upl[k] = v }
         }
-        for (g in a.rateGroups) {
+        for (g in settings.automation.rateGroups) {
             val members = active.filter { g.contains(it.id, it.category, it.tags) }
             RateShare.share(g.downloadLimit.toLong(), demands(members, false)).forEach { (k, v) -> down[k] = RateShare.combine(down[k] ?: 0, v) }
             RateShare.share(g.uploadLimit.toLong(), demands(members, true)).forEach { (k, v) -> upl[k] = RateShare.combine(upl[k] ?: 0, v) }
         }
+        return down to upl
+    }
+
+    /** Sets the shares; a torrent without one gets its own limits back. */
+    private fun applyShares(down: Map<String, Long>, upl: Map<String, Long>) {
         forEachHandle { h ->
             val id = idOf(h)
             val own = ownLimits.getOrPut(id) { h.getDownloadLimit() to h.getUploadLimit() }
@@ -3267,6 +3279,20 @@ class TorrentEngine(
         onSuperseded(id, why)
     }
 
+    /** LD-7: [markSuperseded] once only (a feed is read again every few minutes). */
+    fun markSupersededOnce(id: String, why: String) {
+        if (meta[id].superseded.isEmpty() && _torrents.value.any { it.id == id }) markSuperseded(id, why)
+    }
+
+    /** LD-7: the warning is put away (the user checked). */
+    fun clearSuperseded(id: String) = meta.update(id) { it.copy(superseded = "") }
+
+    /** LD-7: why [id] seems replaced, empty = it does not. */
+    fun supersededOf(id: String): String = meta[id].superseded
+
+    /** LD-8: the share of the bandwidth of [id]. */
+    fun priorityOf(id: String): BandwidthPriority = meta[id].priority
+
     /** LD-7: the app shows a notification. */
     @Volatile var onSuperseded: (String, String) -> Unit = { _, _ -> }
 
@@ -3292,6 +3318,20 @@ class TorrentEngine(
         session.swig().set_peer_class_ex(utpClass, info)
     }
 
+    /** LD-11, for the tests: the limits of the µTP class (download, upload), null = no class. */
+    internal fun utpClassLimits(): Pair<Int, Int>? = synchronized(sessionLock) {
+        if (utpClass < 0 || !session.isRunning) return null
+        val info = session.swig().get_peer_class_ex(utpClass)
+        info.download_limit to info.upload_limit
+    }
+
+    /** LD-14, for the tests: the general limits the session applies now (download, upload). */
+    internal fun sessionRateLimits(): Pair<Int, Int> = synchronized(sessionLock) {
+        val p = session.swig().get_settings()
+        p.get_int(org.libtorrent4j.swig.settings_pack.int_types.download_rate_limit.swigValue()) to
+            p.get_int(org.libtorrent4j.swig.settings_pack.int_types.upload_rate_limit.swigValue())
+    }
+
     // LD-20 to LD-23: automation of the torrents
 
     private var stallWatch = StallWatch(0)
@@ -3306,14 +3346,18 @@ class TorrentEngine(
         if (a.stallMinutes > 0) {
             if (stallWatch.minutesSet != a.stallMinutes) stallWatch = StallWatch(a.stallMinutes)
             val now = System.currentTimeMillis()
-            for (t in list) when (stallWatch.look(t, now)) {
-                StallWatch.Act.REANNOUNCE -> withHandle(t.id) { h ->
-                    h.forceReannounce(); h.forceDHTAnnounce(); torrentLog.add(t.id, "Aucun pair depuis ${a.stallMinutes} min : nouvelle annonce")
+            for (t in list) {
+                when (stallWatch.look(t, now)) {
+                    StallWatch.Act.REANNOUNCE -> withHandle(t.id) { h ->
+                        h.forceReannounce(); h.forceDHTAnnounce(); torrentLog.add(t.id, "Aucun pair depuis ${a.stallMinutes} min : nouvelle annonce")
+                    }
+
+                    StallWatch.Act.RESTART -> withHandle(t.id) { h ->
+                        h.pause(); h.resume(); torrentLog.add(t.id, "Toujours aucun pair : pause et reprise")
+                    }
+
+                    StallWatch.Act.NOTHING -> Unit
                 }
-                StallWatch.Act.RESTART -> withHandle(t.id) { h ->
-                    h.pause(); h.resume(); torrentLog.add(t.id, "Toujours aucun pair : pause et reprise")
-                }
-                StallWatch.Act.NOTHING -> Unit
             }
             stallWatch.forget(list.map { it.id }.toSet())
         }
@@ -3327,8 +3371,8 @@ class TorrentEngine(
     private fun smartSeed(list: List<BtTorrent>) {
         val want = if (!settings.automation.smartSeeding || !settings.queueing) emptySet() else
             SmartSeeding.order(list.filter { it.totalSeedsInSwarm <= 1 && it.totalPeersInSwarm > 0 && !it.isPrivate }).take(3).toSet()
-        for (id in smartForced.toList() - want) withHandle(id) { h ->
-            h.setFlags(TorrentFlags.AUTO_MANAGED); smartForced.remove(id)
+        for (id in smartForced.toList() - want) {
+            withHandle(id) { h -> h.setFlags(TorrentFlags.AUTO_MANAGED); smartForced.remove(id) }
         }
         for (id in want - smartForced) {
             val t = list.firstOrNull { it.id == id } ?: continue

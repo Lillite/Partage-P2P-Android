@@ -48,7 +48,7 @@ class RssExtrasTest {
             assertEquals(mapOf("Cookie" to "session=topsecret"), rss.headersOf(feed))
             rss.setFeeds(listOf(feed))
             assertFalse("jamais en clair", java.io.File(dir, "rss.json").readText().contains("topsecret"))
-            kotlinx.coroutines.runBlocking { Http.getWith(Http.client, server.url("/rss").toString(), rss.headersOf(feed)) }
+            kotlinx.coroutines.runBlocking { Http.get(Http.client, server.url("/rss").toString(), headers = rss.headersOf(feed)) }
             assertEquals("session=topsecret", server.takeRequest().headers["Cookie"])
         } finally {
             server.close()

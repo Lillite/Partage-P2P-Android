@@ -302,7 +302,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         // A private tracker: one reading at a time, paced, paused after « slow down » (429, 503).
         val xml = SitePolicy.exclusive(key, private) {
             SitePolicy.pace(key, feed.name, private)
-            try { Http.getWith(client, url, headersOf(feed)).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
+            try { Http.get(client, url, headers = headersOf(feed)).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
         return feedItems(xml, private || looksPrivate(url)).map { LinkRewrite.applyTo(it, feed.rewrites) }

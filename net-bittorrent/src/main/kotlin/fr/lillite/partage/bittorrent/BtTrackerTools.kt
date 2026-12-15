@@ -2,10 +2,8 @@ package fr.lillite.partage.bittorrent
 
 import kotlinx.serialization.Serializable
 
-/**
- * Lot 3b, trackers (LD-1 to LD-7). Pure pieces: the engine gives them what libtorrent says and
- * applies what they decide. A private torrent never gets a tracker from here (LD-36).
- */
+// Lot 3b, trackers (LD-1 to LD-7). Pure pieces: the engine gives them what libtorrent says and
+// applies what they decide. A private torrent never gets a tracker from here (LD-36).
 
 /** LD-1: how the trackers of one torrent are doing, worst first. */
 enum class TrackerHealth(val label: String) {
@@ -49,10 +47,14 @@ data class TrackerFilter(
 
     fun matches(t: BtTorrent, health: TrackerHealth?): Boolean = when (kind) {
         Kind.ALL -> true
+
         Kind.ERROR -> health == TrackerHealth.ERROR
+
         Kind.WARNING -> health == TrackerHealth.WARNING
+
         // a torrent without any tracker has none that works either
         Kind.NONE_WORKING -> health == TrackerHealth.NONE_WORKING || health == TrackerHealth.NONE
+
         Kind.HOST -> t.trackerHosts.any { it.equals(host.trim(), ignoreCase = true) }
     }
 
@@ -207,12 +209,12 @@ object Superseded {
         .replace(Regex("""\b(v\d+|repack\d*|proper|real|rerip|\d{4}[.-]\d{2}[.-]\d{2})\b"""), " ")
         .replace(Regex("""\[[^]]*]|\([^)]*\)"""), " ")
         .replace(Regex("[._\\-]+"), " ")
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(Regex("""\s+"""), " ").trim()
 
     private fun rank(s: String): Int {
         val l = s.lowercase()
         val v = Regex("""\bv(\d+)\b""").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-        val tags = listOf("repack", "proper", "real", "rerip").count { Regex("\\b$it\\d*\\b").containsMatchIn(l) }
+        val tags = listOf("repack", "proper", "real", "rerip").count { Regex("""\b$it\d*\b""").containsMatchIn(l) }
         return v * 10 + tags
     }
 }

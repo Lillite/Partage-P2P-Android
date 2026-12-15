@@ -4,7 +4,7 @@ import fr.lillite.partage.core.TransferState
 import kotlinx.serialization.Serializable
 import java.time.LocalDateTime
 
-/** Lot 3b, planning and automation (LD-19 to LD-24). Pure pieces, applied by the engine. */
+// Lot 3b, planning and automation (LD-19 to LD-24). Pure pieces, applied by the engine.
 
 /** LD-19: what one hour of the week does. */
 @Serializable
@@ -85,21 +85,26 @@ data class AutoRemove(
         if (!enabled) return emptyList()
         val done = all.filter { it.completedAt > 0 && it.progress >= 1f && !kept(it.category) }.sortedBy { it.completedAt }
         val out = LinkedHashMap<String, Pair<BtTorrent, String>>()
-        for (t in done) {
-            if (ratio > 0f && t.ratio >= ratio) out[t.id] = t to "ratio ${"%.2f".format(t.ratio)} atteint"
-            else if (ageDays > 0 && nowMs - t.completedAt >= ageDays * DAY_MS) out[t.id] = t to "terminé depuis plus de $ageDays j"
-        }
-        if (minFreeMiB > 0) {
-            var free = freeBytes
-            val want = minFreeMiB * 1024 * 1024
-            // only removing files frees space
-            if (withFiles) for (t in done) {
-                if (free >= want) break
-                if (t.id !in out) out[t.id] = t to "espace libre sous $minFreeMiB Mio"
-                free += t.totalWanted
-            }
-        }
+        for (t in done) reasonOf(t, nowMs)?.let { out[t.id] = t to it }
+        // only removing files frees space
+        if (minFreeMiB > 0 && withFiles) freeSpace(done, freeBytes, out)
         return out.values.toList()
+    }
+
+    private fun reasonOf(t: BtTorrent, nowMs: Long): String? = when {
+        ratio > 0f && t.ratio >= ratio -> "ratio ${"%.2f".format(t.ratio)} atteint"
+        ageDays > 0 && nowMs - t.completedAt >= ageDays * DAY_MS -> "terminé depuis plus de $ageDays j"
+        else -> null
+    }
+
+    private fun freeSpace(done: List<BtTorrent>, freeBytes: Long, out: MutableMap<String, Pair<BtTorrent, String>>) {
+        var free = freeBytes
+        val want = minFreeMiB * 1024L * 1024
+        for (t in done) {
+            if (free >= want) break
+            if (t.id !in out) out[t.id] = t to "espace libre sous $minFreeMiB Mio"
+            free += t.totalWanted
+        }
     }
 
     private fun kept(category: String): Boolean = keepCategories.any { category == it || category.startsWith("$it/") }

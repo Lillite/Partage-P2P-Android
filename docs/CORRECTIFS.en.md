@@ -157,6 +157,17 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   start returns, so does the stop, and the start ends alone.
 - **Upstream.** Not proposed.
 
+## Bindings added without a patch
+
+Some libtorrent functions already exist but were not exposed to Java. They are added in
+`third-party/libtorrent4j/swig` only, without touching libtorrent's sources:
+
+- lot 3b (LD-11): `session_handle::create_peer_class_ex(char const*)`,
+  `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` and, on
+  `peer_class_type_filter`, `add_ex(socket_type_t, int)` and `remove_ex(socket_type_t, int)`. They
+  give µTP connections a peer class of their own, with their own limits. Checked by
+  `AutomationEngineTest.ld8Ld11PriorityAndUtpClass`.
+
 ## Adding a patch
 
 1. Write the patch in `git diff` format (root of the engine sources), name it

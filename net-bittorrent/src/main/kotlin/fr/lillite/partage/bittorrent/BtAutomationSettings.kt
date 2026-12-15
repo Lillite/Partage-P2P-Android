@@ -57,4 +57,14 @@ data class BtAutomationSettings(
     val vpnGateway: String = "10.2.0.1",
     /** LD-31: the port another VPN forwards, typed from its site (0 = none). */
     val vpnForwardedPort: Int = 0,
-)
+    /** LD-25: archives of finished torrents are unpacked; null = the general choice (Réglages › Fichiers). */
+    val extract: Boolean? = null,
+    /** LD-25: only torrents of these categories are unpacked (a sub-category is covered); empty = all. */
+    val extractCategories: Set<String> = emptySet(),
+) {
+    /** LD-25: whether the archives of a finished torrent of [category] are unpacked. */
+    fun extractChoice(general: Boolean, category: String): Boolean {
+        if (!(extract ?: general)) return false
+        return extractCategories.isEmpty() || extractCategories.any { category == it || category.startsWith("$it/") }
+    }
+}

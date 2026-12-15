@@ -37,6 +37,10 @@ class PartageApp : Application() {
     lateinit var btOrganizer: BtOrganizer
         private set
 
+    /** Lot 3b: phone state, mobile quota, VPN interfaces and country ranges for BitTorrent. */
+    lateinit var btAutomation: BtAutomationWatch
+        private set
+
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
@@ -76,6 +80,8 @@ class PartageApp : Application() {
         // Watched folders and « everything is done » (lot 3a).
         btOrganizer = BtOrganizer(this, engines)
         btOrganizer.start()
+        btAutomation = BtAutomationWatch(this, engines)
+        btAutomation.start()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
