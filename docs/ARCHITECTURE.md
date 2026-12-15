@@ -173,5 +173,6 @@ mise en ligne.
 | un réglage | la classe de réglages concernée (voir [REGLAGES.md](REGLAGES.md)), l'écran, puis `reglages.py --ecrire` |
 | un réseau | un module `net-<réseau>` dépendant de `core` seulement, branché dans `Engines.kt` |
 | un écran | `app/…/ui/` |
+| une fonction ou une dépendance | sa ligne dans [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) : la tâche Gradle `docsOrigines` les copie dans l'appli, lues par `core/…/origins/Origins.kt` (page « Origines, projets et licences ») |
 
 Le guide complet du contributeur est [CONTRIBUER.md](CONTRIBUER.md).
