@@ -76,7 +76,8 @@ class OrganizeEngineTest {
             assertTrue("aucun suffixe", dl.walk().none { it.name.endsWith(PartSuffix.SUFFIX) })
             waitFor(10) { File(copies, "pack.torrent").isFile }
             assertEquals(id, org.libtorrent4j.TorrentInfo(File(copies, "pack.torrent").readBytes()).infoHashes().best.toHex())
-            assertEquals(File(dl.absolutePath).absolutePath, File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath)
+            // the list of torrents is refreshed by the status poll: the move to the final folder shows there a moment later
+            waitFor(10, state) { File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath == dl.absolutePath }
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()
