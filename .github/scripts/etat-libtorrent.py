@@ -52,6 +52,23 @@ def noeuds_rb(v):
     return n, vus
 
 
+def vecteur(v):
+    """Éléments d'un std::vector (ou d'une classe qui en hérite), lus directement."""
+    w = v
+    for _ in range(4):  # aux::vector, torrent_list… héritent de std::vector
+        try:
+            impl = w["_M_impl"]
+            debut, fin = impl["_M_start"], impl["_M_finish"]
+            n = (int(fin) - int(debut)) // max(1, debut.dereference().type.sizeof)
+            return [(debut + i).dereference() for i in range(min(n, 1000))]
+        except gdb.error:
+            champs = w.type.strip_typedefs().fields()
+            if not champs or not champs[0].is_base_class:
+                return None
+            w = w[champs[0]]
+    return None
+
+
 def taille(v):
     if not isinstance(v, gdb.Value):
         return "?"
@@ -64,7 +81,9 @@ def taille(v):
             return int(w)
         except gdb.error:
             pass
-    el = elements(v)
+    el = vecteur(v)
+    if el is None:
+        el = elements(v)
     return "?" if el is None else len(el)
 
 
@@ -90,18 +109,29 @@ for inf in gdb.inferiors():
     for th in inf.threads():
         th.switch()
         f = gdb.newest_frame()
+        type_session = None  # « libtorrent::session * », lu sur le symbole de ~session
         while f is not None:
             nom = f.name() or ""
-            if "session_impl::" in nom or "libtorrent::session::~session" in nom:
-                try:
+            try:
+                if "libtorrent::session::~session" in nom and f.function() is not None:
+                    params = f.function().type.fields()
+                    if params:
+                        type_session = params[0].type.strip_typedefs()
+                if "session_impl::" in nom:
                     t = f.read_var("this")
-                    if "~session" in nom:
-                        # session::~session : l'implémentation est derrière m_impl (shared_ptr).
-                        t = t.dereference()["m_impl"]["_M_ptr"]
                     if int(t) and int(t) not in sessions:
                         sessions[int(t)] = t.dereference()
-                except (gdb.error, ValueError):
-                    print("(fil %d, %s : « this » non lisible, variable optimisée)" % (th.num, nom))
+                elif "delete_1session" in nom and type_session is not None:
+                    # Session en cours de destruction : son « this » est optimisé dans ~session,
+                    # mais le pointeur passé par Java (jarg1) est lisible ; l'implémentation est
+                    # derrière m_impl (shared_ptr).
+                    ses = gdb.Value(int(f.read_var("jarg1"))).cast(type_session).dereference()
+                    t = ses["m_impl"]["_M_ptr"]
+                    if int(t) and int(t) not in sessions:
+                        print("(session en cours de destruction : 0x%x, fil %d)" % (int(t), th.num))
+                        sessions[int(t)] = t.dereference()
+            except (gdb.error, ValueError, RuntimeError) as x:
+                print("(fil %d, %s : illisible, %s)" % (th.num, nom[:60], str(x).splitlines()[0][:80]))
             f = f.older()
 
 print("Sessions libtorrent trouvées : %d" % len(sessions))
@@ -112,7 +142,7 @@ for adr, s in sessions.items():
     for c in ["m_undead_peers", "m_connections", "m_listen_sockets",
               "m_utp_socket_manager.m_utp_sockets", "m_utp_socket_manager.m_stalled_sockets",
               "m_tracker_manager.m_http_conns", "m_tracker_manager.m_udp_conns",
-              "m_tracker_manager.m_queued", "m_torrents.m_array"]:
+              "m_tracker_manager.m_queued", "m_torrents"]:
         print("  %s : %s élément(s)" % (c, taille(champ(s, c))))
     try:
         mm = champ(s, "m_utp_socket_manager.m_utp_sockets")
@@ -131,11 +161,12 @@ for adr, s in sessions.items():
                 break
     except Exception as x:
         print("  utp: illisible (%s)" % x)
-    for i, e in enumerate(elements(champ(s, "m_undead_peers")) or []):
+    for i, e in enumerate(vecteur(champ(s, "m_undead_peers")) if isinstance(champ(s, "m_undead_peers"), gdb.Value) else []):
         print("  undead[%d] = %s" % (i, court(e, 200)))
         if i > 50:
             break
-    for i, e in enumerate(elements(champ(s, "m_listen_sockets")) or []):
+    ls = champ(s, "m_listen_sockets")
+    for i, e in enumerate((vecteur(ls) or []) if isinstance(ls, gdb.Value) else []):
         try:
             l = pointe(e)
             print("  listen[%d] : udp write_blocked=%s" % (i, court(champ(pointe(l["udp_sock"]), "write_blocked"))))
