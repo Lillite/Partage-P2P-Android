@@ -150,3 +150,10 @@
 - Action à la fin d'un téléchargement, à une limite de partage (dont une limite d'inactivité) et quand tout est terminé ; arrêt automatique à la réception des métadonnées ou après la vérification.
 - Onglet Fichiers : texte d'un .nfo, contenu d'une archive .zip encore en téléchargement, déplacer un seul fichier, données déjà ailleurs, ordre de téléchargement des fichiers.
 - Liens magnet « xs= » et « as= » pris en compte (jamais hors de son tracker pour un torrent privé), vitesse d'écriture des dossiers mesurée (aussi dans Santé de l'appli), cartes mémoire et clés USB dans le sélecteur de dossiers.
+
+# Origines, projets et licences
+- Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
+- Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.
+- Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
+- Le texte complet de la licence GPL de l'appli, lisible hors connexion.
+- « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.

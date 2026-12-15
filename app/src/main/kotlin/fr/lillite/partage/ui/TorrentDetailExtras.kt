@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
@@ -106,7 +107,7 @@ internal fun InfoExtras(vm: MainViewModel, t: BtTorrent, d: BtDetail, adv: Torre
             CopyLine(vm, "Commentaire", adv.comment)
             // LB-11: the links of the comment open in the browser
             Regex("""https?://[^\s<>"]+""").findAll(adv.comment).map { it.value }.distinct().take(3).forEach { url ->
-                TextButton({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
+                TextButton({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
                     Text("Ouvrir $url", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -49,14 +49,21 @@ feature.compose <ssl>on :
     <openssl-lib>$(OPENSSL_ROOT)/lib
     ;
 
+# Boost 1.93 : Boost.JSON (trackers WebTorrent de libtorrent, en mode « header only ») appelle
+# boost::charconv::to_chars, qui n'existe que dans la bibliothèque compilée de Boost.Charconv.
+# Ses deux sources sont compilées ici, dans la même bibliothèque (rien si Boost n'en a pas).
+CHARCONV_SRC = [ GLOB $(BOOST_ROOT)/libs/charconv/src : to_chars.cpp from_chars.cpp ] ;
+
 lib torrent4j
 
     : # sources
 	 libtorrent_jni.cpp
+	 $(CHARCONV_SRC)
 
     : # requirements
     <conditional>@libtorrent_linking
     <include>.
+    <define>BOOST_CHARCONV_SOURCE
 
     : # default build
     <link>shared
