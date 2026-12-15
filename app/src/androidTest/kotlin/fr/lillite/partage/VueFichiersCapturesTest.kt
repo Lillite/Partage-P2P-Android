@@ -8,10 +8,12 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -50,7 +52,10 @@ class VueFichiersCapturesTest {
         app.prefs.update { it.copy(theme = "light") }
         compose.onNode(hasText("eMule") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithText("Clients").onFirst().performClick()
+        // « Clients » is the 6th sub-tab: off screen on a phone, scrolled into view before the tap
+        val clients = hasText("Clients") and isSelectable()
+        compose.onNode(clients).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(clients and isSelected()).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         capturer("vf-clients-annuaire-clair")
         app.prefs.update { it.copy(theme = "dark") }
@@ -59,7 +64,7 @@ class VueFichiersCapturesTest {
         // a request to an address of the test network that nobody serves: the window shows its step,
         // then (eMule stopped or nobody answering) the reason and « Réessayer »
         Thread { app.engines.ed2k.community.askShared("10.0.2.250", 4662, "Exemple") }.start()
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Fichiers de Exemple").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Fichiers de Exemple").fetchSemanticsNodes().isNotEmpty() }
         capturer("vf-fichiers-demande-sombre")
         app.prefs.update { it.copy(theme = "light") }
         capturer("vf-fichiers-demande-clair")
