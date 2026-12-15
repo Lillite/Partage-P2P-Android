@@ -81,6 +81,17 @@ def taille(v):
             return int(w)
         except gdb.error:
             pass
+    try:  # std::deque
+        impl = v["_M_impl"]
+        debut, fin = impl["_M_start"], impl["_M_finish"]
+        par_bloc = int(debut["_M_last"]) - int(debut["_M_first"])
+        if par_bloc > 0 and "_M_node" in [f.name for f in debut.type.strip_typedefs().fields()]:
+            taille_el = max(1, debut["_M_cur"].dereference().type.sizeof)
+            blocs = (int(fin["_M_node"]) - int(debut["_M_node"])) // 8
+            return (blocs - 1) * (par_bloc // taille_el) + (int(fin["_M_cur"]) - int(fin["_M_first"])) // taille_el \
+                + (int(debut["_M_last"]) - int(debut["_M_cur"])) // taille_el
+    except gdb.error:
+        pass
     el = vecteur(v)
     if el is None:
         el = elements(v)
@@ -142,7 +153,7 @@ for adr, s in sessions.items():
     for c in ["m_undead_peers", "m_connections", "m_listen_sockets",
               "m_utp_socket_manager.m_utp_sockets", "m_utp_socket_manager.m_stalled_sockets",
               "m_tracker_manager.m_http_conns", "m_tracker_manager.m_udp_conns",
-              "m_tracker_manager.m_queued", "m_torrents"]:
+              "m_tracker_manager.m_queued", "m_tracker_manager.m_websocket_conns", "m_torrents"]:
         print("  %s : %s élément(s)" % (c, taille(champ(s, c))))
     try:
         mm = champ(s, "m_utp_socket_manager.m_utp_sockets")
@@ -172,3 +183,25 @@ for adr, s in sessions.items():
             print("  listen[%d] : udp write_blocked=%s" % (i, court(champ(pointe(l["udp_sock"]), "write_blocked"))))
         except gdb.error as x:
             print("  listen[%d] : illisible (%s)" % (i, x))
+    # Trackers WebSocket (WebTorrent) : une connexion qui garde une annonce « stopped » retient
+    # la fermeture (tracker_manager::empty() les compte), même si le tracker ne répond jamais.
+    ws = champ(s, "m_tracker_manager.m_websocket_conns")
+    try:
+        h = ws["_M_h"]
+        noeud = h["_M_before_begin"]["_M_nxt"]
+        t_val = ws.type.strip_typedefs().template_argument(1)  # shared_ptr<websocket_tracker_connection>
+        t_cle = gdb.lookup_type("std::string") if False else ws.type.strip_typedefs().template_argument(0)
+        i = 0
+        while int(noeud) and i < 50:
+            base = int(noeud) + 8  # après _M_nxt
+            cle = gdb.Value(base).cast(t_cle.pointer()).dereference()
+            val = gdb.Value(base + t_cle.sizeof).cast(t_val.pointer()).dereference()
+            c = pointe(val)
+            ws_ptr = champ(c, "m_websocket")
+            ouvert = "non" if isinstance(ws_ptr, gdb.Value) and int(ws_ptr["_M_ptr"]) == 0 else "oui"
+            print("  websocket[%d] : %s, socket présente=%s, en attente=%s, rappels=%s" % (
+                i, court(cle, 120), ouvert, taille(champ(c, "m_pending")), taille(champ(c, "m_callbacks"))))
+            noeud = noeud["_M_nxt"]
+            i += 1
+    except Exception as x:
+        print("  websocket : illisible (%s)" % str(x).splitlines()[0][:120])

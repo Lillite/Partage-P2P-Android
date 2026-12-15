@@ -50,6 +50,10 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   un torrent I2P sans mode mixte. Les adresses reçues sont contrôlées (udp/http/https, port, pas
   d'identifiants, 300 caractères) et mises en file (`pop_tex_trackers()`, liaison
   `pop_tex_trackers_ex`) : jamais ajoutées au torrent, l'appli les teste avant tout usage.
+  `0008-websocket-close-on-shutdown.patch` : à l'arrêt, une connexion à un tracker WebSocket
+  en cours d'établissement est fermée net, et sa fermeture polie est bornée à 2 s ; sans cela un
+  tracker wss muet bloquait la fermeture de la session sans fin (ticket #112). Test :
+  `FermetureWebSocketTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

@@ -30,6 +30,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection des torrents privés : `PrivateTorrentTest` |
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | fonction : test C++ `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | fonction : `PublicTrackersEngineTest` |
+| libtorrent 0008-websocket-close-on-shutdown | +22 / −1 | `websocket_stream.cpp` | fonction : `FermetureWebSocketTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
@@ -129,6 +130,22 @@ compilée pour `linux-x86_64`.
 - **Vérification.** `PublicTrackersEngineTest`.
 - **Amont.** Non proposé. L'extension avait été retirée en amont pour des abus : la validation des
   adresses reçues et la file de test sont la réponse à ce risque.
+
+### 0008-websocket-close-on-shutdown
+
+- **Problème** (ticket #112). À l'arrêt de la session, `websocket_stream::close()` (connexions aux
+  trackers WebSocket, WebTorrent) laissait en suspens, sans limite de temps, soit la connexion en
+  cours (résolution, TCP, TLS ou poignée de main WebSocket : un tracker qui accepte la connexion et
+  ne répond pas), soit la fermeture polie (un tracker connecté qui ne renvoie jamais la trame de
+  fermeture). Le fil réseau de la session ne s'arrêtait alors jamais : `delete_session` ne rendait
+  pas la main et l'arrêt de l'appli se figeait. En CI, cela dépendait des trackers wss publics
+  ajoutés aux torrents des tests (environ 30 % des exécutions de certains tests).
+- **Correctif.** Pendant la connexion, `close()` ferme la socket sous-jacente, ce qui termine
+  l'opération en cours. Une fois connecté, la fermeture polie reste, bornée à 2 secondes.
+- **Vérification.** `FermetureWebSocketTest`, deux trackers ws:// locaux (l'un muet dès la
+  connexion, l'autre muet après la poignée de main) : fermeture bloquée plus de 60 s sans le
+  correctif ; 0,8 s et 2 s avec.
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
 
 ## i2pd
 

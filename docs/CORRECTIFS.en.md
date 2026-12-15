@@ -32,6 +32,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection of private torrents: `PrivateTorrentTest` |
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | function: C++ test `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
+| libtorrent 0008-websocket-close-on-shutdown | +22 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
@@ -128,6 +129,22 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
 - **Check.** `PublicTrackersEngineTest`.
 - **Upstream.** Not proposed. The extension had been removed upstream because of abuse: validating
   received addresses and the test queue are the answer to that risk.
+
+### 0008-websocket-close-on-shutdown
+
+- **Problem** (issue #112). When the session stops, `websocket_stream::close()` (connections to
+  WebSocket trackers, WebTorrent) left pending, with no time limit, either the connection in
+  progress (name lookup, TCP, TLS or WebSocket handshake: a tracker that accepts the connection
+  and never answers) or the closing handshake (a connected tracker that never sends back its close
+  frame). The session's network thread then never stopped: `delete_session` never returned and
+  stopping the app hung. In CI it depended on the public wss trackers added to the tests' torrents
+  (about 30 % of the runs of some tests).
+- **Patch.** While connecting, `close()` closes the underlying socket, which ends the operation in
+  progress. Once connected, the closing handshake stays, limited to 2 seconds.
+- **Check.** `FermetureWebSocketTest`, two local ws:// trackers (one silent from the connection on,
+  the other silent after the handshake): shutdown blocked for more than 60 s without the patch;
+  0.8 s and 2 s with it.
+- **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
 
 ## i2pd
 

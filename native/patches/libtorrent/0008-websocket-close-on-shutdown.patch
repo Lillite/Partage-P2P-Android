@@ -1,0 +1,40 @@
+diff --git a/src/websocket_stream.cpp b/src/websocket_stream.cpp
+index 33c5771..38209cc 100644
+--- a/src/websocket_stream.cpp
++++ b/src/websocket_stream.cpp
+@@ -60,13 +60,34 @@ void websocket_stream::close()
+ 
+ 	m_keepalive_timer.cancel();
+ 
+-	if (m_open)
++	if (!m_open)
++	{
++		// still connecting (name lookup, TCP connect, TLS or websocket
++		// handshake): nothing to close gracefully, but the operation in
++		// flight must end now. Otherwise a server that accepted the TCP
++		// connection and never answers keeps it pending forever, and the
++		// session's io_context (hence the session shutdown) never finishes.
++		std::visit([](auto& stream)
++			{
++				error_code ignore;
++				boost::beast::get_lowest_layer(stream).close(ignore);
++			}
++			, m_stream);
++	}
++	else
+ 	{
+ 		m_open = false;
+ 
+ 		ADD_OUTSTANDING_ASYNC("websocket_stream::on_close");
+ 		std::visit([&](auto& stream)
+ 			{
++#if BOOST_VERSION >= 107000
++				// the closing handshake is a courtesy: without a time limit
++				// it waits forever for a silent server's close frame, and
++				// holds the session shutdown. Give it 2 seconds.
++				stream.set_option(websocket::stream_base::timeout{
++					std::chrono::seconds(2), websocket::stream_base::none(), false});
++#endif
+ 				stream.async_close(websocket::close_code::none
+ 					, std::bind(&websocket_stream::on_close, shared_from_this(), _1));
+ 			}
