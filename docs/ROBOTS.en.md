@@ -25,6 +25,24 @@ message "Moteur natif absent" (native engine missing). CI only rebuilds the engi
 script, `native/versions.properties`, the patches, `native/i2pd/` or libtorrent4j's SWIG files
 change (cache key).
 
+### Quick check without the Android SDK
+
+Where Google Maven cannot be reached (containers, proxy), the full build does not configure.
+`scripts/verifier-local.py` builds, on the side, a JVM mirror of the modules that only need the JVM
+(core, search, net-i2p, net-ed2k, net-bittorrent, jed2k, libtorrent4j), with the dependencies read
+from their `build.gradle.kts` and `gradle/libs.versions.toml`, and runs the Python checks, the
+compilation, the JVM tests and Detekt (ktlint rules, the repository baseline: only new findings
+count). It needs a `gradle` command (8.14 or later) and Python 3.11.
+
+```sh
+python3 scripts/verifier-local.py                  # modules touched compared with origin/main
+python3 scripts/verifier-local.py --tout           # all JVM modules
+python3 scripts/verifier-local.py core --tests '*CatalogFetchTest*'
+```
+
+CI remains the reference (emulators, Lint, APK, Android native, aMule): this script only saves a
+round trip for an error that was visible before pushing.
+
 ### Interoperability tests locally
 
 Tests against real clients skip themselves (`assumeTrue`) when their counterpart is missing:
@@ -52,6 +70,12 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **libtorrent and signals**: its `SIGSEGV`/`SIGBUS` handler does not chain; JVM tests preload
   `libjsig.so` (configured in `net-bittorrent/build.gradle.kts`). A native crash leaves an
   `hs_err` report in `build/hs_err/`.
+- **Detekt `--auto-correct`**: never run it on the whole repository. Old formatting findings are
+  kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
+  (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
+  every work stream. Fix the new finding by hand.
+- **`gradlew.bat`** is stored with Windows line endings (CRLF) and marked `-text` in
+  `.gitattributes`: otherwise Git saw it as modified in every working copy.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
