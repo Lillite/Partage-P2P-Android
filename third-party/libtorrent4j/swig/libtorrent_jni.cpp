@@ -4717,7 +4717,7 @@ SWIGINTERN void libtorrent_session_handle_delete_port_mapping_ex(libtorrent::ses
         self->delete_port_mapping(libtorrent::port_mapping_t{handle});
     }
 SWIGINTERN int libtorrent_session_handle_create_peer_class_ex(libtorrent::session_handle *self,char const *name){
-        return static_cast<int>(self->create_peer_class(name));
+        return static_cast<int>(static_cast<std::uint32_t>(self->create_peer_class(name)));
     }
 SWIGINTERN void libtorrent_session_handle_set_peer_class_ex(libtorrent::session_handle *self,int cid,libtorrent::peer_class_info const &pci){
         self->set_peer_class(libtorrent::peer_class_t{static_cast<std::uint32_t>(cid)}, pci);

@@ -94,7 +94,7 @@ namespace libtorrent {
     // Partage P2P lot 3b (LD-11): peer classes of our own (µTP limits).
     int create_peer_class_ex(char const* name)
     {
-        return static_cast<int>($self->create_peer_class(name));
+        return static_cast<int>(static_cast<std::uint32_t>($self->create_peer_class(name)));
     }
 
     void set_peer_class_ex(int cid, peer_class_info const& pci)
