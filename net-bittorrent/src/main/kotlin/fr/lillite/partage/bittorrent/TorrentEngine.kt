@@ -120,6 +120,16 @@ class TorrentEngine(
      * the box keeps one mapping. « Port aléatoire à chaque démarrage » still draws a new one each time.
      */
     private val portFile = File(dataDir, "port-ecoute")
+
+    /**
+     * CX-22/23: speed each peer gave for each public torrent (10 000 entries at most), so that the
+     * fastest of last time are contacted first when the torrent comes back. Never for a private one.
+     */
+    internal val peerSpeeds = fr.lillite.partage.core.net.PeerSpeedMemory(File(dataDir, "vitesses-pairs.tsv"))
+
+    /** Connections asked to peers remembered as fast (tests, journal). */
+    @Volatile internal var rememberedConnects = 0
+        private set
     @Volatile private var portFromMemory = false
 
     internal fun startPort(): Int {
@@ -436,6 +446,7 @@ class TorrentEngine(
         val missing = awaitingResume.size
         saveStats()
         saveSessionState()
+        runCatching { peerSpeeds.save() }
         session.removeListener(listener)
         session.removeListener(alertJournal)
         session.stop()
@@ -1765,6 +1776,7 @@ class TorrentEngine(
                 AddResult(hash, duplicate = true)
             } else {
                 if (opts.topOfQueue) topOfQueue += hash
+                if (!opts.skipHashCheck && !opts.startPaused) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
                 AddResult(hash, duplicate = false)
             }
@@ -2039,6 +2051,7 @@ class TorrentEngine(
         if (id !in fetching) runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
         if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
         File(resumeDir, "$id.resume").delete()
+        peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
         torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
@@ -2365,6 +2378,8 @@ class TorrentEngine(
                         dhtEarlySaves++
                     }
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
+                    if (n % 30 == 20) runCatching { recordPeerSpeeds() }
+                    if (n % 600 == 320) runCatching { peerSpeeds.save() }
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
@@ -3086,6 +3101,61 @@ class TorrentEngine(
     private val tempBans = ConcurrentHashMap<String, Long>()
 
     /**
+     * CX-22: notes how fast each peer sends each public torrent that is still downloading (payload
+     * only). A magnet whose file list is not in yet is skipped: it might still turn out private.
+     */
+    private fun recordPeerSpeeds() {
+        forEachHandle { h ->
+            if (h.torrentFile() == null || isPrivate(h) || runCatching { h.status().isFinished }.getOrDefault(true)) return@forEachHandle
+            val id = idOf(h)
+            val v = org.libtorrent4j.swig.peer_info_vector()
+            h.swig().get_peer_info(v)
+            for (i in 0 until v.size) {
+                val p = v.get(i)
+                if (org.libtorrent4j.PeerInfo(p).connectionType() != org.libtorrent4j.PeerInfo.ConnectionType.STANDARD_BITTORRENT) continue
+                val speed = p.getPayload_down_speed().toLong()
+                if (speed > 0) peerSpeeds.record(id, peerKey(p.remote_endpoint()), speed)
+            }
+        }
+    }
+
+    /** « 1.2.3.4:6881 » or « [2001:db8::1]:6881 »: the key of a peer in [peerSpeeds]. */
+    private fun peerKey(e: org.libtorrent4j.swig.tcp_endpoint): String {
+        val a = e.address()
+        return (if (a.is_v4()) a.to_string() else "[" + a.to_string() + "]") + ":" + e.port()
+    }
+
+    /**
+     * CX-23: a public torrent that is still downloading comes back (start, or added again): the
+     * peers that were fastest for it last time go into its add parameters, so they are in its
+     * peer list from the very first connection round (libtorrent connects up to
+     * [BtSettings.torrentConnectBoost] peers at once), before any tracker or DHT answer. They are
+     * labelled as what they are (resume data). Only the order changes: every other peer is still
+     * tried, as before. Returns how many were added.
+     */
+    private fun addRemembered(atp: add_torrent_params): Int {
+        if (isPrivate(atp)) return 0
+        val id = atp.info_hashes.get_best().to_hex()
+        val best = peerSpeeds.fastest(id, REMEMBERED_PEERS)
+        if (best.isEmpty()) return 0
+        // a view on the parameters' own list: what is added here goes to libtorrent
+        val peers = atp.peers
+        var added = 0
+        for ((peer, _) in best) {
+            val port = peer.substringAfterLast(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+            val ec = error_code()
+            val a = org.libtorrent4j.swig.address.from_string(hostOf(peer), ec)
+            if (ec.value() != 0) continue
+            peers.add(org.libtorrent4j.swig.tcp_endpoint(a, port)); added++
+        }
+        if (added > 0) {
+            rememberedConnects += added
+            Journal.i(TAG, "$id : $added pair(s) rapide(s) de la dernière fois contacté(s) dès la 1re vague")
+        }
+        return added
+    }
+
+    /**
      * Careful anti-leech rule (PeerBanHelper's "excessive download"): a peer that has taken from us
      * more than 1.5 times the whole torrent while it still claims less than half of it is lying
      * about its progress or throwing the data away. It is banned for 3 hours. A peer that ever sent
@@ -3116,10 +3186,13 @@ class TorrentEngine(
     /** Peers banned for a while by the anti-leech rule, with the end of their ban (ms). */
     fun temporaryBans(): Map<String, Long> = tempBans.toMap()
 
-    private fun hostOf(endpoint: String): String = when {
-        endpoint.startsWith("[") -> endpoint.substringAfter('[').substringBefore(']')
-        endpoint.count { it == ':' } == 1 -> endpoint.substringBefore(':')
-        else -> endpoint
+    // libtorrent4j writes endpoints as « tcp://1.2.3.4:6881 »: the scheme goes first
+    private fun hostOf(endpoint: String): String = endpoint.removePrefix("tcp://").let { e ->
+        when {
+            e.startsWith("[") -> e.substringAfter('[').substringBefore(']')
+            e.count { it == ':' } == 1 -> e.substringBefore(':')
+            else -> e
+        }
     }
 
     /** Bytes free where [savePath] (default: the download folder) is, for the warning before an add. */
@@ -3326,6 +3399,7 @@ class TorrentEngine(
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
                 }
+                if (isActiveDownload(atp)) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
             } else {
                 Journal.w(TAG, "Données de reprise illisibles, mises de côté : ${f.name} (${ec.message()})")
@@ -3436,6 +3510,9 @@ internal const val RANDOM_PORT_LAST = 65535
 
 /** errno « Address already in use » on Linux and Android. */
 private const val EADDRINUSE = 98
+
+/** Peers remembered as fast that are contacted first when a torrent comes back (CX-23). */
+internal const val REMEMBERED_PEERS = 10
 
 /** Nodes in the DHT table at which it is saved early, once per start (CX-17). */
 internal const val DHT_EARLY_SAVE_NODES = 50

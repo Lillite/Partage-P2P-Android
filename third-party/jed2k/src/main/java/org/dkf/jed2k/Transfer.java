@@ -449,6 +449,12 @@ public class Transfer {
             PeerConnection c = itr.next();
             stat.add(c.statistics());
             c.secondTick(tickIntervalMS);
+            // CX-24: the best speed of each source in this run, for the next start's order
+            Peer pe = c.getPeer();
+            if (pe != null) {
+                long rate = (long) c.statistics().downloadPayloadRate();
+                if (rate > pe.runPeakSpeed) pe.runPeakSpeed = rate;
+            }
             if (c.isDisconnecting()) itr.remove();
         }
 
@@ -851,6 +857,9 @@ public class Transfer {
         public boolean obfuscated;
         /** The source is asked for another file now (A4AF). */
         public boolean a4af;
+        /** CX-24: best speed (bytes/s) and queue place known for this source, saved for the next start. */
+        public long knownSpeed;
+        public int knownRank;
     }
 
     /** Every known source with its state (on the session thread or under the session lock). */
@@ -871,6 +880,8 @@ public class Transfer {
             r.clientName = p.clientName;
             r.software = p.software;
             r.parts = p.parts;
+            r.knownSpeed = p.runPeakSpeed > 0 ? p.runPeakSpeed : p.knownSpeed;
+            r.knownRank = p.queueRank > 0 ? p.queueRank : p.knownRank;
             PeerConnection c = p.getConnection();
             if (c != null) {
                 r.connected = true;
@@ -883,7 +894,7 @@ public class Transfer {
                 if (c.remoteName() != null) r.clientName = c.remoteName();
                 if (c.software() != null) r.software = c.software();
                 if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
-                if (c.queueRank > 0) r.queueRank = c.queueRank;
+                if (c.queueRank > 0) { r.queueRank = c.queueRank; r.knownRank = c.queueRank; }
             }
             if (session != null && !r.connected) {
                 Transfer owner = session.a4afOwner(p.getEndpoint());
@@ -917,6 +928,8 @@ public class Transfer {
                 p.userHash = r.userHash;
                 p.cryptOptions = r.cryptOptions;
                 p.lastSeen = r.lastSeen;
+                p.knownSpeed = r.knownSpeed;
+                p.knownRank = r.knownRank;
                 policy.addPeer(p);
             } catch (JED2KException e) {
                 break;

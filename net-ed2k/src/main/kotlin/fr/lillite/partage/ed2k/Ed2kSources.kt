@@ -92,7 +92,8 @@ data class SourceInfo(
 /**
  * Source saver (eMule mods' "Source Saver / Source Loader"): the sources that answered recently
  * are written next to the download's resume file and given back to it at the next start, so a
- * rare file does not wait for a server or Kad answer again. One text line per source.
+ * rare file does not wait for a server or Kad answer again. One text line per source: address,
+ * port, user hash, crypt options, last seen, then (CX-24) best speed and queue place known.
  */
 internal class SourceSaver(private val dir: File) {
     private fun file(id: String) = File(dir, "$id.src")
@@ -104,7 +105,7 @@ internal class SourceSaver(private val dir: File) {
             val text = list.joinToString("\n", postfix = "\n") { r ->
                 val ip = Utils.int2Address(r.endpoint.ip).hostAddress
                 val hash = r.userHash?.joinToString("") { "%02x".format(it) } ?: "-"
-                "$ip ${r.endpoint.port} $hash ${r.cryptOptions} ${r.lastSeen}"
+                "$ip ${r.endpoint.port} $hash ${r.cryptOptions} ${r.lastSeen} ${r.knownSpeed.coerceAtLeast(0)} ${r.knownRank.coerceAtLeast(0)}"
             }
             val tmp = File(dir, "$id.src.tmp")
             tmp.writeText(text)
@@ -126,6 +127,9 @@ internal class SourceSaver(private val dir: File) {
                     userHash = p[2].takeIf { it.length == 32 }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray()
                     cryptOptions = p[3].toInt()
                     lastSeen = seen
+                    // CX-24: two fields added at the end (older files have five; older apps read five)
+                    knownSpeed = p.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0) ?: 0
+                    knownRank = p.getOrNull(6)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
                 }
             }.getOrNull()
         }
