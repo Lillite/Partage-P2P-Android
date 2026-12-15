@@ -333,6 +333,11 @@ class TorrentEngine(
                     val h = alert.handle()
                     if (!h.isValid) return
                     val id = idOf(h)
+                    // LC-4: a magnet held at « download nothing » is « finished » with nothing wanted, and
+                    // that alert may only be read after the hold ended: only a torrent finished now counts
+                    if (isHeld(h, id) || !h.status().isFinished) return
+                    // its end was already run after the hold (late alert of the same completion)
+                    if (!finishSeen.add(id) && endedByRelease.remove(id)) return
                     // LC-8: the end action is for a download seen running in this run, once (not a restart nor a recheck)
                     if (id !in fetching) history.recordFinished(id)
                     // One check per completion: the finished alert comes again when that check ends.
@@ -1554,7 +1559,24 @@ class TorrentEngine(
         clearHeld(heldIds(h, id))
         // the resume data written at the metadata still had the hold's zero priorities
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        // all its wanted pieces may already be there (files on disk): libtorrent then stays
+        // « finished » without a new alert, and the one of the hold was set aside
+        finishSeen -= id
+        Thread({
+            Thread.sleep(3_000)
+            withHandle(id) { t ->
+                if (id !in finishSeen && id !in fetching && t.status().isFinished) {
+                    finishSeen += id
+                    endedByRelease += id
+                    organizeFinished(t, id, id in sawIncomplete && !meta[id].endDone)
+                }
+            }
+        }, "fin-apres-retenue").start()
     }
+
+    /** Torrents whose finished alert was handled (LC-4: a released magnet already complete gets its end once). */
+    private val finishSeen = ConcurrentHashMap.newKeySet<String>()
+    private val endedByRelease = ConcurrentHashMap.newKeySet<String>()
 
     /** LC-4: a held magnet restored with its file list (stopped before its hold ended): it is released now. */
     private fun resumeHeld(h: TorrentHandle) {
@@ -1565,6 +1587,9 @@ class TorrentEngine(
             if (next != null) applyRelease(h, id, next) else clearHeld(heldIds(h, id))
         }.onFailure { releaseHeld(h) }
     }
+
+    private fun isHeld(h: TorrentHandle, id: String): Boolean =
+        afterRenames.containsKey(id) || heldIds(h, id).any { meta[it].heldForPatterns }
 
     private fun heldIds(h: TorrentHandle, id: String): List<String> =
         (listOf(id) + runCatching { idsBeforeMetadata(h) }.getOrDefault(emptySet())).distinct()
@@ -2128,7 +2153,7 @@ class TorrentEngine(
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
-        pendingHarvest.remove(id); pendingRenames.remove(id); afterRenames.remove(id)
+        pendingHarvest.remove(id); pendingRenames.remove(id); afterRenames.remove(id); finishSeen.remove(id); endedByRelease.remove(id)
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
