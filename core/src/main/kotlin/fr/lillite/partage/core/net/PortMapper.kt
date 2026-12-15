@@ -134,7 +134,9 @@ interface MethodMemory {
         private fun store(key: String, value: String) {
             if (map[key] == value) return
             map.remove(key); map[key] = value
-            while (map.size > max) map.remove(map.keys.first())
+            // methods and phone addresses are bounded apart: the addresses never push a box out
+            val client = key.startsWith(CLIENTS)
+            while (map.keys.count { it.startsWith(CLIENTS) == client } > max) map.remove(map.keys.first { it.startsWith(CLIENTS) == client })
             runCatching {
                 file.parentFile?.mkdirs()
                 val tmp = java.io.File(file.path + ".tmp")
@@ -248,12 +250,14 @@ class PortMapper(
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
      * overlap instead of adding up. Results come back in the order of [requests].
      */
-    fun mapAll(requests: List<Pair<MapProtocol, Int>>, lifetimeSeconds: Long = 7200): List<MapResult> {
-        if (requests.size <= 1) return requests.map { (p, port) -> map(p, port, lifetimeSeconds) }
+    fun mapAll(requests: List<Pair<MapProtocol, Int>>, lifetimeSeconds: Long = 7200, externals: Map<Pair<MapProtocol, Int>, Int> = emptyMap()): List<MapResult> {
+        // CX-34: a public port moved last time is asked first (our own rule there is renewed, not left behind)
+        fun one(p: MapProtocol, port: Int) = map(p, port, lifetimeSeconds, externals[p to port] ?: port)
+        if (requests.size <= 1) return requests.map { (p, port) -> one(p, port) }
         // The first discovery is shared: without it each thread would search the box on its own.
         val results = arrayOfNulls<MapResult>(requests.size)
         val threads = requests.mapIndexed { i, (p, port) ->
-            Thread({ results[i] = runCatching { map(p, port, lifetimeSeconds) }.getOrElse { MapResult.Failed(listOf(it.toString())) } }, "carte-port-$port").apply { isDaemon = true; start() }
+            Thread({ results[i] = runCatching { one(p, port) }.getOrElse { MapResult.Failed(listOf(it.toString())) } }, "carte-port-$port").apply { isDaemon = true; start() }
         }
         threads.forEach { it.join() }
         return results.map { it ?: MapResult.Failed(listOf("interrompu")) }
@@ -356,7 +360,8 @@ class PortMapper(
             val r = runCatching {
                 sameExternal(ext) { if (method == MapMethod.NAT_PMP) natPmp(gw, p, port, it, lifetime) else pcp(gw, p, port, it, lifetime) }
             }
-            r.getOrNull()?.let { return it.copy(alsoBy = MapMethod.UPNP) }
+            // the UPnP rule (asked at [ext]) is closed with this one only when both are on the same public port
+            r.getOrNull()?.let { return if (it.externalPort == ext) it.copy(alsoBy = MapMethod.UPNP) else it }
             reasons += "${method.label} : " + (r.exceptionOrNull()?.message ?: "échec")
         }
         return null
@@ -717,7 +722,8 @@ class PortMapper(
                     // CX-34: our own rule, left by an old address of the phone: replaced
                     log("UPnP : port public $ext ${p.name} encore redirigé vers une ancienne adresse du téléphone, règle remplacée")
                     runCatching { soap(dev, "DeletePortMapping", portArgs(ext, p)) }
-                    lease = upnpAddAt(dev, p, port, ext, lifetime)
+                    lease = replaced(dev, p, port, ext, lifetime)
+                    if (lease == null) ext = nextAfterConflict(p, ext, moved++, move)
                 } else {
                     ext = nextAfterConflict(p, ext, moved++, move)
                 }
@@ -729,6 +735,14 @@ class PortMapper(
         return PortMapping(p, port, ext, addr, MapMethod.UPNP, lease)
     }
 
+    /** CX-34: our rule made again after its removal; null when the box still says 718 (it refused the removal). */
+    private fun replaced(dev: Igd, p: MapProtocol, port: Int, ext: Int, lifetime: Long): Long? = try {
+        upnpAddAt(dev, p, port, ext, lifetime)
+    } catch (e: MappingException) {
+        if (e.upnpCode != CONFLICT) throw e
+        null
+    }
+
     /** CX-34: a box that wants the same public and local port (724) cannot move it: said plainly. */
     private fun sameOnly(e: MappingException, port: Int): MappingException =
         if (e.upnpCode != SAME_PORT_REQUIRED) e
@@ -736,13 +750,14 @@ class PortMapper(
 
     /** CX-34: public port [ext] is another device's: the next one, unless moving is off or [moved] reached the limit. */
     private fun nextAfterConflict(p: MapProtocol, ext: Int, moved: Int, move: Boolean): Int {
-        if (!move || moved >= MOVE_TRIES) {
-            throw MappingException(
-                "port public $ext déjà redirigé vers un autre appareil" +
-                    if (move) " (et les $MOVE_TRIES suivants)" else " (changement de port coupé dans les réglages)",
-                CONFLICT,
-            )
+        // only the TCP port is announced (CX-36): a moved UDP port would hold a public port for nothing
+        val why = when {
+            p != MapProtocol.TCP -> " (seul le port TCP peut changer : celui que les autres reçoivent)"
+            !move -> " (changement de port coupé dans les réglages)"
+            moved >= MOVE_TRIES -> " (et les $MOVE_TRIES suivants)"
+            else -> null
         }
+        if (why != null) throw MappingException("port public $ext déjà redirigé vers un autre appareil$why", CONFLICT)
         val next = nextPort(ext)
         log("UPnP : port public $ext ${p.name} déjà redirigé vers un autre appareil, essai du port $next")
         return next
@@ -774,10 +789,27 @@ class PortMapper(
      */
     private fun ownStaleRule(dev: Igd, key: String, p: MapProtocol, ext: Int): Boolean {
         val r = runCatching { soap(dev, "GetSpecificPortMappingEntry", portArgs(ext, p)) }.getOrNull() ?: return false
-        val client = r["NewInternalClient"] ?: return false
+        val client = r["NewInternalClient"]
         val ours = r["NewPortMappingDescription"]?.startsWith(description) == true
-        return ours && (client == dev.localAddress.hostAddress || client in memory.clients(key))
+        val port = r["NewInternalPort"]?.toIntOrNull()
+        return when {
+            client == null || !ours -> false
+
+            client == dev.localAddress.hostAddress -> true
+
+            client !in memory.clients(key) -> false
+
+            // an old address of ours the box may have given to another phone with the app: a live TCP
+            // listener there means its rule is in use, and it is left alone
+            else -> p != MapProtocol.TCP || port == null || !listening(client, port)
+        }
     }
+
+    /** A TCP listener answers at [host]:[port] within [PROBE_MS] (CX-34). */
+    private fun listening(host: String, port: Int): Boolean = runCatching {
+        java.net.Socket().use { it.connect(InetSocketAddress(InetAddress.getByName(host), port), PROBE_MS) }
+        true
+    }.getOrDefault(false)
 
     private fun discover(gw: InetAddress): Igd {
         val locations = ssdpSearch(listOf("urn:schemas-upnp-org:device:InternetGatewayDevice:2", "urn:schemas-upnp-org:device:InternetGatewayDevice:1"))
@@ -847,6 +879,9 @@ class PortMapper(
 
         /** UPnP SamePortValuesRequired: the box takes only the same public and local port (CX-34). */
         private const val SAME_PORT_REQUIRED = 724
+
+        /** CX-34: how long a local address is given to answer before its rule is taken as ours. */
+        private const val PROBE_MS = 300
 
         /** CX-34: public ports tried after a conflict, at most. */
         const val MOVE_TRIES = 10

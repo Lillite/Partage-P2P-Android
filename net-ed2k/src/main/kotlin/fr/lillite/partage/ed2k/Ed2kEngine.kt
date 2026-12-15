@@ -264,7 +264,8 @@ class Ed2kEngine(
 
     /** CX-31: another set of methods or another lease, port mapping still on (part of [reconfigure]). */
     private fun mappingSettingsChanged(o: Ed2kOptions, cur: Ed2kOptions) {
-        if (!o.portMapping || (o.mapMethods == cur.mapMethods && o.portLeaseSeconds == cur.portLeaseSeconds)) return
+        val same = o.mapMethods == cur.mapMethods && o.portLeaseSeconds == cur.portLeaseSeconds && o.portConflictMove == cur.portConflictMove
+        if (!o.portMapping || same) return
         Journal.i(TAG, "Méthodes d'ouverture ou bail changés : ports demandés à nouveau")
         // our own rules made by a method now off are closed (the only call it still gets: to undo
         // what it opened); the one made with it alongside another method too
@@ -2228,7 +2229,7 @@ class Ed2kEngine(
                 // a new try (CX-35) asks only for what is still closed
                 val wanted = wantedMappings().filter { (p, port) -> !mappings.containsKey("${p.name}:$port") }
                 val forWhat = mappingTarget()
-                val results = mapper.mapAll(wanted, options.portLeaseSeconds)
+                val results = mapper.mapAll(wanted, options.portLeaseSeconds, lastExternal)
                 // eMule stopped or another network came meanwhile: nothing to keep.
                 if (!current()) return@launch
                 mappedFor = forWhat
@@ -2329,8 +2330,17 @@ class Ed2kEngine(
      * another one, CX-34 may move a UPnP one), else the local one. The local port stays for the
      * local network (LanCast, the links of this phone).
      */
-    internal fun advertisedTcpPort(): Int =
-        mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort?.takeIf { it in 1..65535 } ?: options.tcpPort
+    internal fun advertisedTcpPort(): Int {
+        mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort?.takeIf { it in 1..65535 }?.let { return it }
+        // ports being asked again (box restart, retry, new settings): the last public port stays
+        // announced until the box answers, never a passing fall back to the local one
+        val last = advertisedTcp
+        val asking = mappingJob?.isActive == true || mappedFor == null
+        return if (last > 0 && options.portMapping && asking) last else options.tcpPort
+    }
+
+    /** CX-34: public port each moved local port got last time, asked first at the next opening. */
+    private val lastExternal = ConcurrentHashMap<Pair<MapProtocol, Int>, Int>()
 
     /** Public TCP port last given to jed2k and Kad; 0 before the first. */
     @Volatile private var advertisedTcp = 0
@@ -2343,6 +2353,7 @@ class Ed2kEngine(
      * and the directory. When it changes while logged in, the server is logged in to again (once,
      * with the anti-ban wait), so the sources it gives point to the right port.
      */
+    @Synchronized
     private fun applyAdvertisedPort(s: Session, relog: Boolean = true) {
         val port = advertisedTcpPort()
         if (port != advertisedTcp) {
@@ -2367,7 +2378,10 @@ class Ed2kEngine(
         wanted.zip(results).forEach { (w, r) ->
             val (proto, port) = w
             when (r) {
-                is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
+                is MapResult.Mapped -> {
+                    mappings["${proto.name}:$port"] = r.mapping
+                    if (r.mapping.externalPort != port) lastExternal[proto to port] = r.mapping.externalPort else lastExternal.remove(proto to port)
+                }
                 is MapResult.Failed -> failures += "${proto.name} $port"
             }
         }

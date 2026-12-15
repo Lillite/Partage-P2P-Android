@@ -475,8 +475,11 @@ public class PeerConnection extends Connection {
         hello.hash.assign(session.getUserAgent());
         //Utils.fingerprint(hello.getHash, (byte)'M', (byte)'L');
         hello.point.setIP(session.getClientId());
-        // CX-36: the public port to the Internet; a peer of the local network reaches the listening port itself
-        hello.point.setPort(hasEndpoint() && Utils.isLocalAddress(endpoint) ? session.getListenPort() : session.getAdvertisedPort());
+        // CX-36: the public port to the Internet; a peer of the local network reaches the listening port
+        // itself. The loopback is not the local network: bridged peers (IPv6 links, NAT traversal) come
+        // from the Internet through it.
+        final boolean lan = hasEndpoint() && Utils.isLocalAddress(endpoint) && (Utils.ntohl(endpoint.getIP()) >>> 24) != 127;
+        hello.point.setPort(lan ? session.getListenPort() : session.getAdvertisedPort());
 
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));

@@ -90,7 +90,7 @@ class PortConflictTest {
      * CX-34: a UPnP box that refuses a public port already forwarded to another device or under
      * another name (718), and, with [samePortOnly], any public port other than the local one (724).
      */
-    private fun conflictIgd(calls: MutableList<String>, rules: MutableMap<String, Rule>, samePortOnly: Boolean = false): Int {
+    private fun conflictIgd(calls: MutableList<String>, rules: MutableMap<String, Rule>, samePortOnly: Boolean = false, refusesDelete: Boolean = false): Int {
         val http = HttpServer.create(InetSocketAddress(loopback, 0), 0)
         closers += AutoCloseable { http.stop(0) }
         val base = "http://127.0.0.1:${http.address.port}"
@@ -103,7 +103,7 @@ class PortConflictTest {
         http.createContext("/ctl") { ex ->
             val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
             calls += body
-            val (code, xml) = answer(body, rules, samePortOnly)
+            val (code, xml) = if (refusesDelete && body.contains("DeletePortMapping")) fault(606) else answer(body, rules, samePortOnly)
             val bytes = xml.toByteArray()
             ex.sendResponseHeaders(code, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
         }
@@ -165,8 +165,8 @@ class PortConflictTest {
     /** CX-34: with the setting off, a taken port fails and says why; nothing is moved or removed. */
     @Test fun conflictWithTheSettingOff() {
         val calls = CopyOnWriteArrayList<String>()
-        val rules = java.util.concurrent.ConcurrentHashMap(mapOf("UDP:4672" to Rule("192.168.1.77", 4672, "Autre")))
-        val r = upnpOnly(conflictIgd(calls, rules), move = false).map(MapProtocol.UDP, 4672) as MapResult.Failed
+        val rules = java.util.concurrent.ConcurrentHashMap(mapOf("TCP:4662" to Rule("192.168.1.77", 4662, "Autre")))
+        val r = upnpOnly(conflictIgd(calls, rules), move = false).map(MapProtocol.TCP, 4662) as MapResult.Failed
         assertTrue(r.reasons.joinToString(), r.reasons.single().contains("autre appareil") && r.reasons.single().contains("coupé"))
         assertEquals(1, calls.count { it.contains("AddPortMapping") })
         assertFalse(calls.any { it.contains("DeletePortMapping") })
@@ -253,6 +253,68 @@ class PortConflictTest {
         val r = PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.PCP) }).map(MapProtocol.TCP, 4662) as MapResult.Mapped
         assertEquals(50000, r.mapping.externalPort)
         assertEquals(listOf(4662, 4662), asked)
+    }
+
+    /** Review of lot 6b: our old rule the box will not remove (606): the next port is taken, nothing fails. */
+    @Test fun refusedRemovalMovesOn() {
+        val calls = CopyOnWriteArrayList<String>()
+        val rules = java.util.concurrent.ConcurrentHashMap(mapOf("TCP:4662" to Rule("192.168.1.50", 4662, "Partage P2P eMule")))
+        val memory = MethodMemory.InMemory()
+        val mapper = upnpOnly(conflictIgd(calls, rules, refusesDelete = true), memory)
+        memory.addClient(mapper.boxKey(loopback), "192.168.1.50")
+        val r = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(4663, r.mapping.externalPort)
+    }
+
+    /** Review of lot 6b: an old address of ours now used by another phone that listens: its rule is not ours any more. */
+    @Test fun liveOldAddressIsLeftAlone() {
+        val other = InetAddress.getByName("127.0.0.2")
+        val listener = runCatching { java.net.ServerSocket(0, 5, other) }.getOrNull()
+        org.junit.Assume.assumeTrue("127.0.0.2 indisponible", listener != null)
+        closers += listener!!
+        val calls = CopyOnWriteArrayList<String>()
+        val rules = java.util.concurrent.ConcurrentHashMap(mapOf("TCP:4662" to Rule("127.0.0.2", listener.localPort, "Partage P2P eMule")))
+        val memory = MethodMemory.InMemory()
+        val mapper = upnpOnly(conflictIgd(calls, rules), memory)
+        memory.addClient(mapper.boxKey(loopback), "127.0.0.2")
+        val r = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(4663, r.mapping.externalPort)
+        assertFalse(calls.any { it.contains("DeletePortMapping") })
+        // nobody listens there: the rule is ours again and replaced
+        listener.close()
+        rules.remove("TCP:4663")
+        val again = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(4662, again.mapping.externalPort)
+    }
+
+    /** Review of lot 6b: only the TCP port is moved (the one eMule announces); a taken UDP port fails plainly. */
+    @Test fun udpIsNotMoved() {
+        val calls = CopyOnWriteArrayList<String>()
+        val rules = java.util.concurrent.ConcurrentHashMap(mapOf("UDP:4672" to Rule("192.168.1.77", 4672, "Autre")))
+        val r = upnpOnly(conflictIgd(calls, rules)).map(MapProtocol.UDP, 4672) as MapResult.Failed
+        assertTrue(r.reasons.joinToString(), r.reasons.single().contains("autre appareil") && r.reasons.single().contains("seul le port TCP"))
+        assertEquals(1, calls.count { it.contains("AddPortMapping") })
+    }
+
+    /** Review of lot 6b: a port moved last time is asked first at the next opening, so our rule there is renewed. */
+    @Test fun movedPortIsAskedFirst() {
+        val calls = CopyOnWriteArrayList<String>()
+        val rules = java.util.concurrent.ConcurrentHashMap<String, Rule>()
+        val r = upnpOnly(conflictIgd(calls, rules)).mapAll(listOf(MapProtocol.TCP to 4662), externals = mapOf((MapProtocol.TCP to 4662) to 4664))
+        assertEquals(4664, (r.single() as MapResult.Mapped).mapping.externalPort)
+        assertEquals(setOf("TCP:4664"), rules.keys)
+    }
+
+    /** Review of lot 6b: the phone's addresses are bounded apart and never push a box out of the file. */
+    @Test fun addressesDoNotPushBoxesOut() {
+        val f = File(Files.createTempDirectory("adr").toFile(), "box-methodes.tsv")
+        val m = MethodMemory.InFile(f, max = 3)
+        for (i in 1..3) m.put("box$i", MapMethod.PCP)
+        for (i in 1..5) m.addClient("box$i", "192.168.1.$i")
+        for (i in 1..3) assertEquals(MapMethod.PCP, m.get("box$i"))
+        assertEquals(emptyList<String>(), m.clients("box1"))
+        assertEquals(listOf("192.168.1.5"), MethodMemory.InFile(f, max = 3).clients("box5"))
+        f.parentFile.deleteRecursively()
     }
 
     private companion object {

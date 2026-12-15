@@ -2,8 +2,6 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
-import fr.lillite.partage.core.net.MapMethod
-import fr.lillite.partage.core.net.PortMapper
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
@@ -24,13 +22,13 @@ import org.junit.Test
  * Each new layer of the engine (upload, credits, obfuscation…) adds its own case here.
  */
 class AmuleInteropTest {
-    private lateinit var root: File
-    private var amule: Process? = null
-    private var engine: Ed2kEngine? = null
-    private val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
+    internal lateinit var root: File
+    internal var amule: Process? = null
+    internal var engine: Ed2kEngine? = null
+    internal val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
     private val fakeEngines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+    internal fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun have(cmd: String) = System.getenv("PATH").orEmpty().split(File.pathSeparator).any { File(it, cmd).canExecute() }
 
@@ -51,7 +49,7 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0, seeShare: Int = 2): Pair<Int, Int> {
+    internal fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0, seeShare: Int = 2): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
@@ -124,7 +122,7 @@ class AmuleInteropTest {
     }
 
     /** aMule's own log (its config folder), the place where it says why it refused a client. */
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
+    internal fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
 
     /**
      * VF-1 : aMule (« tout le monde peut voir mes fichiers ») partage 2 500 fichiers aux noms
@@ -371,7 +369,7 @@ class AmuleInteropTest {
         assertTrue("le menteur n'est pas banni : ${e.bans.list()}", e.bans.list().any { it.address == "127.0.0.1" })
     }
 
-    private fun amulecmd(ec: Int, cmd: String): String {
+    internal fun amulecmd(ec: Int, cmd: String): String {
         val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
@@ -531,149 +529,12 @@ class AmuleInteropTest {
     }
 
     /**
-     * CX-36, checked against aMule: the box forwards public port B to our listening port A (NAT-PMP
-     * gave another port than the one asked). eMule announces B; aMule, which knows only B (from
-     * the server's source list), downloads the whole file through the forwarding, as from a box.
-     */
-    @Test fun amuleDownloadsThroughAnotherPublicPort() = runBlocking {
-        val ours = File(root, "nos-telechargements").apply { mkdirs() }
-        val random = ByteArray(4_000_000).also { java.util.Random(45).nextBytes(it) }
-        File(ours, "redirige.bin").writeBytes(random)
-        val lan = lanAddress()
-        assumeTrue("aucune adresse privée locale : test ignoré", lan != null)
-        val port = freePort()
-        val public = freePort()
-        val nat = natPmpGiving(public)
-        val forwarded = java.util.concurrent.atomic.AtomicLong()
-        val forward = forwarder(lan!!, public, port, forwarded)
-        try {
-            val loopback = java.net.InetAddress.getLoopbackAddress()
-            val e = Ed2kEngine(
-                dataDir = File(root, "ed2k"),
-                downloadDir = ours,
-                serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
-                bundledNodes = { null },
-                options = Ed2kOptions(tcpPort = port, kad = false, portMapping = true, mapMethods = setOf(MapMethod.NAT_PMP)),
-                gateway = { loopback },
-            )
-            e.mapper = PortMapper(gateway = { loopback }, natPort = nat.localPort, methods = { setOf(MapMethod.NAT_PMP) })
-            engine = e
-            e.start()
-            val until0 = System.currentTimeMillis() + 60_000
-            while ((e.shared.files.value.isEmpty() || e.advertisedTcpPort() != public) && System.currentTimeMillis() < until0) Thread.sleep(200)
-            assertEquals("eMule annonce le port public donné par la box", public, e.advertisedTcpPort())
-            val k = e.shared.files.value.single().known
-            val fake = FakeEd2kServer("faux", sources = { listOf(lan.address to public) }, bind = lan)
-            fakes += fake
-            val incoming = File(root, "amule-recus").apply { mkdirs() }
-            val target = File(incoming, "redirige.bin")
-            val (ec, restarts) = amuleFetches(target, k.size, port) {
-                val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
-                Thread.sleep(2_000)
-                val logins = fake.logins.get()
-                amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
-                val until1 = System.currentTimeMillis() + 30_000
-                while (fake.logins.get() == logins && System.currentTimeMillis() < until1) Thread.sleep(200)
-                assertTrue("aMule ne s'est pas connecté au faux serveur\n" + amuleLog(), fake.logins.get() > logins)
-                if (target.length() != k.size) amulecmd(ec, "add ed2k://|file|redirige.bin|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$public|/")
-                ec
-            }
-            val journal = fr.lillite.partage.core.Journal.recent().takeLast(100).joinToString("\n")
-            assertArrayEquals(
-                listOf("redirige.bin reçu par aMule par le port public $public (redémarrages : $restarts)", amulecmd(ec, "show dl") + amuleLog(), "--- notre journal ---", journal).joinToString("\n"),
-                random, target.takeIf { it.isFile }?.readBytes(),
-            )
-            assertTrue("les octets sont passés par la redirection : ${forwarded.get()}", forwarded.get() >= random.size)
-        } finally {
-            runCatching { forward.close() }
-            nat.close()
-        }
-    }
-
-    /**
-     * aMule downloads [target] ([size] bytes) from us; [launch] starts it and returns its EC port.
-     * Restarted on aMule's own Asio stall (see [AmuleStallWatch]); left to finish its « Completing ».
-     * Returns the last EC port and the restarts made.
-     */
-    private fun amuleFetches(target: File, size: Long, port: Int, launch: () -> Int): Pair<Int, Int> {
-        var ec = launch()
-        val watch = AmuleStallWatch(port)
-        val nudge = AmuleCompletionNudge(target.parentFile, { amulecmd(ec, it) })
-        var restarts = 0
-        val until = System.currentTimeMillis() + 300_000
-        while (System.currentTimeMillis() < until && target.length() != size) {
-            Thread.sleep(1_000)
-            nudge.check()
-            if (restarts < 30 && watch.stalled()) {
-                restarts++
-                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
-                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
-                watch.reset()
-                ec = launch()
-            }
-        }
-        val until3 = System.currentTimeMillis() + 120_000
-        while (System.currentTimeMillis() < until3 && target.length() != size && "Completing" in amulecmd(ec, "show dl")) Thread.sleep(2_000)
-        return ec to restarts
-    }
-
-    /** A NAT-PMP « box » on the loopback that gives [public] for any TCP port asked (the UDP ones as asked). */
-    private fun natPmpGiving(public: Int): java.net.DatagramSocket {
-        val nat = java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())
-        Thread({
-            val buf = ByteArray(64)
-            while (!nat.isClosed) {
-                val pk = java.net.DatagramPacket(buf, buf.size)
-                if (runCatching { nat.receive(pk) }.isFailure) break
-                natPmpAnswer(buf.copyOf(pk.length), public)?.let { answer ->
-                    runCatching { nat.send(java.net.DatagramPacket(answer, answer.size, pk.socketAddress)) }
-                }
-            }
-        }, "faux-nat-pmp").apply { isDaemon = true; start() }
-        return nat
-    }
-
-    private fun natPmpAnswer(req: ByteArray, public: Int): ByteArray? {
-        if (req[0].toInt() != 0) return null
-        if (req.size == 2) return java.nio.ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(5).put(byteArrayOf(198.toByte(), 51, 100, 9)).array()
-        val b = java.nio.ByteBuffer.wrap(req)
-        val ext = if (req[1].toInt() == 2) public.toShort() else b.getShort(6)
-        return java.nio.ByteBuffer.allocate(16).put(0).put((128 + req[1]).toByte()).putShort(0).putInt(5).putShort(b.getShort(4)).putShort(ext).putInt(7200).array()
-    }
-
-    /** The box's forwarding: [lan]:[public] to [lan]:[port]; [count] adds the bytes sent back (our upload). */
-    private fun forwarder(lan: java.net.InetAddress, public: Int, port: Int, count: java.util.concurrent.atomic.AtomicLong): ServerSocket {
-        val forward = ServerSocket(public, 10, lan)
-        Thread({
-            while (!forward.isClosed) {
-                val inside = runCatching { forward.accept() }.getOrNull() ?: break
-                val to = runCatching { java.net.Socket(lan, port) }.getOrNull()
-                if (to == null) inside.close() else { pump(inside, to, null); pump(to, inside, count) }
-            }
-        }, "redirection-accept").apply { isDaemon = true; start() }
-        return forward
-    }
-
-    private fun pump(a: java.net.Socket, b: java.net.Socket, count: java.util.concurrent.atomic.AtomicLong?) = Thread({
-        runCatching {
-            val buf = ByteArray(65536)
-            var n = a.getInputStream().read(buf)
-            while (n >= 0) {
-                b.getOutputStream().write(buf, 0, n)
-                count?.addAndGet(n.toLong())
-                n = a.getInputStream().read(buf)
-            }
-        }
-        runCatching { a.close() }; runCatching { b.close() }
-    }, "redirection").apply { isDaemon = true; start() }
-
-    /**
      * A private IPv4 address (10/8, 172.16/12, 192.168/16) of this machine, if any. Never one
      * ending in .0 (some CI machines have 10.0.130.0): eD2k IDs are little-endian IPs, and an
      * ID below 2^24 is a low ID, so aMule drops such a source as unreachable. The addresses
      * the CI adds on lo (10.77.0.x) come first.
      */
-    private fun lanAddress(): java.net.Inet4Address? =
+    internal fun lanAddress(): java.net.Inet4Address? =
         java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
             .filter { it.isSiteLocalAddress && it.address[3] != 0.toByte() }

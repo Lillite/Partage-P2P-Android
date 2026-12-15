@@ -500,11 +500,13 @@ class ConnexionRapideTest {
 
     /**
      * CX-36: the public port changes while logged in (the box restarted and gave another one): one
-     * new login with it, after the 2-minute anti-ban wait, never a second one.
+     * new login with it, after the 2-minute anti-ban wait, never a second one, and never one with
+     * the local port while the box is asked again.
      */
     @Test fun publicPortChangeLogsInAgain() {
-        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 0).also { closers += it }
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 400).also { closers += it }
         box.setEpoch(50_000)
+        box.tcpPublic.set(14662)
         val srv = FakeEd2kServer("A").also { closers += it }
         val ahead = java.util.concurrent.atomic.AtomicLong(0)
         val e = Ed2kEngine(
@@ -519,7 +521,8 @@ class ConnexionRapideTest {
         e.start()
         waitFor(what = "connexion") { e.state.value.server?.highId == true }
         Thread.sleep(300) // the listener is up
-        assertEquals(listOf(local), srv.loginPorts.toList())
+        assertEquals(listOf(14662), srv.loginPorts.toList())
+        assertTrue(local != 14662)
         // the box restarts and now gives 24662: announced at once on 5350
         box.tcpPublic.set(24662)
         box.setEpoch(3)
@@ -532,6 +535,6 @@ class ConnexionRapideTest {
         waitFor(what = "nouvelle connexion avec le port public") { srv.loginPorts.lastOrNull() == 24662 }
         waitFor(what = "ID haute de nouveau") { e.state.value.server?.highId == true }
         Thread.sleep(2_000)
-        assertEquals("une seule nouvelle connexion", listOf(local, 24662), srv.loginPorts.toList())
+        assertEquals("une seule nouvelle connexion, jamais avec le port local", listOf(14662, 24662), srv.loginPorts.toList())
     }
 }

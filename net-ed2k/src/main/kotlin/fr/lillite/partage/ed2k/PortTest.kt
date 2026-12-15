@@ -28,7 +28,7 @@ data class PortTestResult(
     val testedPort: Int? = null,
 ) {
     /** CX-37: this test still speaks of the current box and port, and of IPv4 (a test seen over IPv6 says nothing of the box). */
-    fun appliesTo(s: Ed2kState): Boolean = testedBox == s.externalAddress && (testedPort == null || testedPort == s.ports.tcp || testedPort == s.externalTcpPort) &&
+    fun appliesTo(s: Ed2kState): Boolean = testedBox == s.externalAddress && (testedPort == null || testedPort == (s.externalTcpPort ?: s.ports.tcp)) &&
         !(publicIp?.contains(':') == true && s.externalAddress?.contains(':') != true)
 }
 

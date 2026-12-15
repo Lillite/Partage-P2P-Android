@@ -1,7 +1,7 @@
 # Tableau d'interopérabilité (cahier IO-1 à IO-12) : chaque nuit, Partage P2P échange de vrais
 # fichiers avec de vrais clients, tous sur la machine de la CI (aucun réseau extérieur) :
 #   BitTorrent : qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT (ClientsExternesInteropTest)
-#   eD2k : aMule (tests existants AmuleInteropTest, AmuleKadTest, AmuleQueueTest, AmuleSxTest),
+#   eD2k : aMule (tests existants AmuleInteropTest, AmuleKadTest, AmuleQueueTest, AmuleSxTest, AmulePortTest),
 #          eMuleAI dernière version et version de référence (EmuleAiInteropTest, ~30 min)
 #   I2P : i2psnark (I2psnarkInteropTest)
 # Résultats : branche « tableaux » (interop/), page publique, badge du README, ticket si une case
@@ -118,7 +118,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/resultats"
           printf '{"aMule": "%s"}\n' "$v" > "$RUNNER_TEMP/resultats/versions-amule.json"
       - name: Tests d'interopérabilité aMule (existants, rien d'allégé)
-        run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*AmuleInteropTest*' --tests '*AmuleKadTest*' --tests '*AmuleQueueTest*' --tests '*AmuleSxTest*'
+        run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*AmuleInteropTest*' --tests '*AmuleKadTest*' --tests '*AmuleQueueTest*' --tests '*AmuleSxTest*' --tests '*AmulePortTest*'
       - name: Résultats
         if: always()
         run: cp -r net-ed2k/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
