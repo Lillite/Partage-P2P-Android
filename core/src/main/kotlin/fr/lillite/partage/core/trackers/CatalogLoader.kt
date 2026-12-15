@@ -105,32 +105,57 @@ class CatalogLoader(
         fun httpsGet(url: String): ByteArray? = httpsGet(url, java.net.Proxy.NO_PROXY)
 
         /** [httpsGet] through [proxy] ([java.net.Proxy.NO_PROXY]: direct). */
-        fun httpsGet(url: String, proxy: java.net.Proxy): ByteArray? {
+        fun httpsGet(url: String, proxy: java.net.Proxy): ByteArray? = fetch(url, proxy).body
+
+        /** Result of [fetch]: the body, or why there is none (shown by the catalogue robot). */
+        class Fetched(val body: ByteArray?, val reason: String?)
+
+        /**
+         * Same rules as [httpsGet], but says why a list gave nothing (HTTP code, redirection to
+         * another site, size), so that a list that moved can be told from one that blocks robots.
+         */
+        fun fetch(url: String, proxy: java.net.Proxy = java.net.Proxy.NO_PROXY): Fetched {
             var target = URI(url)
             repeat(4) {
-                if (target.scheme != "https") return null
-                val c = target.toURL().openConnection(proxy) as HttpURLConnection
-                c.connectTimeout = 15_000
-                c.readTimeout = 15_000
-                c.instanceFollowRedirects = false
-                c.setRequestProperty("User-Agent", USER_AGENT)
-                try {
-                    val code = c.responseCode
-                    if (code in 300..399) {
-                        val next = c.getHeaderField("Location")?.let { target.resolve(it) } ?: return null
-                        if (!next.host.equals(target.host, true)) return null
-                        target = next
-                        return@repeat
-                    }
-                    if (code != 200) return null
-                    if (c.contentLengthLong > TrackerLists.MAX_BYTES) return null
-                    val body = c.inputStream.use { it.readUpTo(TrackerLists.MAX_BYTES + 1) }
-                    return if (body.size > TrackerLists.MAX_BYTES) null else body
-                } finally {
-                    c.disconnect()
+                when (val step = fetchOnce(target, proxy)) {
+                    is URI -> target = step
+                    else -> return step as Fetched
                 }
             }
-            return null
+            return Fetched(null, "trop de redirections")
+        }
+
+        /** One request: the [Fetched] result, or the next [URI] for a redirection on the same site. */
+        private fun fetchOnce(target: URI, proxy: java.net.Proxy): Any {
+            if (target.scheme != "https") return Fetched(null, "adresse hors HTTPS ($target)")
+            val c = target.toURL().openConnection(proxy) as HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 15_000
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", USER_AGENT)
+            try {
+                val code = c.responseCode
+                return when {
+                    code in 300..399 -> redirection(target, code, c.getHeaderField("Location"))
+                    code != 200 -> Fetched(null, "HTTP $code${c.responseMessage?.let { " $it" } ?: ""}")
+                    else -> readBody(c)
+                }
+            } finally {
+                c.disconnect()
+            }
+        }
+
+        /** A redirection: the next address on the same site, or why it is not followed. */
+        private fun redirection(target: URI, code: Int, location: String?): Any {
+            val next = location?.let { target.resolve(it) } ?: return Fetched(null, "HTTP $code sans adresse de redirection")
+            return if (next.host.equals(target.host, true)) next else Fetched(null, "redirigée vers un autre site : $next")
+        }
+
+        /** The body of a 200 answer, refused above [TrackerLists.MAX_BYTES]. */
+        private fun readBody(c: HttpURLConnection): Fetched {
+            if (c.contentLengthLong > TrackerLists.MAX_BYTES) return Fetched(null, "trop grande (${c.contentLengthLong} octets)")
+            val body = c.inputStream.use { it.readUpTo(TrackerLists.MAX_BYTES + 1) }
+            return if (body.size > TrackerLists.MAX_BYTES) Fetched(null, "trop grande") else Fetched(body, null)
         }
     }
 }

@@ -79,6 +79,48 @@ class TestOrigines(DepotFactice):
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
 
+    def test_famille_nouvelle_lue_dans_les_titres(self):
+        # Une famille ajoutée par une section « ## ZZ » est contrôlée sans toucher au script.
+        ecrire(self.r, "docs/ORIGINES.md", "## ZZ\n\n| ID | F |\n|---|---|\n| ZZ-1 | x |\n")
+        ecrire(self.r, "core/A.kt", "// ZZ-1 documenté, ZZ-2 non\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Identifiant ZZ-2 ", sortie)
+        self.assertNotIn("Identifiant ZZ-1 ", sortie)
+
+    def test_titre_famille_avec_espaces_compte_aussi(self):
+        # Même règle que le résumé : « ##  ZZ » (espaces en trop) est une famille contrôlée.
+        ecrire(self.r, "docs/ORIGINES.md", "##  ZZ \n\n| ID | F |\n|---|---|\n| ZZ-1 | x |\n")
+        self.assertIn("ZZ", origines.familles_cherchees(open(os.path.join(self.r, "docs/ORIGINES.md"), encoding="utf-8").read()))
+
+    def test_famille_sans_section_non_cherchee(self):
+        # Sans section « ## ZZ », ZZ-2 n'est pas un identifiant de cahier.
+        ecrire(self.r, "core/A.kt", "// ZZ-2\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+
+    def test_familles_historiques_toujours_cherchees(self):
+        # Même sans leur section, les familles déjà contrôlées le restent (jamais d'affaiblissement).
+        self.assertEqual(origines.familles_cherchees(""), sorted(origines.FAMILLES_HISTORIQUES))
+        ecrire(self.r, "core/A.kt", "// voir VF-99\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("VF-99", sortie)
+
+    def test_familles_des_titres_du_vrai_document(self):
+        # Les titres non familles (Résumé, Colonnes…) et P (expression à part) sont écartés ;
+        # une famille courte contenue dans une autre (T dans BT) ne capture pas l'autre.
+        racine = os.path.normpath(os.path.join(ICI, "..", ".."))
+        with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+            texte = fh.read()
+        familles = origines.familles_cherchees(texte)
+        self.assertNotIn("P", familles)
+        self.assertTrue(set(origines.FAMILLES_HISTORIQUES) <= set(familles))
+        self.assertTrue(set(origines.sections_familles(texte)) - {"P"} <= set(familles))
+        motif = origines.id_re(familles)
+        self.assertEqual([m.groups() for m in motif.finditer("MOD-3 BEP-52 T-4 CX-12 BT-4 OPT-2")],
+                         [("MOD", "3"), ("BEP", "52"), ("T", "4"), ("CX", "12"), ("BT", "4"), ("OPT", "2")])
+
     def test_docs_non_lues_pour_les_identifiants(self):
         ecrire(self.r, "docs/notes.md", "CF-500 cité dans la doc seulement\n")
         code, sortie = self.lancer(origines.verifier)
@@ -173,6 +215,67 @@ class TestCorrectifsEtAdr(DepotFactice):
         ecrire(self.r, "docs/specs/PP-99.md", "Tag `PPzz`, opcodes `0xe9` et `0xEA`, tête `0xB1`, signature `PPSIG`, mot-clé `motcle`.\n")
         code, sortie = self.lancer(origines.verifier)
         self.assertEqual(code, 0, sortie)
+
+
+class TestResume(DepotFactice):
+    # Le résumé n'a que Famille et Source : les comptes sont calculés par le contrôle (et par la page
+    # « Origines » de l'appli), jamais écrits. Un nombre écrit est refusé, et s'il est faux, dit faux.
+    LIGNES = ("\n\n## AB\n\n| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+              "| AB-1 | x | | | | | | | | | Fait, PR 1 |\n| AB-2 | x | | | | | | | | | À faire (AB-9) |\n| AB-3 | x | | | | | | | | | Écarté |\n"
+              "| AB-4 | x | | | | | | | | | Partiel |\n| AB-5 | x | | | | | | | | | Validé le 9 déc., prévu |\n")
+    RESUME = "## Résumé\n\n| Famille | Source |\n|---|---|\n| [AB](#ab) | cahier |" + LIGNES
+    RESUME_CHIFFRE = ("## Résumé\n\n| Famille | Source | Fonctions | Faites | En cours | Prévues | Autres |\n|---|---|---|---|---|---|---|\n"
+                      "| [AB](#ab) | cahier | %s |\n| **Total** | | %s |" + LIGNES)
+
+    def test_resume_juste_passe(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME)
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(origines.comptes(self.RESUME), ([("AB", 5, 1, 1, 2, 1)], (5, 1, 1, 2, 1)))
+        self.assertEqual(origines.comptes_reels(self.RESUME), {"AB": [5, 1, 1, 2, 1]})
+
+    def test_resume_faux_bloque(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME_CHIFFRE % ("5 | 2 | 1 | 1 | 1", "**6** | **1** | **1** | **2** | **1**"))
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Résumé d'ORIGINES.md faux pour AB", sortie)
+        self.assertIn("Total du résumé d'ORIGINES.md faux", sortie)
+        self.assertIn("deux colonnes", sortie)
+
+    def test_nombre_juste_ecrit_a_la_main_bloque_aussi(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME_CHIFFRE % ("5 | 1 | 1 | 2 | 1", "**5** | **1** | **1** | **2** | **1**"))
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertNotIn("faux pour AB", sortie)
+        self.assertIn("deux colonnes", sortie)
+
+    def test_identifiants_a_lettre_de_section_comptes(self):
+        # PF-A1, PF-C11 : une lettre de section avant le numéro ; ces lignes comptent comme les autres.
+        texte = ("## Résumé\n\n| Famille | Source |\n|---|---|\n| [PF](#pf) | cahier |\n\n## PF\n\n"
+                 "| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+                 "| PF-A1 | x | | | | | | | | | Fait, PR 51 |\n| PF-C11 | x | | | | | | | | | En cours, lot 2 |\n"
+                 "| PF-I10 | x | | | | | | | | | Prévu, lot 4 |\n")
+        self.assertEqual(origines.comptes_reels(texte), {"PF": [3, 1, 1, 1, 0]})
+        # LIGNE_FONCTION (sections_familles, comptes, resume_faux) : les trois lignes sont lues, statuts compris.
+        self.assertEqual(origines.sections_familles(texte), {"PF": ["Fait, PR 51", "En cours, lot 2", "Prévu, lot 4"]})
+        self.assertEqual(origines.comptes(texte), ([("PF", 3, 1, 1, 1, 0)], (3, 1, 1, 1, 0)))
+
+    def test_famille_absente_du_resume_bloque(self):
+        ecrire(self.r, "docs/ORIGINES.md", self.RESUME
+               + "\n## CD\n\n| ID | F | S | e | b | o | p | c | m | l | Statut |\n|---|---|---|---|---|---|---|---|---|---|---|\n| CD-1 | x | | | | | | | | | Fait |\n")
+        code, sortie = self.lancer(origines.verifier)
+        self.assertEqual(code, 1)
+        self.assertIn("Famille CD d'ORIGINES.md absente du résumé", sortie)
+        self.assertNotIn("Famille AB", sortie)
+
+    def test_categories(self):
+        for statut, attendu in (("Fait, PR 9", 0), ("Mesuré, PR 20", 0), ("Couvert par LSD", 0), ("En cours, PR 24", 1),
+                                ("Partiel (BU-67)", 1), ("Dans le moteur ; à vérifier", 1), ("Compilé, à activer", 1),
+                                ("Caché après l'ajout", 1), ("À afficher (BU-50)", 1), ("Prévu, lot 3", 2), ("À faire, priorité basse", 2),
+                                ("Validé le 9 déc., prévu", 2), ("Proposé (plus tard)", 2), ("Écarté", 3), ("Reporté", 3), ("Non fait dans la PR 29", 3),
+                                ("Abandonné", 3), ("**Fait**", 0)):
+            self.assertEqual(origines.INDICES[origines.categorie(statut)], attendu, statut)
+        self.assertIsNone(origines.categorie("Fiat, PR 3"))
 
 
 class TestVersionsAnglaises(DepotFactice):
@@ -445,6 +548,44 @@ class TestConfidentialite(DepotFactice):
         self.assertEqual(code, 1)
 
 
+class TestResumeOrigines(unittest.TestCase):
+    DOC = ("# O\n\n## Résumé\n\n| Famille | Source |\n|---|---|\n| [CF](#cf) | Cahier CF |\n| [BU](#bu) | Inventaire BU |\n\n"
+           "## CF\n\n| ID | Fonction | Statut |\n|---|---|---|\n| CF-1 | a | Fait, PR 3 |\n| CF-2 | b | Partiel (x) |\n"
+           "| CF-3 | c | Prévu, lot 2 |\n| CF-4 | d | Écarté |\n\n## BU\n\n| ID | Fonction | Statut |\n|---|---|---|\n"
+           "| BU-1 | e | À faire (BU-2) |\n| BU-2 | f | Mesuré, PR 20 |\n\n## Fonctions écartées\n\nrien\n")
+
+    def test_comptes_calcules_depuis_le_statut(self):
+        lignes, total = origines.comptes(self.DOC)
+        self.assertEqual(lignes, [("CF", 4, 1, 1, 1, 1), ("BU", 2, 1, 0, 1, 0)])
+        self.assertEqual(total, (6, 2, 1, 2, 1))
+        self.assertIn("| **Total** | **6** | **2** | **1** | **2** | **1** |", origines.resume_markdown(self.DOC))
+        self.assertEqual(origines.resume_incoherent(self.DOC), [])
+
+    def test_nombre_ecrit_a_la_main_bloque(self):
+        doc = self.DOC.replace("| [CF](#cf) | Cahier CF |", "| [CF](#cf) | Cahier CF | 4 |")
+        self.assertTrue(any("deux colonnes" in e for e in origines.resume_incoherent(doc)))
+
+    def test_famille_absente_du_resume_ou_sans_section_bloque(self):
+        sans = self.DOC.replace("| [BU](#bu) | Inventaire BU |\n", "")
+        self.assertTrue(any("BU" in e and "manque" in e for e in origines.resume_incoherent(sans)))
+        orpheline = self.DOC.replace("| [BU](#bu) | Inventaire BU |", "| [BU](#bu) | Inventaire BU |\n| [ZZ](#zz) | Rien |")
+        self.assertTrue(any("ZZ" in e for e in origines.resume_incoherent(orpheline)))
+
+    def test_statut_inconnu_bloque(self):
+        doc = self.DOC.replace("| CF-1 | a | Fait, PR 3 |", "| CF-1 | a | Fiat, PR 3 |")
+        self.assertTrue(any("Fiat" in e and "inconnu" in e for e in origines.resume_incoherent(doc)))
+
+    def test_ecartees_comptees_et_jamais_ecrites(self):
+        doc = self.DOC.replace("## Fonctions écartées\n\nrien\n", "## Fonctions écartées\n\n| Fonction | Raison |\n|---|---|\n| x | y |\n| z | w |\n")
+        self.assertIn("Plus 2 fonctions écartées", origines.resume_markdown(doc))
+        ecrit = doc.replace("## CF\n", "Plus 2 fonctions écartées volontairement.\n\n## CF\n")
+        self.assertTrue(any("écartées" in e for e in origines.resume_incoherent(ecrit)))
+
+    def test_vrai_document_coherent(self):
+        with open(os.path.join(ICI, "..", "..", "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+            self.assertEqual(origines.resume_incoherent(fh.read()), [])
+
+
 reglages = charger("reglages", "reglages.py")
 
 
@@ -503,6 +644,16 @@ data class Exemple(
         ecrire(self.tmp.name, "B.kt", "data class B(\n    var x: Int = 1,\n)\n")
         with self.assertRaises(SystemExit):
             reglages.champs("B", "B.kt")
+
+    def test_aucun_compte_ecrit_dans_le_document(self):
+        # Les nombres de réglages (titres et total) se heurtaient entre PR : ils restent hors du fichier.
+        reglages.RACINE = self.ancienne
+        del reglages.COMPTES[:]
+        texte = reglages.generer()
+        self.assertNotRegex(texte, r"(?m)^## .*\d+ réglages\)")
+        self.assertNotIn("Total :", texte)
+        self.assertEqual(reglages.COMPTES[-1][0], "Total")
+        self.assertEqual(reglages.COMPTES[-1][2], sum(n for _, nom, n in reglages.COMPTES if nom is not None))
 
     def test_titres_de_section(self):
         self.assertEqual(reglages.titre_de_section("Lot S (socle)"), "Socle")

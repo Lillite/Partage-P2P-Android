@@ -4,6 +4,8 @@ import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
@@ -54,6 +56,8 @@ data class DirectoryEntry(
     val rooms: List<String> = emptyList(),
     /** Spammers this member reported. */
     val reports: List<String> = emptyList(),
+    /** When a Kad search last returned this profile (VF-25); 0: never stamped. */
+    val lastSeen: Long = 0,
 )
 
 data class DirectoryState(
@@ -63,6 +67,8 @@ data class DirectoryState(
     val searching: Boolean = false,
     val lastSearch: Long = 0,
     val note: String? = null,
+    /** Members the search in progress found so far (VF-24). */
+    val found: Int = 0,
 )
 
 /** What the engine knows about us when it publishes. */
@@ -82,6 +88,8 @@ class Directory(
     private val tracker: () -> DhtTracker?,
     private val me: () -> DirectoryMe?,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Where the members are kept between launches (VF-21); null: memory only. */
+    private val file: java.io.File? = null,
 ) {
     @Volatile var config = DirectoryConfig()
         set(v) {
@@ -93,6 +101,7 @@ class Directory(
     @Volatile private var next = 0L
     @Volatile private var running = false
     private val _members = MutableStateFlow<List<DirectoryEntry>>(emptyList())
+    @Volatile private var loaded = false
     val members: StateFlow<List<DirectoryEntry>> = _members.asStateFlow()
     private val _state = MutableStateFlow(DirectoryState())
     val state: StateFlow<DirectoryState> = _state.asStateFlow()
@@ -105,7 +114,7 @@ class Directory(
         if (time < next) return
         val t = tracker() ?: return
         if (runCatching { t.routingTableSize.left }.getOrDefault(0) < minContacts) return
-        val m = me() ?: run { _state.value = _state.value.copy(note = "Adresse publique pas encore connue"); return }
+        val m = me() ?: run { _state.update { it.copy(note = "Adresse publique pas encore connue") }; return }
         val entry = runCatching { entryOf(c, m) }.getOrElse {
             Journal.w(TAG, "Fiche d'annuaire invalide : ${it.message}"); next = time + RETRY; return
         }
@@ -116,10 +125,12 @@ class Directory(
                 running = false
                 val at = now()
                 next = at + if (stored > 0) REPUBLISH else RETRY
-                _state.value = _state.value.copy(
-                    publishedAt = if (stored > 0) at else _state.value.publishedAt, storedOn = stored,
-                    note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
-                )
+                _state.update {
+                    it.copy(
+                        publishedAt = if (stored > 0) at else it.publishedAt, storedOn = stored,
+                        note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
+                    )
+                }
                 Journal.i(TAG, "Fiche d'annuaire stockée sur $stored/$asked nœud(s) Kad")
             }
         } catch (e: Exception) {
@@ -132,21 +143,102 @@ class Directory(
     /** Our address changed: the profile goes out again at the next tick. */
     fun republishSoon() { next = 0 }
 
+    @Volatile private var autoDone = false
+
+    /**
+     * True once, when the user is signed up and Kad is ready: the engine then searches the
+     * directory in the background, so the list is fresh when it is opened (VF-23).
+     */
+    fun autoRefreshDue(): Boolean {
+        if (autoDone || !config.enabled || _state.value.searching) return false
+        val t = tracker() ?: return false
+        if (runCatching { t.routingTableSize.left }.getOrDefault(0) < minContacts) return false
+        autoDone = true
+        return true
+    }
+
+    /**
+     * Lists the members, showing them as Kad nodes answer (VF-20): [ask] runs the keyword
+     * search, hands each node's answer to its second argument, and returns all answers.
+     * A member found now is stamped with the time (VF-25) and keeps its newest address (VF-27).
+     */
+    suspend fun refreshLive(ask: suspend (String, (List<KadSearchEntry>) -> Unit) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
+        loadSaved()
+        _state.update { it.copy(searching = true, found = 0) }
+        val round = LinkedHashMap<String, DirectoryEntry>()
+        var closed = false
+        fun add(list: List<KadSearchEntry>, last: Boolean = false): List<DirectoryEntry> = synchronized(round) {
+            // a node answering after the search ended changes nothing any more
+            if (closed) return _members.value
+            if (last) closed = true
+            val t = now()
+            parse(list).filter { it.userHash != self }.forEach { round[it.userHash] = it.copy(lastSeen = t) }
+            val merged = _members.updateAndGet { l -> (round.values.toList() + l).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+            _state.update { it.copy(found = round.size) }
+            merged
+        }
+        try {
+            val all = ask(KEYWORD) { part -> add(part) }
+            val merged = add(all, last = true)
+            save(merged)
+            return merged
+        } finally {
+            synchronized(round) { closed = true }
+            _state.update { it.copy(searching = false, lastSearch = now()) }
+        }
+    }
+
     /** Lists the members: [ask] runs the Kad keyword search and returns its answers. */
     suspend fun refresh(ask: suspend (String) -> List<KadSearchEntry>, self: String?): List<DirectoryEntry> {
-        _state.value = _state.value.copy(searching = true)
+        loadSaved()
+        _state.update { it.copy(searching = true) }
         try {
             val found = parse(ask(KEYWORD)).filter { it.userHash != self }
             // keep members seen earlier this session that this round did not reach
-            val merged = (found + _members.value).distinctBy { it.userHash }.take(MAX_MEMBERS)
-            _members.value = merged
+            val t = now()
+            val merged = _members.updateAndGet { l -> (found.map { it.copy(lastSeen = t) } + l).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+            save(merged)
             return merged
         } finally {
-            _state.value = _state.value.copy(searching = false, lastSearch = now())
+            _state.update { it.copy(searching = false, lastSearch = now()) }
         }
     }
 
     fun random(): DirectoryEntry? = _members.value.randomOrNull()
+
+    /**
+     * Reads the members kept on the phone (VF-21), once; the engine calls it off the main
+     * thread when it starts. Members already found this session stay in front.
+     */
+    fun loadSaved() {
+        // a search that ends meanwhile waits here: it never saves the file before the kept members are in
+        synchronized(loadLock) {
+            if (loaded) return
+            val saved = load()
+            if (saved.isNotEmpty()) _members.update { l -> (l + saved).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+            loaded = true
+        }
+    }
+
+    private val loadLock = Any()
+
+    /** The members kept on the phone (VF-21): those seen in the last 7 days. */
+    private fun load(): List<DirectoryEntry> {
+        val f = file ?: return emptyList()
+        return runCatching {
+            if (!f.isFile) return emptyList()
+            val limit = now() - KEEP_MS
+            fr.lillite.partage.core.security.PrivateStore.readLines(f).mapNotNull(DirectoryLine::decode).filter { it.lastSeen >= limit }.distinctBy { it.userHash }.take(MAX_MEMBERS)
+        }.getOrElse { Journal.w(TAG, "Annuaire gardé illisible : ${it.message}"); emptyList() }
+    }
+
+    private fun save(list: List<DirectoryEntry>) {
+        val f = file ?: return
+        val limit = now() - KEEP_MS
+        runCatching {
+            fr.lillite.partage.core.security.PrivateStore.writeText(f, list.filter { it.lastSeen >= limit }.joinToString("") { DirectoryLine.encode(it) + "\n" })
+        }.onFailure { Journal.w(TAG, "Annuaire non gardé : ${it.message}") }
+    }
 
     companion object {
         /** The Kad keyword the profiles are stored under (one word: Kad indexes words). */
@@ -168,11 +260,14 @@ class Directory(
         const val MAX_WORD = 24
         const val MAX_REPORTS = 16
         const val MIN_REPORTERS = 3
-        private val HASH = Regex("[0-9a-f]{32}")
+        internal val HASH = Regex("[0-9a-f]{32}")
         const val VERSION = 1
         const val MAX_PSEUDO = 40
         const val MAX_MEMBERS = 5000
         const val REPUBLISH = 4 * 3600_000L
+
+        /** A member not seen by a search for this long is forgotten (VF-21). */
+        const val KEEP_MS = 7L * 86_400_000L
         private const val RETRY = 30 * 60_000L
         private const val RUNNING_GUARD = 5 * 60_000L
         private const val TAG = "eMule annuaire"
@@ -202,7 +297,7 @@ class Directory(
         /** A room or an interest: lower case, letters, digits and dashes, no commas. */
         fun word(s: String): String = fr.lillite.partage.core.chat.SpamLearner.plain(s).replace(Regex("[^a-z0-9 -]"), "").trim().replace(Regex("\\s+"), "-").take(MAX_WORD)
         fun words(l: List<String>, max: Int): List<String> = l.map(::word).filter { it.length >= 2 }.distinct().take(max)
-        private fun split(s: String?, max: Int) = (s ?: "").split(',').map(::word).filter { it.length >= 2 }.distinct().take(max)
+        internal fun split(s: String?, max: Int) = (s ?: "").split(',').map(::word).filter { it.length >= 2 }.distinct().take(max)
 
         /**
          * Users reported as spammers by at least [min] different members (CF-19): one member alone
@@ -245,10 +340,37 @@ class Directory(
             }.getOrNull()
         }.distinctBy { it.userHash }
 
-        private fun isIpv4(s: String): Boolean {
+        internal fun isIpv4(s: String): Boolean {
             val p = s.split('.')
             return p.size == 4 && p.all { it.toIntOrNull()?.let { n -> n in 0..255 && it == n.toString() } == true } &&
                 runCatching { !InetAddress.getByName(s).isAnyLocalAddress }.getOrDefault(false)
         }
     }
+}
+
+/** The lines of annuaire.tsv, the directory kept on the phone (VF-21). */
+internal object DirectoryLine {
+    private fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
+    private fun unb64(s: String) = String(java.util.Base64.getDecoder().decode(s), Charsets.UTF_8)
+
+    /** One line of the kept directory (VF-21): free text in Base64, never a tab or a new line. */
+    fun encode(e: DirectoryEntry): String = listOf(
+        e.userHash, b64(e.pseudo), e.host, e.port.toString(), e.fileCount?.toString().orEmpty(), e.country.orEmpty(),
+        if (e.openList) "1" else "0", if (e.firewalled) "1" else "0", e.indexEntries.toString(), b64(e.bio),
+        e.interests.joinToString(","), e.rooms.joinToString(","), e.reports.joinToString(","), e.lastSeen.toString(),
+    ).joinToString("\t")
+
+    fun decode(line: String): DirectoryEntry? = runCatching {
+        val p = line.split('\t')
+        if (p.size < 14 || !Directory.HASH.matches(p[0])) return null
+        val port = p[3].toInt()
+        if (port !in 1..65535 || !Directory.isIpv4(p[2])) return null
+        DirectoryEntry(
+            userHash = p[0], pseudo = Directory.cleanPseudo(unb64(p[1])).ifEmpty { "Partage P2P" }, host = p[2], port = port,
+            fileCount = p[4].toIntOrNull(), country = p[5].takeIf { it.length == 2 }, openList = p[6] == "1", firewalled = p[7] == "1",
+            indexEntries = p[8].toIntOrNull()?.coerceAtLeast(0) ?: 0, bio = Directory.cleanText(unb64(p[9]), Directory.MAX_BIO),
+            interests = Directory.split(p[10], Directory.MAX_INTERESTS), rooms = Directory.split(p[11], Directory.MAX_ROOMS),
+            reports = p[12].split(',').filter { Directory.HASH.matches(it) }.take(Directory.MAX_REPORTS), lastSeen = p[13].toLong(),
+        )
+    }.getOrNull()
 }

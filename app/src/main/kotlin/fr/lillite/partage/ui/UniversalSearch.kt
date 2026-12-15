@@ -50,12 +50,16 @@ private data class Found(val kind: String, val title: String, val detail: String
 private data class IndexedSetting(val page: String, val section: String, val title: String, val summary: String)
 
 /** Main settings pages, by their title in the list. */
-private val PAGES = listOf(
+internal val PAGES = listOf(
     "Réseaux et sources" to "networks", "eMule" to "emule", "Application, batterie et stockage" to "app",
     "Apparence et affichage" to "display",
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
+    "Trackers publics" to SettingsPages.PUBLIC_TRACKERS, "Trackers privés" to SettingsPages.PRIVATE_TRACKERS,
     "Statistiques" to "stats", "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
     "Journal et diagnostic" to "journal", "Éditeur brut libtorrent" to "raw", "Sauvegarde" to "backup", "Aide et glossaire" to "help",
+    // JD-3: the single page by its name and by the names of the four pages it gathers
+    DIAGNOSTIC_TITLE to "diagnostic", "Santé de l'appli" to "health", "Signaler un bug" to "bug",
+    "Origines, projets et licences" to "origins",
 )
 
 /**
@@ -91,6 +95,10 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
         // AF-1: « police », « taille », « compact »… lead to the Apparence page
         if (!has("Apparence et affichage") && fr.lillite.partage.Display.matches(q)) {
             add(Found("Réglages", "Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent", { done { vm.openSettings("display") } }))
+        }
+        // JD-3: « logs », « crash », « diagnostic », « bug », « santé »… lead to the single page
+        if (PAGES.none { (t, p) -> p == "diagnostic" && has(t) } && diagnosticMatches(q)) {
+            add(Found("Réglages", DIAGNOSTIC_TITLE, diagnosticSummary(0), { done { vm.openSettings("diagnostic") } }))
         }
         index.filter { has(it.title) || has(it.summary) || has(it.section) }.take(40).forEach { i ->
             val where = (PAGES.firstOrNull { it.second == i.page }?.first ?: "Réglages") + if (i.section.isNotBlank()) " › " + i.section else ""

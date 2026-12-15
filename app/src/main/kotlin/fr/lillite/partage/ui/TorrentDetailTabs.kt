@@ -1,0 +1,149 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.bittorrent.TorrentAdvanced
+import fr.lillite.partage.bittorrent.TorrentRates
+import fr.lillite.partage.core.Format
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+
+/** LB-12: speed of this torrent, two minutes second by second, then an hour minute by minute. */
+@Composable
+internal fun GraphTab(vm: MainViewModel, id: String) {
+    var seconds by remember { mutableStateOf(emptyList<TorrentRates.Point>()) }
+    var minutes by remember { mutableStateOf(emptyList<TorrentRates.Point>()) }
+    WhileVisible(id) {
+        while (true) {
+            seconds = vm.bt.torrentRates.seconds(id)
+            minutes = vm.bt.torrentRates.minutes(id)
+            delay(1000)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+        item {
+            Text("Deux dernières minutes", style = MaterialTheme.typography.titleSmall)
+            RateChart(seconds, TorrentRates.SECONDS, "Débits de ce torrent sur deux minutes")
+            Text("Dernière heure (moyenne par minute)", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+            RateChart(minutes, TorrentRates.MINUTES, "Débits de ce torrent sur une heure")
+            val last = seconds.lastOrNull()
+            Text(
+                "Réception en bleu, envoi en vert" + (last?.let { " · maintenant ↓ ${Format.rate(it.down)} ↑ ${Format.rate(it.up)}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RateChart(points: List<TorrentRates.Point>, slots: Int, description: String) {
+    val down = MaterialTheme.colorScheme.primary
+    val up = MaterialTheme.colorScheme.tertiary
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val max = (points.maxOfOrNull { maxOf(it.down, it.up) } ?: 0L).coerceAtLeast(1L)
+    Text("max. ${Format.rate(max)}", style = MaterialTheme.typography.labelSmall)
+    Canvas(Modifier.fillMaxWidth().height(120.dp).padding(vertical = 4.dp).semantics { contentDescription = description }) {
+        drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height))
+        drawLine(grid, Offset(0f, size.height / 2), Offset(size.width, size.height / 2))
+        if (points.size < 2) return@Canvas
+        val step = size.width / (slots - 1).coerceAtLeast(1)
+        val start = (slots - points.size).coerceAtLeast(0)
+        fun line(v: (TorrentRates.Point) -> Long) = Path().apply {
+            points.forEachIndexed { i, p ->
+                val x = (start + i) * step
+                val y = size.height - size.height * v(p) / max
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+        drawPath(line { it.down }, down, style = Stroke(3f))
+        drawPath(line { it.up }, up, style = Stroke(3f))
+    }
+}
+
+/** LB-13: what happened to this torrent, newest first. */
+@Composable
+internal fun JournalTab(vm: MainViewModel, id: String) {
+    var errorsOnly by remember { mutableStateOf(false) }
+    var lines by remember { mutableStateOf(vm.bt.torrentLog.of(id)) }
+    WhileVisible(id, errorsOnly) {
+        while (true) { lines = vm.bt.torrentLog.of(id, errorsOnly); delay(1000) }
+    }
+    val ctx = LocalContext.current
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, label = { Text("Erreurs seulement") })
+                TextButton({
+                    val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+                    copyText(ctx, vm, "Journal", lines.joinToString("\n") { fmt.format(Date(it.time)) + " " + it.text })
+                }) { Text("Copier") }
+            }
+        }
+        if (lines.isEmpty()) item { Text("Rien encore pour ce torrent depuis le démarrage de l'appli.", Modifier.padding(16.dp)) }
+        items(lines, key = { it.seq }) { l ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(l.time)), style = MaterialTheme.typography.labelSmall)
+                Text(l.text, style = MaterialTheme.typography.bodySmall, color = if (l.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+/** LB-25: counters qBittorrent and Deluge show in their « Avancé » panels. */
+@Composable
+internal fun AdvancedTab(adv: TorrentAdvanced?) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+        item {
+            if (adv == null) { Text("Torrent introuvable dans le moteur."); return@item }
+            @Composable fun line(k: String, v: String) = Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Text(k, Modifier.width(190.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            }
+            fun ago(s: Long) = if (s < 0) "jamais" else "il y a " + Format.eta(s)
+            fun limit(v: Int) = if (v <= 0) "illimité" else Format.rate(v.toLong())
+            line("Données rejetées (pièces fausses)", Format.size(adv.failedBytes))
+            line("Données reçues en double", Format.size(adv.redundantBytes))
+            line("Total gaspillé", Format.size(adv.wastedBytes))
+            line("Dernier envoi", ago(adv.secondsSinceUpload))
+            line("Dernière réception", ago(adv.secondsSinceDownload))
+            line("Pairs à contacter", adv.connectCandidates.toString())
+            line("Connexions", "${adv.connections} / " + if (adv.connectionsLimit <= 0) "illimité" else adv.connectionsLimit.toString())
+            line("Envois simultanés max.", if (adv.uploadsLimit <= 0) "illimité" else adv.uploadsLimit.toString())
+            line("Réception max.", limit(adv.downloadLimit))
+            line("Envoi max.", limit(adv.uploadLimit))
+            line("Super-seeding", if (adv.superSeeding) "oui" else "non")
+            line("Premiers et derniers morceaux", if (adv.firstLast) "d'abord" else "ordre normal")
+            line("DHT / PEX / LSD", listOf(adv.sources.dht, adv.sources.pex, adv.sources.lsd).joinToString(" / ") { if (it) "oui" else "non" })
+        }
+    }
+}

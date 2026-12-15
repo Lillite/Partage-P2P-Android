@@ -25,6 +25,24 @@ message "Moteur natif absent" (native engine missing). CI only rebuilds the engi
 script, `native/versions.properties`, the patches, `native/i2pd/` or libtorrent4j's SWIG files
 change (cache key).
 
+### Quick check without the Android SDK
+
+Where Google Maven cannot be reached (containers, proxy), the full build does not configure.
+`scripts/verifier-local.py` builds, on the side, a JVM mirror of the modules that only need the JVM
+(core, search, net-i2p, net-ed2k, net-bittorrent, jed2k, libtorrent4j), with the dependencies read
+from their `build.gradle.kts` and `gradle/libs.versions.toml`, and runs the Python checks, the
+compilation, the JVM tests and Detekt (ktlint rules, the repository baseline: only new findings
+count). It needs a `gradle` command (8.14 or later) and Python 3.11.
+
+```sh
+python3 scripts/verifier-local.py                  # modules touched compared with origin/main
+python3 scripts/verifier-local.py --tout           # all JVM modules
+python3 scripts/verifier-local.py core --tests '*CatalogFetchTest*'
+```
+
+CI remains the reference (emulators, Lint, APK, Android native, aMule): this script only saves a
+round trip for an error that was visible before pushing.
+
 ### Interoperability tests locally
 
 Tests against real clients skip themselves (`assumeTrue`) when their counterpart is missing:
@@ -52,6 +70,12 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **libtorrent and signals**: its `SIGSEGV`/`SIGBUS` handler does not chain; JVM tests preload
   `libjsig.so` (configured in `net-bittorrent/build.gradle.kts`). A native crash leaves an
   `hs_err` report in `build/hs_err/`.
+- **Detekt `--auto-correct`**: never run it on the whole repository. Old formatting findings are
+  kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
+  (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
+  every work stream. Fix the new finding by hand.
+- **`gradlew.bat`** is stored with Windows line endings (CRLF) and marked `-text` in
+  `.gitattributes`: otherwise Git saw it as modified in every working copy.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
@@ -82,10 +106,61 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
+| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+
+### Merge queue
+
+A PR no longer merges directly: it enters GitHub's merge queue (auto-merge enabled), which
+recombines it with up-to-date `main` and reruns **all** robots declared for `merge_group` (build
+and tests, emulators, quality, performance, CodeQL, Lint, CI security, origins, personal data,
+fuzzing, eMuleAI, relay, DHT nodes, APK audit, releases). The queue only merges when the "Tous les
+robots" status is green on that recombined commit. So `main` no longer has to be merged into a PR
+by hand: a real conflict still has to be fixed in the PR, but a PR that is merely behind `main` is
+tested up to date by the queue. Steps reserved for `main` (pre-release, fresh eMule lists,
+dependency graph, relay deployment, DHT watch) never run in the queue.
+
+In the queue, robots run with the repository secrets (signing key included), as on `main`. A PR
+from a fork therefore only enters it after the maintainer has fully reviewed its code (never
+auto-merge for an outside contributor): on its PR it had no secret. Fuzzing, the APK audit and
+eMuleAI interoperability, which on a PR only run when it touches their area, run and block in the
+queue like the other tests.
+
+Repository setting (once, by the maintainer): in the "Protection de main" rule, tick "Require
+merge queue" (Squash method, checks timeout 360 minutes, since the heavy tests exceed the default
+60 minutes) and add "Tous les robots" to the required checks.
 
 Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
 check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in
 `main`.
+
+### Stuck test: stacks and the known libtorrent hang
+
+The unit tests of `build.yml` and `qualite.yml` run through `.github/scripts/veille-tests.sh`.
+After 60 min (45 min for coverage), then every 10 min, it writes the Java (`jstack`) and native
+(`gdb`) stacks of every test process to the log. Native stacks are readable (libtorrent functions
+and lines) thanks to the symbols of the native engine's `symboles-linux-x86_64` artifact, found
+by their build ID.
+
+Only one case is stopped earlier: a test thread stuck for 10 min while closing a libtorrent
+session (`delete_session`), a known hang whose cause is tracked in
+[issue #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Its stacks are written,
+the error is reported (log, annotation, job summary), then the test process is stopped: the job
+fails right away instead of hanging until its 90 min timeout. Nothing is hidden or silently
+retried; a normal close takes under a second. Before the process is stopped, gdb also reads,
+without running anything in the process, the internal state of each session
+(`.github/scripts/etat-libtorrent.py`): remaining uTP sockets (state, write-stalled, still
+attached), "undead" peers, tracker requests and UDP sockets waiting to become writable, that is
+everything libtorrent waits for before its shutdown completes. It finally lists the Asio work
+still pending on each session's context: every socket operation (with its descriptor's target
+in `/proc`), every timer and every ready handler, named by the exact operation type, then the
+work without an operation (guards of disk threads and of peer connections still alive). The
+network thread only stops once this list is empty.
+This state is read on gdb's first attach, before the stacks: attaching a debugger interrupts the
+system calls in progress and once was enough to unblock the close (the network thread was only
+waiting for a wake-up). If the close completes within the next 20 s, the test process is not
+stopped and the tests go on, but the step still fails, with that finding. Likewise, a close seen
+on two checks in a row (a minute or more) that then completes is reported as an error: a
+periodic check may have unblocked it.
 
 ### Documentation checks (run before a PR)
 

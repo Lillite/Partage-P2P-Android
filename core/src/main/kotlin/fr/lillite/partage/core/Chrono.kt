@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Connection timings (CX-25): how long after a start, or after a network change, each step
  * came (ports open, first server login, Kad connected, first peer, first byte…). Each step is
- * written to the journal once per run, and the last values are kept for Journal et diagnostic
+ * written to the journal once per run, and the last values are kept for Journal, plantages et rapports
  * and the performance robot.
  */
 object Chrono {
@@ -37,7 +37,7 @@ object Chrono {
     /** Last values of every run: run → (step → ms). */
     fun snapshot(): Map<String, Map<String, Long>> = runs.mapValues { (_, r) -> r.steps.toSortedMap() }
 
-    /** Readable summary, one line per run (Journal et diagnostic). */
+    /** Readable summary, one line per run (Journal, plantages et rapports). */
     fun summary(): String = snapshot().entries.sortedBy { it.key }.joinToString("\n") { (run, steps) ->
         "$run : " + if (steps.isEmpty()) "en cours" else steps.entries.sortedBy { it.value }.joinToString(", ") { "${it.key} ${it.value} ms" }
     }

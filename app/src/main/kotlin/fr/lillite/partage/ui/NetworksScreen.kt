@@ -46,6 +46,8 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
     var servers by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        // RX-1: every network and each of its parts, with its state and a test, on its own page
+        OutlinedButton({ vm.openSettings("allnetworks") }, Modifier.fillMaxWidth().padding(bottom = 6.dp)) { Text("Tous les réseaux : activer, voir l'état, vérifier") }
         Text("Connexion actuelle : " + when (link) {
             fr.lillite.partage.Link.WIFI -> "Wi-Fi ou réseau illimité"
             fr.lillite.partage.Link.MOBILE -> "données mobiles"

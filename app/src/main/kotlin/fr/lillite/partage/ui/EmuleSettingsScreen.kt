@@ -2,7 +2,10 @@ package fr.lillite.partage.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,10 +63,40 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
     if (serverList) ServerListDialog(vm) { serverList = false }
 
+    // EM-34, EM-35: long press on a line shows its help and recommended value; marks in expert mode
+    val recommended = remember(e) { vm.emuleRecommended() }
+    val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
+    CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // EM-15: « État d'eMule » first, in simple and expert mode
+        var health by remember { mutableStateOf(false) }
+        Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
+        if (health) EmuleHealthScreen(vm) { health = false }
+        // EM-23: the eMule step of the first-start assistant, alone
+        var wizard by remember { mutableStateOf(false) }
+        Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
+        if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
-        Clickable("Profil : ${profile.label}", profile.help + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion") { editing = "profile" }
+        // EM-1, EM-5: the automatic profile says which profile it chose and why
+        val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
+        Clickable(
+            when {
+                auto != null -> "Profil : Automatique (${profile.label})"
+                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> "Profil : ${profile.label}"
+                else -> "Profil : ${profile.label}, personnalisé"
+            },
+            (auto?.reason ?: profile.help) + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion",
+        ) { editing = "profile" }
+        // EM-30: the technical values back to the recommended ones, personal ones kept
+        Clickable(
+            "Réglages recommandés",
+            "Remet les réglages techniques d'eMule dans l'état conseillé pour ce téléphone et ce réseau. Garde tout ce qui est à toi : dossiers, ports, pseudo, amis, listes, filtres, VPN, forfait, messagerie",
+        ) { editing = "recommended" }
+        Text(
+            "Appui long sur un réglage : à quoi il sert et sa valeur conseillée." + if (e.expert) " Un point marque les réglages différents de la valeur conseillée." else "",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
             TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
@@ -93,6 +127,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Port TCP", "${e.tcpPort} (reçu par les autres clients et les serveurs)") { editing = "tcpPort" }
         Clickable("Port UDP", (if (e.udpPort == 0) "${e.tcpPort + 10} (TCP + 10)" else e.udpPort.toString()) + " : Kad, sources UDP, recherche globale") { editing = "udpPort" }
         Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP : la box laisse entrer les autres clients (ID haute)", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+        if (e.portMapping) {
+            Clickable("Méthodes d'ouverture", mapMethodsLabel(e) + "\nAppuie pour changer") { vm.updateEmule { nextMapMethods(it) } }
+            Clickable("Durée du bail des ports", leaseLabel(e.portLeaseMinutes) + ", renouvelé à mi-parcours\nAppuie pour changer") {
+                vm.updateEmule { it.copy(portLeaseMinutes = LEASE_CHOICES.firstOrNull { m -> m > it.portLeaseMinutes } ?: LEASE_CHOICES.first()) }
+            }
+            Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
+        }
         Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
         Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
         Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
@@ -117,6 +158,15 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(maxServerFails = v) } }
         Clickable("Serveurs bloqués", e.blockedServers.joinToString(", ").ifEmpty { "Aucun (nom ou adresse, * pour n'importe quoi)" }) { editing = "blocked" }
         Switch2("Afficher les messages des serveurs", "Message de bienvenue et avertissements, dans l'onglet Serveurs", e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
+        // SV-15, SV-16, SV-18, SV-24: the less safe servers and the table.
+        Switch2("Afficher les serveurs en tableau", "Toutes les colonnes (utilisateurs, fichiers, ping, version…), triables ; désactivé : liste de fiches", e.serversTable) { v -> vm.updateEmule { it.copy(serversTable = v) } }
+        Switch2("Montrer les serveurs moins sûrs", "Usurpateurs, adresses saisies ou mortes, faux serveurs du filtre IP : visibles, jamais utilisés seuls", e.showRiskyServers) { v -> vm.updateEmule { it.copy(showRiskyServers = v) } }
+        Switch2(
+            "Ne pas publier mes fichiers sur un serveur moins sûr",
+            "Même connecté à l'un d'eux, la liste de tes fichiers partagés ne lui est jamais envoyée (sauf à ceux que tu as ajoutés)",
+            e.protectSharesOnRisky,
+        ) { v -> vm.updateEmule { it.copy(protectSharesOnRisky = v) } }
+        Switch2("Interroger aussi les serveurs moins sûrs", "Leur demande leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP", e.statusOfRiskyServers) { v -> vm.updateEmule { it.copy(statusOfRiskyServers = v) } }
 
         Heading("Partage")
         Text(
@@ -577,6 +627,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         }
         Spacer(Modifier.height(24.dp))
     }
+    }
 
     when (editing) {
         "urls" -> ListEditor(
@@ -682,14 +733,23 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             vm.updateEmule { it.copy(vpnGateway = v.trim()) }
         }
         "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "recommended" -> RecommendedDialog(vm) { editing = null }
         "profile" -> androidx.compose.material3.AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Profil eMule") },
             text = {
                 Column {
+                    Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleAuto(); editing = null }.padding(vertical = 8.dp)) {
+                        Text("Automatique (conseillé)" + if (e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "L'appli choisit pour ce téléphone et ce réseau, toujours au maximum de ce qu'il supporte. Aujourd'hui : " +
+                                vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.label + if (p.name == e.profile && !e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
                             Text(p.help, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -872,14 +932,16 @@ private fun Heading(text: String) {
     Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Switch2(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val help = settingHelp(title)
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            TitleWithMark(title, help.marked)
             // AF-10: « Masquer les descriptions » (the help button keeps the whole text)
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -888,23 +950,27 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val help = settingHelp(title)
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = help.open).rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            TitleWithMark(title, help.marked)
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Count(title: String, summary: String, value: Int, max: Int = 10, unit: String = "", onChange: (Int) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    val help = settingHelp(title)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.combinedClickable(onClick = {}, onLongClick = help.open), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { TitleWithMark(title, help.marked) }
             HelpButton("$title $summary")
             Text("${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }
@@ -1027,4 +1093,29 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
             }
         }
     }
+}
+
+/** CX-31: lease choices, minutes. */
+internal val LEASE_CHOICES = listOf(30, 60, 120, 240, 720, 1440)
+
+internal fun leaseLabel(min: Int): String = if (min < 60) "$min min" else "${min / 60} h"
+
+/** CX-31: the methods on, in plain words. */
+internal fun mapMethodsLabel(e: fr.lillite.partage.EmuleSettings): String {
+    val on = listOfNotNull("PCP".takeIf { e.mapPcp }, "NAT-PMP".takeIf { e.mapNatPmp }, "UPnP".takeIf { e.mapUpnp })
+    return if (on.isEmpty()) "Aucune : rien n'est demandé à la box" else on.joinToString(" · ")
+}
+
+/**
+ * CX-31: one touch goes to the next set: all three, then each one alone (to test a box), then
+ * two by two, then all again. Never « none » by this button (the main switch does that).
+ */
+internal fun nextMapMethods(e: fr.lillite.partage.EmuleSettings): fr.lillite.partage.EmuleSettings {
+    val sets = listOf(
+        Triple(true, true, true), Triple(false, false, true), Triple(false, true, false), Triple(true, false, false),
+        Triple(false, true, true), Triple(true, false, true), Triple(true, true, false),
+    )
+    val i = sets.indexOf(Triple(e.mapPcp, e.mapNatPmp, e.mapUpnp))
+    val n = sets[(i + 1) % sets.size]
+    return e.copy(mapPcp = n.first, mapNatPmp = n.second, mapUpnp = n.third)
 }

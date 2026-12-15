@@ -12,7 +12,7 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 
 | Document | Contenu |
 |---|---|
-| [ORIGINES.md](ORIGINES.md) ([guide de lecture en anglais](ORIGINES.en.md)) | Chaque fonction de l'appli (une ligne par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, AF, OUT, PR ; total à jour dans son résumé) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
+| [ORIGINES.md](ORIGINES.md) ([guide de lecture en anglais](ORIGINES.en.md)) | Chaque fonction de l'appli (une ligne par identifiant de cahier : ED, MOD, BT, BU, BEP, OPT, P, T, SE, RE, SB, CF, JR, FX, BB, CT, AF, OUT, PR ; comptes et total calculés par le contrôle `verifier-origines`) avec son origine : client eMule ou mod, client BitTorrent, moteur, bibliothèque, protocole, ce qui a été combiné, licence et statut. Fonctions écartées avec leur raison, origines non retrouvées. |
 | [PROJETS.md](PROJETS.md) ([guide de lecture en anglais](PROJETS.en.md)) | Tous les projets utilisés, intégrés, compilés, testés ou étudiés : lien, version ou commit, licence, rôle. |
 | [INTERDITS.md](INTERDITS.md) | Contributions interdites (triche, usurpation, nuisance aux réseaux et aux communautés) et sanction : blocage définitif. Français et anglais. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
@@ -76,8 +76,9 @@ Le dépôt est public : aucune donnée personnelle d'une personne réelle liée 
 ni dans les titres, descriptions et commits des pull requests. On écrit « le mainteneur » ; les
 tests et exemples utilisent des valeurs inventées (`utilisateur`, `Exemple`, `@example.org`).
 
-Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers,
-titre, description, branche, messages et auteurs des commits), à chaque poussée sur main et
+Le robot `.github/workflows/donnees-personnelles.yml` le vérifie à chaque pull request (fichiers ;
+le titre, la description, la branche, les messages et les auteurs des commits sont relus par
+`.github/workflows/donnees-personnelles-textes.yml`, aussi quand le titre ou la description change), à chaque poussée sur main et
 chaque jour sur tout ce qui est déjà publié (PR, tickets, commentaires, avis, notes de release).
 Les noms et adresses mail à protéger viennent du secret du dépôt `PARTAGE_NOMS_PRIVES` (mots
 séparés par des virgules), jamais du dépôt, pas même hachés ; ses messages ne citent jamais la

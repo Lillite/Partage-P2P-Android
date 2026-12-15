@@ -14,6 +14,7 @@ The external projects (GitHub repositories and others), with their link, version
 - An origin that none of these sources gives is never made up: the feature is listed under "Origine non retrouvée ou non citée" (origin not found or not cited).
 - "Vu chez" (seen in) or "inspiré de" (inspired by) does not mean "code copied". Unless the Licence column says otherwise, the feature is **reimplemented** in our code (GPL-3.0) from the documentation, the protocol or the observed behaviour.
 - The automatic check `verifier-origines` verifies on every pull request that every identifier cited in the code (CF-, BU-, ED-, JR-, OPT-, P-…) appears in ORIGINES.md, and that every declared dependency appears in PROJETS.md.
+- The app shows ORIGINES.md and PROJETS.md as they are, offline, under Settings › Application › « Origines, projets et licences »: they are copied at every build. A malformed table therefore also shows in the app; the `OriginsTest` test (module `core`) checks that every row is read and that the summary is right.
 
 ## Columns
 
@@ -75,19 +76,24 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | FX | Feeds tab, FX-1 to FX-26 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
+| SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
+| JD | One tab for logs, crashes and reports, JD-1 to JD-30 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
+| VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |
 
-The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md).
+The counts per family (done, in progress, planned, other) and the total are never written by hand: the `verifier-origines` check computes them from the Status column on every pull request and every merge, and shows them in the summary of its run ([latest runs on main](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/origines.yml?query=branch%3Amain)). Locally: `python3 .github/scripts/verifier-origines.py --resume`. A hand-written total caused a conflict between every pull request that added a feature.
+
+Categories, the same as on the app's "Origines" page, which also counts from the rows: done = a status starting with Fait, Mesuré or Couvert; in progress = En cours, Partiel, Dans le moteur, Compilé, Caché or À afficher; planned = Prévu, À faire, Validé or Proposé; other = Écarté, Reporté, Non fait or Abandonné. A status starting with none of these words is refused by the check.
 
 ## Sections of ORIGINES.md
 
 | French heading | English |
 |---|---|
-| Résumé | Summary per family |
+| Résumé | List of the families and their source (counts computed by the check) |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
-| ED, MOD, SE, … CT, OUT, PR | One table per family |
+| ED, MOD, SE, … CT, OUT, PR, RX, JD | One table per family (RX: the « Tous les réseaux » page, every network with its state and a check; JD: the single page for logs, crashes and reports) |
 | Fonctions écartées | Features rejected on purpose, with their reason |
 | Origine non retrouvée ou non citée | Origin not found or not cited: features no written source attributes to a model. The ED and BT families often describe a basic protocol feature without naming a client: their origin is then the protocol itself, given in the Protocols column |
 | Tenir ce document à jour | Keeping the document up to date |
@@ -95,3 +101,5 @@ The current counts per family (done, in progress, planned, other) are in the "R�
 ## Keeping it up to date
 
 Every pull request that adds or changes a feature adds or updates its row in ORIGINES.md, with its origin, and updates PROJETS.md if it adds an external project. This guide only changes when a column, a status word, a family or a section is added. See [docs/README.en.md](README.en.md).
+
+A new identifier family only needs its own `## XX` section in ORIGINES.md (a title in capital letters only): the check reads the list of families from those titles, then looks for their `XX-n` identifiers in the code. A title in capital letters only is therefore always a family, and a `PR-n` or `T-n` written in the code must exist here (to mention a pull request, write “PR 130”, without a hyphen). Nothing has to be added to the script, which avoids a conflict between all the pull requests that create a family.

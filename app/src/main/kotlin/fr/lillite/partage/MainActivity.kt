@@ -81,6 +81,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
+    }
+
+    /** The screen itself, measured as one step of the start (cahier PF-H4). */
+    private fun create(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -242,13 +247,25 @@ private fun Root(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
-        message?.let { snackbar.showSnackbar(it); vm.messageShown() }
+        message?.let { text ->
+            // EM-32: a message with « Annuler » stays 30 s
+            val undo = vm.undo.value?.takeIf { it.first == text }?.second
+            val undone = if (undo == null) { snackbar.showSnackbar(text); false } else kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                snackbar.showSnackbar(text, actionLabel = "Annuler", duration = androidx.compose.material3.SnackbarDuration.Indefinite) ==
+                    androidx.compose.material3.SnackbarResult.ActionPerformed
+            } == true
+            vm.messageShown()
+            if (undone) undo?.invoke()
+        }
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
     LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
+    // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
+    // screen is drawn and the main thread has gone idle, so the app answers at once.
+    androidx.activity.compose.ReportDrawnWhen { started }
     if (started) pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
@@ -345,7 +362,7 @@ private fun Root(vm: MainViewModel) {
                 when (shown) {
                     Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
                     Tabs.SEARCH -> SearchScreen(vm, m)
-                    Tabs.TORRENTS -> TorrentsScreen(vm, m)
+                    Tabs.TORRENTS -> fr.lillite.partage.ui.BitTorrentScreen(vm, m)
                     Tabs.EMULE -> EmuleScreen(vm, m)
                     Tabs.FEED -> fr.lillite.partage.ui.FeedScreen(vm, m)
                     Tabs.FILES -> androidx.compose.foundation.layout.Box(m) { fr.lillite.partage.ui.LibraryScreen(vm) }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +49,38 @@ class LiveFeedTest {
         delay(300)
         assertEquals(n, calls)
         job.cancel()
+    }
+
+    @Test fun rs79NameOnlyIsCompletedInPlace() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film$NAME_ONLY_MARK"), hit(2)))
+        assertEquals(listOf("fichier 2", "film$NAME_ONLY_MARK"), feed.items.value.map { it.hit.title })
+        // the file list came: same place, complete title, not counted as a new file
+        assertEquals(0, feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film"))))
+        assertEquals(listOf("fichier 2", "film"), feed.items.value.map { it.hit.title })
+        // a complete item is never turned back into « name only », nor replaced by another complete one
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "film$NAME_ONLY_MARK"), hit(2, "autre")))
+        assertEquals(listOf("fichier 2", "film"), feed.items.value.map { it.hit.title })
+    }
+
+    @Test fun rs79APrivateOneIsTakenOut() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, listOf(hit(1, "fuite$NAME_ONLY_MARK"), hit(2)))
+        assertTrue(feed.remove(hit(1).id!!.key))
+        assertEquals(listOf("fichier 2"), feed.items.value.map { it.hit.title })
+        assertFalse(feed.remove(hit(1).id!!.key))
+        // gone from the keys too: it could come back later, complete, as a new file
+        assertEquals(1, feed.addAll(FeedOrigin.DHT, listOf(hit(1))))
+    }
+
+    @Test fun rs82KeepsTwentyThousand() {
+        val feed = LiveFeed()
+        feed.addAll(FeedOrigin.DHT, (1..20_500).map { hit(it) })
+        assertEquals(20_000, feed.items.value.size)
+        assertEquals("fichier 20500", feed.items.value.first().hit.title)
+        // repeats of complete files cost no scan and change nothing
+        val before = feed.items.value
+        assertEquals(0, feed.addAll(FeedOrigin.DHT, (20_001..20_500).map { hit(it) }))
+        assertTrue(before === feed.items.value)
     }
 }

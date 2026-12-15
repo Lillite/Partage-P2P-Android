@@ -31,6 +31,10 @@ class PartageApp : Application() {
     /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
     val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
+    lateinit var btMonitor: BtMonitor
+        private set
+
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
@@ -44,11 +48,19 @@ class PartageApp : Application() {
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
-        // UsableSpace: the log only needs the space really free now, not clearable caches.
-        @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
-        Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
-        crashes = CrashReports(this).also { it.install() }
-        prefs = Prefs(this)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
+    }
+
+    /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
+    private fun start() {
+        val sections = fr.lillite.partage.diag.Sections
+        sections.trace(sections.JOURNAL) {
+            // UsableSpace: the log only needs the space really free now, not clearable caches.
+            @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
+            Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
+            crashes = CrashReports(this).also { it.install() }
+        }
+        prefs = sections.trace(sections.REGLAGES) { Prefs(this) }
         // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
         runCatching {
             val k = KeystoreSealer("partage-donnees-privees")
@@ -68,9 +80,11 @@ class PartageApp : Application() {
                 Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
             }.launchIn(scope)
         }
-        engines = Engines(this, prefs)
+        engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
+        // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
+        btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
@@ -97,6 +111,10 @@ class PartageApp : Application() {
                 .onEach { (c, d, a) -> runCatching { Shortcuts.update(this, c, d, a) } }
                 .launchIn(scope)
         }
+        // EM-1: the eMule profile follows this phone and the network until the user picks one
+        EmuleAutoProfile.install(this)
+        // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
+        EmuleHealthWatch.install(this)
         watchNetwork()
     }
 

@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +76,8 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val tabs = listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces")
+// Lot 1b (LB-30): Graphique, Journal and Avancé come after the five tabs of before.
+private val tabs = listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé")
 
 /** Full-screen detail of one torrent: Infos, Files, Peers, Trackers, Pieces. Refreshed every second. */
 @Composable
@@ -84,6 +90,9 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
     var dialog by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val adv = rememberAdvanced(vm, id)
+    val tree = remember(id) { FileTreeState() }
+    val peerView = remember(id) { PeerViewState() }
 
     WhileVisible(id) {
         while (true) {
@@ -98,6 +107,11 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                     Text(t?.name ?: "Torrent", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    // LA-17: on which network this torrent finds its peers, when I2P is on
+                    val badgeOn = btBadgeShown(vm.settings.collectAsState().value)
+                    if (t != null && badgeOn) {
+                        Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                    }
                     if (t != null) {
                         if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
                             IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
@@ -134,6 +148,9 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                                     vm.copyMessage("Lien magnet complet copié (tous les trackers)")
                                 }
                             }()
+                            // Lot 1b: QR code (LB-7), more values to copy (LB-8)
+                            item("Code QR du lien magnet…") { dialog = "qr" }()
+                            CopyMenuItems(vm, t, detail) { menu = false }
                         }
                     }
                 }
@@ -145,11 +162,14 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else KeptPages(tab) { shown ->
                     when (shown) {
-                        0 -> InfoTab(t, d)
-                        1 -> FilesTab(vm, id, d)
-                        2 -> PeersTab(vm, id, d)
+                        0 -> InfoTab(t, d) { InfoExtras(vm, t, d, adv) }
+                        1 -> FilesTreeTab(vm, id, t, d, tree) { FilesTab(vm, id, d) }
+                        2 -> PeersTab(vm, id, d, peerView)
                         3 -> TrackersTab(vm, id, d)
-                        else -> PiecesTab(d)
+                        4 -> PiecesTab(d) { PiecesExtras(vm, id, d) }
+                        5 -> GraphTab(vm, id)
+                        6 -> JournalTab(vm, id)
+                        else -> AdvancedTab(adv)
                     }
                 }
             }
@@ -161,6 +181,11 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
             var down by remember { mutableStateOf("") }
             var up by remember { mutableStateOf("") }
             var conns by remember { mutableStateOf("") }
+            var slots by remember { mutableStateOf("") }
+            // this torrent's own ratio and time, shown so that they can be kept, changed or emptied
+            val own = remember(id) { vm.bt.shareLimits(id) }
+            var ratio by remember { mutableStateOf(own.first?.toString().orEmpty()) }
+            var minutes by remember { mutableStateOf(own.second?.toString().orEmpty()) }
             AlertDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text("Limites de ce torrent") },
@@ -169,17 +194,32 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                         OutlinedTextField(down, { down = it.filter(Char::isDigit) }, label = { Text("Réception max. (Kio/s, vide = illimité)") }, singleLine = true)
                         OutlinedTextField(up, { up = it.filter(Char::isDigit) }, label = { Text("Envoi max. (Kio/s, vide = illimité)") }, singleLine = true)
                         OutlinedTextField(conns, { conns = it.filter(Char::isDigit) }, label = { Text("Connexions max. (vide = réglage général)") }, singleLine = true)
+                        // LB-14, LB-5
+                        OutlinedTextField(slots, { slots = it.filter(Char::isDigit) }, label = { Text("Envois simultanés max. (vide = réglage général)") }, singleLine = true)
+                        OutlinedTextField(ratio, { ratio = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, label = { Text("Ratio puis pause (vide = réglage général)") }, singleLine = true)
+                        OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Partage max. en minutes (vide = réglage général)") }, singleLine = true)
+                        Text("Un ratio ou une durée générale plus basse arrête aussi ce torrent.", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
                     TextButton({
-                        val d = (down.toIntOrNull() ?: 0) * 1024; val u = (up.toIntOrNull() ?: 0) * 1024; val c = conns.toIntOrNull()
-                        vm.background { vm.bt.setLimits(id, d, u, c) }
+                        val d = (down.toIntOrNull() ?: 0).coerceIn(0, AddLimits.MAX_KIB) * 1024; val u = (up.toIntOrNull() ?: 0).coerceIn(0, AddLimits.MAX_KIB) * 1024; val c = conns.toIntOrNull()
+                        val sl = slots.toIntOrNull()
+                        val r = ratio.replace(',', '.').toFloatOrNull()?.takeIf { it > 0f }
+                        val m = minutes.toIntOrNull()?.takeIf { it > 0 }
+                        vm.background {
+                            vm.bt.setLimits(id, d, u, c, sl)
+                            vm.bt.setShareLimits(id, r, m)
+                        }
                         dialog = null
                     }) { Text("Appliquer") }
                 },
                 dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
             )
+        }
+        "qr" -> {
+            val d = detail
+            if (d != null) MagnetQrDialog(d) { dialog = null } else LaunchedEffect(Unit) { dialog = null }
         }
         "move" -> {
             FolderBrowserDialog(
@@ -195,7 +235,19 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
 
 @Composable
 private fun Line(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    // LB-8: a long press copies the value
+    val ctx = LocalContext.current
+    val copy = {
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, value))
+        android.widget.Toast.makeText(ctx, "$label copié", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .pointerInput(label, value) { detectTapGestures(onLongPress = { copy() }) }
+            // TalkBack: a « Copier » action instead of a button on every line
+            .semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction("Copier") { copy(); true }) }
+            .padding(vertical = 3.dp),
+    ) {
         Text(label, Modifier.width(150.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
     }
@@ -210,7 +262,7 @@ private fun duration(s: Long): String = when {
 }
 
 @Composable
-private fun InfoTab(t: BtTorrent, d: BtDetail) {
+private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
             Text("${(t.progress * 100).toInt()} % · ${torrentStateLabel(t.state)}", fontWeight = FontWeight.SemiBold)
@@ -238,6 +290,7 @@ private fun InfoTab(t: BtTorrent, d: BtDetail) {
             Line("Ajouté le", date(t.addedAt))
             Line("Terminé le", date(t.completedAt))
             t.error?.let { Line("Erreur", it) }
+            extras()
         }
     }
 }
@@ -297,7 +350,7 @@ internal fun peerHost(address: String): String =
     if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
 
 @Composable
-private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
+private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail, view: PeerViewState = PeerViewState()) {
     var adding by remember { mutableStateOf(false) }
     var legend by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -306,10 +359,11 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
                 TextButton({ adding = true }) { Text("Ajouter un pair") }
                 TextButton({ legend = true }) { Text("Légende des drapeaux") }
             }
+            PeerTools(view)
         }
         if (d.peers.isEmpty()) item { Text("Aucun pair connecté.", Modifier.padding(16.dp)) }
-        items(d.peers.distinctBy { it.address }, key = { it.address }) { p ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        items(sortedPeers(vm, d.peers, view), key = { it.address }) { p ->
+            Column(Modifier.fillMaxWidth().clickable { view.card = p.address }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(vm.flag(peerHost(p.address)) + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     Text("${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
@@ -344,6 +398,7 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail) {
             dismissButton = { TextButton({ adding = false }) { Text("Annuler") } },
         )
     }
+    view.card?.let { a -> d.peers.firstOrNull { it.address == a }?.let { p -> PeerCard(vm, p) { view.card = null } } }
     if (legend) {
         AlertDialog(
             onDismissRequest = { legend = false },
@@ -453,7 +508,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
 }
 
 @Composable
-private fun PiecesTab(d: BtDetail) {
+private fun PiecesTab(d: BtDetail, extras: @Composable () -> Unit = {}) {
     val done = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val rare = MaterialTheme.colorScheme.error
@@ -478,6 +533,7 @@ private fun PiecesTab(d: BtDetail) {
             }
             Spacer(Modifier.height(8.dp))
             Text("Copies disponibles dans l'essaim : %.2f".format(d.distributedCopies), style = MaterialTheme.typography.bodySmall)
+            extras()
         }
     }
 }

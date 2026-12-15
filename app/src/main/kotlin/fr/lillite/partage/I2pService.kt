@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import android.os.Parcel
 import android.os.Process
 import fr.lillite.partage.i2p.I2pConfig
 import fr.lillite.partage.i2p.I2pRouter
@@ -16,7 +17,21 @@ import kotlin.concurrent.thread
  * which gives this process the same priority as the transfers.
  */
 class I2pService : Service() {
-    private val binder = Binder()
+    /** Why i2pd did not start, for Réglages › Tous les réseaux (RX); null while all is well. */
+    @Volatile private var startError: String? = null
+
+    /**
+     * RX-14: the router runs in its own process, so its state is asked through the binder the
+     * transfer service already holds: [CODE_STATUS] answers [fr.lillite.partage.networks.I2pStatusCodec.encode] of [I2pRouter.status].
+     */
+    private val binder = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code != CODE_STATUS || reply == null) return super.onTransact(code, data, reply, flags)
+            reply.writeString(startError)
+            reply.writeLongArray(fr.lillite.partage.networks.I2pStatusCodec.encode(runCatching { I2pRouter.status() }.getOrNull()))
+            return true
+        }
+    }
 
     override fun onBind(intent: Intent): IBinder {
         val config = I2pConfig(
@@ -28,6 +43,7 @@ class I2pService : Service() {
             val dir = File(filesDir, "i2pd")
             copyCertificates(dir)
             val error = runCatching { I2pRouter.start(dir, config) }.getOrElse { it.message ?: it.toString() }
+            startError = error
             if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
         }
         return binder
@@ -60,5 +76,8 @@ class I2pService : Service() {
         const val EXTRA_BANDWIDTH = "bandwidth"
         const val EXTRA_SHARE = "share"
         const val EXTRA_TRANSIT = "transit"
+
+        /** Binder transaction that reads the router's state (first user code). */
+        const val CODE_STATUS = IBinder.FIRST_CALL_TRANSACTION
     }
 }

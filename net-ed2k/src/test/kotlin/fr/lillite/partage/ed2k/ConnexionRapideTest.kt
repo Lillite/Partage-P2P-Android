@@ -43,6 +43,16 @@ class ConnexionRapideTest {
         root.deleteRecursively()
     }
 
+    /**
+     * The link opened after the network change is logged in and the state shows a server (ticket
+     * #115). The state is taken every 500 ms and equal states are not published again: right after
+     * the new login it may still be the one taken before the drop (old link, same server, same ID),
+     * then one taken between the login and its ID (no server). The engine marks the new link's ID
+     * in the network chrono; from then on every state taken shows the new link.
+     */
+    private fun newLinkShown(e: Ed2kEngine): Boolean =
+        Chrono.snapshot()[Ed2kEngine.CHRONO_NETWORK]?.get("1re connexion serveur") != null && e.state.value.server != null
+
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!cond()) {
@@ -60,6 +70,21 @@ class ConnexionRapideTest {
         val mapped = AtomicBoolean(false)
         val requests = AtomicInteger()
 
+        /** CX-32: seconds since the box started, sent in every answer; it moves on like a real box's. */
+        @Volatile private var epochBase = 1L
+
+        @Volatile private var epochSetAt = System.currentTimeMillis()
+
+        /** CX-35: silent until then (a box still starting). */
+        val silentUntil = java.util.concurrent.atomic.AtomicLong(0)
+
+        /** CX-31: lease of the last MAP request, seconds. */
+        val lastLease = java.util.concurrent.atomic.AtomicLong(-1)
+
+        fun setEpoch(v: Long) { epochBase = v; epochSetAt = System.currentTimeMillis() }
+
+        fun epochNow(): Int = (epochBase + (System.currentTimeMillis() - epochSetAt) / 1000).toInt()
+
         init {
             thread(isDaemon = true) {
                 val buf = ByteArray(1500)
@@ -68,18 +93,26 @@ class ConnexionRapideTest {
                     runCatching { socket.receive(p) }.onFailure { return@thread }
                     val req = buf.copyOf(p.length)
                     requests.incrementAndGet()
-                    if (req[0].toInt() != 2) continue
-                    val from = p.socketAddress
-                    thread(isDaemon = true) {
-                        Thread.sleep(delayMs)
-                        val r = ByteBuffer.allocate(60)
-                        r.put(2).put(0x81.toByte()).put(0).put(0).putInt(3600).putInt(1).put(ByteArray(12))
-                        r.put(req, 24, 12).put(req[36]).put(ByteArray(3)).put(req, 40, 2).put(req, 42, 2)
-                        r.put(ByteArray(10)).put(-1).put(-1).put(byteArrayOf(203.toByte(), 0, 113, 7))
-                        mapped.set(true)
-                        runCatching { socket.send(DatagramPacket(r.array(), 60, from)) }
-                    }
+                    if (req[0].toInt() == 2 && System.currentTimeMillis() >= silentUntil.get()) answer(req, p.socketAddress)
                 }
+            }
+        }
+
+        private fun answer(req: ByteArray, from: java.net.SocketAddress) {
+            if (req[1].toInt() == 0) { // ANNOUNCE: the epoch only
+                val r = ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(epochNow()).array()
+                runCatching { socket.send(DatagramPacket(r, r.size, from)) }
+                return
+            }
+            lastLease.set(ByteBuffer.wrap(req).getInt(4).toLong())
+            thread(isDaemon = true) {
+                Thread.sleep(delayMs)
+                val r = ByteBuffer.allocate(60)
+                r.put(2).put(0x81.toByte()).put(0).put(0).putInt(3600).putInt(epochNow()).put(ByteArray(12))
+                r.put(req, 24, 12).put(req[36]).put(ByteArray(3)).put(req, 40, 2).put(req, 42, 2)
+                r.put(ByteArray(10)).put(-1).put(-1).put(byteArrayOf(203.toByte(), 0, 113, 7))
+                mapped.set(true)
+                runCatching { socket.send(DatagramPacket(r.array(), 60, from)) }
             }
         }
 
@@ -136,6 +169,7 @@ class ConnexionRapideTest {
         val after = firstLogin(waitMs = Ed2kEngine.PORTS_WAIT_MS)
         println("Mesure CX-7 : 1re connexion en ID ${if (before.first) "haute" else "basse"} sans attente, ${if (after.first) "haute" else "basse"} avec attente des ports")
         println("Mesure CX-7/8 : ID haute obtenue en ${before.second} ms (${before.third} connexion(s)) sans attente, ${after.second} ms (${after.third}) avec")
+        fr.lillite.partage.core.MeasureLog.note("cx_id_haute_ms" to after.second)
         // Without waiting: a low ID first, then exactly one reconnection gives the high ID (CX-8).
         assertFalse(before.first)
         assertEquals(2, before.third)
@@ -201,7 +235,7 @@ class ConnexionRapideTest {
         gone.set(true)
         val t0 = System.currentTimeMillis()
         e.networkChanged()
-        waitFor(what = "nouvelle connexion au même serveur") { srv.logins.get() == 2 && e.state.value.server != null }
+        waitFor(what = "nouvelle connexion au même serveur") { srv.logins.get() == 2 && newLinkShown(e) }
         val ms = System.currentTimeMillis() - t0
         println("Mesure CX-1 : serveur reconnecté $ms ms après le changement de réseau (avant : attente de l'expiration du lien mort)")
         assertTrue("$ms ms", ms < 5_000)
@@ -285,7 +319,7 @@ class ConnexionRapideTest {
         waitFor(what = "connexion") { e.state.value.server != null }
         gone.set(true)
         e.networkChanged()
-        waitFor(what = "1re reprise") { srv.logins.get() == 2 && e.state.value.server != null }
+        waitFor(what = "1re reprise") { srv.logins.get() == 2 && newLinkShown(e) }
         e.networkChanged()
         Thread.sleep(3_000)
         assertEquals("pas de 3e connexion dans la minute", 2, srv.logins.get())
@@ -317,5 +351,129 @@ class ConnexionRapideTest {
         val f = File(root, "box.tsv")
         MethodMemory.InFile(f).put("192.168.1.1|wlan0", fr.lillite.partage.core.net.MapMethod.UPNP)
         assertEquals(fr.lillite.partage.core.net.MapMethod.UPNP, MethodMemory.InFile(f).get("192.168.1.1|wlan0"))
+    }
+
+    // ---- Lot 2, for the « eMule prêt à l'emploi » screen: structured port state and its two buttons ----
+
+    @Test fun portStatusAndRetryButton() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 50).also { closers += it }
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        assertEquals(PortStatus.UNKNOWN, e.state.value.portStatus)
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portStatus == PortStatus.OPEN }
+        assertEquals(listOf(fr.lillite.partage.core.net.MapMethod.PCP), e.state.value.portMethods)
+        waitFor(what = "connexion") { e.state.value.server != null }
+        val before = box.requests.get()
+        assertTrue(e.retryPortMapping())
+        waitFor(what = "ports rouverts") { box.requests.get() > before && e.state.value.portStatus == PortStatus.OPEN }
+        assertEquals("aucune reconnexion pour une ID déjà haute", 1, srv.logins.get())
+        e.reconfigure(e.options.copy(portMapping = false, noMappingReason = "données mobiles"))
+        waitFor(what = "état coupé") { e.state.value.portStatus == PortStatus.OFF }
+        assertFalse("rien à réessayer, réglage coupé", e.retryPortMapping())
+    }
+
+    @Test fun reconnectButtonKeepsTheTwoMinuteRule() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = false, gateway = { null })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        val wait = e.reconnectServer()
+        assertTrue("trop tôt : délai restant renvoyé ($wait ms)", wait in 1..Ed2kServers.RETRY_DELAY)
+        Thread.sleep(1_000)
+        assertEquals("aucune nouvelle connexion", 1, srv.logins.get())
+        // with no server at all, the button simply connects
+        e.disconnectServers()
+        waitFor(what = "déconnecté") { e.state.value.server == null }
+        // EM-14: the automatic repair must leave a by-hand disconnection alone
+        assertTrue("déconnexion à la main non signalée", e.serversStoppedByUser)
+        assertEquals(0L, e.reconnectServer())
+        waitFor(what = "reconnecté") { e.state.value.server != null }
+        assertFalse("le bouton « Reconnecter » rend la main à la connexion automatique", e.serversStoppedByUser)
+    }
+
+    /** CX-31: a method turned off is never asked; the lease asked is the setting, applied without a restart. */
+    @Test fun methodsAndLeaseFollowTheSettings() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 20).also { closers += it }
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp(), methods = { e.options.mapMethods })
+        e.reconfigure(e.options.copy(portLeaseSeconds = 1_800))
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portStatus == PortStatus.OPEN }
+        assertEquals("bail demandé = réglage", 1_800L, box.lastLease.get())
+        e.reconfigure(e.options.copy(portLeaseSeconds = 3_600))
+        waitFor(what = "nouveau bail demandé") { box.lastLease.get() == 3_600L && e.state.value.portStatus == PortStatus.OPEN }
+        // PCP off: the box (PCP only) is never asked again, the ports stay closed
+        e.reconfigure(e.options.copy(mapMethods = setOf(fr.lillite.partage.core.net.MapMethod.NAT_PMP, fr.lillite.partage.core.net.MapMethod.UPNP)))
+        waitFor(what = "ports fermés sans PCP") { e.state.value.portStatus == PortStatus.CLOSED || e.state.value.portStatus == PortStatus.PARTIAL }
+        val pcpBefore = box.lastLease.get()
+        Thread.sleep(1_000)
+        assertEquals("aucune demande PCP de plus", pcpBefore, box.lastLease.get())
+    }
+
+    /** CX-32: a box that restarts (its epoch goes back, announced on 5350) gets every port again in under 2 s. */
+    @Test fun restartedBoxGetsItsPortsBack() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 20).also { closers += it }
+        box.setEpoch(50_000)
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.announcePort = DatagramSocket(0).use { it.localPort }
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portStatus == PortStatus.OPEN }
+        Thread.sleep(300) // the listener is up
+        val before = box.requests.get()
+        box.setEpoch(3)
+        val announce = ByteBuffer.allocate(24).put(2).put(0x80.toByte()).put(0).put(0).putInt(0).putInt(3).put(ByteArray(12)).array()
+        val t0 = System.currentTimeMillis()
+        DatagramSocket(0, InetAddress.getLoopbackAddress()).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(InetAddress.getLoopbackAddress(), e.announcePort))) }
+        waitFor(ms = 2_000, what = "ports rouverts après le redémarrage de la box") { box.requests.get() >= before + 2 }
+        val reopened = System.currentTimeMillis() - t0
+        println("Mesure CX-32 : ports rouverts $reopened ms après l'annonce du redémarrage de la box")
+        fr.lillite.partage.core.MeasureLog.note("cx_box_redemarree_ms" to reopened)
+        assertTrue(reopened < 2_000)
+        waitFor(what = "ports ouverts de nouveau") { e.state.value.portStatus == PortStatus.OPEN }
+    }
+
+    /** CX-33: at the check, a box that lost its state (epoch gone back) gets the ports again; nothing more when all is well. */
+    @Test fun checkFindsLostPorts() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 20).also { closers += it }
+        box.setEpoch(50_000)
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.announcePort = DatagramSocket(0).use { it.localPort }
+        e.start()
+        waitFor(what = "ports ouverts") { e.state.value.portStatus == PortStatus.OPEN }
+        val lease = box.lastLease.get()
+        box.lastLease.set(-1)
+        // all well: the check asks the epoch only, no port is asked again
+        e.checkPortsNowForTest()
+        Thread.sleep(4_000)
+        assertEquals("aucune nouvelle demande de port", -1L, box.lastLease.get())
+        box.setEpoch(4)
+        e.checkPortsNowForTest()
+        waitFor(ms = 6_000, what = "ports rouverts après la vérification") { box.lastLease.get() == lease }
+    }
+
+    /** CX-35: a box silent at first (Wi-Fi just up) opens the ports on a later try, without any touch. */
+    @Test fun silentBoxIsTriedAgain() {
+        assertEquals(listOf(5_000L, 30_000L, 120_000L, 600_000L, 1_800_000L), Ed2kEngine.PORT_RETRY_DELAYS_MS.toList())
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 20).also { closers += it }
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.portRetryDelaysMs = longArrayOf(200, 200, 200)
+        // silent through the first try and the second (each waits for PCP, NAT-PMP and UPnP)
+        box.silentUntil.set(System.currentTimeMillis() + 9_000)
+        e.start()
+        waitFor(ms = 9_000, what = "premier échec, nouvel essai annoncé") { e.state.value.portMapping.orEmpty().contains("nouvel essai") }
+        assertTrue(e.state.value.portStatus != PortStatus.OPEN)
+        waitFor(ms = 40_000, what = "ports ouverts sans geste") { e.state.value.portStatus == PortStatus.OPEN }
+        val after = box.requests.get()
+        Thread.sleep(2_000)
+        assertEquals("plus d'essai une fois tout ouvert", after, box.requests.get())
     }
 }

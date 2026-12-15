@@ -6,18 +6,47 @@ import java.util.Locale
 /** Sizes, rates, counts and durations in the user's language (CF-62, LG-5); French by default. */
 object Format {
     private val unitKeys = arrayOf("format.byte", "format.kilo", "format.mega", "format.giga", "format.tera")
+    private val iecKeys = arrayOf("format.byte", "format.iec.kilo", "format.iec.mega", "format.iec.giga", "format.iec.tera")
+    private val siKeys = arrayOf("format.byte", "format.si.kilo", "format.si.mega", "format.si.giga", "format.si.tera")
+    private val bitKeys = arrayOf("format.bit", "format.bit.kilo", "format.bit.mega", "format.bit.giga", "format.bit.tera")
 
     private fun numbers(): Locale = Texts.numbers()
 
-    fun size(bytes: Long): String {
+    /**
+     * How sizes are written (LA-21, BU-164): [CLASSIC] is the app's historical writing (steps of
+     * 1 024 named Ko, Mo…), the default; [IEC] gives the same values their exact names (Kio,
+     * Mio…); [SI] counts in steps of 1 000 (ko, Mo…), as disk makers do.
+     */
+    enum class Units(val label: String) { CLASSIC("Ko, Mo (1 024, habituel)"), IEC("Kio, Mio (1 024, noms exacts)"), SI("ko, Mo (1 000)") }
+
+    /** Chosen in the settings; applies to the whole app. */
+    @Volatile var sizeUnits: Units = Units.CLASSIC
+
+    /** Rates in bits per second (kbit/s, Mbit/s, steps of 1 000, as line speeds are sold) instead of bytes. */
+    @Volatile var bitRates: Boolean = false
+
+    fun size(bytes: Long): String = size(bytes, sizeUnits)
+
+    fun size(bytes: Long, style: Units): String {
         if (bytes < 0) return "?"
+        val step = if (style == Units.SI) 1000.0 else 1024.0
+        val keys = when (style) { Units.CLASSIC -> unitKeys; Units.IEC -> iecKeys; Units.SI -> siKeys }
         var v = bytes.toDouble()
         var i = 0
-        while (v >= 1024 && i < unitKeys.lastIndex) { v /= 1024; i++ }
-        return if (i == 0) "$bytes ${Texts.raw(unitKeys[0])}" else String.format(numbers(), "%.1f %s", v, Texts.raw(unitKeys[i]))
+        while (v >= step && i < keys.lastIndex) { v /= step; i++ }
+        return if (i == 0) "$bytes ${Texts.raw(keys[0])}" else String.format(numbers(), "%.1f %s", v, Texts.raw(keys[i]))
     }
 
-    fun rate(bytesPerSecond: Long): String = size(bytesPerSecond) + "/s"
+    fun rate(bytesPerSecond: Long): String = if (bitRates) bits(bytesPerSecond) else size(bytesPerSecond) + "/s"
+
+    /** [bytesPerSecond] written in bits per second, steps of 1 000. */
+    fun bits(bytesPerSecond: Long): String {
+        if (bytesPerSecond < 0) return "?"
+        var v = bytesPerSecond.toDouble() * 8
+        var i = 0
+        while (v >= 1000 && i < bitKeys.lastIndex) { v /= 1000; i++ }
+        return if (i == 0) "${v.toLong()} ${Texts.raw(bitKeys[0])}/s" else String.format(numbers(), "%.1f %s/s", v, Texts.raw(bitKeys[i]))
+    }
 
     /** A count with the language's digit grouping; in French a narrow no-break space: 12 345 678. */
     fun count(n: Long): String {

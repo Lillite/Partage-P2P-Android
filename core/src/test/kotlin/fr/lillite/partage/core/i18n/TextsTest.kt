@@ -29,6 +29,9 @@ class TextsTest {
         assertEquals("1.5 MB", Format.size(1_572_864))
         assertEquals("12,345", Format.count(12_345))
         assertEquals("3 d", Format.eta(3L * 86_400))
+        assertEquals("1.5 KiB", Format.size(1536, Format.Units.IEC))
+        assertEquals("1.5 kB", Format.size(1500, Format.Units.SI))
+        assertEquals("12.0 Mbit/s", Format.bits(1_500_000))
         // A language without a table speaks French; an unknown key shows itself rather than nothing.
         Texts.locale = Locale.GERMAN
         assertEquals("Mo", Texts.raw("format.mega"))

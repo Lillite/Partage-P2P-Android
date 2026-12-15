@@ -70,16 +70,6 @@
 - On a tablet or wide screen, a side rail shows all the pages.
 
 ## 2026-12-10
-# Protection and privacy
-- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
-- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
-- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
-- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
-- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
-- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
-- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
-- Everything is set in Settings › Tools › Protection.
-
 # Feeds: everything that arrives, in one place
 - The Feeds tab gathers what all your feeds bring, without duplicates, kept forever (adjustable duration).
 - Search what your feeds have already received, without asking the sites anything: words excluded with a dash, wildcards * and ?.
@@ -112,6 +102,43 @@
 - Immediate sharing with super-seeding, category and tags; hashing continues with the window closed and shows at the top of the Torrents tab.
 - Once created: hashes, pieces, save or share the .torrent, copy the magnet, send to your seedbox. Your last choices are kept for next time.
 - A private torrent never gets a public tracker or a DHT node.
+
+# The BitTorrent tab, as complete as the eMule one
+- An always visible banner: speeds, peers, DHT, port, free space, turtle mode, and whether others can reach you. Tap it for the Connection window: ports, router, port test, advice.
+- Six sub-tabs: Torrents (the usual list), Peers and uploads, Statistics, Log, DHT and Tools.
+- Peers and uploads: every peer of all your torrents, with country and client, filters and sorting; long press to ban.
+- Statistics: charts over 1 hour, 24 hours and 30 days, volumes per day and per month (Wi-Fi and mobile data apart), per tracker and per category, engine counters explained.
+- Notifications: download finished, torrent in error, disk almost full.
+- The list your way: Comfortable, Compact or Detailed (pieces bar), information of your choice, colours by state, swipe to pause, "Remove finished from the list".
+- Public, I2P or I2P + public badge on torrents and search results (when I2P is on).
+- Units of your choice (KB, KiB, kB; Mbit/s) and icon shortcuts "Add a magnet", "Pause all", "Resume all".
+
+# Protection and privacy
+- App lock with fingerprint, face or phone code, when opening or only for messages, with a delay of your choice (off until you turn it on).
+- Protected screen: preview hidden in recent apps, and screenshots blocked if you want.
+- Conversations, friends, histories, searches and wishes are encrypted on the phone with a key from the Android keystore.
+- "Erase traces": histories, conversations, log and searches in one button, finished files kept or moved to the trash, your choice.
+- Real leak test: the address others actually see on BitTorrent and eMule, compared with your connection without VPN, and the DNS servers used.
+- Kill switch: if the VPN drops, BitTorrent, eMule and website search stop together, with an alert, then resume when it is back.
+- Web interface: one-time code from an authenticator app in addition to the password, connection log and alert on the phone.
+- Everything is set in Settings › Tools › Protection.
+
+# Appearance and display
+- New page Settings › Appearance and display, with a live preview at the top of the page.
+- Text size from 70 to 160 %, linked to Android's or independent, and scale of the whole interface from 70 to 130 %.
+- One-tap presets: Standard, Compact, Very compact (minimal) and Large comfort.
+- Button size, list row height, bottom bar labels and setting descriptions that can be hidden.
+- Pure black for AMOLED screens, accent colour of your choice (swatches, free hue or a colour taken from a picture), palette style, contrast and Material colour generation.
+- Font, bolder text and square or rounded corners.
+- After a size change, "Keep this display?": without an answer, the previous display comes back after 15 seconds.
+- "Undo changes", "Reset display", and as a fallback a long press on the icon: "Default display".
+
+# Origins, projects and licences
+- New page in Settings › Application: where each function of the app comes from (eMule, BitTorrent, tools, protocols or our own), with its state (done, in progress, planned).
+- Search without worrying about accents or capitals, filters by state, origin and family, full details in one tap.
+- Every project used, with its link, version and licence, and those really inside the app grouped by licence.
+- The full text of the app's GPL licence, readable offline.
+- "Report a gap" opens a ready-to-fill issue when an origin is missing or looks wrong.
 
 ## 2026-12-14
 # App language

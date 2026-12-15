@@ -43,6 +43,8 @@ android {
         buildConfigField("String", "RELAIS_URL", "\"" + relais.replace("\"", "") + "\"")
         buildConfigField("String", "DEPOT", "\"Lillite/Partage-P2P-Android\"")
         // Mise à jour intégrée : coupée par -PsansMiseAJour (version F-Droid, qui fait ses propres mises à jour).
+        // Version optimisée par R8 (vraie seulement pour release) : indiqué dans les rapports (cahier PF-A7).
+        buildConfigField("boolean", "OPTIMISEE", "false")
         buildConfigField("boolean", "MISE_A_JOUR", (!providers.gradleProperty("sansMiseAJour").isPresent).toString())
     }
 
@@ -71,6 +73,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Symboles des bibliothèques natives gardés à part (native-debug-symbols.zip) : les .so de
+            // l'APK restent dépouillées, et un plantage natif reste lisible (cahier PF-A8).
+            ndk { debugSymbolLevel = "FULL" }
+            buildConfigField("boolean", "OPTIMISEE", "true")
+            ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
     }
 
@@ -146,12 +153,44 @@ val indexReglages = tasks.register<IndexReglages>("indexReglages") {
     sources.from(fileTree("src/main/kotlin/fr/lillite/partage/ui") { include("*.kt") })
 }
 
+// « Origines, projets et licences » (DOC-16): the documents of the repository, copied as they are
+// at each compilation, so the page in the app always says what docs/ says.
+abstract class DocsOrigines : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val dir = outputDir.get().asFile.resolve("documentation")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
+    }
+}
+
+val docsOrigines = tasks.register<DocsOrigines>("docsOrigines") {
+    sources.from(rootProject.files("docs/ORIGINES.md", "docs/PROJETS.md", "LICENSE"))
+}
+
 androidComponents {
-    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(indexReglages, IndexReglages::outputDir) }
+    onVariants { v ->
+        v.sources.assets?.addGeneratedSourceDirectory(indexReglages, IndexReglages::outputDir)
+        v.sources.assets?.addGeneratedSourceDirectory(docsOrigines, DocsOrigines::outputDir)
+    }
 }
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+// Profil de démarrage (cahier PF-B10) : le code du lancement est aussi rangé en tête du dex, pour
+// qu'Android le lise d'un bloc au démarrage (startup profile). Le profil est produit par
+// performances.yml et rangé dans src/release/generated/baselineProfiles.
+baselineProfile {
+    dexLayoutOptimization = true
 }
 
 dependencies {

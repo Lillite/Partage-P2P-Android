@@ -1,0 +1,109 @@
+package fr.lillite.partage.diag
+
+import fr.lillite.partage.PartageApp
+import fr.lillite.partage.UserSettings
+import fr.lillite.partage.core.DiagnosticFile
+import fr.lillite.partage.core.DiagnosticFile.Part
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.ReportScrubber
+
+/**
+ * The lines of each part of the diagnostic file (cahier JD-6), in the words of the old
+ * diagnostic and bug report. Called off the main thread by [DiagnosticExport.prepare].
+ */
+internal class DiagnosticSections(private val app: PartageApp) {
+    /** Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report (BugReport.build). */
+    fun sections(c: DiagnosticExport.Choice, cleaner: ReportScrubber?): List<DiagnosticFile.Section> {
+        /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
+        fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { DiagnosticExport.CLEANED + it } ?: ev.text()
+        return listOf(
+            DiagnosticFile.Section(Part.DESCRIPTION) { w -> c.description.trim().takeIf { it.isNotEmpty() }?.let(w) },
+            DiagnosticFile.Section(Part.APP, ::writeApp),
+            DiagnosticFile.Section(Part.NETWORKS, ::writeNetworks),
+            DiagnosticFile.Section(Part.TRANSFERS, ::writeTransfers),
+            DiagnosticFile.Section(Part.FLUX, ::writeFlux),
+            DiagnosticFile.Section(Part.SETTINGS, ::writeSettings),
+            DiagnosticFile.Section(Part.CRASHES) { w ->
+                val files = c.crash?.let { listOf(it) } ?: app.crashes.list().take(10)
+                files.filter { it.isFile }.forEach { f -> w("--- ${f.name}"); w(f.readText().take(200_000)) }
+            },
+            DiagnosticFile.Section(Part.JOURNAL) { w -> writeJournal(w, cleaner, ::event) },
+            DiagnosticFile.Section(Part.RECENT) { w -> Journal.ring().takeLast(1_500).forEach { ev -> w(event(ev)) } },
+            DiagnosticFile.Section(Part.CONTEXT) { w -> w(ReportContext.build(app)) },
+            DiagnosticFile.Section(Part.ANOMALIES) { w ->
+                Journal.anomalies.value.forEach { a -> w("${a.kind} · ${a.key} · ${a.count} fois · ${a.detail}") }
+            },
+            DiagnosticFile.Section(Part.DURATIONS) { w ->
+                Journal.spans().forEach { s -> w("${s.name} : ${s.count} fois, moyenne ${if (s.count > 0) s.totalMs / s.count else 0} ms, max ${s.maxMs} ms, ${s.slow} lentes") }
+            },
+            DiagnosticFile.Section(Part.ACTIONS) { w -> Journal.actions().forEach(w) },
+            DiagnosticFile.Section(Part.ANDROID, ::writeAndroidLog),
+        )
+    }
+
+    private fun writeApp(w: (String) -> Unit) {
+        w(app.crashes.describeApp())
+        val rt = Runtime.getRuntime()
+        w("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio")
+        runCatching { w("Stockage libre : ${android.os.StatFs(app.engines.btDownloadDir.absolutePath).availableBytes / 1048576} Mio") }
+    }
+
+    private fun writeNetworks(w: (String) -> Unit) {
+        val e = app.engines
+        w("Connexion : ${app.link.value} · démarrés : ${e.started}")
+        listOf("BitTorrent" to e.torrentStatus.value, "eMule" to e.ed2kStatus.value).forEach { (n, s) ->
+            w("$n : ${s.headline} (en marche : ${s.running})"); s.details.forEach { w("    $it") }
+        }
+        runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
+        runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
+    }
+
+    private fun writeTransfers(w: (String) -> Unit) {
+        app.engines.transfers.value.forEach { t ->
+            w("${t.network.label} · ${t.state} · ${t.doneBytes}/${t.totalBytes} o · ↓${t.downRate} ↑${t.upRate} · pairs ${t.peers} sources ${t.seeds}" +
+                (t.error?.let { " · erreur : $it" } ?: "") + " · ${t.name}")
+        }
+    }
+
+    /** DG-22: the Flux in numbers only (an address may hold a key, a name may tell a private tracker). */
+    private fun writeFlux(w: (String) -> Unit) {
+        val e = app.engines
+        val feeds = e.rss.feeds
+        val now = System.currentTimeMillis()
+        val last = feeds.maxOfOrNull { e.rss.lastRead(it) } ?: 0L
+        w("Flux suivis : ${feeds.size} · actifs ${feeds.count { it.enabled }} · à compte ${feeds.count { e.rss.isPrivate(it) }}" +
+            " · prêts à l'emploi ${feeds.count { it.url.startsWith(fr.lillite.partage.search.RssAutomation.SITE) }}")
+        w("Dernière lecture : " + (if (last > 0) "il y a ${(now - last) / 60_000} min" else "jamais") +
+            " · en erreur ${feeds.count { e.rss.health(it).error != null }}")
+        w("Éléments gardés : ${e.flux.store.size} · direct : ${e.flux.book.settings.liveOrigins.ifEmpty { setOf("coupé") }.joinToString()}" +
+            " · flux prêts à l'emploi proposés : ${if (e.flux.book.settings.recommendedRev > 0) "oui" else "pas encore"}")
+    }
+
+    private fun writeSettings(w: (String) -> Unit) {
+        val json = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }
+        w(Journal.redact(json.encodeToString(UserSettings.serializer(), app.prefs.settings.value)))
+        w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
+    }
+
+    /** The journal of several days: readable lines, or each event cleaned with its private fields. */
+    private fun writeJournal(w: (String) -> Unit, cleaner: ReportScrubber?, event: (Journal.Event) -> String) {
+        Journal.files().forEach { f ->
+            w("--- ${f.name}")
+            if (cleaner == null) Journal.readable(f).forEach(w)
+            else {
+                val input = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(f.inputStream()) else f.inputStream()
+                input.bufferedReader(Charsets.UTF_8).use { r ->
+                    r.lineSequence().forEach { line -> w(Journal.Event.parse(line)?.let(event) ?: line) }
+                }
+            }
+        }
+    }
+
+    private fun writeAndroidLog(w: (String) -> Unit) {
+        // the system's own logcat, by its full path (never one found in PATH)
+        val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "5000", "--pid=${android.os.Process.myPid()}")
+            .redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().use { r -> r.lineSequence().forEach { w(Journal.redact(it)) } }
+        p.waitFor()
+    }
+}

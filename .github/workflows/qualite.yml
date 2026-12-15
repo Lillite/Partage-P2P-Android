@@ -8,6 +8,9 @@
 # Ces contrôles ne sont pas obligatoires pour fusionner.
 name: Qualité du code
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:
@@ -85,6 +88,13 @@ jobs:
           pattern: natif-*
           path: native/out
           merge-multiple: true
+      # Symboles du moteur natif pour Linux : un test figé a ses piles natives lisibles (noms de
+      # fonctions et lignes de libtorrent) dans le journal de veille-tests.sh.
+      - name: Symboles du moteur natif (piles lisibles d'un test figé)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: symboles-linux-x86_64
+          path: native/out
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -108,7 +118,8 @@ jobs:
       - name: i2psnark pour le test d'interopérabilité de la DHT I2P
         run: net-bittorrent/interop/i2psnark.sh
       # Passé 45 min (1,5 fois la durée normale du job), les piles Java et natives des tests
-      # sont écrites dans le journal (test figé), sans rien arrêter.
+      # sont écrites dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la
+      # fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (docs/ROBOTS.md).
       - name: Tests avec mesure de la couverture
         run: .github/scripts/veille-tests.sh 45 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
       - name: Résumé

@@ -48,7 +48,7 @@ class StartTest {
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
             // The real seed comes last, behind every dead address.
-            val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:$seedPort"
+            val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:${TestPorts.listening(seeder)}"
             val t0 = System.nanoTime()
             leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + peers.joinToString("") { "&x.pe=$it" })!!)
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
@@ -70,6 +70,7 @@ class StartTest {
         val before = (1..5).map { timeToFirstData(mapOf("torrent_connect_boost" to "30"), dead) }.sorted()
         val now = (1..5).map { timeToFirstData(emptyMap(), dead) }.sorted()
         println("OPT-6 : premières données après ${before.average().toLong()} ms en moyenne avant ($before), ${now.average().toLong()} ms maintenant ($now)")
+        fr.lillite.partage.core.MeasureLog.note("cx_premier_octet_bt_ms" to now.average())
         // Every known peer is tried at once: the seed answers within the first second, every time.
         assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
         assertTrue("pas plus lent qu'avant", now.average() <= before.average())

@@ -41,8 +41,9 @@ class FluxEcranVideTest {
     }
 
     @Test fun theDiagnosticHasAFluxSectionWithNumbersOnly() {
-        val d = src("Diagnostic.kt")
-        val flux = d.substringAfter("section(\"Flux\")").substringBefore("section(\"Réglages\")")
+        // JD-6: the Flux part of the diagnostic file is written by DiagnosticSections.writeFlux
+        val d = src("diag/DiagnosticSections.kt")
+        val flux = d.substringAfter("private fun writeFlux(").substringBefore("private fun writeSettings(")
         assertTrue(flux.contains("Flux suivis") && flux.contains("Dernière lecture"))
         assertFalse("ni adresse ni nom de flux", flux.contains(".name") || flux.contains("realUrl"))
     }
