@@ -2422,6 +2422,28 @@ class Ed2kEngine(
         return all.size
     }
 
+    /**
+     * EM-14, EM-18: puts the contacts of the nodes.dat shipped with the app (and of the last one
+     * the user imported) back into the live Kad table. At start they are only used when the saved
+     * table is empty; a saved table whose contacts all went away leaves Kad with nobody to ask.
+     * Returns the number of contacts given to Kad (0 when Kad is off).
+     */
+    fun kadReloadBundled(): Int {
+        val t = kad ?: return 0
+        var n = 0
+        for (bytes in listOfNotNull(userNodes(), bundledNodes())) {
+            runCatching {
+                val nodes = KadNodesDat()
+                nodes.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN))
+                val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
+                t.addKadEntries(all)
+                n += all.size
+            }
+        }
+        Journal.i(TAG, "Contacts Kad rechargés depuis la liste livrée : $n")
+        return n
+    }
+
     /** ed2k://|nodeslist|URL|/ : downloads the nodes.dat (1 Mio at most) and imports it. */
     fun kadImportNodesFrom(url: String): Int = kadImportNodes(ServerList.download(url, 1 shl 20))
 

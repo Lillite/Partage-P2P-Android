@@ -14,6 +14,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 - Une origine qu'aucune de ces sources ne donne n'est jamais inventée : la fonction est listée dans [Origine non retrouvée ou non citée](#origine-non-retrouvée-ou-non-citée).
 - « Vu chez » ou « inspiré de » ne veut pas dire « code copié ». Sauf mention contraire dans la colonne Licence, la fonction est **réimplémentée** dans notre code (GPL-3.0) d'après la documentation, le protocole ou le comportement observé.
 - Le contrôle automatique `verifier-origines` vérifie à chaque pull request que tout identifiant cité dans le code (CF-, BU-, ED-, JR-, OPT-, P-…) figure ici, et que toute dépendance déclarée figure dans PROJETS.md.
+- L'appli affiche ce document et PROJETS.md tels quels, hors connexion, dans Réglages › Application › « Origines, projets et licences » : ils y sont copiés à chaque compilation. Un tableau mal formé se voit donc aussi dans l'appli ; le test `OriginsTest` (module `core`) vérifie que chaque ligne est lue et que le résumé ci-dessous est juste.
 
 ## Colonnes
 
@@ -41,7 +42,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 136 | 2 | 37 | 1 |
-| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
+| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 4 | 7 | 7 | 1 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
@@ -51,17 +52,20 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) | 26 | 26 | 0 | 0 | 0 |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) | 7 | 7 | 0 | 0 | 0 |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) | 23 | 23 | 0 | 0 | 0 |
+| [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) | 31 | 28 | 1 | 2 | 0 |
 | [LA](#la) | Cahier du lot 1a, l'onglet BitTorrent, LA-1 à LA-24 (accepté d'avance le 10 déc. 2026) | 24 | 24 | 0 | 0 | 0 |
 | [LB](#lb) | Cahier du lot 1b, le détail du torrent et la fenêtre d'ajout, LB-1 à LB-36 (accepté d'avance le 14 déc. 2026) | 36 | 36 | 0 | 0 | 0 |
 | [LC](#lc) | Cahier du lot 3a, l'organisation des téléchargements, LC-1 à LC-27 (accepté d'avance le 14 déc. 2026) | 27 | 27 | 0 | 0 | 0 |
 | [LD](#ld) | Cahier du lot 3b, automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026) | 38 | 38 | 0 | 0 | 0 |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) | 30 | 30 | 0 | 0 | 0 |
-| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
+| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 24 | 0 |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
-| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
+| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **1027** | **860** | **32** | **90** | **45** |
+| **Total** | | **1061** | **892** | **38** | **123** | **8** |
+
+Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -894,6 +898,44 @@ Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026)
 | BB-6 |Onglet d'ouverture choisi parmi toutes les pages | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
 | BB-7 |Rail latéral sur tablette et paysage | Material 3 (barre de navigation et rail), Conception Partage P2P | — | — | Material | — | app (ui/PageBar.kt, Prefs.kt) | — | Réimplémentation | Fait, PR 36 |
 
+## EM
+
+Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026, retour d'un bêta-testeur).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| EM-1 |Profil eMule « Automatique », choisi par défaut | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt, EmuleAutoProfile.kt, Prefs.kt | — | Réimplémentation | Fait, lot 1 |
+| EM-2 |Règle du choix automatique : tout au maximum, eMule (Équilibré) seulement sur un petit téléphone | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt | — | Réimplémentation | Fait, lot 1 |
+| EM-3 |Choix manuel respecté : profil choisi ou réglage changé à la main arrête l'automatique | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt, MainViewModel.kt | — | Réimplémentation | Fait, lot 1 |
+| EM-4 |Installations existantes : automatique seulement si les réglages d'usine sont intacts | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt | — | Réimplémentation | Fait, lot 1 |
+| EM-5 |Raison du profil choisi, en une phrase | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt, ui/EmuleSettingsScreen.kt | — | Réimplémentation | Fait, lot 1 |
+| EM-6 |Listes intégrées (server.met, nodes.dat) chargées au premier démarrage hors ligne | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (test BundledListsTest) | — | Réimplémentation | Fait, lot 1 |
+| EM-7 |Meilleur serveur d'abord (fait par le cahier CX, lot 2) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Prévu, cahier CX lot 2 |
+| EM-8 |Ports : port aléatoire, ouverture UPnP / NAT-PMP / PCP, attente avant le 1er login (cahier CX) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Prévu, cahier CX |
+| EM-9 |Rien de bloqué par défaut (contrôle des valeurs d'usine) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (test EmuleAutoTest) | — | Réimplémentation | Fait, lot 1 |
+| EM-10 |Bilan de santé d'eMule (moteur, Kotlin pur) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
+| EM-11 |Points vérifiés : réseau, moteur, liste, serveur, ID, Kad, ports, test, filtre IP, dossier, envoi, heure | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
+| EM-12 |Phrase de synthèse de l'état d'eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
+| EM-13 |Explications sans jargon (ID, Kad, port, CGNAT) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k, app | — | Réimplémentation | Fait, lot 2 |
+| EM-14 |Corrections en un appui depuis l'écran État d'eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Partiel, lot 2 : « Reconnecter » et « Réessayer l'ouverture du port » arrivent avec le lot 2 du cahier CX |
+| EM-15 |Accès à l'écran État d'eMule (bandeau, Réglages, assistant) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
+| EM-16 |Copier le diagnostic eMule, IP et pseudo masqués | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
+| EM-17 |Bandeau de l'onglet eMule plus clair | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleScreen.kt) | — | Réimplémentation | Fait, lot 2 |
+| EM-18 |Réparation automatique douce (serveurs, Kad) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 |
+| EM-20 |Étape eMule de l'assistant de premier lancement | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-21 |Connexion eMule montrée en direct dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-22 |Interrupteur eMule en données mobiles dans l'assistant | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/Onboarding.kt, ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-23 |Revoir l'assistant eMule depuis Réglages › eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleOnboarding.kt) | — | Réimplémentation | Fait, lot 3 |
+| EM-24 |Premiers pas dans l'onglet eMule vide | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
+| EM-25 |Bulle du premier téléchargement eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 3 |
+| EM-30 |Bouton « Réglages recommandés » qui garde tout ce qui est personnel | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
+| EM-31 |Liste de ce qui va changer avant d'appliquer | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
+| EM-32 |Annuler les réglages recommandés pendant 30 s | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
+| EM-33 |Catalogue des réglages eMule (libellé, aide, valeur conseillée) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (EmuleSettingsCatalog.kt) | — | Réimplémentation | Fait, lot 4 |
+| EM-34 |Aide longue de chaque réglage en un appui | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
+| EM-35 |Écarts aux valeurs conseillées visibles en mode expert | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 4 |
+| EM-36 |Documentation générée des réglages eMule (reglages.py) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | scripts | — | Réimplémentation | Fait, lot 4 |
+
 ## CT
 
 Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026).
@@ -1206,6 +1248,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
+| PR-25 |Page « Origines, projets et licences » dans l'appli (Réglages › Application) : chaque fonction avec son origine et son état, chaque projet avec lien, version et licence, licences de ce que l'APK contient, texte de la GPL hors connexion ; lue depuis ORIGINES.md et PROJETS.md copiés à la compilation (cahier DOC-16.1 à 16.20) | Cahier de la documentation (DOC-16) | — | — | AndroidX Test (TestStorage) | — | Origins.kt, OriginsScreen.kt | — | Réimplémentation | Fait, lot 4 de la documentation |
 
 ## CX
 

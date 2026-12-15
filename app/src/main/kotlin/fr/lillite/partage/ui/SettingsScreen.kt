@@ -91,7 +91,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "display" -> AppearanceScreen(vm)
             "create" -> CreateTorrentScreen(vm)
             "ipfilter" -> IpFilterScreen(vm)
-            "trackers" -> PublicTrackersScreen(vm)
+            SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
             "rss" -> RssScreen(vm)
@@ -104,7 +104,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
             "bug" -> BugReportDialog(vm, null) { page = null }
             // Private trackers: the sites list, those with an account first; closing it goes back.
-            "trackers" -> SitesDialog(vm, accountsFirst = true) { page = null }
+            // own key: « trackers » is the public trackers page, which used to win both entries
+            SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { page = null }
             "keepalive" -> KeepAliveScreen(vm)
             "update" -> UpdateScreen(vm)
             "news" -> NewsHistoryScreen(vm.newsFresh)
@@ -123,6 +124,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
+            "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
@@ -132,12 +134,19 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     }
 }
 
-private fun pageTitle(p: String) = when (p) {
+/** Keys of the settings pages that other screens open by name; each key leads to one page only. */
+internal object SettingsPages {
+    /** Kept as it was: a page opened by its old key still finds the public trackers. */
+    const val PUBLIC_TRACKERS = "trackers"
+    const val PRIVATE_TRACKERS = "privatetrackers"
+}
+
+internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "journal" -> "Journal et diagnostic"
     "health" -> "Santé de l'appli"
     "bug" -> "Signaler un bug"
-    "trackers" -> "Trackers privés"
+    SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
@@ -153,7 +162,7 @@ private fun pageTitle(p: String) = when (p) {
     "display" -> "Apparence et affichage"
     "create" -> "Créer un torrent"
     "ipfilter" -> "Filtre IP et pairs bannis"
-    "trackers" -> "Trackers publics"
+    SettingsPages.PUBLIC_TRACKERS -> "Trackers publics"
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
@@ -164,6 +173,7 @@ private fun pageTitle(p: String) = when (p) {
     in BtAutomationPages.titles -> BtAutomationPages.titles.getValue(p)
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
@@ -206,10 +216,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Automatisation BitTorrent", "Grille de la semaine, suppression automatique, partage intelligent, torrents bloqués, trackers par site, remplacement de trackers") { open(BtAutomationPages.AUTOMATION) }
             Entry("Débits avancés BitTorrent", "Priorités et groupes, µTP, latence, test de débit, données mobiles, quota, appels, chargeur") { open(BtAutomationPages.RATES) }
             Entry("Sécurité BitTorrent", "Sangsues, clients bannis, pays, listes de blocage, coupure VPN, port NAT-PMP, état d'I2P") { open(BtAutomationPages.SECURITY) }
-            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open("trackers") }
+            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
-            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open("trackers") }
+            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
@@ -237,6 +247,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
