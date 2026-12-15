@@ -1586,3 +1586,5 @@ Les familles ED et BT (cahiers d'origine) décrivent souvent une fonction de bas
 ## Tenir ce document à jour
 
 Chaque pull request qui ajoute ou change une fonction ajoute ou met à jour sa ligne ici, avec son origine, et met à jour [PROJETS.md](PROJETS.md) si elle ajoute un projet externe. Le robot `verifier-origines` le contrôle. Voir [docs/README.md](README.md).
+
+Une nouvelle famille d'identifiants n'a qu'à avoir sa section `## XX` (titre en majuscules seules) : le contrôle lit la liste des familles dans ces titres, puis cherche leurs identifiants `XX-n` dans le code. Un titre en majuscules seules est donc toujours une famille, et un `PR-n` ou `T-n` écrit dans le code doit exister ici (pour citer une pull request, écrire « PR 130 », sans tiret). Il n'y a rien à ajouter dans le script, ce qui évite un conflit entre toutes les pull requests qui créent une famille.
