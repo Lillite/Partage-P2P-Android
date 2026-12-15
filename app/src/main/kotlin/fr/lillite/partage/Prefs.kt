@@ -787,10 +787,25 @@ class Prefs(context: Context) {
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
-        store(next)
         _settings.value = next
+        // PF-D6: encoding, Keystore sealing and writing leave the caller's thread (often the
+        // screen's): one writer thread keeps them in the order of the changes.
+        writer.execute {
+            lastWriteThread = Thread.currentThread().name
+            runCatching { store(next) }.onFailure { fr.lillite.partage.core.Journal.w("Réglages", "Enregistrement des réglages impossible : ${it.message}") }
+        }
         if (next != before) runCatching { logChanges(before, next) }
     }
+
+    /** PF-D6: the thread that writes the settings, one for all, in order. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "reglages-ecriture").apply { isDaemon = true } }
+
+    /** Thread of the last write (PF-D6 test). */
+    @Volatile var lastWriteThread: String? = null
+        private set
+
+    /** Waits until every change made so far is written. */
+    fun flush() { writer.submit { }.get() }
 
     /** Writes which settings changed to the log (secrets are masked by the log itself). */
     private fun logChanges(a: UserSettings, b: UserSettings) {

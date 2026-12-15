@@ -11,6 +11,14 @@ class StrictModeTextTest {
     private fun dump(bytes: String) = "Detected cleartext network traffic from UID 1 to /192.0.2.1\n" +
         bytes.trim().split(Regex("\\s+")).chunked(16).mapIndexed { i, c -> "0x%08x ".format(i * 16) + c.joinToString(" ") + " ...." }.joinToString("\n")
 
+    /** PF-D1 : débogage toujours ; version optimisée seulement avec le Journal détaillé. */
+    @Test fun strictModeInDebugAndInTheOptimisedBuildWithTheDetailedLog() {
+        assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = false))
+        assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = true))
+        assertTrue(StrictModeText.wanted(debuggable = false, detailedLog = true))
+        assertFalse(StrictModeText.wanted(debuggable = false, detailedLog = false))
+    }
+
     @Test fun udpDhtIsExpected() {
         // IPv4 + UDP to port 6881 (0x1AE1).
         val p = StrictModeText.packet(dump("45 00 00 8B 21 A9 40 00 40 11 6C A0 C0 00 02 05 C6 33 64 07 F4 DF 1A E1 00 77 AC A1 64 31 3A 61"))

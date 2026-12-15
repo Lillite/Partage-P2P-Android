@@ -49,4 +49,22 @@ class HorsDuFilPrincipalTest {
         assertTrue("withContext(Dispatchers.IO) { export.outgoing(r) }" in page)
         assertTrue("withContext(Dispatchers.IO) { export.prepare(choice()) }" in page)
     }
+
+    /** PF-D1 : StrictMode surveille aussi la construction des moteurs (posé avant Engines). */
+    @Test fun strictModeAvantLesMoteurs() {
+        val app = source("src/main/kotlin/fr/lillite/partage/PartageApp.kt")
+        val pose = app.indexOf("AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)")
+        assertTrue(pose >= 0 && pose < app.indexOf("Engines(this, prefs)"))
+        assertTrue("AppWatch.strictModeFor(this, it)" in app)
+    }
+
+    /** PF-D2 : ni runBlocking ni Thread.sleep dans l'appli, sauf le chien de garde (fil à lui). */
+    @Test fun niRunBlockingNiSleepSurLeFilPrincipal() {
+        val fichiers = File("src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue(fichiers.size > 50)
+        val runBlocking = fichiers.filter { "runBlocking" in it.readText() }.map { it.name }
+        assertTrue("runBlocking dans $runBlocking", runBlocking.isEmpty())
+        val sleep = fichiers.flatMap { f -> f.readLines().filter { "Thread.sleep(" in it }.map { f.name to it.trim() } }
+        assertTrue("Thread.sleep hors du chien de garde : $sleep", sleep.all { (nom, ligne) -> nom == "AppWatch.kt" && ligne.startsWith("sleep = {") })
+    }
 }
