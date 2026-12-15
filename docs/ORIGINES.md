@@ -14,6 +14,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 - Une origine qu'aucune de ces sources ne donne n'est jamais inventée : la fonction est listée dans [Origine non retrouvée ou non citée](#origine-non-retrouvée-ou-non-citée).
 - « Vu chez » ou « inspiré de » ne veut pas dire « code copié ». Sauf mention contraire dans la colonne Licence, la fonction est **réimplémentée** dans notre code (GPL-3.0) d'après la documentation, le protocole ou le comportement observé.
 - Le contrôle automatique `verifier-origines` vérifie à chaque pull request que tout identifiant cité dans le code (CF-, BU-, ED-, JR-, OPT-, P-…) figure ici, et que toute dépendance déclarée figure dans PROJETS.md.
+- L'appli affiche ce document et PROJETS.md tels quels, hors connexion, dans Réglages › Application › « Origines, projets et licences » : ils y sont copiés à chaque compilation. Un tableau mal formé se voit donc aussi dans l'appli ; le test `OriginsTest` (module `core`) vérifie que chaque ligne est lue et que le résumé ci-dessous est juste.
 
 ## Colonnes
 
@@ -41,7 +42,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 58 | 1 | 116 | 1 |
-| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 3 | 2 | 0 | 14 |
+| [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 4 | 7 | 7 | 1 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) | 28 | 28 | 0 | 0 | 0 |
@@ -54,13 +55,15 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) | 31 | 28 | 1 | 2 | 0 |
 | [LA](#la) | Cahier du lot 1a, l'onglet BitTorrent, LA-1 à LA-24 (accepté d'avance le 10 déc. 2026) | 24 | 24 | 0 | 0 | 0 |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) | 30 | 30 | 0 | 0 | 0 |
-| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 0 | 24 |
+| [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) | 55 | 13 | 18 | 24 | 0 |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
-| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 22 | 22 | 0 | 0 | 0 |
+| [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) | 29 | 29 | 0 | 0 | 0 |
-| **Total** | | **986** | **738** | **32** | **171** | **45** |
+| **Total** | | **989** | **742** | **37** | **202** | **8** |
+
+Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
 Plus 35 fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées).
 
@@ -1122,6 +1125,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-22 |Extension RAR (APK séparé sous licence UnRAR, contrat Apache-2.0) | UnRAR 7.3.2 (RARLAB) | — | — | RARLAB, UnRAR | — | voir la PR 20 | Combine : RARLAB + UnRAR | UnRAR (licence UnRAR, RARLAB), APK séparé jamais lié au code GPL | Fait, PR 31 |
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
+| PR-25 |Page « Origines, projets et licences » dans l'appli (Réglages › Application) : chaque fonction avec son origine et son état, chaque projet avec lien, version et licence, licences de ce que l'APK contient, texte de la GPL hors connexion ; lue depuis ORIGINES.md et PROJETS.md copiés à la compilation (cahier DOC-16.1 à 16.20) | Cahier de la documentation (DOC-16) | — | — | AndroidX Test (TestStorage) | — | Origins.kt, OriginsScreen.kt | — | Réimplémentation | Fait, lot 4 de la documentation |
 
 ## CX
 
