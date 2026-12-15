@@ -2,6 +2,9 @@
 # Les alertes apparaissent dans l'onglet Security > Code scanning et en commentaires sur les PR.
 name: CodeQL
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:

@@ -1,0 +1,54 @@
+# Verdict unique « Tous les robots » d'un commit de PR ou de la file de fusion (voir
+# .github/scripts/verdict.py) : succès seulement quand TOUS les robots du commit sont verts,
+# tests lourds compris. C'est le statut que la règle de main exige pour entrer dans la file de
+# fusion et pour fusionner. Il se recalcule à la fin de chaque robot, relances comprises.
+name: Verdict des robots
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : le script vient de main, seuls l'API et les statuts sont lus et écrits
+    workflows:
+      - Compilation et tests
+      - Tests sur Android
+      - Qualité du code
+      - Performances
+      - CodeQL
+      - Android Lint
+      - Sécurité de la CI
+      - Origines et confidentialité de la doc
+      - Données personnelles
+      - Fuzzing
+      - Interopérabilité eMuleAI
+      - Relais des rapports
+      - Veille nœuds DHT
+      - Audit de l'APK
+      - Notes et ordre des releases
+      - Dépendances
+      - Mesures des sources (banc RS)
+    types: [completed]
+permissions:
+  contents: read
+# Un verdict à la fois par commit et par événement (pull_request_target compte avec la PR) : le
+# dernier lancé lit l'état le plus récent et écrit en dernier. Un push sur main (même commit après
+# fusion) a son propre groupe et ne remplace jamais le verdict d'une PR qui attend son tour.
+concurrency:
+  group: verdict-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.event == 'pull_request_target' && 'pull_request' || github.event.workflow_run.event }}
+  cancel-in-progress: false
+jobs:
+  verdict:
+    if: contains(fromJSON('["pull_request", "pull_request_target", "merge_group"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read     # exécutions du commit
+      statuses: write   # statut « Tous les robots »
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tous les robots du commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENEMENT: ${{ github.event.workflow_run.event }}
+        run: python3 -I .github/scripts/verdict.py
