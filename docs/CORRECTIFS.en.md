@@ -142,6 +142,17 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   reviewing i2pd's code. libtorrent patch 0004 and its tests cover the app-side use.
 - **Upstream.** Not proposed.
 
+## In-house bindings without a patch
+
+Some native functions do not touch libtorrent: they are written in
+`third-party/libtorrent4j/swig/libtorrent.hpp` (`_ex` suffix) and regenerated like the others.
+
+- `bdecode_string_bytes_ex` (lot 2 of the RS spec, RS-10): returns the raw bytes of a bencoded
+  string. `string_value_ex` goes through a Java `String` and breaks binary data (BEP 33 `BFsd`/`BFpe`
+  filters, compact node lists). The BEP 33 scrape itself needs no patch: libtorrent answers scrapes,
+  and the app sends its own through `dht_direct_request` (a Kademlia lookup written in Kotlin,
+  `DhtScrape.kt`). Tests: `DhtScrapeAnswerTest`, `DhtScrapeTest`.
+
 ## Adding a patch
 
 1. Write the patch in `git diff` format (root of the engine sources), name it
