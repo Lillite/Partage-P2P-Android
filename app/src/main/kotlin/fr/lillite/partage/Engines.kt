@@ -1847,7 +1847,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** List rules and the user's block list, applied to the server list. */
     private fun applyServerRules() {
         val e = prefs.settings.value.emule
-        ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers)
+        ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(
+            maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers,
+            protectSharesOnRisky = e.protectSharesOnRisky, statusOfRisky = e.statusOfRiskyServers,
+        )
         val patterns = e.blockedServers.map { it.trim() }.filter { it.isNotEmpty() }.map { p ->
             Regex("^" + p.split('*').joinToString(".*") { Regex.escape(it) } + "$", RegexOption.IGNORE_CASE)
         }
