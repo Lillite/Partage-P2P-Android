@@ -482,6 +482,12 @@ data class UserSettings(
     val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
+    /** Parts ticked in the diagnostic file, by id (JD-9); every part by default. */
+    val diagnosticParts: Set<String> = fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS,
+    /** The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). */
+    val diagnosticClean: Boolean = true,
+    /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
+    val diagnosticGzip: Boolean = false,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
