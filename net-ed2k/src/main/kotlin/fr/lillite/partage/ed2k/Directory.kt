@@ -211,11 +211,16 @@ class Directory(
      * thread when it starts. Members already found this session stay in front.
      */
     fun loadSaved() {
-        if (loaded) return
-        loaded = true
-        val saved = load()
-        if (saved.isNotEmpty()) _members.update { l -> (l + saved).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+        // a search that ends meanwhile waits here: it never saves the file before the kept members are in
+        synchronized(loadLock) {
+            if (loaded) return
+            val saved = load()
+            if (saved.isNotEmpty()) _members.update { l -> (l + saved).distinctBy { it.userHash }.take(MAX_MEMBERS) }
+            loaded = true
+        }
     }
+
+    private val loadLock = Any()
 
     /** The members kept on the phone (VF-21): those seen in the last 7 days. */
     private fun load(): List<DirectoryEntry> {

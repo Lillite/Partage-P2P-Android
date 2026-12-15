@@ -1061,7 +1061,11 @@ class Community(
         val point = addr?.let { Endpoint.fromInet(it) }
         val ip = addr?.address?.hostAddress.orEmpty()
         val r = BrowseRequest(key, name, h, port, ip, known, t, point, point != null && org.dkf.jed2k.Utils.isLowId(point.ip))
-        request?.let { prev -> prev.finished = true; drop(prev) }
+        request?.let { prev ->
+            prev.finished = true
+            prev.conn?.expectingList = false
+            drop(prev)
+        }
         request = r
         _browse.value = RemoteFiles(
             key, name, RemoteFiles.State.ASKING, old?.files.orEmpty(), RemoteFiles.Phase.CONNECTING, t,
@@ -1153,6 +1157,8 @@ class Community(
     private fun fail(r: BrowseRequest, reason: String) {
         if (r.finished || request !== r) return
         r.finished = true
+        // the connection no longer waits for a list: back to the 190 KB limit (VF-1)
+        r.conn?.expectingList = false
         drop(r)
         Journal.i(TAG, "Liste de fichiers de ${r.name} : $reason")
         if (!r.dismissed) _browse.update { b ->
@@ -1181,7 +1187,9 @@ class Community(
         val r = request?.takeIf { !it.finished } ?: return
         when {
             r.conn === c -> fail(r, "Connexion coupée par le client avant sa réponse")
-            isOurAttempt(r, c) && !retryEncrypted(r, c) -> fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
+            !isOurAttempt(r, c) -> Unit
+            session() == null -> fail(r, "eMule arrêté")
+            !retryEncrypted(r, c) -> fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
         }
     }
 
@@ -1197,10 +1205,11 @@ class Community(
         val s = session()
         val point = r.point
         val hash = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
+        // no packet left: the request ended meanwhile (its packets were taken back), nothing to send again
+        val p = r.packet ?: return false
         if (s == null || point == null || hash == null) return false
         r.cryptTried = true
         Journal.debug(TAG) { "Liste de fichiers : nouvel essai chiffré vers ${r.host}:${r.port}" }
-        val p = r.packet ?: RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0)).also { r.packet = it }
         val l = pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }
         if (l.none { it === p }) l.add(p)
         s.post { s.connectForUpload(point, hash.getValue()) }
