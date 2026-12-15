@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,7 +119,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
         ServerTableModel.Query(sort = column, descending = descending),
     )
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("liste-serveurs")) {
         item {
             Card(Modifier.fillMaxWidth().padding(12.dp)) {
                 Column(Modifier.padding(12.dp)) {

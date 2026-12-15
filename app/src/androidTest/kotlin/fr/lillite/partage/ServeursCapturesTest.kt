@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -54,6 +56,12 @@ class ServeursCapturesTest {
         compose.waitForIdle()
     }
 
+    /** The screen is one LazyColumn: an item below the fold is only composed once scrolled to. */
+    private fun allerA(cible: SemanticsMatcher) {
+        compose.onNodeWithTag("liste-serveurs").performScrollToNode(cible)
+        compose.waitForIdle()
+    }
+
     private fun capturer(nom: String) {
         compose.waitForIdle()
         val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
@@ -66,17 +74,22 @@ class ServeursCapturesTest {
         app.prefs.update { it.copy(theme = "light", emule = it.emule.copy(serversTable = true, showRiskyServers = true)) }
         ouvrirServeurs()
         // SV-18 : le tableau, son en-tête et ses totaux ; SV-24 : l'avertissement.
-        compose.onNodeWithTag("entete-tableau-serveurs").assertExists()
+        allerA(hasTestTag("avertissement-moins-surs"))
         compose.onNodeWithTag("avertissement-moins-surs").assertExists()
+        allerA(hasTestTag("entete-tableau-serveurs"))
+        compose.onNodeWithTag("entete-tableau-serveurs").assertExists()
         capturer("serveurs-tableau-clair")
         app.prefs.update { it.copy(theme = "dark") }
         capturer("serveurs-tableau-sombre")
 
         // SV-12 : la fiche d'un serveur du catalogue, puis l'avertissement avec la case obligatoire.
         // Filtré par nom : une seule ligne, juste sous l'en-tête (pas de défilement, rien ne la cache).
+        allerA(hasSetTextAction())
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Razorback 2.1")
         compose.waitForIdle()
-        compose.onAllNodes(hasText("Razorback 2.1", substring = true) and !hasSetTextAction()).onFirst().performClick()
+        val ligne = hasText("Razorback 2.1", substring = true) and !hasSetTextAction()
+        allerA(ligne)
+        compose.onAllNodes(ligne).onFirst().performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText("Se connecter à mes risques et périls").onFirst().performClick()
         compose.waitForIdle()
@@ -96,6 +109,7 @@ class ServeursCapturesTest {
         // SV-26 : le mode liste reste, avec le niveau de chaque serveur.
         app.prefs.update { it.copy(emule = it.emule.copy(serversTable = false)) }
         compose.waitForIdle()
+        allerA(hasText("Moins sûr"))
         compose.onAllNodesWithText("Moins sûr").onFirst().assertExists()
         capturer("serveurs-liste-clair")
         app.prefs.update { it.copy(theme = "dark") }
