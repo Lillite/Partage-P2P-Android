@@ -41,7 +41,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) | 20 | 19 | 1 | 0 | 0 |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
-| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 103 | 2 | 70 | 1 |
+| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 104 | 2 | 69 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 4 | 7 | 7 | 1 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
@@ -61,8 +61,8 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) | 30 | 13 | 0 | 17 | 0 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 6 | 16 | 0 |
-| **Total** | | **1023** | **821** | **38** | **156** | **8** |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 8 | 14 | 0 |
+| **Total** | | **1023** | **822** | **40** | **153** | **8** |
 
 Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
@@ -481,7 +481,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-78 |Carte SD et clé USB | Flud, LibreTorrent | — | Flud, LibreTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Flud + LibreTorrent | Réimplémentation | Partiel, PR 99 (LC-21 : dossier de l'appli sur carte mémoire et clé USB) |
 | BU-79 |Moteurs publics, Torznab (Jackett, Prowlarr), flux RSS de recherche, pages, index DHT local | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + BiglyBT | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-80 |Liste des fichiers d'un résultat avant l'ajout | BiglyBT | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
-| BU-81 |Nombre de complets et d'incomplets d'un résultat trouvé par la DHT (BEP 33) | BiglyBT | — | BiglyBT | — | DHT, BEP 33 | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
+| BU-81 |Nombre de complets et d'incomplets d'un résultat trouvé par la DHT (BEP 33) | BiglyBT | — | BiglyBT | — | DHT, BEP 33 | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 76, RS-10) |
 | BU-82 |Torrents semblables à celui-ci (même nom, mêmes fichiers) | BiglyBT Swarm Discoveries | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
 | BU-83 |Créateur v1, v2 ou hybride, taille des pièces, trackers par niveaux, web seeds, commentaire, privé, partage immédiat | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-84 |Champ « source » (trackers privés), exclusions par motif | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
@@ -1297,8 +1297,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
 | RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
 | RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
-| RS-10 |Scrape DHT côté client (correctif natif 0008) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + libtorrent 2.1.3 (correctifs native/patches) | — | Correctif à libtorrent (BSD-3-Clause) | Prévu, lot 2 |
-| RS-11 |Priorité de l'index aux torrents populaires | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 2 |
+| RS-10 |Scrape DHT côté client (BEP 33) : recherche get_peers scrape=1 par dht_direct_request, filtres BFsd/BFpe fusionnés, sources affichées dans les résultats de l'index (réglage dhtScrape) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + liaison bdecode_string_bytes_ex (libtorrent4j) | — | Réimplémentation | En cours, lot 2 (DhtScrapeTest, DhtScrapeAnswerTest, DhtIndexTest) ; magnets des sites sans sources : lot 4 |
+| RS-11 |Priorité de l'index aux torrents populaires (empreintes vues le plus souvent d'abord, sans envoi en plus) | Cahier RS | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, lot 2 (DhtScrapeTest) |
 | RS-12 |Plafond d'envoi DHT réglable (64 Kio/s Wi-Fi, 8 en données mobiles) | libtorrent dht_upload_rate_limit | — | libtorrent | — | BEP 5 | net-bittorrent + app | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest, EverySettingActsTest) |
 | RS-13 |Rythme du robot BEP 51 plus rapide sur secteur | Cahier RS | — | libtorrent | — | BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
 | RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | En cours, PR 48 (DhtHarvestTest) |
