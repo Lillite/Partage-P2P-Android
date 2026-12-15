@@ -4,10 +4,14 @@
 # bibliothèques natives (libtorrent : PIE, protection de pile, RELRO, FORTIFY).
 # Pourquoi en plus de CodeQL et Lint : eux lisent nos sources ; MobSF lit ce qui est vraiment
 # installé sur le téléphone, bibliothèques tierces et code natif compris.
-# Le lundi, après chaque fusion et à la demande ; rapport complet en artefact « audit-apk ».
-# Ne bloque aucune PR.
+# Le lundi, après chaque fusion, à la demande et dans la file de fusion (toute PR y est retestée
+# en entier avant d'entrer dans main) ; rapport complet en artefact « audit-apk ». Sur une PR,
+# seulement si elle touche ce robot.
 name: Audit de l'APK
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   schedule:

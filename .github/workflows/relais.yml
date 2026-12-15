@@ -2,6 +2,9 @@
 # déploiement sur main quand les secrets Cloudflare sont en place (voir relais/README.md).
 name: Relais des rapports
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
     paths: ['relais/**', '.github/workflows/relais.yml']
