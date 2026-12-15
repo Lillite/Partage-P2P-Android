@@ -89,7 +89,7 @@ object EmuleHealth {
         val early = i.sinceStartMs in 0 until CONNECTING_MS
         if (i.serversOn) p += ConnectionPoints.servers(i, s, early)
         if (i.kadOn) p += ConnectionPoints.kad(i, s, early)
-        p += ConnectionPoints.portsPoint(i, s)
+        p += PortPoints.portsPoint(i, s)
         p += ConnectionPoints.portTest(i)
         p += DevicePoints.ipFilter(i)
         p += DevicePoints.upload(i)

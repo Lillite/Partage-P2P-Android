@@ -436,7 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             folderWritable = emuleFoldersWritable(dir, e.finishedFolder),
             freeBytes = dir?.usableSpace ?: Long.MAX_VALUE, minFreeBytes = e.minFreeMb.toLong() * 1_048_576,
             uploadOn = e.uploadEnabled, clockSkewSeconds = clockSkew,
-            portActions = false,
+            portActions = true,
         )
     }
 
@@ -482,8 +482,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER -> updateIpFilterNow()
             fr.lillite.partage.ed2k.HealthAction.ENABLE_UPLOAD -> { updateEmule { it.copy(uploadEnabled = true) }; _message.value = "Envoi activé" }
             fr.lillite.partage.ed2k.HealthAction.RECOMMENDED -> applyEmuleRecommended()
-            // RECONNECT and RETRY_PORTS come with the connection specification (lot 2): not offered before
+            fr.lillite.partage.ed2k.HealthAction.RECONNECT, fr.lillite.partage.ed2k.HealthAction.RETRY_PORTS -> emuleConnectionAction(a)
             else -> Unit
+        }
+    }
+
+    /** EM-14: the two repairs the connection specification's lot 2 offers (anti-ban: one login per server in 2 min). */
+    private fun emuleConnectionAction(a: fr.lillite.partage.ed2k.HealthAction) = background {
+        _message.value = if (!engines.ed2k.state.value.running) {
+            "eMule est arrêté : démarre-le d'abord"
+        } else if (a == fr.lillite.partage.ed2k.HealthAction.RECONNECT) {
+            val wait = engines.ed2k.reconnectServer()
+            if (wait == 0L) "Reconnexion au serveur…"
+            else "Reconnexion possible dans ${(wait + 999) / 1000} s : les serveurs bannissent qui se reconnecte trop vite"
+        } else if (engines.ed2k.retryPortMapping()) {
+            "Nouvel essai d'ouverture des ports sur la box…"
+        } else {
+            "Ouverture des ports impossible ici : réglage « Ouvrir les ports sur la box » coupé, ou données mobiles (pas de box à qui demander)"
         }
     }
 
@@ -1777,11 +1792,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearMetClients() = background { engines.ed2k.metClients.clear() }
     val directoryMembers get() = engines.ed2k.directory.members
     val directoryState get() = engines.ed2k.directory.state
-    fun directoryRefresh() {
+    /** [quiet]: the refresh made on opening the directory (VF-23) shows no message. */
+    fun directoryRefresh(quiet: Boolean = false) {
         app.io.launch {
-            runCatching { engines.ed2k.directoryRefresh() }
-                .onSuccess { if (it.isEmpty()) _message.value = "Personne dans l'annuaire pour l'instant" }
-                .onFailure { _message.value = "Annuaire : " + (it.message ?: "erreur") }
+            runCatching { engines.ed2k.directoryRefresh(auto = quiet) }
+                .onSuccess { if (it.isEmpty() && !quiet) _message.value = "Personne dans l'annuaire pour l'instant" }
+                .onFailure { if (!quiet) _message.value = "Annuaire : " + (it.message ?: "erreur") }
         }
     }
     fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
@@ -1793,7 +1809,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
     fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
     fun answerCaptcha(key: String, answer: String) = background { engines.ed2k.community.answerCaptcha(key, answer) }
-    fun askShared(host: String, port: Int, name: String) = background { engines.ed2k.community.askShared(host, port, name) }
+    fun askShared(host: String, port: Int, name: String, userHash: String? = null) = background { engines.ed2k.community.askShared(host, port, name, userHash) }
+    /** Asks the last client again (VF-15). */
+    fun retryRemoteFiles() = background { engines.ed2k.community.retryBrowse() }
     fun clearRemoteFiles() = engines.ed2k.community.clearBrowse()
 
     /** Bans an eMule client (by user hash and address) for [hours]: no exchange at all with it. */

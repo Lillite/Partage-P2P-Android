@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import java.io.File
 
 /** Notification « coupure générale » (CF-83). */
@@ -495,7 +496,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
             if (killStoppedBt) {
                 killStoppedBt = false
-                startErrors.value = startErrors.value - fr.lillite.partage.core.NetworkId.BITTORRENT
+                startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
                 if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
             }
             applyEd2kLink()
@@ -616,22 +617,39 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // Finished-file processing must listen before the first torrent finishes.
             files.hashCode()
             schedules.hashCode()
-            if (s.bittorrent) {
-                applyI2p(); startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
-                val bt = torrentSettings(link)
-                if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+            // CX-15: BitTorrent and eMule start at the same time (BitTorrent on its own thread,
+            // eMule on this one); each still reports its own failure and never stops the other.
+            // Nothing on the BitTorrent thread may take this object's lock (held here until both
+            // are done): applyI2p() is @Synchronized, so it runs here first, as before torrent.start().
+            if (s.bittorrent) applyI2p()
+            val steps = ArrayList<fr.lillite.partage.core.ParallelStart.Step>()
+            if (s.bittorrent) steps += fr.lillite.partage.core.ParallelStart.Step("BitTorrent") {
+                android.os.Trace.beginSection("demarrage-bittorrent")
+                try {
+                    startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                    // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                    val bt = torrentSettings(link)
+                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                } finally { android.os.Trace.endSection() }
             }
-            applyServerRules()
-            if (ed2kAllowed()) {
-                startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
-                updateServerList()
-                updateIpFilterIfDue()
-                updateGeoIpIfDue()
-            } else if (s.ed2k) {
-                val why = ed2kPauseReason
-                if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
-                Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+            steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
+                android.os.Trace.beginSection("demarrage-emule")
+                try {
+                    applyServerRules()
+                    if (ed2kAllowed()) {
+                        startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
+                        updateServerList()
+                        updateIpFilterIfDue()
+                        updateGeoIpIfDue()
+                    } else if (s.ed2k) {
+                        val why = ed2kPauseReason
+                        if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
+                        Journal.i("Réseaux", "eMule non démarré : " + (why ?: "désactivé"))
+                    }
+                } finally { android.os.Trace.endSection() }
+            }
+            fr.lillite.partage.core.ParallelStart.run(steps, parallel = s.parallelStart).forEachIndexed { i, e ->
+                if (e != null) Journal.e("Réseaux", "Démarrage de ${steps[i].name}", e)
             }
             if (!vpnWatched) {
                 vpnWatched = true
@@ -652,17 +670,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun startOne(id: fr.lillite.partage.core.NetworkId, name: String, block: () -> Unit) {
-        startPhase.value = startPhase.value + 1 // the screens now show « démarrage en cours… »
+        startPhase.update { it + 1 } // the screens now show « démarrage en cours… »
         // CF-83: no network starts while the kill switch holds it (VPN down)
         killSwitchReason()?.let { why ->
-            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.value = startErrors.value + (id to why); return }
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) { killStoppedBt = true; startErrors.update { it + (id to why) }; return }
         }
         try {
             block()
-            startErrors.value = startErrors.value - id
+            startErrors.update { it - id }
         } catch (e: Throwable) {
             if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
-            startErrors.value = startErrors.value + (id to (e.message ?: e.javaClass.simpleName))
+            startErrors.update { it + (id to (e.message ?: e.javaClass.simpleName)) }
             Journal.e("Réseaux", "$name n'a pas pu démarrer", e)
             runCatching { onStartFailure(name, e) }
         }
@@ -752,7 +770,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     // ---- Built-in I2P router ----
 
-    private var i2pConnection: android.content.ServiceConnection? = null
+    @Volatile private var i2pConnection: android.content.ServiceConnection? = null
+
+    /** Why the router process could not be started (bindService refused), for Tous les réseaux; null otherwise. */
+    @Volatile private var i2pBindError: String? = null
     private var i2pConfig: Triple<Int, Int, Boolean>? = null
 
     /**
@@ -767,6 +788,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
             runCatching { context.unbindService(i2pConnection!!) }
             i2pConnection = null
+            i2pBinder = null
             i2pStoppedAt = System.currentTimeMillis()
         }
         // i2pd starts once per process: a new router waits for the old process to end (it saves
@@ -785,13 +807,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 .putExtra(I2pService.EXTRA_SHARE, config.second)
                 .putExtra(I2pService.EXTRA_TRANSIT, config.third)
             val conn = object : android.content.ServiceConnection {
-                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
-                override fun onServiceDisconnected(name: android.content.ComponentName?) { Journal.w("I2P", "Processus du routeur I2P arrêté") }
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) { i2pBinder = service }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) { i2pBinder = null; Journal.w("I2P", "Processus du routeur I2P arrêté") }
             }
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
                 i2pConfig = config
-            } else Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+                i2pBindError = null
+            } else {
+                i2pBindError = "Android refuse de lancer le processus du routeur"
+                Journal.w("I2P", "Impossible de lancer le routeur I2P intégré")
+            }
         }
     }
 
@@ -805,8 +831,52 @@ class Engines(private val context: Context, val prefs: Prefs) {
         am.runningAppProcesses.orEmpty().any { it.processName == context.packageName + ":i2p" }
     }.getOrDefault(false)
 
-    /** True when an I2P SAM bridge (built-in router or another I2P app) answers. */
-    fun i2pReady(): Boolean = fr.lillite.partage.i2p.I2pRouter.samAnswers(BtSettings.I2P_SAM_PORT, 1000)
+    /** The built-in router's process, while bound (RX: its state for Réglages › Tous les réseaux). */
+    @Volatile private var i2pBinder: android.os.IBinder? = null
+
+    /**
+     * State of the built-in I2P router, asked to its own process through the binder; null when
+     * it is not wanted. A blocking binder call: never on the main thread.
+     */
+    fun i2pRouterState(): fr.lillite.partage.networks.I2pRouterState? {
+        // a refused start counts only while the router is still wanted
+        val wanted = started && prefs.settings.value.bittorrent && prefs.settings.value.bt?.i2pBuiltIn == true
+        val b = i2pBinder
+        return when {
+            wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
+            i2pConnection == null -> null
+            b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
+            else -> askI2pRouter(b)
+        }
+    }
+
+    private fun askI2pRouter(b: android.os.IBinder): fr.lillite.partage.networks.I2pRouterState {
+        val data = android.os.Parcel.obtain()
+        val reply = android.os.Parcel.obtain()
+        return try {
+            if (b.transact(I2pService.CODE_STATUS, data, reply, 0)) {
+                val error = reply.readString()
+                val status = fr.lillite.partage.networks.I2pStatusCodec.decode(reply.createLongArray())
+                fr.lillite.partage.networks.I2pRouterState(bound = true, error = error, status = status)
+            } else {
+                fr.lillite.partage.networks.I2pRouterState(bound = false)
+            }
+        } catch (e: android.os.RemoteException) {
+            Journal.w("I2P", "État du routeur illisible : ${e.message}")
+            fr.lillite.partage.networks.I2pRouterState(bound = false)
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
+
+    /**
+     * True when the SAM bridge BitTorrent really uses answers: another I2P app given as proxy
+     * (its own address and port), else the built-in router on 127.0.0.1.
+     */
+    fun i2pReady(): Boolean {
+        val (host, port) = torrent.samBridge() ?: return false
+        return fr.lillite.partage.i2p.I2pRouter.samAnswers(host, port, 1000)
+    }
 
     @Volatile private var link = Link.WIFI
 
@@ -898,7 +968,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 } else {
                     val why = ed2kPauseReason
                     Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
-                    if (why != null) startErrors.value = startErrors.value + (fr.lillite.partage.core.NetworkId.ED2K to why)
+                    if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
                     runCatching { ed2k.stop() }
                 }
                 Unit
@@ -942,6 +1012,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
         private set
+
+    /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
+    val webUiRunning: Boolean get() = webUi != null
 
     /** Passwords the running web interface was started with (a change restarts it). */
     private var webUiKeys = ""
