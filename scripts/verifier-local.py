@@ -141,6 +141,8 @@ def script_module(cat, module):
         lignes.append('tasks.named("test") { dependsOn("compileRobotKotlin") }')
     lignes.append("tasks.withType<Test>().configureEach {")
     lignes.append('    jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")')
+    # Comme Gradle dans le vrai dépôt : les tests tournent depuis le dossier du module (ils lisent ../docs, etc.).
+    lignes.append('    workingDir = file("%s")' % os.path.join(RACINE, module))
     lignes.append('    testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }')
     if module == "net-bittorrent":
         natif = os.path.join(RACINE, "native", "out", "linux-x86_64", "libtorrent4j.so")

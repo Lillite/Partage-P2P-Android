@@ -60,6 +60,11 @@ class TestVerifierLocal(unittest.TestCase):
         self.assertIn("libjsig.so", texte)
         self.assertIn('project(":core")', texte)
 
+    def test_tests_lances_depuis_le_dossier_du_vrai_module(self):
+        # Comme Gradle dans le dépôt : un test qui lit « ../docs/ORIGINES.md » (OriginsTest) le trouve.
+        texte = vl.script_module(self.cat, "core")
+        self.assertIn('workingDir = file("%s")' % os.path.join(vl.RACINE, "core"), texte)
+
 
 if __name__ == "__main__":
     unittest.main()
