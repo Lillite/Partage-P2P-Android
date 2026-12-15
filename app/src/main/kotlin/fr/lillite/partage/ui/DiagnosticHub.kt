@@ -182,6 +182,15 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
                 state.parts = Preset.BUG.parts; state.crash = null; state.ready = null
                 go(HubPart.CREATE)
             }
+            // LC-18: write speed of the download folders (BitTorrent, incomplete folder)
+            if (HubPart.HEALTH.name in open) {
+                item(key = "health-write") {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Vitesse d'écriture des dossiers de téléchargement", style = MaterialTheme.typography.labelLarge)
+                        WriteTest(vm, listOf(vm.btFolderPath(), vm.btSettings().organize.incompleteFolder).filter { it.isNotBlank() }.distinct())
+                    }
+                }
+            }
 
             hubHeader(HubPart.JOURNAL, open) { open = it }
             if (HubPart.JOURNAL.name in open) journalItems(vm, lines, filtered, { filtered = it }, { detail = it }, { lines = emptyList() }) {
