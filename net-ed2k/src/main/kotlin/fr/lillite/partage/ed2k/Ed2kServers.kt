@@ -204,6 +204,10 @@ internal class Ed2kServers(
     fun disconnect() {
         userStopped = true
         val s = session ?: return
+        // Their close alerts come later: without this mark, the one of the old primary link
+        // would be taken for a failure of the next link to the same server (the « Reconnecter »
+        // button right after « Déconnecter »), which then stays unused for 2 minutes.
+        closing += slots.keys
         s.disconnectFrom()
         slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
         slots.clear()
