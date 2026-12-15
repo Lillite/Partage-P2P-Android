@@ -103,7 +103,9 @@ jobs:
             # Le constat précédent est le texte du dernier commentaire du robot, entre ses deux
             # lignes de repère, ou à défaut le premier paragraphe du ticket. Comparaison en
             # ensembles de lignes : un problème apparu ou disparu compte comme un changement.
-            dernier=$(gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]")] | last | .body // empty' | tr -d '\r')
+            # Toutes les pages de commentaires (plus de 100 possibles au fil des mois) : une ligne
+            # JSON par page, la dernière non vide est le commentaire du robot le plus récent.
+            dernier=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]")] | last | .body // empty | @json' | tail -n 1 | jq -r '.' | tr -d '\r')
             if [ -n "$dernier" ]; then
               avant=$(sed -n '/^<!-- constat -->$/,/^<!-- fin -->$/p' <<<"$dernier" | sed '1d;$d')
             else
