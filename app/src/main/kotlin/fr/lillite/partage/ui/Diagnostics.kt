@@ -90,13 +90,6 @@ fun LazyListScope.healthContent(anomalies: List<Journal.Anomaly>, report: () -> 
                 )
             }
         }
-        // LC-18: write speed of the download folders (BitTorrent, incomplete folder)
-        item {
-            Column(Modifier.padding(16.dp)) {
-                Text("Vitesse d'écriture des dossiers de téléchargement", style = MaterialTheme.typography.labelLarge)
-                WriteTest(vm, listOf(vm.btFolderPath(), vm.btSettings().organize.incompleteFolder).filter { it.isNotBlank() }.distinct())
-            }
-        }
     }
     item(key = "health-bottom") {
         val counters = remember(anomalies) { Journal.counters() }
