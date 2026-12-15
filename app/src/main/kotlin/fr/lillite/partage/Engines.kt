@@ -127,9 +127,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var portsOverride: Pair<Int, Int>? = null
 
     /** Random port mode: the ports drawn for this run of the app. */
-    private val runPorts by lazy {
-        val tcp = java.util.concurrent.ThreadLocalRandom.current().nextInt(10_000, 60_001)
-        tcp to (if (tcp + 10 > 65_535) tcp - 10 else tcp + 10)
+    @Volatile private var runPortsDrawn: Pair<Int, Int>? = null
+    private val runPorts: Pair<Int, Int>
+        get() = runPortsDrawn ?: run {
+            val tcp = java.util.concurrent.ThreadLocalRandom.current().nextInt(10_000, 60_001)
+            (tcp to (if (tcp + 10 > 65_535) tcp - 10 else tcp + 10)).also { runPortsDrawn = it }
+        }
+
+    /**
+     * CX-41: eMule found its ports taken on the phone and moved them: kept, so the next start and
+     * the next settings change use them (in random port mode, for this run only).
+     */
+    private fun ed2kPortsMoved(tcp: Int, udp: Int) {
+        if (prefs.settings.value.emule.randomPort) { runPortsDrawn = tcp to udp; return }
+        prefs.update { it.copy(emule = it.emule.copy(tcpPort = tcp, udpPort = udp)) }
     }
 
     /** eMule's TCP and UDP ports: picked at random (10000–60000) on first start, then kept. */
@@ -166,6 +177,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
             portLeaseSeconds = e.portLeaseMinutes.coerceIn(5, 24 * 60) * 60L,
             portCheck = e.portCheck,
             portConflictMove = e.portConflictMove,
+            // ports forwarded by a VPN are never moved: the VPN only forwards those
+            portBusyNext = e.portBusyNext && portsOverride == null,
+            serverKeepAlive = e.serverKeepAlive,
+            socketSendKb = e.socketBufferKb.coerceIn(0, 16 * 1024),
+            socketReceiveKb = e.socketBufferKb.coerceIn(0, 16 * 1024),
             noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, 1_000),
@@ -221,6 +237,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         reserve = ::reserveSpace,
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
         networkKey = ::networkKey,
+        onPortsMoved = ::ed2kPortsMoved,
         liveAddresses = ::defaultNetworkAddresses,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->

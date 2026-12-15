@@ -135,6 +135,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
             Switch2("Changer de port en cas de conflit", "Port déjà pris sur la box par un autre appareil : le suivant est pris et annoncé", e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
         }
+        Switch2("Changer de port s'il est pris sur le téléphone", "Une autre appli écoute déjà sur ce port : le suivant libre est pris et gardé", e.portBusyNext) { v -> vm.updateEmule { it.copy(portBusyNext = v) } }
+        Switch2("Maintien en vie du lien serveur", "Lien serveur coupé vu en 90 s au plus", e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
+        Clickable("Tampons des connexions", bufferLabel(e.socketBufferKb) + "\nAppuie pour changer") {
+            vm.updateEmule { it.copy(socketBufferKb = BUFFER_CHOICES_KB.firstOrNull { k -> k > it.socketBufferKb } ?: BUFFER_CHOICES_KB.first()) }
+        }
         Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
         Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
         Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
@@ -1100,6 +1105,15 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
 internal val LEASE_CHOICES = listOf(30, 60, 120, 240, 720, 1440)
 
 internal fun leaseLabel(min: Int): String = if (min < 60) "$min min" else "${min / 60} h"
+
+/** CX-41: buffer sizes of the connection button, KiB (0 = the system's, the default). */
+internal val BUFFER_CHOICES_KB = listOf(0, 256, 512, 1024, 2048, 4096)
+
+internal fun bufferLabel(kb: Int): String = when {
+    kb <= 0 -> "Système (réglé par Android)"
+    kb < 1024 -> "$kb Kio"
+    else -> "${kb / 1024} Mio"
+}
 
 /** CX-31: the methods on, in plain words. */
 internal fun mapMethodsLabel(e: fr.lillite.partage.EmuleSettings): String {

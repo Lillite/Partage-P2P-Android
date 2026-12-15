@@ -55,6 +55,12 @@ data class EmuleSettings(
     val portCheck: Boolean = true,
     /** CX-34: a public port already forwarded to another device on the box: the next free one is taken. */
     val portConflictMove: Boolean = true,
+    /** CX-41: a listening port already taken on the phone by another app: the next free one is used and kept. */
+    val portBusyNext: Boolean = true,
+    /** CX-41: TCP keep-alive on the server link (with the server ping every minute, a dead link is seen in 90 s). */
+    val serverKeepAlive: Boolean = true,
+    /** CX-41: buffers of eMule's TCP links, KiB; 0 = the system's (Android tunes them by itself: the best measured). */
+    val socketBufferKb: Int = 0,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,

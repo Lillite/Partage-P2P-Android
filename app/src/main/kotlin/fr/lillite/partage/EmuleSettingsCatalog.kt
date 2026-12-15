@@ -84,6 +84,19 @@ object EmuleSettingsCatalog {
             "Si la box redirige déjà le port vers un autre appareil, l'appli prend le port public libre suivant (jusqu'à 10) et l'annonce aux serveurs et à Kad. Une ancienne règle de ce téléphone est simplement remplacée.",
         )
         s(
+            "portBusyNext", T, "Changer de port s'il est pris sur le téléphone",
+            "Si une autre appli écoute déjà sur le port TCP ou UDP d'eMule, eMule prend le port libre suivant (jusqu'à 10), l'annonce et le garde. Jamais pour les ports d'un VPN.",
+        )
+        s(
+            "serverKeepAlive", T, "Maintien en vie du lien serveur",
+            "Le téléphone garde le lien avec le serveur actif. Avec le contrôle du serveur chaque minute, un lien coupé est vu en 90 s au plus et eMule passe au serveur suivant.",
+        )
+        s(
+            "socketBufferKb", T, "Tampons des connexions",
+            "Mémoire d'envoi et de réception de chaque connexion. « Système » laisse Android l'ajuster tout seul, ce qui est le plus rapide dans presque tous les cas ; une taille fixe peut aider sur une box très lointaine.",
+            choices = null, unit = " Kio", zero = "Système",
+        )
+        s(
             "networkMode", P, "Réseau utilisé",
             "Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement.",
             choices = listOf("Wi-Fi et données mobiles", "Wi-Fi seulement", "Données mobiles seulement"),

@@ -7,6 +7,14 @@ public class Settings {
     public String modName = "jed2k";
     public String clientName = "jed2k";
     public int listenPort = 4661;
+    /**
+     * CX-41: buffers of every TCP link and of the listening socket, in bytes; 0 = the system's
+     * (Linux and Android tune them by themselves up to their own ceiling).
+     */
+    public int socketSendBuffer = 0;
+    public int socketReceiveBuffer = 0;
+    /** CX-41: TCP keep-alive on the server link (with the server ping, a dead link is seen). */
+    public boolean serverKeepAlive = true;
     public int udpPort = 4662;
     public int version = 0x3c;
     public int modMajor = 0;
