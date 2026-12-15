@@ -80,6 +80,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | JD | One tab for logs, crashes and reports, JD-1 to JD-30 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
+| VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |
 
 The counts per family (done, in progress, planned, other) and the total are never written by hand: the `verifier-origines` check computes them from the Status column on every pull request and every merge, and shows them in the summary of its run ([latest runs on main](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/origines.yml?query=branch%3Amain)). Locally: `python3 .github/scripts/verifier-origines.py --resume`. A hand-written total caused a conflict between every pull request that added a feature.
 

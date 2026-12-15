@@ -99,6 +99,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `wishHours` | `Int` | `6` | Wishes and followed series are searched this often, in hours (CF-43, CF-44). |
 | `savedFilters` | `List<fr.lillite.partage.wishes.SavedFilter>` | `emptyList()` | Search filters saved under a name (CF-40). |
 | `startOnOpen` | `Boolean` | `true` | Start the networks as soon as the app is opened (screen shown), not only at the first search or download. On by default: without it the Home screen stayed on « démarrage en cours… » until the user did something. |
+| `parallelStart` | `Boolean` | `true` | BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by default; off brings back the old order, kept as a fallback. |
 | **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
 | `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |

@@ -55,6 +55,14 @@ public abstract class Direct extends Traversal {
 
             if (so.getEntries() != null) {
                 accum.addAll(so.getEntries());
+                // results as they come (VF-20): the application may show them before the end
+                if (sink instanceof org.dkf.jed2k.kad.PartialListener && !so.getEntries().isEmpty()) {
+                    try {
+                        ((org.dkf.jed2k.kad.PartialListener) sink).partial(new java.util.ArrayList<>(so.getEntries()));
+                    } catch (RuntimeException e) {
+                        // a listener's failure must not stop the search
+                    }
+                }
             }
 
         }
