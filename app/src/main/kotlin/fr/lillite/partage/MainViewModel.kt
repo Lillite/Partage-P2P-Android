@@ -436,7 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             folderWritable = emuleFoldersWritable(dir, e.finishedFolder),
             freeBytes = dir?.usableSpace ?: Long.MAX_VALUE, minFreeBytes = e.minFreeMb.toLong() * 1_048_576,
             uploadOn = e.uploadEnabled, clockSkewSeconds = clockSkew,
-            portActions = false,
+            portActions = true,
         )
     }
 
@@ -482,8 +482,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER -> updateIpFilterNow()
             fr.lillite.partage.ed2k.HealthAction.ENABLE_UPLOAD -> { updateEmule { it.copy(uploadEnabled = true) }; _message.value = "Envoi activé" }
             fr.lillite.partage.ed2k.HealthAction.RECOMMENDED -> applyEmuleRecommended()
-            // RECONNECT and RETRY_PORTS come with the connection specification (lot 2): not offered before
+            fr.lillite.partage.ed2k.HealthAction.RECONNECT, fr.lillite.partage.ed2k.HealthAction.RETRY_PORTS -> emuleConnectionAction(a)
             else -> Unit
+        }
+    }
+
+    /** EM-14: the two repairs the connection specification's lot 2 offers (anti-ban: one login per server in 2 min). */
+    private fun emuleConnectionAction(a: fr.lillite.partage.ed2k.HealthAction) = background {
+        _message.value = if (a == fr.lillite.partage.ed2k.HealthAction.RECONNECT) {
+            val wait = engines.ed2k.reconnectServer()
+            if (wait == 0L) "Reconnexion au serveur…"
+            else "Reconnexion possible dans ${(wait + 999) / 1000} s : les serveurs bannissent qui se reconnecte trop vite"
+        } else if (engines.ed2k.retryPortMapping()) {
+            "Nouvel essai d'ouverture des ports sur la box…"
+        } else {
+            "Ouverture des ports impossible ici : eMule arrêté ou réglage « Ouvrir les ports sur la box » coupé"
         }
     }
 

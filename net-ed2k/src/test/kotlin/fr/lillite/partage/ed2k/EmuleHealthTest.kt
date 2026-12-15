@@ -129,4 +129,30 @@ class EmuleHealthTest {
         // stopped: nothing
         assertTrue(r.due(2_000_000, noServer.copy(running = false), true, true).isEmpty())
     }
+
+    /** EM-14: the engine's structured port status decides the point, with one-tap fixes once they exist. */
+    @Test fun portStatusFromTheEngine() {
+        val on = base.copy(portActions = true)
+        fun port(st: PortStatus, methods: List<fr.lillite.partage.core.net.MapMethod> = emptyList()) =
+            points(on.copy(state = running.copy(portStatus = st, portMethods = methods, portMapping = null))).getValue("ports")
+        val open = port(PortStatus.OPEN, listOf(fr.lillite.partage.core.net.MapMethod.UPNP))
+        assertEquals(HealthLevel.GOOD, open.level)
+        assertTrue(open.simple, open.simple.contains("UPnP"))
+        assertNull(open.action)
+        assertEquals(HealthAction.RETRY_PORTS, port(PortStatus.PARTIAL).action)
+        assertEquals(HealthAction.RETRY_PORTS, port(PortStatus.CLOSED).action)
+        assertEquals("Ports pas ouverts sur la box", port(PortStatus.CLOSED).title)
+        assertEquals(HealthAction.RECOMMENDED, port(PortStatus.OFF).action)
+        assertEquals("Ouverture des ports en cours", port(PortStatus.PENDING).title)
+        // the structured status wins over the engine's text note
+        val note = points(on.copy(state = running.copy(portStatus = PortStatus.CLOSED))).getValue("ports")
+        assertEquals("Ports pas ouverts sur la box", note.title)
+        // no status yet: the note is read as before
+        assertEquals(HealthLevel.GOOD, points(on).getValue("ports").level)
+        // mobile data without VPN: the operator's CGNAT, whatever the box said
+        assertEquals(HealthAction.VPN_HELP, points(on.copy(onMobileData = true, state = running.copy(portStatus = PortStatus.CLOSED))).getValue("ports").action)
+        // low ID on a box: « Réessayer l'ouverture du port »; no server: « Reconnecter »
+        assertEquals(HealthAction.RETRY_PORTS, points(on.copy(state = running.copy(server = low))).getValue("id").action)
+        assertEquals(HealthAction.RECONNECT, points(on.copy(state = running.copy(kad = KadInfo(50, false)))).getValue("server").action)
+    }
 }

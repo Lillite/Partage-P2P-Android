@@ -38,9 +38,16 @@ object EmuleHealthWatch {
                                 Journal.i("eMule", "Réparation automatique : Kad sans contact depuis 2 min, $n contacts de la liste livrée rechargés")
                             }
 
-                            // the server connection already tries the next servers by itself (Ed2kServers.connectNext);
-                            // a forced reconnection waits for Ed2kEngine.reconnectServer (connection specification, lot 2)
-                            EmuleSelfRepair.Repair.RECONNECT -> Journal.i("eMule", "Aucun serveur depuis 3 min : la connexion automatique continue d'essayer les suivants")
+                            // the server connection also tries the next servers by itself (Ed2kServers.connectNext);
+                            // reconnectServer keeps the servers' anti-ban rule (one login per server in 2 min)
+                            EmuleSelfRepair.Repair.RECONNECT -> {
+                                val wait = app.engines.ed2k.reconnectServer()
+                                Journal.i(
+                                    "eMule",
+                                    if (wait == 0L) "Réparation automatique : aucun serveur depuis 3 min, nouvelle connexion lancée"
+                                    else "Réparation automatique : aucun serveur depuis 3 min, reconnexion repoussée de ${wait / 1000} s (anti-bannissement)",
+                                )
+                            }
                         }
                     }
                 }
