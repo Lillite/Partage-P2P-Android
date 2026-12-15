@@ -124,7 +124,11 @@ session (`delete_session`), a known hang whose cause is tracked in
 [issue #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Its stacks are written,
 the error is reported (log, annotation, job summary), then the test process is stopped: the job
 fails right away instead of hanging until its 90 min timeout. Nothing is hidden or silently
-retried; a normal close takes under a second.
+retried; a normal close takes under a second. Before the process is stopped, gdb also reads,
+without running anything in the process, the internal state of each session
+(`.github/scripts/etat-libtorrent.py`): remaining uTP sockets (state, write-stalled, still
+attached), "undead" peers, tracker requests and UDP sockets waiting to become writable, that is
+everything libtorrent waits for before its shutdown completes.
 
 ### Documentation checks (run before a PR)
 

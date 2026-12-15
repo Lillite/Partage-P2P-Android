@@ -16,6 +16,7 @@ minutes=${1:?minutes avant le premier relevé}
 shift
 BLOCAGE_MIN=${BLOCAGE_MIN:-10}
 RACINE=$(pwd)
+ici=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Symboles natifs rangés par identifiant de construction : gdb les trouve tout seul.
 symboles=$(mktemp -d)
@@ -54,11 +55,23 @@ dans_fermeture() {
     END { exit trouve ? 0 : 1 }'
 }
 
+# État interne des sessions libtorrent (sockets uTP bloquées, pairs morts-vivants, requêtes de
+# tracker, sockets UDP en attente d'écriture), lu en lecture seule par gdb : ce qui empêche la
+# fin de l'arrêt (ticket #112).
+etat_libtorrent() {
+  sudo timeout 120 gdb -p "$1" -batch -nx -iex "set debug-file-directory $symboles:/usr/lib/debug" \
+    -ex 'set pagination off' -ex "source $ici/etat-libtorrent.py" 2>&1 \
+    | sed -n '/^Sessions libtorrent/,$p' | head -800
+}
+
 blocage() {
   local pid=$1
   echo "::group::Blocage à la fermeture de libtorrent (processus $pid) : piles Java et natives"
   timeout 60 "${JAVA_HOME:-/usr}/bin/jstack" "$pid" 2>/dev/null | head -600
   piles_natives "$pid"
+  echo "::endgroup::"
+  echo "::group::Blocage à la fermeture de libtorrent (processus $pid) : état interne des sessions"
+  etat_libtorrent "$pid"
   echo "::endgroup::"
   local msg="Un test est bloqué depuis ${BLOCAGE_MIN} min dans la fermeture d'une session libtorrent (delete_session). Blocage connu, cause recherchée dans le ticket #112 (voir docs/ROBOTS.md). Piles Java et natives ci-dessus ; le processus de test est arrêté pour que l'échec soit visible tout de suite."
   echo "::error title=Blocage à la fermeture de libtorrent::$msg"

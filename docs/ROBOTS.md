@@ -123,7 +123,11 @@ session libtorrent (`delete_session`), blocage connu dont la cause est recherch�
 [ticket #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Ses piles sont écrites,
 l'erreur est annoncée (journal, annotation, résumé du job), puis le processus de test est arrêté :
 le job échoue tout de suite au lieu de rester figé jusqu'à son délai de 90 min. Rien n'est masqué
-ni relancé en silence ; une fermeture normale prend moins d'une seconde.
+ni relancé en silence ; une fermeture normale prend moins d'une seconde. Avant l'arrêt, gdb lit
+aussi, sans rien exécuter dans le processus, l'état interne de chaque session
+(`.github/scripts/etat-libtorrent.py`) : sockets uTP restantes (état, bloquées en écriture,
+encore attachées), pairs « morts-vivants », requêtes de tracker et sockets UDP en attente
+d'écriture, c'est-à-dire tout ce que libtorrent attend avant de finir son arrêt.
 
 ### Contrôles de documentation (à lancer avant une PR)
 
