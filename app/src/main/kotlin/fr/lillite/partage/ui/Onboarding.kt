@@ -45,16 +45,21 @@ import fr.lillite.partage.LocalNetwork
 import fr.lillite.partage.MainViewModel
 import kotlinx.coroutines.delay
 
-private const val STEPS = 5
+/** The steps, in order; « eMule » (EM-20) only when eMule (servers or Kad) is on. */
+private enum class Step { NETWORKS, FOLDER, PERMISSIONS, PORT, EMULE, DONE }
 
 /**
  * First launch (CF-55): the networks to use, where files go, each permission explained in plain
- * words with its own button, and a port test. Every step can be skipped; nothing is forced.
+ * words with its own button, a port test, and eMule (EM-20) when it is on. Every step can be skipped; nothing is forced.
  * It comes back from Réglages › « Revoir l'assistant de démarrage ».
  */
 @Composable
 fun OnboardingScreen(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
+    val settings by vm.settings.collectAsState()
+    val steps = Step.entries.filter { it != Step.EMULE || settings.ed2k || settings.kad }
+    if (step >= steps.size) step = steps.size - 1
+    val last = steps.size - 1
     // Drawn in the app's own window, not in a Dialog: a Compose dialog window that receives a key
     // (keyboard, remote, trackball) before its first layout crashes Compose on Android 9
     // (« Cannot obtain node coordinator », found by the monkey test at first launch).
@@ -62,34 +67,35 @@ fun OnboardingScreen(vm: MainViewModel) {
     BackHandler {}
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-            LinearProgressIndicator({ (step + 1f) / STEPS }, Modifier.fillMaxWidth())
+            LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (step) {
-                    0 -> NetworksStep(vm)
-                    1 -> FolderStep(vm)
-                    2 -> PermissionsStep()
-                    3 -> PortStep(vm)
-                    else -> DoneStep()
+                when (steps[step]) {
+                    Step.NETWORKS -> NetworksStep(vm)
+                    Step.FOLDER -> FolderStep(vm)
+                    Step.PERMISSIONS -> PermissionsStep()
+                    Step.PORT -> PortStep(vm)
+                    Step.EMULE -> EmuleStep(vm)
+                    Step.DONE -> DoneStep()
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ vm.finishOnboarding() }) { Text("Passer") }
                 Spacer(Modifier.weight(1f))
                 if (step > 0) TextButton({ step-- }) { Text("Précédent") }
-                Button({ if (step < STEPS - 1) step++ else vm.finishOnboarding() }) { Text(if (step < STEPS - 1) "Suivant" else "Commencer") }
+                Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) "Suivant" else "Commencer") }
             }
         }
     }
 }
 
 @Composable
-private fun Title(t: String) = Text(t, style = MaterialTheme.typography.headlineSmall)
+internal fun StepTitle(t: String) = Text(t, style = MaterialTheme.typography.headlineSmall)
 
 @Composable
-private fun Explain(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun StepText(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Line(title: String, text: String, on: Boolean, set: (Boolean) -> Unit) {
+internal fun StepSwitch(title: String, text: String, on: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
@@ -102,21 +108,21 @@ private fun Line(title: String, text: String, on: Boolean, set: (Boolean) -> Uni
 @Composable
 private fun NetworksStep(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
-    Title("Bienvenue dans Partage P2P")
-    Explain("Une seule appli pour BitTorrent et eMule. Choisis les réseaux à utiliser : tout est réglé au maximum, tu peux changer d'avis à tout moment dans Réglages.")
-    Line("BitTorrent", "Torrents et liens magnet, le réseau le plus utilisé", s.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
-    Line("eMule : serveurs", "Le réseau eD2k classique, idéal pour les fichiers anciens ou rares", s.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
-    Line("eMule : Kad", "Le réseau eMule sans serveur, qui trouve des sources même quand les serveurs ne répondent pas", s.kad) { v -> vm.update { it.copy(kad = v) } }
+    StepTitle("Bienvenue dans Partage P2P")
+    StepText("Une seule appli pour BitTorrent et eMule. Choisis les réseaux à utiliser : tout est réglé au maximum, tu peux changer d'avis à tout moment dans Réglages.")
+    StepSwitch("BitTorrent", "Torrents et liens magnet, le réseau le plus utilisé", s.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
+    StepSwitch("eMule : serveurs", "Le réseau eD2k classique, idéal pour les fichiers anciens ou rares", s.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
+    StepSwitch("eMule : Kad", "Le réseau eMule sans serveur, qui trouve des sources même quand les serveurs ne répondent pas", s.kad) { v -> vm.update { it.copy(kad = v) } }
 }
 
 @Composable
 private fun FolderStep(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
-    Title("Où vont les fichiers")
-    Explain("Les téléchargements arrivent dans le dossier de l'appli, visible depuis un ordinateur branché en USB et depuis les gestionnaires de fichiers :")
+    StepTitle("Où vont les fichiers")
+    StepText("Les téléchargements arrivent dans le dossier de l'appli, visible depuis un ordinateur branché en USB et depuis les gestionnaires de fichiers :")
     Text(vm.defaultSavePath(), style = MaterialTheme.typography.bodySmall)
-    Explain("Tu peux aussi faire copier les fichiers eMule terminés dans un dossier de ton choix (Téléchargements, carte SD…).")
+    StepText("Tu peux aussi faire copier les fichiers eMule terminés dans un dossier de ton choix (Téléchargements, carte SD…).")
     OutlinedButton({ picker.launch(null) }) { Text(if (s.emule.finishedFolder.isBlank()) "Choisir un dossier pour les fichiers terminés" else "Changer de dossier") }
     if (s.emule.finishedFolder.isNotBlank()) Text("Choisi : " + vm.shareFolderLabel(s.emule.finishedFolder), style = MaterialTheme.typography.bodySmall)
 }
@@ -138,8 +144,8 @@ private fun PermissionsStep() {
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    Title("Autorisations")
-    Explain("Aucune n'est obligatoire. Voici à quoi chacune sert :")
+    StepTitle("Autorisations")
+    StepText("Aucune n'est obligatoire. Voici à quoi chacune sert :")
     Permission(
         "Notifications", "Pour voir la progression, être prévenu quand un fichier est fini et recevoir les messages de tes amis.", state[0],
     ) { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -169,12 +175,12 @@ private fun PortStep(vm: MainViewModel) {
     val result by vm.portTest.collectAsState()
     val testing by vm.portTesting.collectAsState()
     val ed2k by vm.ed2kState.collectAsState()
-    Title("Test du port")
-    Explain(
+    StepTitle("Test du port")
+    StepText(
         "Ton « port » est la porte par laquelle les autres te joignent. Ouvert, tu as l'ID haute sur eMule et plus de pairs sur BitTorrent. " +
             "L'appli demande à ta box de l'ouvrir toute seule (UPnP) ; ce test vérifie depuis Internet que ça a marché.",
     )
-    if (!s.ed2k && !s.kad) Explain("Le test passe par eMule, que tu as désactivé : tu pourras le lancer plus tard dans Réglages › eMule.")
+    if (!s.ed2k && !s.kad) StepText("Le test passe par eMule, que tu as désactivé : tu pourras le lancer plus tard dans Réglages › eMule.")
     else {
         if (!ed2k.running) OutlinedButton({ vm.ensureRunning() }) { Text("Démarrer les réseaux") }
         Button({ vm.testPorts() }, enabled = ed2k.running && !testing) { Text(if (testing) "Test en cours…" else "Tester mon port") }
@@ -185,7 +191,7 @@ private fun PortStep(vm: MainViewModel) {
                     (r.kadOpen?.let { if (it) " · Kad ouvert" else " · Kad derrière un pare-feu" } ?: ""),
                 fontWeight = FontWeight.SemiBold,
             )
-            if (r.tcpOpen == false) Explain(
+            if (r.tcpOpen == false) StepText(
                 "Le port est fermé : tout marche quand même, avec moins de sources. Pour l'ouvrir, active l'UPnP dans les réglages de ta box, " +
                     "ou ouvre à la main le port ${ed2k.ports.tcp} (TCP) et ${ed2k.ports.udp} (UDP) vers ce téléphone.",
             )
@@ -195,7 +201,7 @@ private fun PortStep(vm: MainViewModel) {
 
 @Composable
 private fun DoneStep() {
-    Title("C'est prêt")
-    Explain("Cherche un fichier dans l'onglet Recherche, ou colle un lien magnet ou ed2k : l'appli te le propose dès que tu en copies un.")
-    Explain("Un doute sur un mot (ID basse, ratio, DHT…) ? Réglages › Aide et glossaire, ou le petit « ? » à côté des réglages.")
+    StepTitle("C'est prêt")
+    StepText("Cherche un fichier dans l'onglet Recherche, ou colle un lien magnet ou ed2k : l'appli te le propose dès que tu en copies un.")
+    StepText("Un doute sur un mot (ID basse, ratio, DHT…) ? Réglages › Aide et glossaire, ou le petit « ? » à côté des réglages.")
 }
