@@ -185,9 +185,28 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     /** Whether the rules may download from [f]: by the user's choice, otherwise only from public feeds. */
     fun autoDownloads(f: RssFeed): Boolean = f.autoDownload ?: !isPrivate(f)
 
-    /** Minutes between two readings of [f]: the user's choice, never below the feed's <ttl> nor the care floor. */
-    fun intervalMinutes(f: RssFeed): Int =
-        maxOf(f.refreshMinutes, state.ttl[f.url] ?: 0, if (isPrivate(f)) PRIVATE_MIN_MINUTES else 5)
+    /**
+     * Minutes between two readings of [f]: the user's choice, never below the feed's <ttl> nor the
+     * care floor. DG-30: a public feed that moved past its whole page between two readings is read
+     * twice as often (never below 5 min nor its <ttl>) until a reading overlaps the previous one.
+     */
+    fun intervalMinutes(f: RssFeed): Int {
+        val ttl = state.ttl[f.url] ?: 0
+        val base = maxOf(f.refreshMinutes, ttl, if (isPrivate(f)) PRIVATE_MIN_MINUTES else 5)
+        return if (f.url in gaps && !isPrivate(f)) maxOf(base / 2, ttl, 5) else base
+    }
+
+    /** DG-30: public feeds whose last two readings had nothing in common (in memory). */
+    private val gaps: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** DG-30: whether [f] is read faster because items may have been missed. */
+    fun hasGap(f: RssFeed): Boolean = f.url in gaps
+
+    internal fun noteGap(feed: RssFeed, before: List<RssItem>?, now: List<RssItem>) {
+        if (gapBetween(before, now)) {
+            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux « ${feed.name} » : aucun élément commun avec la lecture précédente, lu plus souvent")
+        } else gaps.remove(feed.url)
+    }
 
     /** Minutes before [f] may be read again (0: now). */
     fun waitMinutes(f: RssFeed, now: Long = System.currentTimeMillis()): Long {
@@ -225,7 +244,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         siteRecent: (suspend (String) -> List<RssItem>?)? = null,
     ): List<RssMatch> {
         val out = mutableListOf<RssMatch>()
-        for (feed in state.feeds.filter { it.enabled }) {
+        // DG-22: one line per pass in the log, counts only (never an address nor a private feed's name)
+        var readCount = 0; var itemCount = 0; var failedCount = 0
+        try { for (feed in state.feeds.filter { it.enabled }) {
             val private = isPrivate(feed)
             if (private && !foreground && !feed.background) continue
             val last = state.lastRefresh[feed.url] ?: 0
@@ -240,12 +261,18 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     recordHealth(feed, started, it, null)
+                    failedCount++
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
                 .getOrNull() ?: continue
+            readCount++; itemCount += list.size
+            // DG-30: nothing in common with the last reading: items may have been missed in between
+            if (!private) noteGap(feed, items[feed.url], list)
             items[feed.url] = list
             out += process(feed, list, now)
+        } } finally {
+            passSummary(readCount, itemCount, failedCount, out.size)?.let { fr.lillite.partage.core.Journal.i("Flux", it) }
         }
         return out
     }
@@ -260,7 +287,14 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             try { Http.get(client, url).also { SitePolicy.succeeded(key) } } catch (e: java.io.IOException) { SitePolicy.failed(key, private, e); throw e }
         }
         RssParser.ttlMinutes(xml)?.let { t -> synchronized(this) { state = state.copy(ttl = state.ttl + (feed.url to t.coerceAtMost(24 * 60))) } }
-        return RssParser.parse(xml)
+        return feedItems(xml, private || looksPrivate(url))
+    }
+
+    /** DG-27: the items of [xml]; a page that is not a feed is an error, never a silent « 0 élément ». */
+    private fun feedItems(xml: String, private: Boolean): List<RssItem> {
+        val list = RssParser.parse(xml, private)
+        if (RssParser.notAFeed(xml, list)) throw java.io.IOException(NOT_A_FEED)
+        return list
     }
 
     /** How the last readings of a feed went (FX-15), in memory: since the app started. */
@@ -392,6 +426,26 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     }
 
     companion object {
+        /**
+         * DG-22: the log line of one pass over the feeds, or null when no feed was due. Counts only:
+         * an address may hold a key, a name may tell a private tracker.
+         */
+        const val NOT_A_FEED = "la réponse n'est pas un flux (page web ou protection anti-robots)"
+
+        /** DG-30: two full readings with no item in common (by GUID): the feed moved on faster than it was read. */
+        fun gapBetween(before: List<RssItem>?, now: List<RssItem>): Boolean {
+            if (before.isNullOrEmpty() || now.size < 2) return false
+            val old = before.mapTo(HashSet()) { it.guid }
+            return now.none { it.guid in old }
+        }
+
+        fun passSummary(read: Int, items: Int, failed: Int, matched: Int): String? {
+            if (read == 0 && failed == 0) return null
+            return "Flux : $read flux lu(s), $items élément(s)" +
+                (if (matched > 0) ", $matched retenu(s) par les règles" else "") +
+                (if (failed > 0) ", $failed illisible(s)" else "")
+        }
+
         /** Prefix of a feed whose real address is sealed. */
         const val SEALED = "scelle:"
         /** Prefix of a feed made of a site's latest uploads. */

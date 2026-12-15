@@ -2,8 +2,8 @@
 """Contrôle « origines » (docs/ORIGINES.md et docs/PROJETS.md).
 
 1. Tout identifiant de cahier cité dans le code, les tests ou les scripts
-   (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, SE-19, MOD-30, BT-01,
-   RE-10, SB-2, OUT-5, CT-1, RS-8) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
+   (CF-12, BU-47, ED-15, JR-9, OPT-4, P-7, FX-3, BB-1, AF-2, SE-19, MOD-30, BT-01,
+   RE-10, SB-2, OUT-5, CT-1, EM-12, LA-1, LB-1, RS-8, SV-3) doit avoir sa ligne dans docs/ORIGINES.md. Les familles
    T-n (trackers publics) et PR-n (fonctions sans cahier) ne sont pas cherchées
    dans le code : « T-4 » ou « PR-3 » y désignent trop souvent autre chose.
 2. Toute dépendance déclarée (catalogue Gradle, versions forcées, composants
@@ -19,6 +19,14 @@
    français. Exceptions : DOCS_SANS_TRADUCTION.
 8. Chaque lien relatif d'un document de docs/ mène à un fichier ou un dossier qui existe, et son
    ancre (« #titre ») à un titre de ce document tel que GitHub le transforme en ancre.
+9. Le tableau « Résumé » de ORIGINES.md liste exactement les familles qui ont leur section
+   « ## FAMILLE », sans aucun nombre écrit à la main : les comptes (fonctions, faites, en cours,
+   prévues, autres, total) sont calculés ici depuis la colonne Statut, affichés dans le journal et
+   le résumé du robot (option --resume pour les afficher seuls). Un total écrit à la main dans
+   un fichier que tous les fils modifient créait un conflit à chaque fusion.
+   Les catégories de statut sont celles de la page « Origines » de l'appli (StatusKind,
+   core/…/origins/Origins.kt), qui recompte elle aussi depuis les lignes ; OriginsTest vérifie
+   que les deux listes sont identiques.
 Option --liens : vérifie en plus que chaque lien de PROJETS.md répond (robot
 hebdomadaire ; jamais sur les pull requests, pour ne pas dépendre du réseau).
 
@@ -29,7 +37,7 @@ import os, re, sys, urllib.parse, urllib.request
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
-ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|CT|DG|RS)-(\d{1,3})(?!\d|\.\d)")
+ID_RE = re.compile(r"(?<![A-Za-z0-9_/.-])(CF|BU|ED|JR|OPT|FX|BB|SE|MOD|BT|RE|SB|OUT|CT|DG|EM|LA|LB|RS|AF|SV|VF)-(\d{1,3})(?!\d|\.\d)")
 P_RE = re.compile(r"(?<![A-Za-z0-9_/.-])P-([1-8])(?!\d)(?=[ ,;:)\].]|$)")
 EXTENSIONS = (".kt", ".kts", ".java", ".sh", ".py", ".yml", ".yaml", ".cpp", ".h", ".hpp", ".cmake", ".txt", ".toml", ".properties", ".mjs", ".js")
 # Le contrôle et ses tests citent de faux identifiants exprès.
@@ -343,6 +351,157 @@ def liens_internes_casses(racine):
     return erreurs
 
 
+# Statut (dernière colonne d'une ligne de fonction) -> catégorie du résumé, d'après ses premiers mots,
+# sans accents ni majuscules. Mêmes mots, dans le même ordre, que StatusKind de la page « Origines »
+# de l'appli (core/…/origins/Origins.kt) : OriginsTest compare les deux listes.
+# Un statut qui ne commence par aucun d'eux est une erreur (faute de frappe ou mot nouveau à classer ici).
+CATEGORIES = (
+    ("faites", ("fait", "mesure", "couvert")),
+    ("en_cours", ("en cours", "partiel", "dans le moteur", "compile", "cache", "a afficher")),
+    ("prevues", ("prevu", "a faire", "valide", "propose")),
+    ("autres", ("ecarte", "reporte", "non fait", "abandonne")),
+)
+LIGNE_FONCTION = re.compile(r"\|\s*[A-Z]+-(?:NF-)?\d+\s*\|")
+
+
+def plier(texte):
+    import unicodedata
+    t = unicodedata.normalize("NFD", texte.lower())
+    return re.sub(r"[*`]", "", "".join(c for c in t if not unicodedata.combining(c)))
+
+
+def categorie(statut):
+    bas = plier(statut.strip())
+    for nom, debuts in CATEGORIES:
+        if bas.startswith(debuts):
+            return nom
+    return None
+
+
+def sections_familles(origines):
+    """{famille: [statuts]} pour chaque section « ## FAMILLE » (titre en majuscules seules)."""
+    familles = {}
+    for bloc in re.split(r"^## ", origines, flags=re.M)[1:]:
+        titre, _, corps = bloc.partition("\n")
+        titre = titre.strip()
+        if not re.fullmatch(r"[A-Z]+", titre):
+            continue
+        familles[titre] = [ligne.strip().strip("|").split("|")[-1].strip()
+                           for ligne in corps.splitlines() if LIGNE_FONCTION.match(ligne)]
+    return familles
+
+
+def tableau_resume(origines):
+    """Lignes (famille, source) du tableau « ## Résumé », ou None s'il n'y en a pas."""
+    m = re.search(r"^## Résumé\n(.*?)(?=^## )", origines, flags=re.M | re.S)
+    if not m:
+        return None
+    lignes = [l for l in m.group(1).splitlines() if l.startswith("|")]
+    return [[c.strip() for c in l.strip().strip("|").split("|")] for l in lignes[2:]]
+
+
+def comptes(origines):
+    """[(famille, total, faites, en_cours, prevues, autres)] dans l'ordre du document, puis le total."""
+    lignes = []
+    for fam, statuts in sections_familles(origines).items():
+        n = {"faites": 0, "en_cours": 0, "prevues": 0, "autres": 0}
+        for st in statuts:
+            n[categorie(st) or "autres"] += 1
+        lignes.append((fam, len(statuts), n["faites"], n["en_cours"], n["prevues"], n["autres"]))
+    total = tuple(sum(l[i] for l in lignes) for i in range(1, 6))
+    return lignes, total
+
+
+def resume_markdown(origines):
+    lignes, total = comptes(origines)
+    o = ["| Famille | Fonctions | Faites | En cours ou partielles | Prévues | Autres (écartées, reportées, non faites) |",
+         "|---|---|---|---|---|---|"]
+    o += ["| %s | %d | %d | %d | %d | %d |" % l for l in lignes]
+    o.append("| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** |" % total)
+    m = re.search(r"^## Fonctions écartées\n(.*?)(?=^## |\Z)", origines, flags=re.M | re.S)
+    if m:
+        ecartees = [l for l in m.group(1).splitlines() if l.startswith("|")][2:]
+        o.append("")
+        o.append("Plus %d fonctions écartées volontairement (section « Fonctions écartées »)." % len(ecartees))
+    return "\n".join(o) + "\n"
+
+
+def resume_incoherent(origines):
+    tableau = tableau_resume(origines)
+    if tableau is None:
+        return []
+    erreurs = []
+    for cellules in tableau:
+        if len(cellules) != 2:
+            erreurs.append("Résumé de ORIGINES.md : la ligne « %s » doit avoir deux colonnes (Famille, Source) ; "
+                           "les comptes sont calculés par le robot, jamais écrits à la main" % " | ".join(cellules))
+    dans_resume = [re.sub(r"\[([A-Z]+)\]\(#[a-z]+\)", r"\1", c[0]) for c in tableau if c]
+    familles = sections_familles(origines)
+    sections = list(familles)
+    for fam, statuts in familles.items():
+        for st in statuts:
+            if categorie(st) is None:
+                erreurs.append("ORIGINES.md, famille %s : statut « %s » inconnu (mots reconnus : %s)"
+                               % (fam, st[:60], ", ".join(d for _, ds in CATEGORIES for d in ds)))
+    m = re.search(r"^## Fonctions écartées\n(.*?)(?=^## |\Z)", origines, flags=re.M | re.S)
+    if m and re.search(r"Plus \d+ fonctions écartées", origines):
+        erreurs.append("Résumé de ORIGINES.md : le nombre de fonctions écartées n'est plus écrit à la main (calculé par le contrôle)")
+    for fam in sections:
+        if fam not in dans_resume:
+            erreurs.append("Résumé de ORIGINES.md : la famille %s (section « ## %s ») manque au tableau" % (fam, fam))
+    for fam in dans_resume:
+        if fam not in sections:
+            erreurs.append("Résumé de ORIGINES.md : la famille %s du tableau n'a pas de section « ## %s »" % (fam, fam))
+    return erreurs
+
+
+# Recompte indépendant de comptes() (autre lecture des lignes, venue de la page « Origines ») :
+# resume_faux() refuse tout nombre écrit dans le résumé qui ne serait pas juste, et toute famille absente.
+INDICES = {"faites": 0, "en_cours": 1, "prevues": 2, "autres": 3}
+
+
+def comptes_reels(origines):
+    comptes, famille = {}, None
+    for ligne in origines.splitlines():
+        m = re.match(r"## ([A-Z]{1,4})\s*$", ligne)
+        if m:
+            famille = m.group(1)
+            continue
+        if ligne.startswith("## "):
+            famille = None
+        if famille and re.match(r"\|\s*[A-Z]{1,4}-[0-9A-Z-]+\s*\|", ligne):
+            statut = ligne.rstrip().rstrip("|").split("|")[-1]
+            c = comptes.setdefault(famille, [0, 0, 0, 0, 0])
+            c[0] += 1
+            c[1 + INDICES[categorie(statut) or "autres"]] += 1
+    return comptes
+
+
+def resume_faux(origines):
+    erreurs, vus = [], set()
+    reels = comptes_reels(origines)
+    total = [0, 0, 0, 0, 0]
+    for famille, c in reels.items():
+        total = [a + b for a, b in zip(total, c)]
+    for ligne in origines.splitlines():
+        m = re.match(r"\|\s*\[(\w+)\]\(#\w+\)\s*\|", ligne)
+        if m:
+            vus.add(m.group(1))  # ligne « | [AB](#ab) | source | » : famille présente, sans nombre
+        m = re.match(r"\|\s*\[(\w+)\]\(#\w+\)\s*\|[^|]*\|" + r"\s*(\d+)\s*\|" * 5, ligne)
+        if m:
+            famille, annonce = m.group(1), [int(x) for x in m.groups()[1:]]
+            vus.add(famille)
+            if annonce != reels.get(famille, [0] * 5):
+                erreurs.append("Résumé d'ORIGINES.md faux pour %s : %s annoncé, %s compté (fonctions, faites, en cours, prévues, autres)"
+                               % (famille, annonce, reels.get(famille, [0] * 5)))
+        m = re.match(r"\|\s*\*\*Total\*\*\s*\|[^|]*\|" + r"\s*\*\*(\d+)\*\*\s*\|" * 5, ligne)
+        if m and [int(x) for x in m.groups()] != total:
+            erreurs.append("Total du résumé d'ORIGINES.md faux : %s annoncé, %s compté" % ([int(x) for x in m.groups()], total))
+    for famille in sorted(set(reels) - vus):
+        erreurs.append("Famille %s d'ORIGINES.md absente du résumé" % famille)
+    return erreurs
+
+
 def verifier(racine, tester_liens=False, sortie=sys.stdout):
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
@@ -357,11 +516,14 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
     for genre, nom, cles in dependances(racine):
         if not any(c.lower() in bas for c in cles):
             erreurs.append("%s « %s » absent de docs/PROJETS.md" % (genre.capitalize(), nom))
+    if "## Résumé" in origines:
+        erreurs += resume_faux(origines)
     erreurs += correctifs_manquants(racine)
     erreurs += adr_incompletes(racine)
     erreurs += specs_manquantes(racine)
     erreurs += versions_anglaises_manquantes(racine)
     erreurs += liens_internes_casses(racine)
+    erreurs += resume_incoherent(origines)
     tous = liens(projets)
     for url in tous:
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url) and not url.startswith("https://"):
@@ -383,6 +545,12 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
                 erreurs.append("Lien en erreur %d : %s" % (code, url))
     for e in erreurs:
         print("::error::" + e if os.environ.get("GITHUB_ACTIONS") else e, file=sortie)
+    if tableau_resume(origines) is not None:
+        resume = resume_markdown(origines)
+        print("Comptes de docs/ORIGINES.md (calculés depuis la colonne Statut) :\n" + resume, file=sortie)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                fh.write("## Comptes de docs/ORIGINES.md\n\n" + resume)
     if not erreurs:
         print("Origines et projets à jour : %d identifiants documentés, %d dépendances citées, %d liens." % (len(connus), len(dependances(racine)), len(tous)), file=sortie)
     return 1 if erreurs else 0
@@ -390,4 +558,8 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
 
 if __name__ == "__main__":
     racine = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if "--resume" in sys.argv:
+        with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
+            print(resume_markdown(fh.read()), end="")
+        sys.exit(0)
     sys.exit(verifier(racine, tester_liens="--liens" in sys.argv))

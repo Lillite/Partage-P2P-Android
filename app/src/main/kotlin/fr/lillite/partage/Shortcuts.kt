@@ -15,6 +15,12 @@ import fr.lillite.partage.ed2k.Conversation
 object Shortcuts {
     private const val MAX_CHATS = 3
 
+    /**
+     * AF-25: the « Affichage par défaut » shortcut puts the display settings back to their defaults.
+     * Any app may send it to MainActivity (exported): harmless, it only resets the look, never data.
+     */
+    const val EXTRA_DEFAULT_DISPLAY = "affichage-par-defaut"
+
     /** Opens the « Créer un torrent » window (CT-5). */
     const val EXTRA_CREATE = "creer-torrent"
 
@@ -24,15 +30,36 @@ object Shortcuts {
         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(TransferNotifications.EXTRA_TAB, id))
         .build()
 
+    private fun btAction(context: Context, id: String, label: String, action: String, icon: Int) = ShortcutInfoCompat.Builder(context, id)
+        .setShortLabel(label)
+        .setLongLabel("$label (BitTorrent)")
+        .setIcon(IconCompat.createWithResource(context, icon))
+        .setIntent(Intent(context, BtShortcutActivity::class.java).setAction(action))
+        .build()
+
     @Volatile private var last: List<String> = emptyList()
 
-    fun update(context: Context, conversations: List<Conversation>, discreet: Boolean) {
+    /**
+     * [customDisplay]: Réglages › Apparence differs from the defaults; « Affichage par défaut »
+     * then comes first, the place every launcher shows, in case the app became hard to read (AF-25).
+     */
+    fun update(context: Context, conversations: List<Conversation>, discreet: Boolean, customDisplay: Boolean = false) {
         val chats = if (discreet) emptyList() else conversations.filter { it.messages.isNotEmpty() }
             .sortedByDescending { it.messages.last().time }.take(MAX_CHATS)
-        val signature = chats.map { it.key + it.name } + "discret=$discreet"
+        val signature = chats.map { it.key + it.name } + "discret=$discreet" + "affichage=$customDisplay"
         if (signature == last) return
         last = signature
         val list = buildList {
+            if (customDisplay) {
+                add(
+                    ShortcutInfoCompat.Builder(context, "affichage-par-defaut")
+                        .setShortLabel("Affichage par défaut")
+                        .setLongLabel("Remettre l'affichage par défaut")
+                        .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_revert))
+                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_DEFAULT_DISPLAY, true))
+                        .build(),
+                )
+            }
             add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
@@ -56,6 +83,10 @@ object Shortcuts {
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
                     .build(),
             )
+            // LA-20: last, so that they never push out the ones above
+            add(btAction(context, "bt-magnet", "Ajouter un magnet", BtShortcutActivity.ACTION_MAGNET, android.R.drawable.ic_menu_add))
+            add(btAction(context, "bt-pause", "Tout mettre en pause", BtShortcutActivity.ACTION_PAUSE, android.R.drawable.ic_media_pause))
+            add(btAction(context, "bt-reprendre", "Tout reprendre", BtShortcutActivity.ACTION_RESUME, android.R.drawable.ic_media_play))
         }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
             .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }

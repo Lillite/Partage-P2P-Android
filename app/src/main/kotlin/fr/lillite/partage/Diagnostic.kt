@@ -49,6 +49,20 @@ object Diagnostic {
             }
             if (e.transfers.value.isEmpty()) w.write("(aucun)\n")
 
+            // DG-22: the Flux in numbers only (an address may hold a key, a name may tell a private tracker)
+            section("Flux")
+            runCatching {
+                val feeds = e.rss.feeds
+                val now = System.currentTimeMillis()
+                val last = feeds.maxOfOrNull { e.rss.lastRead(it) } ?: 0L
+                w.write("Flux suivis : ${feeds.size} · actifs ${feeds.count { it.enabled }} · à compte ${feeds.count { e.rss.isPrivate(it) }}" +
+                    " · prêts à l'emploi ${feeds.count { it.url.startsWith(fr.lillite.partage.search.RssAutomation.SITE) }}\n")
+                w.write("Dernière lecture : " + (if (last > 0) "il y a ${(now - last) / 60_000} min" else "jamais") +
+                    " · en erreur ${feeds.count { e.rss.health(it).error != null }}\n")
+                w.write("Éléments gardés : ${e.flux.store.size} · direct : ${e.flux.book.settings.liveOrigins.ifEmpty { setOf("coupé") }.joinToString()}" +
+                    " · flux prêts à l'emploi proposés : ${if (e.flux.book.settings.recommendedRev > 0) "oui" else "pas encore"}\n")
+            }.onFailure { w.write("(illisible : ${it.javaClass.simpleName})\n") }
+
             section("Réglages")
             runCatching {
                 val json = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }

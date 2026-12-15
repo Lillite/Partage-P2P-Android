@@ -7,6 +7,9 @@
 # Ce contrôle n'est pas obligatoire pour fusionner (les mises à jour Dependabot ne l'attendent pas).
 name: Tests sur Android
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:
@@ -26,7 +29,9 @@ jobs:
     needs: moteur
     name: Android ${{ matrix.nom }} (API ${{ matrix.api }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    # Compilation (~15 min), démarrage, deux passes de tests possibles (20 min max chacune) et
+    # le singe : 90 min laissent de la marge sans jamais couper un vrai travail.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +104,7 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/
             emulateur/
           retention-days: 14
           if-no-files-found: ignore

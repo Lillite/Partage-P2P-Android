@@ -125,7 +125,7 @@ clé). La corbeille est un dossier caché, jamais partagé.
 
 ## Moteurs natifs
 
-- **libtorrent 2.1.3** compilé dans le dépôt avec Boost 1.92, OpenSSL 4.1.1 et libdatachannel
+- **libtorrent 2.1.3** compilé dans le dépôt avec Boost 1.93, OpenSSL 4.1.1 et libdatachannel
   (WebTorrent), sept correctifs (ADR 0002, [CORRECTIFS.md](CORRECTIFS.md)). Les liaisons Java sont
   générées par SWIG 4.5.1 ; une API ajoutée par un correctif est exposée en fonction libre
   (`remove_tracker_ex`, `pop_tex_trackers_ex`).
@@ -173,5 +173,6 @@ mise en ligne.
 | un réglage | la classe de réglages concernée (voir [REGLAGES.md](REGLAGES.md)), l'écran, puis `reglages.py --ecrire` |
 | un réseau | un module `net-<réseau>` dépendant de `core` seulement, branché dans `Engines.kt` |
 | un écran | `app/…/ui/` |
+| une fonction ou une dépendance | sa ligne dans [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) : la tâche Gradle `docsOrigines` les copie dans l'appli, lues par `core/…/origins/Origins.kt` (page « Origines, projets et licences ») |
 
 Le guide complet du contributeur est [CONTRIBUER.md](CONTRIBUER.md).

@@ -74,18 +74,34 @@ class ServerTrustTest {
         assertNull(list.quarantine(list.get("85.17.116.222:6082")!!))
     }
 
-    @Test fun excludedServersNeverComeFromListsButTheUserDecides() = withList { list ->
+    @Test fun excludedServersAreKeptAsLessSafeButNeverUsedUnlessTheUserDecides() = withList { list ->
+        // SV-6: kept and shown as less safe instead of being dropped, never a candidate.
         val clone = ServerEntry("Razorback 2.6", "1.2.3.4", 4661)
-        assertEquals(0, list.merge(listOf(clone), ServerOrigin.DIRECTORY))
-        assertEquals(0, list.merge(listOf(ServerEntry("x", "195.245.244.243", 4661)), ServerOrigin.SERVER))
-        assertEquals(0, list.merge(listOf(ServerEntry("Master Server 1", "83.233.30.55", 4500)), ServerOrigin.DIRECTORY))
-        assertEquals(0, list.merge(listOf(ServerEntry("eMule Security No4", "77.120.115.66", 5041)), ServerOrigin.DIRECTORY))
-        // A live server named Razorback 4 is not the seized one.
+        assertEquals(1, list.merge(listOf(clone), ServerOrigin.DIRECTORY))
+        assertEquals(1, list.merge(listOf(ServerEntry("x", "195.245.244.243", 4662)), ServerOrigin.SERVER))
+        assertEquals(1, list.merge(listOf(ServerEntry("Master Server 1", "83.233.30.55", 4500)), ServerOrigin.DIRECTORY))
+        for (id in listOf(clone.id, "195.245.244.243:4662", "83.233.30.55:4500", "77.120.115.66:5041", "195.245.244.243:4661")) {
+            val e = list.get(id)!!
+            assertEquals(id, ServerSafety.RISKY, list.safety(e).level)
+            assertNotNull(list.quarantine(e))
+            assertTrue(list.candidates().none { it.id == id })
+        }
+        // A live server named Razorback 4 is not the seized one (but its name gives no trust).
         assertEquals(1, list.merge(listOf(ServerEntry("Razorback 4", "176.116.0.62", 7555)), ServerOrigin.DIRECTORY))
+        val r4 = list.get("176.116.0.62:7555")!!
+        assertEquals(ServerSafety.SAFE, list.safety(r4).level)
+        assertTrue(list.safety(r4).signals.any { it.contains("nom célèbre") })
         // The same /24 on another port is not that dead family.
         assertNull(ServerTrust.excluded(ServerEntry("autre", "83.233.30.55", 4661)))
-        assertTrue(list.add(clone))
+        // The user decides: forced, it is used, and still shown as less safe (SV-2, SV-5, SV-14).
+        list.setForced(clone.id, true)
         assertTrue(list.candidates().any { it.id == clone.id })
+        assertEquals(ServerSafety.RISKY, list.safety(list.get(clone.id)!!).level)
+        // Added by hand (never listed before), it is used too.
+        val own = ServerEntry("Razorback 3.1", "1.2.3.5", 4661)
+        assertTrue(list.add(own))
+        assertTrue(list.candidates().any { it.id == own.id })
+        assertEquals(ServerSafety.RISKY, list.safety(list.get(own.id)!!).level)
     }
 
     @Test fun quarantineSurvivesTheFile() {
@@ -98,7 +114,7 @@ class ServerTrustTest {
             a.setForced("8.8.4.4:4661", true)
             a.save()
             val b = ServerList(f, { emptyList() }, now = { clock })
-            val e = b.servers.also { b.ensureLoaded() }.value.single()
+            val e = b.servers.also { b.ensureLoaded() }.value.single { it.id == "8.8.4.4:4661" }
             assertEquals(ServerOrigin.SERVER, e.origin); assertEquals(1, e.answers); assertTrue(e.forced)
         } finally { dir.deleteRecursively() }
     }

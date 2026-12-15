@@ -2,6 +2,9 @@
 # Les résultats arrivent dans Security > Code scanning et sur les PR, sans bloquer la compilation.
 name: Android Lint
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:

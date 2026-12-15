@@ -31,6 +31,8 @@ data class FeedSettings(
     /** When each live origin was turned on: only what is seen after enters the Flux (no burst of old names). */
     val liveSince: Map<String, Long> = emptyMap(),
     val nextAlertId: Long = 1,
+    /** DG-19 : version des flux prêts à l'emploi déjà proposés (0 = jamais) ; un flux retiré n'est jamais réajouté. */
+    val recommendedRev: Int = 0,
 )
 
 /** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */
