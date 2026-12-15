@@ -21,6 +21,12 @@ class ReglagesEcritureTest {
         val app = instr.targetContext.applicationContext as PartageApp
         val avant = app.prefs.settings.value
         try {
+            fun surLeDisque() = app.getSharedPreferences("reglages", Context.MODE_PRIVATE).getString("v1", null).orEmpty()
+            // Une valeur de départ connue, vérifiée sur le disque : le test ne peut pas réussir sur
+            // une valeur laissée par un autre test.
+            instr.runOnMainSync { app.prefs.update { it.copy(theme = "system") } }
+            app.prefs.flush()
+            assertTrue(surLeDisque(), Regex(""""theme"\s*:\s*"system"""").containsMatchIn(surLeDisque()))
             var surLeFilPrincipal = false
             instr.runOnMainSync {
                 surLeFilPrincipal = Looper.myLooper() == Looper.getMainLooper()
@@ -31,10 +37,10 @@ class ReglagesEcritureTest {
             }
             assertTrue(surLeFilPrincipal)
             app.prefs.flush()
+            // Écrit (le fil n'est noté qu'après une écriture réussie), sur le fil des réglages.
             assertEquals("reglages-ecriture", app.prefs.lastWriteThread)
             // Le dernier changement est celui qui est sur le disque.
-            val brut = app.getSharedPreferences("reglages", Context.MODE_PRIVATE).getString("v1", null).orEmpty()
-            assertTrue(brut, Regex(""""theme"\s*:\s*"dark"""").containsMatchIn(brut))
+            assertTrue(surLeDisque(), Regex(""""theme"\s*:\s*"dark"""").containsMatchIn(surLeDisque()))
         } finally {
             app.prefs.update { avant }
             app.prefs.flush()

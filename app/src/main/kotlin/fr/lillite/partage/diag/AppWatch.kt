@@ -99,23 +99,31 @@ object AppWatch {
         if (want == strictModeOn) return
         strictModeOn = want
         if (Build.VERSION.SDK_INT < 28) return
+        // Android's own policies (death on network use on the main thread, on file:// exposure)
+        // are kept: StrictMode is added on top of them, and they come back when it stops.
+        val thread = systemThreadPolicy ?: StrictMode.getThreadPolicy().also { systemThreadPolicy = it }
+        val vm = systemVmPolicy ?: StrictMode.getVmPolicy().also { systemVmPolicy = it }
         if (!want) {
-            StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.LAX)
-            StrictMode.setVmPolicy(StrictMode.VmPolicy.LAX)
+            StrictMode.setThreadPolicy(thread)
+            StrictMode.setVmPolicy(vm)
             return
         }
         StrictMode.setThreadPolicy(
-            StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
+            StrictMode.ThreadPolicy.Builder(thread).detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
                 .penaltyListener(exec) { v -> threadViolation(v) }
                 .build(),
         )
         StrictMode.setVmPolicy(
-            StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
+            StrictMode.VmPolicy.Builder(vm).detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
                 .detectFileUriExposure().detectCleartextNetwork()
                 .penaltyListener(exec) { v -> vmViolation(v) }
                 .build(),
         )
     }
+
+    /** The policies Android had set before StrictMode (PF-D1). */
+    private var systemThreadPolicy: StrictMode.ThreadPolicy? = null
+    private var systemVmPolicy: StrictMode.VmPolicy? = null
 
     @Volatile private var strictModeOn = false
 

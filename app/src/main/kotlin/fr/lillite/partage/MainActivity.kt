@@ -70,6 +70,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onStop()
         // A rotation is not « away »: the lock is not asked again for it.
         if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
+        // PF-D6: a setting just changed is on disk before the app leaves the screen (Android may end it).
+        (application as PartageApp).prefs.flush(maxMs = 1_000)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
