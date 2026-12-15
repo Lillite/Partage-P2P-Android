@@ -255,6 +255,17 @@ class Community(
     private val pendingByUser = HashMap<String, MutableList<RawPacket>>()
     /** Outbox messages waiting for a connection, by "ip:port" (session thread only). */
     private val pendingIds = HashMap<String, MutableSet<Long>>()
+    /**
+     * Messages written to another Partage P2P and not yet acknowledged, with the connection
+     * they went on (session thread only). They stay in the outbox until its receipt: if that
+     * connection closes first, they go back to « en attente » and are sent again (#109).
+     * Read by [tick] on the engine thread too.
+     */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<Long, Pair<PeerConnection, Long>>()
+
+    /** On its way on an open connection, for less than a retry delay: no second copy yet (#109). */
+    private fun onItsWay(id: Long): Boolean =
+        inFlight[id]?.let { (c, at) -> !c.isClosed && now() - at < fr.lillite.partage.core.chat.Outbox.FIRST_RETRY } == true
     private val recent = HashMap<String, ArrayDeque<Long>>()
     /** Partage P2P clients seen this session (their Hello carries our version tag). */
     private val partageUsers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -276,6 +287,11 @@ class Community(
         val waiting = outbox.all().map { it.id }.toSet()
         if (_chats.value.any { c -> c.messages.any { !it.incoming && it.state == MessageState.QUEUED && it.id !in waiting } }) {
             _chats.update { l -> l.map { c -> c.copy(messages = c.messages.map { if (!it.incoming && it.state == MessageState.QUEUED && it.id !in waiting) it.copy(state = MessageState.FAILED) else it }) } }
+        }
+        // sent but never acknowledged before the stop: waiting again, the outbox sends it once more (#109)
+        fun unacked(m: ChatMessage) = !m.incoming && m.state == MessageState.SENT && m.id in waiting
+        if (_chats.value.any { c -> !c.room && c.messages.any(::unacked) }) {
+            _chats.update { l -> l.map { c -> if (c.room) c else c.copy(messages = c.messages.map { if (unacked(it)) it.copy(state = MessageState.QUEUED) else it }) } }
         }
     }
 
@@ -659,7 +675,15 @@ class Community(
 
     /** Writes [i] on [c]: our private message to another Partage P2P, eMule's message otherwise. */
     private fun deliver(c: PeerConnection, i: Outbox.Item) {
-        if (outbox.remove(i.id) == null) return // already gone (sent by another path)
+        // a Partage P2P acknowledges each message: it stays in the outbox until then (#109)
+        val acked = partage(c) && i.room.isEmpty()
+        if (acked) {
+            if (outbox.all().none { it.id == i.id }) return // acknowledged meanwhile
+            if (onItsWay(i.id)) return // already on its way on an open connection
+            inFlight[i.id] = c to now()
+        } else if (outbox.remove(i.id) == null) {
+            return // already gone (sent by another path)
+        }
         // whoever gets the message may fetch its attachments (private files)
         if (i.attachments.isNotEmpty()) user(c).let { u -> i.attachments.forEach { privateFiles.allow(it.hash, listOf(u)) } }
         if (partage(c)) {
@@ -678,7 +702,7 @@ class Community(
     private fun advance(u: String, ids: List<Long>, to: MessageState) {
         if (ids.isEmpty()) return
         // its receipt also proves it has the message: no more tries
-        ids.forEach { outbox.remove(it) }
+        ids.forEach { outbox.remove(it); inFlight.remove(it) }
         _chats.update { l -> l.map { c -> if (c.messages.none { !it.incoming && it.id in ids }) c else c.copy(messages = c.messages.map { m -> if (!m.incoming && m.id in ids && m.state.before(to)) m.copy(state = to) else m }) } }
         saveChats()
         Journal.debug(TAG) { "${ids.size} message(s) ${to.label} chez $u" }
@@ -898,7 +922,8 @@ class Community(
         // contacts that moved: the directory knows where they are now
         val byHash = members().associateBy { it.userHash }
         outbox.all().forEach { i -> byHash[i.contact]?.let { m -> if (m.host != i.host || m.port != i.port) outbox.readdress(i.contact, m.host, m.port) } }
-        outbox.due().forEach { i -> outbox.tried(i.id); if (i.room.isEmpty()) attempt(i) else roomAttempt(i) }
+        // a message on its way on an open connection waits for its receipt, not for a new try (#109)
+        outbox.due().filterNot { onItsWay(it.id) }.forEach { i -> outbox.tried(i.id); if (i.room.isEmpty()) attempt(i) else roomAttempt(i) }
         outbox.expired(GIVE_UP).forEach { i -> setState(if (i.room.isEmpty()) i.contact else ROOM + i.room, listOf(i.id), MessageState.FAILED, force = true) }
         val days = config.spamDays
         if (days > 0) {
@@ -1184,6 +1209,7 @@ class Community(
 
     /** A connection closes (VF-6): the one the request waited on, or the attempt to reach it. */
     override fun onDisconnect(c: PeerConnection) {
+        requeue(c)
         val r = request?.takeIf { !it.finished } ?: return
         when {
             r.conn === c -> fail(r, "Connexion coupée par le client avant sa réponse")
@@ -1191,6 +1217,32 @@ class Community(
             session() == null -> fail(r, "eMule arrêté")
             !retryEncrypted(r, c) -> fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
         }
+    }
+
+    /**
+     * [c] closed before the receipt of what we wrote on it: those messages go back to « en
+     * attente » and leave again at the next connection (#109). Written on a connection the
+     * other side had already closed, they would otherwise stay « envoyé » and never arrive.
+     */
+    private fun requeue(c: PeerConnection) {
+        val lost = inFlight.filterValues { it.first === c }.keys
+        if (lost.isEmpty()) return
+        lost.forEach { id -> inFlight.computeIfPresent(id) { _, v -> v.takeIf { it.first !== c } } }
+        val waiting = outbox.all().filter { it.id in lost }.map { it.id }.toSet()
+        if (waiting.isEmpty()) return
+        Journal.debug(TAG) { "${waiting.size} message(s) sans accusé sur une connexion fermée : de nouveau en attente" }
+        backToWaiting(waiting)
+    }
+
+    /** Only « envoyé » goes back to « en attente »: a receipt or a failure is never undone (#109). */
+    private fun backToWaiting(ids: Set<Long>) {
+        _chats.update { l ->
+            l.map { c ->
+                if (c.messages.none { !it.incoming && it.id in ids && it.state == MessageState.SENT }) c
+                else c.copy(messages = c.messages.map { m -> if (!m.incoming && m.id in ids && m.state == MessageState.SENT) m.copy(state = MessageState.QUEUED) else m })
+            }
+        }
+        saveChats()
     }
 
     /** [c] is the connection we opened to reach the client of [r], closed before it answered. */

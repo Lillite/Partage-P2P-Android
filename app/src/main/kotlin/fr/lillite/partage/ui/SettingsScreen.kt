@@ -85,6 +85,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         when (val p = page) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+            "allnetworks" -> AllNetworksScreen(vm)
             "emule" -> EmuleSettingsScreen(vm)
             "app" -> AppSettings(vm) { page = "display" }
             "display" -> AppearanceScreen(vm)
@@ -132,6 +133,7 @@ internal object SettingsPages {
 
 internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
+    "allnetworks" -> "Tous les réseaux"
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
@@ -162,6 +164,9 @@ internal fun pageTitle(p: String) = when (p) {
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
+private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
+private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun"
+
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     var profileDialog by remember { mutableStateOf(false) }
@@ -182,10 +187,14 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // JD-3: journal, logs, plantage, bug, santé… find the single page
             val diagnostic = diagnosticMatches(query)
             if (diagnostic) item { Entry(DIAGNOSTIC_TITLE, diagnosticSummary(0)) { open("diagnostic") } }
-            if (found.isEmpty() && !display && !diagnostic) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            // RX-1: « i2p », « dht », « réseaux »… find the page of every network
+            val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
+            if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
+            if (found.isEmpty() && !display && !diagnostic && !networks) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
+        item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         item {
             Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
             HorizontalDivider()

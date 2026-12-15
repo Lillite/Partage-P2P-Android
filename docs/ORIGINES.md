@@ -66,6 +66,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
+| [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
 
@@ -913,14 +914,14 @@ Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 dé
 | EM-4 |Installations existantes : automatique seulement si les réglages d'usine sont intacts | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt | — | Réimplémentation | Fait, lot 1 |
 | EM-5 |Raison du profil choisi, en une phrase | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | EmuleAuto.kt, ui/EmuleSettingsScreen.kt | — | Réimplémentation | Fait, lot 1 |
 | EM-6 |Listes intégrées (server.met, nodes.dat) chargées au premier démarrage hors ligne | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (test BundledListsTest) | — | Réimplémentation | Fait, lot 1 |
-| EM-7 |Meilleur serveur d'abord (fait par le cahier CX, lot 2) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Prévu, cahier CX lot 2 |
-| EM-8 |Ports : port aléatoire, ouverture UPnP / NAT-PMP / PCP, attente avant le 1er login (cahier CX) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Prévu, cahier CX |
+| EM-7 |Meilleur serveur d'abord (fait par le cahier CX, lot 2) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Fait par le cahier CX (CX-14, PR 73) |
+| EM-8 |Ports : port aléatoire, ouverture UPnP / NAT-PMP / PCP, attente avant le 1er login (cahier CX) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (fil CX) | — | Réimplémentation | Fait par le cahier CX (CX-7 à CX-10, CX-28, PR 55) |
 | EM-9 |Rien de bloqué par défaut (contrôle des valeurs d'usine) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (test EmuleAutoTest) | — | Réimplémentation | Fait, lot 1 |
 | EM-10 |Bilan de santé d'eMule (moteur, Kotlin pur) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
 | EM-11 |Points vérifiés : réseau, moteur, liste, serveur, ID, Kad, ports, test, filtre IP, dossier, envoi, heure | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
 | EM-12 |Phrase de synthèse de l'état d'eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k (EmuleHealth.kt) | — | Réimplémentation | Fait, lot 2 |
 | EM-13 |Explications sans jargon (ID, Kad, port, CGNAT) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | net-ed2k, app | — | Réimplémentation | Fait, lot 2 |
-| EM-14 |Corrections en un appui depuis l'écran État d'eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Partiel, lot 2 : « Reconnecter » et « Réessayer l'ouverture du port » arrivent avec le lot 2 du cahier CX |
+| EM-14 |Corrections en un appui depuis l'écran État d'eMule | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 puis EM-14 (boutons « Reconnecter » et « Réessayer l'ouverture du port », état des ports du moteur, après la PR 73) |
 | EM-15 |Accès à l'écran État d'eMule (bandeau, Réglages, assistant) | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
 | EM-16 |Copier le diagnostic eMule, IP et pseudo masqués | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app | — | Réimplémentation | Fait, lot 2 |
 | EM-17 |Bandeau de l'onglet eMule plus clair | Retour de bêta-testeur, Conception Partage P2P | Profils eMule (ED-78) | — | — | — | app (ui/EmuleScreen.kt) | — | Réimplémentation | Fait, lot 2 |
@@ -1279,6 +1280,35 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accept
 | RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
+
+## RX
+
+Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026, demande du mainteneur).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RX-1 |Entrée « Tous les réseaux » en tête des Réglages, bouton en haut de « Réseaux et sources », trouvée par la recherche des Réglages (i2p, i2pd, dht, kad, irc…) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/SettingsScreen.kt, ui/NetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-2 |Bandeau : éléments activés sur le total, lien actuel, VPN, réseaux démarrés ; « Démarrer les réseaux » | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-3 |Une carte dépliable par famille (BitTorrent, I2P, eMule, Entre applis, Communauté, Connexion, Démarrage, Recherche, Flux, Services) | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-4 |Chaque élément : nom, phrase d'aide, interrupteur ou choix, valeur par défaut du code (profil BitTorrent compris), marque « modifié », état effectif | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-5 |Filtre sans accents sur les noms, aides et clés des réglages | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-6 |États écrits en toutes lettres : en marche, activé, en attente, sans effet (avec la raison), coupé, erreur | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkStates.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-7 |Dépendances calculées (parents, l'un ou l'autre parent, réseau local, Wi-Fi uniquement, réseaux arrêtés), en cascade | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkStates.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-8 |États relus toutes les 2 s, seulement quand la page est à l'écran | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt, ui/WhileVisible.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-9 |Chaque interrupteur écrit le réglage existant (même clé) puis applique les réglages | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-10 |« Appliquer maintenant » : redémarre les réseaux quand BitTorrent change, après confirmation | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt, Engines) | — | Réimplémentation | Fait (PR 95) |
+| RX-11 |Choix à plusieurs valeurs (IPv4/IPv6, chiffrement, obfuscation, lecture en direct du Flux) avec l'aide de chaque valeur | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt, ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-12 |Lien « Tous les réglages de … » vers la page existante de chaque famille | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-13 |Avertissement avant d'allumer le routeur I2P intégré | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-14 |« Vérifier » par élément, par famille et « Tout vérifier » ; mesures hors du fil de l'interface, 15 s au plus ; état du routeur i2pd lu dans son processus par le binder | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt, networks/EnginesProbe.kt, I2pService.kt, Engines.i2pRouterState) | — | Réimplémentation | Fait (PR 95) |
+| RX-15 |Résultat en clair : réussi, à surveiller, échoué ; chiffres mesurés ; quoi faire ; bouton vers l'action | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/Verdicts.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-16 |Un élément coupé ou sans effet n'est pas testé, la raison est donnée | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-17 |« Tout vérifier » et « Vérifier » d'une famille au plus une fois toutes les 30 s (délai gardé à la rotation) ; aucune reconnexion de serveur ni recherche ; le seul test qui interroge un service extérieur (ports eMule, le même que l'onglet eMule) ne part que du bouton de sa ligne | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt, networks/EnginesProbe.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-18 |« Copier le rapport » sans adresse IP ni nom privé | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkChecks.kt) + core (ReportScrubber) | — | Réimplémentation | Fait (PR 95) |
+| RX-19 |Chaque changement et chaque vérification dans le Journal | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) + core (Journal) | — | Réimplémentation | Fait (PR 95) |
+| RX-20 |TalkBack : une ligne par élément avec nom, valeur et état, rôle bascule ; échelle et mode compact de la page Apparence | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (ui/AllNetworksScreen.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-21 |Un futur réseau s'ajoute par une entrée du catalogue, sans toucher l'écran | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR 95) |
+| RX-22 |Aucune valeur par défaut changée, aucun réglage retiré ni déplacé | Demande du mainteneur (14 déc. 2026) | — | — | — | — | app (networks/NetworkCatalog.kt) | — | Réimplémentation | Fait (PR 95) |
 
 ## SV
 
