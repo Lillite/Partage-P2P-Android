@@ -115,6 +115,12 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
         return struct2KeyServer.get(clazz);
     }
 
+    /** A server's compressed packet is an eDonkey one once unpacked (eMule's CServerSocket). */
+    @Override
+    protected byte plainProtocol(byte protocol) {
+        return protocol == ProtocolType.OP_PACKEDPROT.value ? ProtocolType.OP_EDONKEYPROT.value : protocol;
+    }
+
 	@Override
 	public int serviceSize(PacketHeader ph) {
 		return ph.sizePacket();

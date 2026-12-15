@@ -1,0 +1,73 @@
+package fr.lillite.partage.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Réglages › Outils: « Trackers privés » opened the public trackers page, because both entries
+ * used the same page key and the first branch of the `when` won. Each key now leads to one page.
+ */
+class SettingsPagesTest {
+    private val source = File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt").readText()
+
+    private fun block(start: String) = source.substringAfter(start).substringBefore("\n}\n")
+
+    /** The page keys of the `when` that starts at [start], constants resolved to their value. */
+    private fun labels(start: String): List<String> {
+        val body = block(start)
+        val constants = mapOf(
+            "SettingsPages.PUBLIC_TRACKERS" to SettingsPages.PUBLIC_TRACKERS,
+            "SettingsPages.PRIVATE_TRACKERS" to SettingsPages.PRIVATE_TRACKERS,
+        )
+        return Regex("""^\s+("([^"]+)"|SettingsPages\.\w+) ->""", RegexOption.MULTILINE).findAll(body).map { m ->
+            m.groupValues[2].ifEmpty { constants.getValue(m.groupValues[1]) }
+        }.toList()
+    }
+
+    private fun duplicates(list: List<String>) = list.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+
+    @Test fun publicAndPrivateTrackersHaveTwoDifferentKeys() {
+        assertNotEquals(SettingsPages.PUBLIC_TRACKERS, SettingsPages.PRIVATE_TRACKERS)
+    }
+
+    @Test fun eachPageTitleMatchesItsPage() {
+        assertEquals("Trackers privés", pageTitle(SettingsPages.PRIVATE_TRACKERS))
+        assertEquals("Trackers publics", pageTitle(SettingsPages.PUBLIC_TRACKERS))
+    }
+
+    @Test fun noPageKeyIsRoutedTwice() {
+        val routes = labels("when (val p = page) {")
+        assertTrue("routes lues : $routes", routes.size > 20)
+        assertEquals(emptySet<String>(), duplicates(routes))
+        assertTrue(SettingsPages.PRIVATE_TRACKERS in routes)
+        assertTrue(SettingsPages.PUBLIC_TRACKERS in routes)
+    }
+
+    @Test fun noPageKeyHasTwoTitles() {
+        val titles = labels("internal fun pageTitle(p: String) = when (p) {")
+        assertTrue("titres lus : $titles", titles.size > 20)
+        assertEquals(emptySet<String>(), duplicates(titles))
+    }
+
+    @Test fun theOutilsEntriesOpenTheirOwnPage() {
+        val privateEntry = source.lines().single { it.contains("Entry(\"Trackers privés\"") }
+        val publicEntry = source.lines().single { it.contains("Entry(\"Trackers publics\"") }
+        assertTrue(privateEntry, privateEntry.contains("open(SettingsPages.PRIVATE_TRACKERS)"))
+        assertTrue(publicEntry, publicEntry.contains("open(SettingsPages.PUBLIC_TRACKERS)"))
+        // the private trackers page is the sites window, accounts first
+        val routes = block("when (val p = page) {").lines()
+        val route = routes.single { it.trim().startsWith("SettingsPages.PRIVATE_TRACKERS ->") }
+        assertTrue(route, route.contains("SitesDialog(vm, accountsFirst = true)"))
+        val publicRoute = routes.single { it.trim().startsWith("SettingsPages.PUBLIC_TRACKERS ->") }
+        assertTrue(publicRoute, publicRoute.contains("PublicTrackersScreen(vm)"))
+    }
+
+    @Test fun theUniversalSearchFindsBothTrackerPages() {
+        assertEquals(SettingsPages.PRIVATE_TRACKERS, PAGES.single { it.first == "Trackers privés" }.second)
+        assertEquals(SettingsPages.PUBLIC_TRACKERS, PAGES.single { it.first == "Trackers publics" }.second)
+        assertEquals(emptySet<String>(), duplicates(PAGES.map { it.second }))
+    }
+}
