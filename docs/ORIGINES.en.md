@@ -100,3 +100,5 @@ Categories, the same as on the app's "Origines" page, which also counts from the
 ## Keeping it up to date
 
 Every pull request that adds or changes a feature adds or updates its row in ORIGINES.md, with its origin, and updates PROJETS.md if it adds an external project. This guide only changes when a column, a status word, a family or a section is added. See [docs/README.en.md](README.en.md).
+
+A new identifier family only needs its own `## XX` section in ORIGINES.md (a title in capital letters only): the check reads the list of families from those titles, then looks for their `XX-n` identifiers in the code. Nothing has to be added to the script, which avoids a conflict between all the pull requests that create a family.
