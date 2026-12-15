@@ -489,14 +489,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** EM-14: the two repairs the connection specification's lot 2 offers (anti-ban: one login per server in 2 min). */
     private fun emuleConnectionAction(a: fr.lillite.partage.ed2k.HealthAction) = background {
-        _message.value = if (a == fr.lillite.partage.ed2k.HealthAction.RECONNECT) {
+        _message.value = if (!engines.ed2k.state.value.running) {
+            "eMule est arrêté : démarre-le d'abord"
+        } else if (a == fr.lillite.partage.ed2k.HealthAction.RECONNECT) {
             val wait = engines.ed2k.reconnectServer()
             if (wait == 0L) "Reconnexion au serveur…"
             else "Reconnexion possible dans ${(wait + 999) / 1000} s : les serveurs bannissent qui se reconnecte trop vite"
         } else if (engines.ed2k.retryPortMapping()) {
             "Nouvel essai d'ouverture des ports sur la box…"
         } else {
-            "Ouverture des ports impossible ici : eMule arrêté ou réglage « Ouvrir les ports sur la box » coupé"
+            "Ouverture des ports impossible ici : réglage « Ouvrir les ports sur la box » coupé, ou données mobiles (pas de box à qui demander)"
         }
     }
 

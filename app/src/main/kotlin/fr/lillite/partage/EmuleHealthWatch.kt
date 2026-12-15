@@ -30,7 +30,7 @@ object EmuleHealthWatch {
                 delay(30_000)
                 runCatching {
                     val s = app.prefs.settings.value
-                    val due = repair.due(System.currentTimeMillis(), app.engines.ed2k.state.value, serversOn = s.ed2k && s.emule.servers, kadOn = s.kad)
+                    val due = repair.due(System.currentTimeMillis(), app.engines.ed2k.state.value, serversOn = s.ed2k && s.emule.servers && !app.engines.ed2k.serversStoppedByUser, kadOn = s.kad)
                     for (r in due) {
                         when (r) {
                             EmuleSelfRepair.Repair.RELOAD_KAD -> {
@@ -45,7 +45,7 @@ object EmuleHealthWatch {
                                 Journal.i(
                                     "eMule",
                                     if (wait == 0L) "Réparation automatique : aucun serveur depuis 3 min, nouvelle connexion lancée"
-                                    else "Réparation automatique : aucun serveur depuis 3 min, reconnexion repoussée de ${wait / 1000} s (anti-bannissement)",
+                                    else "Réparation automatique : aucun serveur depuis 3 min, pas de reconnexion forcée avant ${(wait + 999) / 1000} s (anti-bannissement), la connexion automatique continue",
                                 )
                             }
                         }

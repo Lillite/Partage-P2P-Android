@@ -155,4 +155,22 @@ class EmuleHealthTest {
         assertEquals(HealthAction.RETRY_PORTS, points(on.copy(state = running.copy(server = low))).getValue("id").action)
         assertEquals(HealthAction.RECONNECT, points(on.copy(state = running.copy(kad = KadInfo(50, false)))).getValue("server").action)
     }
+
+    @Test fun portRepairsOnlyWhereTheyCanWork() {
+        val on = base.copy(portActions = true)
+        // OPEN: the methods are said once (text), not repeated by the engine's note in the detail
+        val open = points(on.copy(state = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.UPNP))))
+            .getValue("ports")
+        assertFalse(open.technical, open.technical.contains("UPnP"))
+        // mobile data through a VPN: the engine does not ask (no box), so no « setting off » and no button
+        val vpn = points(on.copy(onMobileData = true, viaVpn = true, state = running.copy(portStatus = PortStatus.OFF, server = low)))
+        assertEquals("Pas de box en données mobiles", vpn.getValue("ports").title)
+        assertNull(vpn.getValue("ports").action)
+        assertNull(vpn.getValue("id").action)
+        // Wi-Fi with the setting off: low ID offers to turn it back on, not a retry bound to fail
+        val off = points(on.copy(state = running.copy(portStatus = PortStatus.OFF, server = low)))
+        assertEquals(HealthAction.RECOMMENDED, off.getValue("id").action)
+        // empty server list: updating it comes before « Reconnecter »
+        assertEquals(HealthAction.UPDATE_SERVER_LIST, points(on.copy(state = running.copy(knownServers = 0))).getValue("server").action)
+    }
 }
