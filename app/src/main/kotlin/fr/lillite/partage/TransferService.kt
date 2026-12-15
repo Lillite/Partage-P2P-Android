@@ -50,8 +50,9 @@ class TransferService : LifecycleService() {
         lifecycleScope.launch {
             delay(45_000)
             val t = app.engines.startingThread ?: return@launch
+            val helpers = fr.lillite.partage.core.ParallelStart.helpers
             val dump = Thread.getAllStackTraces().entries.joinToString("\n\n") { (th, st) ->
-                "Fil « ${th.name} » (${th.state})" + (if (th == t) " ← démarrage" else "") + "\n" + st.joinToString("\n") { "    at $it" }
+                "Fil « ${th.name} » (${th.state})" + (if (th == t) " ← démarrage" else if (th in helpers) " ← démarrage en parallèle" else "") + "\n" + st.joinToString("\n") { "    at $it" }
             }
             fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux bloqué depuis 45 s\n$dump")
             app.crashes.record("demarrage-bloque", dump)

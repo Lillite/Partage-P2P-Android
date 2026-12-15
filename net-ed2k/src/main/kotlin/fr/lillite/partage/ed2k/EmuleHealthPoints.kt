@@ -48,15 +48,15 @@ internal object ConnectionPoints {
             p += if (link.highId) {
                 HealthPoint("id", HealthLevel.GOOD, "ID haute", EmuleHealth.HIGH_ID)
             } else {
-                HealthPoint("id", HealthLevel.INFO, "ID basse", EmuleHealth.LOW_ID + if (i.onMobileData) " ${EmuleHealth.CGNAT}" else "", action = portFix(i))
+                HealthPoint("id", HealthLevel.INFO, "ID basse", EmuleHealth.LOW_ID + if (i.onMobileData) " ${EmuleHealth.CGNAT}" else "", action = portFix(i, s))
             }
         }
         return p
     }
 
     private fun noServerAction(i: HealthInput, s: Ed2kState): HealthAction? = when {
-        i.portActions -> HealthAction.RECONNECT
         s.knownServers == 0 -> HealthAction.UPDATE_SERVER_LIST
+        i.portActions -> HealthAction.RECONNECT
         else -> null
     }
 
@@ -71,35 +71,10 @@ internal object ConnectionPoints {
 
             k.firewalled -> HealthPoint(
                 "kad", HealthLevel.INFO, "Kad marche, derrière un pare-feu",
-                "${k.contacts} contacts. Les autres passent par un relais (buddy) pour te joindre. ${EmuleHealth.KAD}", s.kadLine(), portFix(i),
+                "${k.contacts} contacts. Les autres passent par un relais (buddy) pour te joindre. ${EmuleHealth.KAD}", s.kadLine(), portFix(i, s),
             )
 
             else -> HealthPoint("kad", HealthLevel.GOOD, "Kad marche", "${k.contacts} contacts, et les autres peuvent te joindre.", s.kadLine())
-        }
-    }
-
-    fun portsPoint(i: HealthInput, s: Ed2kState): HealthPoint {
-        val mapping = s.portMapping
-        return when {
-            i.onMobileData && !i.viaVpn -> HealthPoint("ports", HealthLevel.INFO, "Ports en données mobiles", EmuleHealth.CGNAT, ports(s), HealthAction.VPN_HELP)
-
-            mapping == null -> HealthPoint("ports", HealthLevel.INFO, "Ouverture des ports en cours", "L'appli demande à ta box de laisser entrer les autres clients.", ports(s))
-
-            // the engine's note (Ed2kEngine.mappingNote); the connection specification adds a structured status later
-            mapping.startsWith("Ports ouverts sur la box") -> HealthPoint(
-                "ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients.", ports(s) + " · " + mapping,
-            )
-
-            mapping.startsWith("Ports ouverts en partie") -> HealthPoint(
-                "ports", HealthLevel.INFO, "Ports ouverts en partie", "Ta box a ouvert une partie des ports seulement : eMule marche, avec un peu moins de sources.",
-                ports(s) + " · " + mapping, portFix(i),
-            )
-
-            else -> HealthPoint(
-                "ports", HealthLevel.INFO, "Ports pas ouverts sur la box",
-                "Ta box n'a pas accepté l'ouverture automatique (UPnP, NAT-PMP ou PCP désactivé, ou box trop ancienne). Tu peux l'activer dans la box ou y rediriger les ports à la main.",
-                ports(s) + " · " + mapping, portFix(i),
-            )
         }
     }
 
@@ -119,13 +94,81 @@ internal object ConnectionPoints {
         }
     }
 
-    private fun portFix(i: HealthInput): HealthAction? = when {
+    /** Ports off: no box to ask on mobile data; on Wi-Fi the setting is off, so a retry would fail. */
+    fun portFix(i: HealthInput, s: Ed2kState): HealthAction? = when {
         i.onMobileData && !i.viaVpn -> HealthAction.VPN_HELP
+        s.portStatus == PortStatus.OFF -> if (i.onMobileData) null else HealthAction.RECOMMENDED
         i.portActions -> HealthAction.RETRY_PORTS
         else -> HealthAction.TEST_PORTS
     }
 
-    private fun ports(s: Ed2kState) = "TCP ${s.ports.tcp} · UDP ${s.ports.udp}" + (s.ports.kad?.let { " · Kad $it" } ?: "")
+    fun ports(s: Ed2kState) = "TCP ${s.ports.tcp} · UDP ${s.ports.udp}" + (s.ports.kad?.let { " · Kad $it" } ?: "")
+}
+
+/** EM-11, EM-14: the point about the ports on the box, from the engine's structured status. */
+internal object PortPoints {
+    fun portsPoint(i: HealthInput, s: Ed2kState): HealthPoint {
+        if (i.onMobileData && !i.viaVpn) return HealthPoint("ports", HealthLevel.INFO, "Ports en données mobiles", EmuleHealth.CGNAT, ConnectionPoints.ports(s), HealthAction.VPN_HELP)
+        val detail = ConnectionPoints.ports(s) + (s.portMapping?.let { " · $it" } ?: "")
+        return when (s.portStatus) {
+            // the methods are in the text: the engine's note would repeat them
+            PortStatus.OPEN -> HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients" + methods(s) + ".", ConnectionPoints.ports(s))
+
+            PortStatus.PARTIAL -> HealthPoint(
+                "ports", HealthLevel.INFO, "Ports ouverts en partie", "Ta box a ouvert une partie des ports seulement : eMule marche, avec un peu moins de sources.",
+                detail, ConnectionPoints.portFix(i, s),
+            )
+
+            PortStatus.CLOSED -> closedPorts(i, s, detail)
+
+            PortStatus.OFF -> offPorts(i, detail)
+
+            PortStatus.PENDING -> pendingPorts(s)
+
+            // no structured status yet: the engine's note, as before
+            PortStatus.UNKNOWN -> fromNote(i, s, detail)
+        }
+    }
+
+    // on mobile data the engine does not ask: there is no box (Engines.ed2kOptions)
+    private fun offPorts(i: HealthInput, detail: String) = if (i.onMobileData) {
+        HealthPoint(
+            "ports", HealthLevel.INFO, "Pas de box en données mobiles",
+            "En données mobiles, il n'y a pas de box à qui demander l'ouverture des ports ; le VPN décide si les autres peuvent te joindre.",
+            detail,
+        )
+    } else {
+        HealthPoint(
+            "ports", HealthLevel.INFO, "Ouverture des ports coupée",
+            "L'appli ne demande pas à ta box d'ouvrir les ports (réglage « Ouvrir les ports sur la box » coupé) : un peu moins de sources.",
+            detail, HealthAction.RECOMMENDED,
+        )
+    }
+
+    private fun pendingPorts(s: Ed2kState) =
+        HealthPoint("ports", HealthLevel.INFO, "Ouverture des ports en cours", "L'appli demande à ta box de laisser entrer les autres clients.", ConnectionPoints.ports(s))
+
+    private fun closedPorts(i: HealthInput, s: Ed2kState, detail: String) = HealthPoint(
+        "ports", HealthLevel.INFO, "Ports pas ouverts sur la box",
+        "Ta box n'a pas accepté l'ouverture automatique (UPnP, NAT-PMP ou PCP désactivé, ou box trop ancienne). Tu peux l'activer dans la box ou y rediriger les ports à la main.",
+        detail, ConnectionPoints.portFix(i, s),
+    )
+
+    private fun fromNote(i: HealthInput, s: Ed2kState, detail: String): HealthPoint {
+        val mapping = s.portMapping ?: return pendingPorts(s)
+        return when {
+            mapping.startsWith("Ports ouverts sur la box") -> HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients.", detail)
+
+            mapping.startsWith("Ports ouverts en partie") -> HealthPoint(
+                "ports", HealthLevel.INFO, "Ports ouverts en partie", "Ta box a ouvert une partie des ports seulement : eMule marche, avec un peu moins de sources.",
+                detail, ConnectionPoints.portFix(i, s),
+            )
+
+            else -> closedPorts(i, s, detail)
+        }
+    }
+
+    private fun methods(s: Ed2kState) = if (s.portMethods.isEmpty()) "" else " (" + s.portMethods.joinToString(", ") { it.label } + ")"
 }
 
 /** EM-11: the points about the phone itself: IP filter, upload, clock and download folder. */
